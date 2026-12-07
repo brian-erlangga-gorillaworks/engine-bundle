@@ -30,8 +30,8 @@ kinds: [<kind-slug>, ...]
 lines_non_test: <n>
 shared_contract: <true|false>
 high_risk: <false | area>
-models: { builder: "<tier> <model> <effort>", reviewer: "<tier> <model> <effort>" }
+models: { builder: "<Running on line from the Checklist note>", reviewer: "<what the reviewer runs on>", dispatch_match: <true|false> }
 triage: <auto | human: trigger>
-ci_run: <link>
+ci_run: <link>[, <second run link and why, after a merge-in>]
 -->
 ```

@@ -28,6 +28,7 @@ models:
     auditor:       { tier: strongest, effort: medium, raise_effort_to: high, raise_when: [high-risk] }
     qa-regression: { tier: coding,    effort: medium }
     clerical:      { tier: small,     effort: low }
+    specialist:    { tier: coding,    effort: medium }   # default for project roles; add models.roles.<name> to change one
 
 review:
   round_cap: 3

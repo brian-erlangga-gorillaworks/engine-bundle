@@ -24,12 +24,15 @@ done
 if [ -n "$deny" ] && [ ! -f "$deny" ]; then echo "scrub-check: no such denylist: $deny" >&2; exit 2; fi
 
 # Placeholders and standards that look like ids but are not.
-allow='DEMO-[0-9]|UTF-8|ISO-8601|SHA-256|SHA-1|RFC-[0-9]+|WCAG-[0-9]|ES-?20[0-9]{2}|HTTP-[0-9]|X-[A-Z]|CVE-YYYY|MAR-<|[A-Z]{2,6}-0\b|[A-Z]{2,6}-N\b'
+# Matched against each hit on its own, so an allowed token never hides another on the same line.
+allow='^(DEMO-[0-9]+|UTF-8|ISO-8601|SHA-256|SHA-1|RFC-[0-9]+|WCAG-[0-9]+|ES-?20[0-9]{2}|HTTP-[0-9]+)$'
 
 findings=0
 check() {
   local label="$1" pattern="$2" hits
-  hits="$(grep -rnIE --exclude-dir=.git --exclude=scrub-check.sh "$pattern" "$root" | grep -vE "$allow" || true)"
+  # file:line:match, one row per match, minus allowed tokens.
+  hits="$(grep -rnoIE --exclude-dir=.git --exclude=scrub-check.sh "$pattern" "$root" \
+          | awk -F: -v allow="$allow" '{ m = $0; sub(/^[^:]*:[^:]*:/, "", m); if (m !~ allow) print }' || true)"
   if [ -n "$hits" ]; then
     echo "== $label"
     echo "$hits"

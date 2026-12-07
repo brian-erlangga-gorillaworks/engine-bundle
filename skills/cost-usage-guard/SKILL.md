@@ -6,7 +6,7 @@ description: "Pick the model tier and effort for every thread by its work, with 
 # Cost and usage guard
 
 ## 1. Model routing (the coordinator does this for every thread)
-Run `scripts/engine-dispatch.sh <ticket> <role> [--risk high|normal] [--lines N] [--red]`. It reads `models.tiers` and `models.roles` from the merged config and prints:
+Run `scripts/engine-dispatch.sh <ticket> <role> --run .engine/runs/<feature-slug>/run.yaml [--risk high|normal] [--lines N] [--red] [--platform claude|codex]`. It reads `models.tiers` and `models.roles` from the merged config and prints:
 
 ```
 <ticket> <role> tier=<tier> model=<id> effort=<effort> because <rule>
@@ -27,7 +27,7 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run):
 
 Tiers map to real model ids per platform in `models.tiers` (`claude`, `codex`). The team picks the ids; the engine ships none it depends on.
 
-**Checkable.** The dispatch line goes into the brief and the state document. Each thread's first action is to confirm its model and effort and switch if they differ. The builder and reviewer copy their line into the PR summary's `models` field. The board shows mismatches; the auditor counts them.
+**Checkable.** The dispatch line goes into the brief and the state document. Each thread's first action is to confirm its model and effort and switch if they differ. The builder writes what it actually runs on in its Checklist note (`Running on`); the reviewer copies that and its own into the PR summary's `models` field with `dispatch_match`. The coordinator lists mismatches in the state document; the auditor counts them.
 
 ## 2. Budget
 `budget` in config: `cap`, `per_run_ask`, `currency`. Missing: no paid API runs at all until the owner sets it.

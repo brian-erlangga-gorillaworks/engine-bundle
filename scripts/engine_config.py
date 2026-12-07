@@ -106,8 +106,14 @@ class _SubsetLoader:
         if self.lines[self.i][1].startswith("- "):
             items = []
             while self.i < len(self.lines) and self.lines[self.i][0] == indent and self.lines[self.i][1].startswith("- "):
-                items.append(_scalar(self.lines[self.i][1][2:]))
-                self.i += 1
+                item = self.lines[self.i][1][2:].strip()
+                if re.match(r"^[^\s\"'{\[][^:]*:(\s|$)", item):
+                    # A list of maps: re-read "- key: val" as a map whose keys sit two columns in.
+                    self.lines[self.i] = (indent + 2, item)
+                    items.append(self._block(indent + 2))
+                else:
+                    items.append(_scalar(item))
+                    self.i += 1
             return items
         result: dict[str, Any] = {}
         while self.i < len(self.lines):

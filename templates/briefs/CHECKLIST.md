@@ -4,6 +4,7 @@ Post as a comment on the ticket, edited in place each round.
 
 ```
 Checklist for <ticket> at <sha>, round <N>
+Running on: <tier> <model id> <effort> (dispatch line: <line>)
 Spec checked against <sha>: matches
 Feature branch merged in at <sha>; test, lint, build, e2e pass on this head.
 

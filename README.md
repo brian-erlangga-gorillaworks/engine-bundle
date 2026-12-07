@@ -54,6 +54,8 @@ Every ticket gets **a builder thread and a reviewer thread, each in its own clou
 3. The builder fixes and pushes; repeat, at most 3 rounds.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
+The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
+
 Severities:
 - **Red, a blocker**: wrong behaviour, security or privacy, a claim the code doesn't back, missing tests, scope breach. Must be fixed. The only thing that earns another round.
 - **Amber**: fixed in the loop if it stays in the ticket's files, otherwise a follow-up ticket. Never blocks.
@@ -65,7 +67,7 @@ If your workflows run CI on every branch push, setup tells you once which line t
 
 Each PR goes to the **auto lane** unless a trigger sends it to **you**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, rounds at the cap, or any change to CI or deploy files. Human-lane PRs get the `needs-human-review` label and show under "Need you" on the board.
 
-Only the coordinator merges: squash, pinned to the exact commit the reviewer cleared, with green checks, into the feature branch only. **Main is always yours.**
+Only the coordinator merges: squash, pinned to the exact commit the reviewer cleared, with green checks, into the feature branch only. **Main is always yours.** When the last checkpoint closes, the coordinator removes the run files from the feature branch and tells you it is ready for your PR to main.
 
 ## Testing
 
@@ -76,7 +78,7 @@ Only the coordinator merges: squash, pinned to the exact commit the reviewer cle
 
 ## Models and effort
 
-Each role gets a tier and an effort by its work: planner strongest/high, builder coding/high (strongest on high-risk tickets), reviewer coding/medium (high on high-risk, big or red-found tickets), clerical work small/low. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 reviewer tier=coding model=<id> effort=high because 520 lines -> high`. The line goes into the brief and the PR summary, so the board and the auditor can check that it was followed. You map tiers to real model ids in `.engine/config.yaml`; setup fills them for your platform.
+Each role gets a tier and an effort by its work: planner strongest/high, builder coding/high (strongest on high-risk tickets), reviewer coding/medium (high on high-risk, big or red-found tickets), clerical work small/low. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 reviewer tier=coding model=<id> effort=high because 520 lines -> high`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. You map tiers to real model ids in `.engine/config.yaml`; setup fills them for your platform.
 
 ## The board
 

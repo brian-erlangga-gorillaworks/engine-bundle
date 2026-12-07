@@ -4,7 +4,7 @@
 
 engine:
   repo: <engine-bundle repo URL>
-  version: v1.0.0             # the tag every thread checks out
+  version: v1.0.0             # the tag (or, before a release, the branch) every thread checks out
 
 feature:
   slug: <feature-slug>

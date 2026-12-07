@@ -16,7 +16,7 @@ Nothing to do in the old place. In the new place send `Resume: <feature branch l
 
 1. Create a Claude project. Attach the engine repo and your product repo. Connect Linear and GitHub.
 2. Send `Resume: <feature branch link>`.
-3. The coordinator quotes your original kickoff permission and asks you to send it again (a yes from another account never carries over). Send it. Until you do, building and reviewing go on, but nothing is opened or merged.
+3. The coordinator quotes your original kickoff permission and asks you to send it again (a yes from another account never carries over). Send it. Until you do, builders keep working, but nothing is pushed, opened or merged, so review rounds wait.
 
 ## Codex
 
@@ -27,9 +27,9 @@ Nothing to do in the old place. In the new place send `Resume: <feature branch l
 
 ## ChatGPT
 
-1. Make a ChatGPT project with `codex/AGENTS.md` as its instructions, and the Linear and GitHub connectors on.
+1. Make a ChatGPT project with `codex/AGENTS.md` as its instructions, and the Linear and GitHub connectors on. Give the GitHub connector this engine repo as well as your product repo, so the chat can read `skills/` and `templates/` at the run's version.
 2. Send `Resume: <feature branch link>` and re-send the permission line when asked.
-3. Build and review work goes to Codex cloud tasks; the chat coordinates.
+3. A chat has no shell: dispatch lines, builds and reviews all run as Codex cloud tasks, which have the engine checked out. The chat coordinates and merges.
 
 ## Back again
 

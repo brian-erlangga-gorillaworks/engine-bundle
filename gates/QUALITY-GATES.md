@@ -26,7 +26,9 @@ After the merge, a proof comment on the ticket: merged sha, CI run link, and the
 ## Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).
 - Triage put the PR in the auto lane (`skills/review-loop-runner`, Triage).
-- Every required check finished green on the exact head the reviewer reviewed. If the feature branch moved after those checks ran, merge it in, get every check green on the new head, and have the reviewer confirm the PR's own diff is unchanged. Moves that touch only `.engine/**` are exempt.
+- Every required check finished green on the exact head the reviewer reviewed.
+- The feature branch moving after the checks ran is normal (dispatch keeps parallel tickets off each other's files). If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.
+- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the summary's `ci_run` line), and a reviewer confirms the PR's own diff is unchanged. The new head becomes the reviewed sha.
 - Squash merge pinned to the reviewed sha, into the run's feature branch only.
 
 ## Gate 7. Round line (reviewer)

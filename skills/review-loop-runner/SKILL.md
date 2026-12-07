@@ -12,7 +12,7 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 
 ## 1. Dispatch
 1. Check Gate 1 (Folded line, not stale). Check `flow.max_parallel_threads`: a builder and its reviewer count as two.
-2. Run `scripts/engine-dispatch.sh <ticket> builder` and `... reviewer` with the ticket's risk and size. Paste each line into the thread's brief and into the Linear state document.
+2. Run `scripts/engine-dispatch.sh <ticket> builder --run .engine/runs/<feature-slug>/run.yaml` and the same for `reviewer`, with `--risk high` on high-risk tickets and `--lines <folded size>`. Paste each line into the thread's brief and into the Linear state document.
 3. Start the **reviewer thread first** (it waits), then the builder thread, each in its own cloud container, each with its brief from `templates/briefs/`. Each brief names the other thread so they can message each other directly. Ticket branch name: `<feature-branch>--<ticket-id>` unless `.engine/RULES.md` says otherwise.
 4. Set the ticket In Progress with the two dispatch lines as a comment.
 
@@ -21,7 +21,7 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 2. The reviewer checks out that sha in its own container, runs `ci.commands` itself, runs the review and messages the builder its findings, ending `Round N, mutants M`. It also sends the coordinator one line: `<ticket> round N: R red, A amber`.
 3. The builder fixes every red, and every amber that stays inside the ticket's files, each with a failing-then-passing test, pushes, and messages the new sha.
 4. Only a red earns another round. An amber outside the ticket's files becomes a follow-up ticket, listed in the summary. Blues are not raised.
-5. At `round_cap` with a red still open: stop. The ticket goes to the human lane with the findings; the builder does not open the PR.
+5. At `round_cap` with a red still open: stop. No PR. Label the ticket `needs owner`, comment the open findings on it, and put one decision in the next batched message to the owner, with your recommendation: one more round, re-plan or split (the planner), or cancel. The branch stays as it is until they answer.
 
 ## 3. One PR
 When the reviewer says `No red open at <sha>` and hands over the summary (`templates/briefs/REVIEW-SUMMARY.md`):
@@ -47,7 +47,7 @@ Check Gate 6 by hand on the PR: head equals the reviewed sha, every required che
 gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha>
 ```
 
-If the feature branch moved since the checks ran: ask the builder (a short new thread on the same branch, small tier) to merge the feature branch in and push; checks run again on the PR; a reviewer thread confirms the PR's own diff is unchanged; then merge. Moves that touch only `.engine/**` are exempt.
+The feature branch moving since the checks ran is normal: if GitHub reports the PR mergeable with no conflict and branch protection does not require up-to-date branches, merge as above. Only on a conflict, or when protection requires it: a short builder thread (clerical tier, same ticket branch) merges the feature branch in and pushes; the checks run again (a second CI run, added to the summary's `ci_run` line); a short reviewer thread confirms the PR's own diff is unchanged and names the new head; that head is now the reviewed sha. A conflict that changes the PR's own diff is a new review round, not a merge-in.
 
 After the merge: the proof comment on the ticket (Gate 5), the ticket to Done, the state document and board updated, lessons from the summary's repeat kinds handed to `skills/findings-log`.
 
@@ -58,4 +58,4 @@ In Progress at dispatch; In Review when the PR opens; Done only after the merge 
 Only on tickets in `review.high_risk_areas` (`review.mutation_tests: high-risk-only`). The builder breaks each new guard once and shows the test that fails; the reviewer adds a few targeted mutants in a scratch copy. Elsewhere `mutants 0` is expected.
 
 ## Never
-Merge into main, release or a protected branch; merge a PR whose head is not the reviewed sha; let the builder and reviewer share a thread or a container; open a PR before review is clean; use `[skip ci]`; accept a relayed yes.
+Merge into main, release or a protected branch; merge a PR whose head is not the reviewed sha (after a merge-in, the sha the reviewer confirmed); let the builder and reviewer share a thread or a container; open a PR before review is clean; use `[skip ci]`; accept a relayed yes.

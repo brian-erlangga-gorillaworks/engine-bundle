@@ -51,6 +51,17 @@ class SubsetLoaderTest(unittest.TestCase):
         self.assertEqual(data, {"a": ["x", "y # not a comment"], "b": 1})
 
 
+    def test_run_template_list_of_maps(self) -> None:
+        with open(os.path.join(ROOT, "templates", "engine", "run", "run.yaml"), encoding="utf-8") as fh:
+            text = fh.read()
+        subset = engine_config._SubsetLoader(text).load()
+        self.assertEqual(subset["repos"][0]["primary"], True)
+        self.assertEqual(subset["repos"][0]["feature_branch"], "<branch name>")
+        self.assertEqual(subset["overrides"], {})
+        if engine_config.yaml is not None:
+            self.assertEqual(subset, engine_config.yaml.safe_load(text))
+
+
 class MergeTest(unittest.TestCase):
     def test_team_and_run_override_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -161,6 +172,12 @@ class ScrubCheckTest(unittest.TestCase):
                 proc = self.scan({"a.md": text + "\n"})
                 self.assertEqual(proc.returncode, 1)
                 self.assertIn(label, proc.stdout)
+
+    def test_allowed_token_does_not_hide_another_id_on_the_line(self) -> None:
+        proc = self.scan({"a.md": "DEMO-1 and UTF-8 next to " + "XYZ" + "-42\n"})
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("XYZ", proc.stdout)
+        self.assertNotIn("DEMO-1", proc.stdout)
 
     def test_denylist_reports_location_without_echoing_the_name(self) -> None:
         proc = self.scan({"a.md": "Built for Acme Widgets.\n"}, deny="# company names\nacme widgets\n")

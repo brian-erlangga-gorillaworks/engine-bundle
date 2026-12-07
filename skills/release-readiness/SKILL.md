@@ -16,7 +16,7 @@ The owner keeps the yes on merges into release or main branches, on deploys and 
 6. **Monitoring and alerts.** What to watch (errors, latency, queue depth, failed jobs, cost), thresholds, who is alerted, a dashboard link. A "silent failure" check: something that notices work that did not happen.
 7. **Docs.** User-facing help, support notes (what the user sees when it fails and what to do), runbook for operators, release notes in plain words, translated where the product is.
 8. **Gates passed.** `qa-findings-loop` sign-off, `security-privacy-review` clean, `performance-check` clean, eval at zero ready-but-wrong where it applies, no red open anywhere, every amber fixed or accepted by the owner.
-8b. **Engine files out.** Remove `.engine/runs/<feature-slug>/` from the feature branch in its own commit (`engine: close run <feature-slug>`) after copying `DECISIONS.md` into the Linear state document. Team files (`config.yaml`, `RULES.md`, `roles/`, `lessons/`) stay.
+8b. **Engine files out.** Check the run was closed (`skills/coordinator-playbook` step 8): no `.engine/runs/<feature-slug>/` on the feature branch. Team files stay.
 9. **Plan the cutover** with `production-cutover`: window, people, order, the pilot group.
 
 9b. **Does a merge deploy?** Check whether merging to the main or release branch auto-deploys. If it does, the merge is a deploy and needs the deploy yes. Spend includes paid APIs, ads, cloud resources and in-game currency promotions.

@@ -14,6 +14,10 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 | Ticket | Role | Line |
 |---|---|---|
 
+## Model mismatches
+| Ticket | Role | Dispatched | Ran on |
+|---|---|---|---|
+
 ## Waiting on the owner
 | What | Since | Recommendation |
 |---|---|---|

@@ -26,6 +26,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
 6. **Checkpoint** at the end of each milestone: QA regression (`roles/qa-regression.md`), then the planner's re-plan, then the auditor (`skills/independent-audit`). Dispatch past the checkpoint only when it closes.
 7. **Release stages** when the spec reaches them (`ENGINE.md` step 9). Each needs the owner's own yes where the safety floor says so.
+8. **Close the run** after the last checkpoint closes (and before telling the owner the feature branch is ready for main): copy `DECISIONS.md` and `SHARED-CHANGES.md` into the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
 
 ## 3. Dispatch
 - Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
@@ -37,7 +38,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 - The builder's pre-start check (`Spec checked against <sha>`) and the planner's Folded line (Gate 1) on every ticket.
 - Scope fence: an unnamed change to shared code is red and goes to the owner as a plain question.
 - A ruling rewrites the ticket text; never stack rulings as comments.
-- Model mismatch between a dispatch line and a summary's `models` line is a process finding: note it in the state document.
+- Model mismatch between a dispatch line and the `Running on` line a thread reports (Checklist note, review summary) is a process finding: note it in the state document's `Model mismatches` table and in the text board's Need you list.
 
 ## 5. Merges
 Only you merge, only into the run's feature branch, only by Gate 6, only under the standing yes in `DECISIONS.md`. Human-lane PRs wait for the owner's own yes per PR. The feature branch into main is never yours: that is the owner's PR.
