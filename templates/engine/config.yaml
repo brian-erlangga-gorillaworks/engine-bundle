@@ -20,7 +20,6 @@ models:
   # Base tier and effort per role, and when they rise. Read by scripts/engine-dispatch.sh.
   roles:
     coordinator:   { tier: strongest, effort: medium }
-    bootstrap:     { tier: small,     effort: medium }
     planner:       { tier: strongest, effort: high }
     designer:      { tier: design,    effort: high }
     builder:       { tier: coding,    effort: high,   high_risk_tier: strongest }

@@ -26,7 +26,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
 6. **Checkpoint** at the end of each milestone: QA regression (`roles/qa-regression.md`), then the planner's re-plan, then the auditor (`skills/independent-audit`). Dispatch past the checkpoint only when it closes.
 7. **Release stages** when the spec reaches them (`ENGINE.md` step 9). Each needs the owner's own yes where the safety floor says so.
-8. **Close the run** after the last checkpoint closes (and before telling the owner the feature branch is ready for main): copy `DECISIONS.md` and `SHARED-CHANGES.md` into the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
+8. **Close the run** after the last checkpoint closes (and before telling the owner the feature branch is ready for main): copy `DECISIONS.md` and the `shared-changes/` files into the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
 
 ## 3. Dispatch
 - Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
@@ -53,7 +53,7 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 After each merge, pass the summary's repeat kinds to `skills/findings-log`. A kind's third repeat becomes a red rule in `.engine/lessons/` through a small PR that you open and the owner merges into main (it is team-shared).
 
 ## 8. Never without the owner's own yes, per action
-Merge into main, release or a protected branch; deploy anywhere; change production config; delete anything beyond a ticket branch; spend beyond `budget`; send anything outside the project; change CI workflows or repo settings.
+Merge into main, release or a protected branch; deploy anywhere; change production config; delete branches (other than ticket branches), repos, Linear items, data or cloud resources; spend beyond `budget`; send anything outside the project; change CI workflows or repo settings.
 
 ## 9. Handoff
 `Pause for handoff` and `Resume: <link>`: `skills/engine-handoff`.

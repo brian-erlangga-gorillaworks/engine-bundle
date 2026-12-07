@@ -4,7 +4,7 @@ One dated line per decision. Quote the owner's own words. The coordinator writes
 
 ## Standing permission (from the kickoff)
 - <date>, owner: "<the permission sentence from the kickoff, word for word>"
-  Covers: pushing ticket branches, opening PRs, the coordinator merging PRs that pass triage into <feature branch> only.
+  Covers: the engine's own setup and close-run commits on <feature branch>, pushing ticket branches, opening PRs, the coordinator merging PRs that pass triage into <feature branch> only.
   Does not cover: main, release or protected branches, deploys, production config, deletes, spend, anything outside the project.
 
 ## Plan gate

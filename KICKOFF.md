@@ -9,7 +9,7 @@ Run engine-bundle (<engine repo URL>) at v1.0.0.
 Spec: <link to the spec, or paste it below this block>
 Linear: <Linear project link>
 GitHub: <feature branch link>
-Agents may push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
 ```
 
 - **Spec**: a doc link, a Linear document, a file in the repo, or plain text pasted under the block. One line is enough to start ("a note-taking app"); the planner asks up to three questions in the plan gate and plans on its own recommendations meanwhile.

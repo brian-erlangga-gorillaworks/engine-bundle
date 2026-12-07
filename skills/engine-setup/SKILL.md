@@ -5,10 +5,10 @@ description: "The bootstrap thread for one run: from the owner's kickoff (spec, 
 
 # Engine setup (bootstrap)
 
-The coordinator starts this thread once per run, from the owner's kickoff message (`KICKOFF.md`). It runs on the small tier at medium effort unless the repo has no `.engine/` yet (then coding tier). It asks the owner nothing it can find out; it asks at most one batched question for what it cannot.
+The coordinator starts this thread once per run, from the owner's kickoff message (`KICKOFF.md`), on the coordinator's own model at medium effort and without a dispatch line: tiers are not mapped to model ids until this thread maps them (step 4). It asks the owner nothing it can find out; it asks at most one batched question for what it cannot.
 
 ## 1. Read the kickoff
-Extract: the spec (link or text), the Linear project link, the feature branch link (repo and branch), any extra repos, and the standing-permission sentence. Missing spec, Linear or branch: stop and tell the coordinator the one thing missing. Missing permission sentence: continue; every push and merge will then need the owner's yes (note it in `DECISIONS.md`).
+Extract: the spec (link or text), the Linear project link, the feature branch link (repo and branch), any extra repos, and the standing-permission sentence. Missing spec, Linear or branch: stop and tell the coordinator the one thing missing. Missing permission sentence: continue, but push nothing. Prepare the commits of steps 4 and 5 in your container and add "push the engine run files to the feature branch" to the one batched question; every later push, PR and merge also waits for the owner's yes (note it in `DECISIONS.md`).
 
 ## 2. Connector check
 - Linear: read the project. Required on every platform; if it fails, stop with the exact reconnect step.
@@ -17,14 +17,14 @@ Extract: the spec (link or text), the Linear project link, the feature branch li
 
 ## 3. Read the repo (read-only)
 - `README`, `CLAUDE.md` or `AGENTS.md`, contributing docs, the stack, the test, lint, build and e2e commands, the styles (for `design.brand`).
-- `.github/workflows/*`: for each workflow note its triggers. If a `push` trigger has no branch filter, or its filter matches the ticket branch pattern (`<feature-branch>--*`), every review round will start CI. **Never edit a workflow.** Write a warning for the coordinator to pass on once: which file, which trigger, and the one-line change the repo owner could make (`branches-ignore: ['**--*']` or limiting `push` to main). The run goes on either way.
+- `.github/workflows/*`: for each workflow note its triggers. If a `push` trigger has no branch filter, or its filter matches the ticket branch pattern (`flow.ticket_branch`, default `{feature}--{ticket}`), every review round will start CI. **Never edit a workflow.** Write a warning for the coordinator to pass on once: which file, which trigger, and the one-line change the repo owner could make (for the default pattern `branches-ignore: ['**--*']`, or limiting `push` to main). The run goes on either way.
 - Pick the project profile (`skills/project-profiles`) and say which.
 
 ## 4. The team overlay
 If the repo has no `.engine/`: copy `templates/engine/` into it, except the `run/` folder (`config.yaml`, `RULES.md`, `lessons/README.md`, `roles/README.md`) with `ci.commands`, `product.languages`, `design.brand` and `ui.viewports` filled from what you read. Fill `models.tiers` for the platform you run on with the model ids it offers (strongest, main coding, fastest, and the one preferred for visual design) and run `scripts/engine-dispatch.sh` once per role to prove every tier resolves; name the ids in the hand back so the owner can change them. This goes onto the feature branch as its own small commit (`engine: add team overlay`), and reaches main when the feature does, like any other file. Add specialist roles only when the spec or repo clearly needs them (`roles/specialist.md` template), one line each on why. Each runs on the `specialist` routing entry unless you add `models.roles.<name>` for it; dispatch it as `engine-dispatch.sh <ticket> <name>` when that entry exists, otherwise as `specialist`.
 
 ## 5. The run files (feature branch only)
-Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yaml`): engine version (the tag you are running), spec, Linear project, repos and branches, overrides. Write `DECISIONS.md` (from `templates/engine/run/DECISIONS.md`) with the owner's kickoff permission sentence quoted word for word and dated, and an empty `SHARED-CHANGES.md` (from `templates/engine/run/SHARED-CHANGES.md`). Commit them as `engine: start run <feature-slug>` and push to the feature branch. A push to a feature branch may start CI once; that is the only CI run the engine itself causes.
+Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yaml`): engine version (the tag you are running), spec, Linear project, repos and branches, overrides. Write `DECISIONS.md` (from `templates/engine/run/DECISIONS.md`) with the owner's kickoff permission sentence quoted word for word and dated, and the `shared-changes/` folder with its README (from `templates/engine/run/shared-changes/`). Commit them as `engine: start run <feature-slug>` and push to the feature branch (covered by the kickoff's "commit engine run files" words; without them, see step 1). A push to a feature branch may start CI once; that is the only CI run the engine itself causes.
 
 ## 6. Linear
 - Create the project document `Engine state: <feature-slug>` from `templates/briefs/STATE.md`.

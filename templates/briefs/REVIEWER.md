@@ -6,7 +6,7 @@ First: confirm you run on that model and effort; switch if not.
 Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/reviewer.md`, `gates/QUALITY-GATES.md`, `skills/pr-review-gate`, and every file in `.engine/lessons/`.
 
 Ticket: <id> <title> (<Linear link>)
-Repo: <repo>   Ticket branch: <feature>--<id>   Feature branch: <branch>
+Repo: <repo>   Ticket branch: <name from flow.ticket_branch; default feature--id>   Feature branch: <branch>
 Spec section: <link or quote>
 UI ticket: <yes, prototype v<n> on the ticket | no>
 High-risk: <yes: area | no>   Round cap: <review.round_cap>   Merge rule: <review.merge_when>

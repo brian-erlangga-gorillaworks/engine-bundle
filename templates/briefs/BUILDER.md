@@ -6,7 +6,7 @@ First: confirm you run on that model and effort; switch if not.
 Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `skills/builder-ticket`, and every file in `.engine/lessons/`.
 
 Ticket: <id> <title> (<Linear link>)
-Repo: <repo>   Feature branch: <branch>   Your ticket branch: <feature>--<id>
+Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ticket_branch; default feature--id>
 Scope fence: <files and folders from the ticket>
 UI ticket: <yes, prototype v<n> on the ticket | no>
 High-risk: <yes: area | no>

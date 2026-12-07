@@ -13,14 +13,14 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 ## 1. Dispatch
 1. Check Gate 1 (Folded line, not stale). Check `flow.max_parallel_threads`: a builder and its reviewer count as two.
 2. Run `scripts/engine-dispatch.sh <ticket> builder --run .engine/runs/<feature-slug>/run.yaml` and the same for `reviewer`, with `--risk high` on high-risk tickets and `--lines <folded size>`. Paste each line into the thread's brief and into the Linear state document.
-3. Start the **reviewer thread first** (it waits), then the builder thread, each in its own cloud container, each with its brief from `templates/briefs/`. Each brief names the other thread so they can message each other directly. Ticket branch name: `<feature-branch>--<ticket-id>` unless `.engine/RULES.md` says otherwise.
+3. Start the **reviewer thread first** (it waits), then the builder thread, each in its own cloud container, each with its brief from `templates/briefs/`. Each brief names the other thread so they can message each other directly. Ticket branch name: from `flow.ticket_branch` (default `{feature}--{ticket}`).
 4. Set the ticket In Progress with the two dispatch lines as a comment.
 
 ## 2. Rounds (no PR, no CI)
 1. The builder meets Gate 2, pushes the ticket branch and messages the reviewer: `Ready for round N at <sha>`. A plain branch push with no PR open runs no CI unless a workflow triggers on every branch push (engine-setup warns about that at kickoff; it never edits workflows).
 2. The reviewer checks out that sha in its own container, runs `ci.commands` itself, runs the review and messages the builder its findings, ending `Round N, mutants M`. It also sends the coordinator one line: `<ticket> round N: R red, A amber`.
 3. The builder fixes every red, and every amber that stays inside the ticket's files, each with a failing-then-passing test, pushes, and messages the new sha.
-4. Only a red earns another round. An amber outside the ticket's files becomes a follow-up ticket, listed in the summary. Blues are not raised.
+4. Only a red earns another round. An amber outside the ticket's files becomes a follow-up ticket, listed in the summary. Blues are not raised. Under `review.merge_when: no-red-no-amber` every amber counts as red (`skills/pr-review-gate`).
 5. At `round_cap` with a red still open: stop. No PR. Label the ticket `needs owner`, comment the open findings on it, and put one decision in the next batched message to the owner, with your recommendation: one more round, re-plan or split (the planner), or cancel. The branch stays as it is until they answer.
 
 ## 3. One PR
@@ -32,7 +32,7 @@ When the reviewer says `No red open at <sha>` and hands over the summary (`templ
 Read the summary's machine block. The PR goes to the **human lane** if any `review.human_review` trigger is on and matches:
 - `high_risk`: the ticket touches an area in `review.high_risk_areas`;
 - `lines_over`: non-test lines above the number (default 600);
-- `shared_contract`: an API, schema, event or shared-file contract changed (`SHARED-CHANGES.md` line present);
+- `shared_contract`: an API, schema, event or shared-file contract changed (the ticket has a shared-changes file);
 - `rounds_at_cap`: rounds reached `round_cap`;
 - `red_found_in_loop`: any red was found in any round (off by default);
 - the PR touches CI workflows, infrastructure or deploy config (always human).

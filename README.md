@@ -23,7 +23,7 @@ Run engine-bundle (<engine repo URL>) at v1.0.0.
 Spec: <link to the spec, or paste it under this block>
 Linear: <Linear project link>
 GitHub: <feature branch link>
-Agents may push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
 ```
 
 The last line is your standing yes, and it covers only this feature branch. Details and other commands: [KICKOFF.md](KICKOFF.md).
@@ -105,7 +105,7 @@ In the cloud by default: each thread's own Claude container, or Codex cloud task
   runs/<feature-slug>/        one run, on its feature branch only
     run.yaml                  spec, Linear, branches, engine version, overrides
     DECISIONS.md              your kickoff permission and rulings, word for word
-    SHARED-CHANGES.md         changes outside a ticket's own files
+    shared-changes/           one file per ticket: changes outside its own files
 ```
 
 Run files live only on their feature branch and are removed before it merges to main, so two features never conflict. Live state is a Linear document, not a file. Lessons are one file each, so they never conflict either.
@@ -128,7 +128,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 
 ## What the engine never does without your own yes
 
-Merge into main, release or protected branches; deploy; change production config; delete anything beyond a ticket branch; spend beyond the budget; send anything outside the project; change CI workflows or repo settings. A yes relayed by another agent does not count. Real customer or personal data never goes into tickets, logs, URLs, fixtures, PRs or memory.
+Merge into main, release or protected branches; deploy; change production config; delete branches, repos, Linear items, data or cloud resources; spend beyond the budget; send anything outside the project; change CI workflows or repo settings. A yes relayed by another agent does not count. Real customer or personal data never goes into tickets, logs, URLs, fixtures, PRs or memory.
 
 ## This repo
 

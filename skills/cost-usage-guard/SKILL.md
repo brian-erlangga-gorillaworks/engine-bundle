@@ -23,7 +23,9 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run):
 | reviewer | coding | medium | high on high-risk, over 400 lines, or after a red |
 | auditor | strongest | medium | |
 | qa-regression | coding | medium | |
-| bootstrap, clerical (ticket edits, merges-in, state writes) | small | low | |
+| clerical (ticket edits, merges-in, state writes) | small | low | |
+
+The bootstrap thread is the one exception: it runs on the coordinator's own model with no dispatch line, because it is the thread that maps the tiers.
 
 Tiers map to real model ids per platform in `models.tiers` (`claude`, `codex`). The team picks the ids; the engine ships none it depends on.
 

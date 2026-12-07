@@ -22,6 +22,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/revie
 - **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3.
 - **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it is a follow-up ticket listed in the summary. It never blocks and never earns a round on its own.
 - **Blue, a nit.** Not raised.
+- **`review.merge_when: no-red-no-amber`** (a team's tighter setting): treat every amber as red. It must be fixed, it earns a round, and `No red open` means no red and no amber open.
 - UI: a visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission) or a broken keyboard path is red.
 
 ## 3. The gate
@@ -38,7 +39,7 @@ Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
  7. New fields against authorization. The same fields, second pass: nothing private exposed at the API level.
  8. New data shapes ship with synthetic seed data to test and demo them.
  9. Deployment plumbing. New env vars, secret references, config keys, workflows: anything that breaks a deploy because it is not wired up.
-10. Scope. Outside the fence without a SHARED-CHANGES.md line is red. Extra surface inside the fence is amber only if it is itself a risk.
+10. Scope. Outside the fence without a row in the ticket's shared-changes file is red. Extra surface inside the fence is amber only if it is itself a risk.
 ```
 
 Project profiles (`skills/project-profiles`) add their own points for games, mobile, libraries, pipelines and AI features. Points 5 to 9 are the web and service defaults.

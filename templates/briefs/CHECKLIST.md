@@ -23,6 +23,6 @@ Core
 Lessons (.engine/lessons/)
 - <kind>: <evidence>
 
-Shared changes: <none | lines added to SHARED-CHANGES.md>
+Shared changes: <none | rows in shared-changes/<ticket>.md>
 Mutation table (high-risk only): <guard -> failing test | n/a: not high-risk>
 ```

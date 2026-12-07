@@ -18,7 +18,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 5. All matches: comment `Spec checked against <sha>: matches`.
 
 ## 2. Build
-- Touch only the files the ticket names. A shared file the ticket does not name: stop and ask. Every shared file you change gets a `SHARED-CHANGES.md` line (Gate 4).
+- Touch only the files the ticket names. A shared file the ticket does not name: stop and ask. Every shared file you change gets a row in your ticket's `shared-changes/<ticket>.md` (Gate 4).
 - Reuse and port existing code before writing new code (`skills/port-ticket` for moves).
 - **Tests with every behaviour.** Unit tests for logic; integration tests for API and data changes; on UI tickets a Playwright test for the main path and screenshots at each `ui.viewports` width (default 1440 and 390), plus the `ui.checks` (keyboard path, visible focus, contrast). Missing tests are red.
 - UI tickets: build to the approved mockup on the ticket. Put your screenshots in the ticket's `Prototype vs actual` section, actual side.

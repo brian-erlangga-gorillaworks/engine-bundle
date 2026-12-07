@@ -18,7 +18,7 @@ Otherwise the reviewer returns round 1 unread. That return is not a round.
 Always red: wrong behaviour; a security or privacy problem; anything that could hide a wrong figure or a false claim; a claim that exceeds the code; a guard with no failing test; an instruction value nobody confirmed; a scope-fence breach; missing tests or a missing `ci.commands` entry; any kind that `.engine/lessons/` marks red (a kind's third repeat).
 
 ## Gate 4. Shared code (builder writes, reviewer checks)
-Every change to a file outside the ticket's own fence adds a line to the run's `.engine/runs/<feature-slug>/SHARED-CHANGES.md`: ticket, file, why, flag-guarded y/n, parity result. An unnamed shared change is red and goes to the owner.
+Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.
 
 ## Gate 5. Proof at Done (coordinator)
 After the merge, a proof comment on the ticket: merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.

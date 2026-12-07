@@ -57,7 +57,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 ### 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
 
-- The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting anything outside a ticket branch; spend beyond the budget line; anything sent outside the project.
+- The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
 - No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
 - Builder and reviewer are always separate threads on separate machines. A reviewer never edits the branch. A builder never reviews its own work.
 - Only the coordinator merges. Threads never merge.
@@ -127,7 +127,7 @@ Otherwise the reviewer returns round 1 unread. That return is not a round.
 Always red: wrong behaviour; a security or privacy problem; anything that could hide a wrong figure or a false claim; a claim that exceeds the code; a guard with no failing test; an instruction value nobody confirmed; a scope-fence breach; missing tests or a missing `ci.commands` entry; any kind that `.engine/lessons/` marks red (a kind's third repeat).
 
 ### Gate 4. Shared code (builder writes, reviewer checks)
-Every change to a file outside the ticket's own fence adds a line to the run's `.engine/runs/<feature-slug>/SHARED-CHANGES.md`: ticket, file, why, flag-guarded y/n, parity result. An unnamed shared change is red and goes to the owner.
+Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.
 
 ### Gate 5. Proof at Done (coordinator)
 After the merge, a proof comment on the ticket: merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.

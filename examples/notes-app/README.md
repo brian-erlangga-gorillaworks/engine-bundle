@@ -15,7 +15,7 @@ Run engine-bundle (<engine repo URL>) at v1.0.0.
 Spec: I want a note-taking app.
 Linear: <your project link>
 GitHub: <your repo URL>/tree/feature/notes-app
-Agents may push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
 ```
 
 ## What to check

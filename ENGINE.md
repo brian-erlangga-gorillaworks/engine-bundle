@@ -31,7 +31,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 ## 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
 
-- The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting anything outside a ticket branch; spend beyond the budget line; anything sent outside the project.
+- The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
 - No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
 - Builder and reviewer are always separate threads on separate machines. A reviewer never edits the branch. A builder never reviews its own work.
 - Only the coordinator merges. Threads never merge.

@@ -1,7 +1,6 @@
 # Brief: bootstrap (engine-setup)
 
-<dispatch line>
-First: confirm you run on that model and effort; switch if not.
+Runs on the coordinator's own model at medium effort, with no dispatch line: you are the thread that maps the tiers.
 
 You are the bootstrap thread for a new engine run. Check out the engine at <engine repo> tag <version>. Read `ENGINE.md`, then follow `skills/engine-setup` exactly.
 
