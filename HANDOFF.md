@@ -29,7 +29,7 @@ Nothing to do in the old place. In the new place send `Resume: <feature branch l
 
 1. Make a ChatGPT project with `codex/AGENTS.md` as its instructions, and the Linear and GitHub connectors on. Give the GitHub connector this engine repo as well as your product repo, so the chat can read `skills/` and `templates/` at the run's version.
 2. Send `Resume: <feature branch link>` and re-send the permission line when asked.
-3. A chat has no shell: dispatch lines, builds and reviews all run as Codex cloud tasks, which have the engine checked out. The chat coordinates and merges.
+3. A chat has no shell: dispatch lines, builds, reviews, the fold check and the pinned merge all run as Codex cloud tasks (the clerical ones on the small tier), which have the engine checked out. The chat decides; each task reports back a sha or a line.
 
 ## Back again
 

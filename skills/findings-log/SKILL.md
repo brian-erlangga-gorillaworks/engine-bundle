@@ -15,7 +15,7 @@ Reviewers keep flagging the same kinds of mistake. The engine catches the repeat
 1. Read the summary's findings. Add each red and amber kind to the `Kinds seen` table. Kinds are short and stable: `claim-exceeds-code`, `guard-untested`, `missing-state`, `authz-gap`, `unwired-config`, and so on.
 2. A kind seen on **2 tickets**: write a lesson file (format below) as a checklist line.
 3. A kind seen on **3 tickets**: mark the lesson `red: true`. From then on that kind is always red (Gate 3).
-4. Lessons go to main through a small PR (`engine: lessons <date>`) that the coordinator opens and the owner merges, because they are shared by the whole team. Until it merges, the coordinator pastes the new lines into the briefs of this run.
+4. Lessons go to main through a small PR (`engine: lessons <date>`), because they are shared by the whole team. The kickoff yes covers only the feature branch, so the coordinator asks in its next batched message ("open a lessons PR into main with these N lessons?") and opens it only on the owner's own yes; the owner merges it. Until then, the coordinator pastes the new lines into the briefs of this run.
 
 ## Lesson file
 ```

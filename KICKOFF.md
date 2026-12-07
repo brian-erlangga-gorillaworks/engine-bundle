@@ -15,6 +15,7 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 - **Spec**: a doc link, a Linear document, a file in the repo, or plain text pasted under the block. One line is enough to start ("a note-taking app"); the planner asks up to three questions in the plan gate and plans on its own recommendations meanwhile.
 - **Linear**: an existing project, empty or not. The engine never creates another.
 - **GitHub**: a link to the feature branch (`https://github.com/<org>/<repo>/tree/<branch>`). Create the branch first, from main. More than one repo: one `GitHub:` line each.
+- **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
 - **The last line** is your standing yes. It covers exactly what it says, and only this feature branch. Leave it out and every push and merge waits for you. Change the words to give less (for example drop the merge part: you then merge each PR yourself).
 
 ## What you get back

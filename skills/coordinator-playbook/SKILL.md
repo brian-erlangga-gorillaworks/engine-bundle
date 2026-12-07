@@ -26,7 +26,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
 6. **Checkpoint** at the end of each milestone: QA regression (`roles/qa-regression.md`), then the planner's re-plan, then the auditor (`skills/independent-audit`). Dispatch past the checkpoint only when it closes.
 7. **Release stages** when the spec reaches them (`ENGINE.md` step 9). Each needs the owner's own yes where the safety floor says so.
-8. **Close the run** after the last checkpoint closes (and before telling the owner the feature branch is ready for main): copy `DECISIONS.md` and the `shared-changes/` files into the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
+8. **Close the run** as the last step before the feature reaches main: after the last checkpoint when there are no release stages, otherwise after the release stages and before the owner merges the landing PR. Then: copy `run.yaml`, `DECISIONS.md` and the `shared-changes/` files into a `Closed run` section of the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
 
 ## 3. Dispatch
 - Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
@@ -50,7 +50,7 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 - A relayed or inferred yes is not a yes. Only words the owner typed, or a card they tapped.
 
 ## 7. Lessons
-After each merge, pass the summary's repeat kinds to `skills/findings-log`. A kind's third repeat becomes a red rule in `.engine/lessons/` through a small PR that you open and the owner merges into main (it is team-shared).
+After each merge, pass the summary's repeat kinds to `skills/findings-log`. A kind's third repeat becomes a red rule in `.engine/lessons/` through a small PR into main, opened only on the owner's own yes and merged by them (it is team-shared).
 
 ## 8. Never without the owner's own yes, per action
 Merge into main, release or a protected branch; deploy anywhere; change production config; delete branches (other than ticket branches), repos, Linear items, data or cloud resources; spend beyond `budget`; send anything outside the project; change CI workflows or repo settings.
