@@ -1,0 +1,43 @@
+# Handoff: carry on somewhere else
+
+Out of usage, switching accounts, or moving to ChatGPT or Codex: the run moves with you because its state is in Linear and GitHub, never only in a chat. Procedure for the agent: `skills/engine-handoff`.
+
+## Planned (you see it coming)
+
+1. In the current coordinator chat: `Pause for handoff`.
+2. Wait for the reply. It ends with one line: `Resume: <feature branch link>`. Everything in flight is pushed and written into the Linear state document.
+3. Go to the new place (below) and send that line.
+
+## Unplanned (usage ran out mid-step)
+
+Nothing to do in the old place. In the new place send `Resume: <feature branch link>`. Work since each thread's last push is redone from the last round boundary; the coordinator tells you which tickets that hit.
+
+## Another Claude account
+
+1. Create a Claude project. Attach the engine repo and your product repo. Connect Linear and GitHub.
+2. Send `Resume: <feature branch link>`.
+3. The coordinator quotes your original kickoff permission and asks you to send it again (a yes from another account never carries over). Send it. Until you do, building and reviewing go on, but nothing is opened or merged.
+
+## Codex
+
+1. Open your product repo in Codex with cloud tasks on, and Linear connected.
+2. Copy `codex/AGENTS.md` from the engine at the run's version into the session, or point Codex at it.
+3. Send `Resume: <feature branch link>` and re-send the permission line when asked.
+4. Each role runs as its own cloud task. Builder and reviewer tasks are always separate.
+
+## ChatGPT
+
+1. Make a ChatGPT project with `codex/AGENTS.md` as its instructions, and the Linear and GitHub connectors on.
+2. Send `Resume: <feature branch link>` and re-send the permission line when asked.
+3. Build and review work goes to Codex cloud tasks; the chat coordinates.
+
+## Back again
+
+Same steps the other way. A run can go Claude, Codex, Claude. The round count never resets on a move.
+
+## What does not move
+
+- Chat history and memory: not needed, by design.
+- Your standing yes: re-send it once in the new place.
+- Secrets: set them again as environment secrets in the new place's cloud environment. Never paste them in chat.
+- Approval for real data to go to a model: a new vendor needs a new approval.

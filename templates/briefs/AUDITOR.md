@@ -1,0 +1,12 @@
+# Brief: auditor
+
+<dispatch line>
+First: confirm you run on that model and effort; switch if not.
+
+Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/auditor.md`, `gates/QUALITY-GATES.md`, `skills/independent-audit`.
+Checkpoint: <milestone> in <Linear project link>
+Feature branch: <branch> at <sha>
+Merged tickets in this milestone: <ids>
+Pass grade: <review.audit_pass_grade>
+
+Grade first. Only then read the planner's summary: <link>. Read-only: write nothing but your report.

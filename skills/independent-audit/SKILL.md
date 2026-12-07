@@ -1,0 +1,41 @@
+---
+name: "independent-audit"
+description: "Independent checkpoint audit: a fresh read-only auditor grades progress, dev process and anti-drift before reading the planner's summary; a checkpoint closes only at the pass grade (default B+)."
+---
+
+# Independent checkpoint audit
+
+A checkpoint is not done because the planner says so. A fresh auditor checks, and the owner reads the auditor's verdict beside the planner's summary.
+
+## Who and when
+- **Who:** a fresh session, read-only, that has not planned, built or reviewed any ticket in the milestone. The coordinator starts it after the planner's re-plan is posted, and chooses model and effort (default: strongest tier at medium; high when the milestone touches `review.high_risk_areas`).
+- **Tools it needs:** read access to the tracker, the repo and CI. It writes nothing but its report. No merges, no ticket edits, no comments on PRs.
+- **Order matters:** it writes its grades first, then reads the planner's summary and compares.
+
+## What it does
+1. **Progress grade.** For each exit test of the milestone and each spec line it covers: met, partly met or not met, with evidence (commit, CI run, test, ticket). One overall grade with a one-line reason.
+2. **Process grade.** Sample at least 5 merged tickets or a third of them, whichever is larger (every merged ticket when fewer than 5 exist), always including the newest and any that failed a round. For each, check the gates:
+   - folded line present and dated after the last merge touching its files (gate 1);
+   - pre-review gate met: base merged, checks green, Checklist note with evidence (gate 2);
+   - red kinds handled as red (gate 3);
+   - shared-code lines present for every shared file in the diff (gate 4);
+   - proof comment present at Done (gate 5);
+   - every round line ends "Round N, mutants M" and the PR summary carries every round (gate 7);
+   - findings logged, repeats promoted to `.engine/lessons/`;
+   - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
+3. **Anti-drift grade.** Over the same sample and the whole next batch: ticket text against the code; flag-off or shared-path parity still proven (existing products only); no shared-code change a ticket does not name; no rulings stacked under a ticket; nothing marked Done that is not merged; scope fence held in the diff; the planner's summary against what it finds.
+4. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
+
+## Default grading scale (the owner may change it)
+Count sampled tickets with at least one violation of the area graded.
+| Grade | Rule |
+|---|---|
+| A / A- | none / one minor |
+| B+ | at most 10 percent of the sample, none repeated, none red |
+| B | at most 25 percent |
+| B- | at most 40 percent |
+| C or below | more than 40 percent |
+Caps: an unnamed shared-code change, a Done ticket that is not merged, or (only where the project changes an existing product) unproven parity on the paths the feature does not own caps anti-drift at B-. A greenfield project has no parity to prove; grade its shared-code and scope-fence checks instead. A gate violation repeated on 3 tickets caps process at B-.
+
+## Closing the checkpoint
+Both the process and the anti-drift grades are `review.audit_pass_grade` (default B+) or better: the checkpoint closes; the coordinator posts the verdict on the checkpoint ticket and sends it to the owner with the planner's summary. Below B+: the gaps become tickets, the planner folds them, they are queued before dispatch goes past the checkpoint, and the checkpoint stays open. The audit is repeated on the same sample plus the new tickets once they merge.

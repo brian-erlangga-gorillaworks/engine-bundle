@@ -1,0 +1,169 @@
+"""Tests for the engine scripts. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.dirname(HERE)
+ROOT = os.path.dirname(SCRIPTS)
+sys.path.insert(0, SCRIPTS)
+
+import engine_config  # noqa: E402
+import engine_dispatch  # noqa: E402
+
+TEAM = textwrap.dedent(
+    """
+    models:
+      tiers:
+        claude:
+          strongest: model-strong   # comment
+          coding: model-code
+          small: model-small
+          design: model-design
+    review:
+      round_cap: 2
+    """
+)
+
+
+class SubsetLoaderTest(unittest.TestCase):
+    def test_parses_engine_template_same_as_pyyaml(self) -> None:
+        with open(os.path.join(ROOT, "templates", "engine", "config.yaml"), encoding="utf-8") as fh:
+            text = fh.read()
+        subset = engine_config._SubsetLoader(text).load()
+        self.assertEqual(subset["review"]["round_cap"], 3)
+        self.assertEqual(subset["ui"]["viewports"], [1440, 390])
+        self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
+        self.assertEqual(subset["models"]["roles"]["reviewer"]["raise_when"], ["high-risk", "lines-over-400", "red-found"])
+        self.assertIs(subset["review"]["human_review"]["red_found_in_loop"], False)
+        if engine_config.yaml is not None:
+            self.assertEqual(subset, engine_config.yaml.safe_load(text))
+
+    def test_block_list_and_hash_inside_quotes(self) -> None:
+        data = engine_config._SubsetLoader('a:\n  - x\n  - "y # not a comment"\nb: 1\n').load()
+        self.assertEqual(data, {"a": ["x", "y # not a comment"], "b": 1})
+
+
+class MergeTest(unittest.TestCase):
+    def test_team_and_run_override_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            team = os.path.join(tmp, "config.yaml")
+            run = os.path.join(tmp, "run.yaml")
+            with open(team, "w", encoding="utf-8") as fh:
+                fh.write(TEAM)
+            with open(run, "w", encoding="utf-8") as fh:
+                fh.write("overrides:\n  review:\n    round_cap: 1\n")
+            cfg = engine_config.load_merged(team, run)
+        self.assertEqual(cfg["review"]["round_cap"], 1)
+        self.assertEqual(cfg["review"]["merge_when"], "no-red")  # default kept
+        self.assertEqual(cfg["models"]["tiers"]["claude"]["coding"], "model-code")
+        self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "")  # default kept
+
+
+class DispatchTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.team = os.path.join(self.tmp.name, "config.yaml")
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM)
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_dispatch(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = engine_dispatch.main([*args, "--config", self.team])
+        return code, out.getvalue().strip(), err.getvalue().strip()
+
+    def test_builder_normal(self) -> None:
+        code, out, _ = self.run_dispatch("T-1", "builder")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "T-1 builder tier=coding model=model-code effort=high because builder base coding/high")
+
+    def test_builder_high_risk_moves_to_strongest(self) -> None:
+        _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high")
+        self.assertIn("tier=strongest model=model-strong effort=high", out)
+        self.assertIn("high-risk -> strongest", out)
+
+    def test_reviewer_raises_on_lines_or_red(self) -> None:
+        _, low, _ = self.run_dispatch("T-2", "reviewer", "--lines", "400")
+        self.assertIn("effort=medium", low)
+        _, big, _ = self.run_dispatch("T-2", "reviewer", "--lines", "401")
+        self.assertIn("effort=high because reviewer base coding/medium; 401 lines -> high", big)
+        _, red, _ = self.run_dispatch("T-2", "reviewer", "--red", "--risk", "high")
+        self.assertIn("high-risk and red found -> high", red)
+
+    def test_unset_model_prints_line_and_exits_3(self) -> None:
+        code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
+        self.assertEqual(code, 3)
+        self.assertIn("model=unset", out)
+        self.assertIn("models.tiers.codex.coding", err)
+
+    def test_unknown_role_exits_2(self) -> None:
+        code, out, err = self.run_dispatch("T-4", "wizard")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("unknown role", err)
+
+    def test_shell_wrapper(self) -> None:
+        proc = subprocess.run(
+            [os.path.join(SCRIPTS, "engine-dispatch.sh"), "T-5", "planner", "--config", self.team],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "T-5 planner tier=strongest model=model-strong effort=high because planner base strongest/high")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ScrubCheckTest(unittest.TestCase):
+    SCRIPT = os.path.join(SCRIPTS, "scrub-check.sh")
+
+    def scan(self, files: dict[str, str], deny: str | None = None) -> subprocess.CompletedProcess:
+        tmp = tempfile.mkdtemp()
+        for name, body in files.items():
+            with open(os.path.join(tmp, name), "w", encoding="utf-8") as fh:
+                fh.write(body)
+        args = [self.SCRIPT, tmp]
+        if deny is not None:
+            deny_path = os.path.join(tempfile.mkdtemp(), "deny.txt")
+            with open(deny_path, "w", encoding="utf-8") as fh:
+                fh.write(deny)
+            args += ["--deny", deny_path]
+        return subprocess.run(args, capture_output=True, text=True, check=False)
+
+    def test_clean_text_passes(self) -> None:
+        proc = self.scan({"a.md": "Encode as UTF-8. Ticket <id> on branch <feature>--<id>.\n"})
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+
+    def test_each_builtin_check_fires(self) -> None:
+        # Built from parts so this file does not trip the scan it tests.
+        samples = {
+            "Tracker ticket ids": "see " + "ABC" + "-123",
+            "Personal machine paths": "open " + "/Users" + "/sam/code",
+            "Email addresses": "mail someone" + "@" + "example.org",
+            "claude.ai artifact links": "https://claude" + ".ai/artifact/abc",
+            "Linear workspace links": "https://linear" + ".app/acme/project/x",
+            "GitHub org links": "https://github" + ".com/acme/app",
+        }
+        for label, text in samples.items():
+            with self.subTest(label=label):
+                proc = self.scan({"a.md": text + "\n"})
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(label, proc.stdout)
+
+    def test_denylist_reports_location_without_echoing_the_name(self) -> None:
+        proc = self.scan({"a.md": "Built for Acme Widgets.\n"}, deny="# company names\nacme widgets\n")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("line 2 of the denylist", proc.stdout)
+        self.assertNotIn("Acme", proc.stdout)

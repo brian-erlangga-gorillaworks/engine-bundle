@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Print the dispatch line for one thread: which model tier, model id and effort, and why.
+
+  engine-dispatch.sh <ticket> <role> [--risk high|normal] [--lines N] [--red]
+                     [--platform claude|codex] [--config .engine/config.yaml]
+                     [--run .engine/runs/<slug>/run.yaml]
+
+Output:  <ticket> <role> tier=<tier> model=<id> effort=<effort> because <rule>
+Exit 0 on success; 2 on bad input; 3 when the tier has no model id configured
+(the line is still printed, with model=unset, so the coordinator sees what to fix).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged  # noqa: E402
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str, str, list[str]]:
+    roles = (cfg.get("models") or {}).get("roles") or {}
+    if role not in roles:
+        raise KeyError(f"unknown role '{role}'; known: {', '.join(sorted(roles))}")
+    spec = roles[role] or {}
+    tier, effort = spec.get("tier"), spec.get("effort")
+    if not tier or effort not in EFFORTS:
+        raise ValueError(f"models.roles.{role} needs a tier and an effort in {EFFORTS}")
+    why = [f"{role} base {tier}/{effort}"]
+
+    if risk == "high" and spec.get("high_risk_tier"):
+        tier = spec["high_risk_tier"]
+        why.append(f"high-risk -> {tier}")
+
+    raise_to = spec.get("raise_effort_to")
+    if raise_to:
+        if raise_to not in EFFORTS:
+            raise ValueError(f"models.roles.{role}.raise_effort_to must be one of {EFFORTS}")
+        hits = []
+        conds = spec.get("raise_when") or []
+        if "high-risk" in conds and risk == "high":
+            hits.append("high-risk")
+        if "lines-over-400" in conds and lines > 400:
+            hits.append(f"{lines} lines")
+        if "red-found" in conds and red:
+            hits.append("red found")
+        if hits and EFFORTS.index(raise_to) > EFFORTS.index(effort):
+            effort = raise_to
+            why.append(f"{' and '.join(hits)} -> {effort}")
+    return tier, effort, why
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="engine-dispatch.sh", description=__doc__.splitlines()[0])
+    ap.add_argument("ticket")
+    ap.add_argument("role")
+    ap.add_argument("--risk", choices=("high", "normal"), default="normal")
+    ap.add_argument("--lines", type=int, default=0)
+    ap.add_argument("--red", action="store_true")
+    ap.add_argument("--platform", default="claude")
+    ap.add_argument("--config", default=".engine/config.yaml")
+    ap.add_argument("--run", default=None)
+    args = ap.parse_args(argv)
+
+    try:
+        cfg = load_merged(args.config, args.run)
+        tier, effort, why = decide(cfg, args.role, args.risk, args.lines, args.red)
+    except (KeyError, ValueError, OSError) as exc:
+        print(f"engine-dispatch: {exc}", file=sys.stderr)
+        return 2
+
+    model = (((cfg.get("models") or {}).get("tiers") or {}).get(args.platform) or {}).get(tier) or ""
+    print(f"{args.ticket} {args.role} tier={tier} model={model or 'unset'} effort={effort} because {'; '.join(why)}")
+    if not model:
+        print(f"engine-dispatch: set models.tiers.{args.platform}.{tier} in .engine/config.yaml", file=sys.stderr)
+        return 3
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

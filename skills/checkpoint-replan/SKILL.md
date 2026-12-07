@@ -1,0 +1,28 @@
+---
+name: "checkpoint-replan"
+description: "At a milestone checkpoint, refresh the next batch of Linear tickets against the code that really exists: find drift, rewrite ticket text, add missing tickets, and report what changed. Use when a checkpoint ticket comes up or a ticket stops on a spec mismatch."
+---
+
+# Checkpoint re-plan (drift refresh)
+
+Plans drift from code. This skill stops that at every milestone and whenever a builder stops on "Spec mismatch". The planner (or the coordinator acting as planner) runs it. It writes tickets, not code.
+
+## When
+- A checkpoint ticket reaches the top of the queue (it blocks the first ticket that consumes the finished milestone's output).
+- A builder comments "Spec mismatch: ...".
+- The owner asks "are we drifting?".
+
+## Steps
+1. **Fix the reference.** Fetch the target branch and note its commit. Read the checkpoint ticket, the project description and the next batch (default: the next milestone's tickets, or the next 10 not started).
+2. **Check every ticket in the batch against the code.** For each file, class, route, table, contract field and blocker the ticket names: does it exist, does it look as the ticket says, is the blocker really merged (not only marked Done)? Check the ticket branches on GitHub before calling a ticket "not started".
+3. **Look for what is missing.** Contracts with no ticket on one side (a producer with no consumer, a write path with no read path), a transport nobody chose, code that landed in shared areas that should be isolated, shapes that differ between two tickets.
+4. **Rewrite, never pile up.** Fix each ticket's text in place, and leave one line "Re-planned <date>: why". Fold any older stacked rulings into the text before the ticket is dispatched; diff the old rulings against the new text so none is dropped.
+5. **Re-split and re-order.** Tickets that will pass about 600 non-test lines are split. New tickets get scope fences and blockers. Tickets that share no files can run in parallel; contract-changing tickets run one after another.
+6. **Decisions for the owner.** Anything that is a product or architecture choice goes to the owner as one plain-language question with your recommendation, never as a ticket comment they have to find.
+7. **Report in one message:** the commit checked, tickets changed (id and one line each), tickets added, tickets parked, decisions needed. Durable rulings go into the run's `DECISIONS.md` through the coordinator, one dated line each.
+
+## Rules
+- Only the planner moves a ticket backwards (Todo, Backlog, Canceled).
+- Linear is the source of truth. Do not copy the plan into memory or docs.
+- A planner ruling can never approve a shared-code change the owner has not approved.
+- Keep it cheap: read the batch, not the whole plan.
