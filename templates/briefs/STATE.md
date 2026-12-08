@@ -8,7 +8,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## In flight
-| Ticket | Builder | Reviewer | Branch | Last sha | Round | Open red / amber | Next step, owner |
+| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |
 |---|---|---|---|---|---|---|---|
 
 ## Dispatch lines

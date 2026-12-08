@@ -65,4 +65,6 @@ One reply with three links: the Linear project, the live board, the feature bran
 | `status` or `board` | The board link, or the board as text where there is no live page. |
 | `Pause for handoff` | Everything is pushed and written to Linear; you get one line to paste elsewhere. |
 | `Resume: <feature branch link>` | Picks the run up in this project, account or platform. |
+| `Correct: <what went wrong>` | Turns a mistake you spotted into an automatic check, proved on the mistake itself (`skills/correct`). |
+| `Verify: <feature or ticket>` | A fresh verifier drives that feature on the feature branch head and reports with evidence. Changes nothing. |
 | `Stop` | No new dispatches; running threads finish their current step and push. `Go` starts again. |

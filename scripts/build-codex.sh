@@ -23,10 +23,10 @@ merge rule. A run can move between Claude, Codex and ChatGPT at any time (see HA
 ## How roles run here
 - One coordinator: a ChatGPT chat with this file as its instructions, or a Codex session at
   the product repo root with this file as AGENTS.md. Linear is connected; it is required.
-- Every other role (bootstrap, planner, designer, builder, reviewer, auditor, QA) is its own
+- Every other role (bootstrap, planner, designer, builder, verifier, auditor, QA) is its own
   clean pass: a separate Codex cloud task, or a separate \`codex exec\` run, started with the
   role's brief from \`templates/briefs/\`. Never run two roles in one pass.
-- Builder and reviewer passes run in separate cloud tasks. A reviewer pass gets the ticket,
+- Builder and verifier passes run in separate cloud tasks. A verifier pass gets the ticket,
   the ticket branch and the Checklist note, never the builder's reasoning.
 - Passes cannot message each other: the coordinator carries "Ready for round N at <sha>",
   the findings, and "No red open at <sha>" between them, word for word.
@@ -37,7 +37,7 @@ merge rule. A run can move between Claude, Codex and ChatGPT at any time (see HA
 
 HEAD
   for f in ENGINE.md gates/QUALITY-GATES.md roles/coordinator.md roles/planner.md roles/designer.md \
-           roles/builder.md roles/reviewer.md roles/auditor.md roles/qa-regression.md roles/specialist.md; do
+           roles/builder.md roles/verifier.md roles/formal-verifier.md roles/auditor.md roles/qa-regression.md roles/specialist.md; do
     printf '\n---\n<!-- source: %s -->\n\n' "$f"
     # Demote headings one level so this file keeps a single H1.
     sed 's/^#/##/' "$root/$f"

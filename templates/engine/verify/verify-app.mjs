@@ -1,0 +1,584 @@
+#!/usr/bin/env node
+// verify-app: the engine's control CLI. Starts the product the way a user meets it, drives the
+// real UI by role and accessible name, reads state without changing it, captures proof, and
+// cleans up. Copied into a product repo at .engine/verify/ by skills/verify-harness.
+//
+//   verify-app up [--run ID] [--video]      start the app, seed it, open a browser session
+//   verify-app doctor                       prove the right app is up and healthy
+//   verify-app browser <action> [options]   drive the UI (goto, click, fill, press, select,
+//                                           check, expect, snapshot, screenshot, viewport)
+//   verify-app api get <path> [k=v ...]     read state through the API (GET only)
+//   verify-app trace start | stop --path P  record a replayable trace with screenshots
+//   verify-app reset                        restore the seed data between two attempts
+//   verify-app down                         stop everything this run started, keep proof
+//
+// Every command prints one JSON object and exits 0 on success, 1 when the check or action
+// failed, 2 on bad input, 3 when no session is running. Settings: verify.config.json beside
+// this file (template: verify.config.example.json).
+import { spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CONFIG_PATH = process.env.VERIFY_APP_CONFIG || path.join(HERE, "verify.config.json");
+const SESSION_PATH = process.env.VERIFY_APP_SESSION || path.join(HERE, ".session.json");
+const ROLES_NEEDING_NAME = new Set(["button", "link", "textbox", "searchbox", "checkbox", "radio", "tab", "row", "menuitem", "option", "combobox", "dialog", "region", "heading", "table", "list", "status", "alert", "form", "cell", "switch"]);
+
+class UsageError extends Error {}
+
+function out(result, code) {
+  process.stdout.write(JSON.stringify(result) + "\n");
+  process.exit(code);
+}
+
+function parseArgs(argv) {
+  const positional = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith("--")) {
+      const key = arg.slice(2);
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) flags[key] = true;
+      else { flags[key] = next; i++; }
+    } else positional.push(arg);
+  }
+  return { positional, flags };
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+// Placeholders in any config string: {run} is the run id, {port} a free port picked at `up`, so
+// two runs in one container never share a port or a data folder; {head} is the commit checked
+// out when `up` ran, so health.expectRevision can demand the build under review.
+function substitute(value, ctx) {
+  if (typeof value === "string") {
+    let result = value.replaceAll("{run}", ctx.runId);
+    if (ctx.port != null) result = result.replaceAll("{port}", String(ctx.port));
+    if (ctx.head != null) result = result.replaceAll("{head}", ctx.head);
+    return result;
+  }
+  if (Array.isArray(value)) return value.map((v) => substitute(v, ctx));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, substitute(v, ctx)]));
+  return value;
+}
+
+function readRawConfig() {
+  if (!fs.existsSync(CONFIG_PATH)) throw new UsageError(`no config at ${CONFIG_PATH}; copy verify.config.example.json and fill it`);
+  const cfg = readJson(CONFIG_PATH);
+  for (const key of ["app", "baseUrl", "health", "start"]) {
+    if (!cfg[key]) throw new UsageError(`verify.config.json needs "${key}"`);
+  }
+  return cfg;
+}
+
+// The config with {run} and {port} filled for one run.
+function loadConfig(ctx) {
+  return substitute(readRawConfig(), ctx);
+}
+
+function sessionCtx(session) {
+  return { runId: session.runId, port: session.port ?? null, head: session.head ?? null };
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function runEnv(cfg) {
+  return { ...process.env, ...(cfg.env || {}) };
+}
+
+function loadPlaywright() {
+  const req = createRequire(path.join(process.cwd(), "noop.js"));
+  for (const name of ["playwright", "@playwright/test"]) {
+    try { return req(name); } catch { /* try the next one */ }
+  }
+  throw new UsageError("playwright is not installed: add @playwright/test as a dev dependency");
+}
+
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+function killGroup(pid) {
+  if (!alive(pid)) return false;
+  try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { return false; } }
+  return true;
+}
+
+async function sleep(ms) {
+  await new Promise((r) => setTimeout(r, ms));
+}
+
+async function checkHealth(cfg) {
+  const url = cfg.health.url;
+  const expected = (cfg.health.expect && cfg.health.expect.status) || 200;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const text = await res.text();
+    let revision = null;
+    if (cfg.health.revisionField) {
+      try { revision = JSON.parse(text)[cfg.health.revisionField] ?? null; } catch { revision = null; }
+    }
+    return { ok: res.status === expected, status: res.status, revision };
+  } catch (err) {
+    return { ok: false, status: null, error: String(err.cause?.code || err.message) };
+  }
+}
+
+function runShell(cmd, cwd, env) {
+  const res = spawnSync(cmd, { shell: true, cwd, env, encoding: "utf8" });
+  return { code: res.status, stderr: (res.stderr || "").slice(-2000) };
+}
+
+async function up(flags) {
+  if (fs.existsSync(SESSION_PATH)) {
+    const prior = readJson(SESSION_PATH);
+    if (prior.daemon && alive(prior.daemon.pid)) throw new UsageError("a session is already running; run verify-app down first");
+    fs.rmSync(SESSION_PATH);
+  }
+  const raw = readRawConfig();
+  const runId = String(flags.run || `${Date.now()}-${randomBytes(3).toString("hex")}`);
+  if (!/^[A-Za-z0-9._-]+$/.test(runId)) throw new UsageError("--run may hold only letters, digits, dot, dash and underscore");
+  const rawText = JSON.stringify(raw);
+  const port = rawText.includes("{port}") ? await freePort() : null;
+  let head = null;
+  if (rawText.includes("{head}")) {
+    const rev = spawnSync("git", ["rev-parse", "HEAD"], { cwd: process.cwd(), encoding: "utf8" });
+    if (rev.status !== 0) throw new UsageError("{head} is used in verify.config.json but this folder is not a git checkout");
+    head = rev.stdout.trim();
+  }
+  const cfg = substitute(raw, { runId, port, head });
+  const env = runEnv(cfg);
+  const artifacts = path.resolve(cfg.artifacts || `artifacts/verify/${runId}`);
+  fs.mkdirSync(path.join(artifacts, "logs"), { recursive: true });
+
+  const processes = [];
+  for (const proc of cfg.start) {
+    const log = fs.openSync(path.join(artifacts, "logs", `${proc.name}.log`), "a");
+    const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+    child.unref();
+    processes.push({ name: proc.name, pid: child.pid });
+  }
+  const session = { runId, port, head, artifacts, processes, daemon: null, startedAt: new Date().toISOString() };
+  fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
+
+  const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
+  let health = await checkHealth(cfg);
+  while (!health.ok && Date.now() < deadline) {
+    if (processes.every((p) => !alive(p.pid))) break;
+    await sleep(500);
+    health = await checkHealth(cfg);
+  }
+  if (!health.ok) {
+    processes.forEach((p) => killGroup(p.pid));
+    fs.rmSync(SESSION_PATH, { force: true });
+    return out({ ok: false, step: "up", error: "app never became healthy", health, logs: path.join(artifacts, "logs") }, 1);
+  }
+  if (cfg.seed) {
+    const seeded = runShell(cfg.seed, process.cwd(), env);
+    if (seeded.code !== 0) {
+      processes.forEach((p) => killGroup(p.pid));
+      fs.rmSync(SESSION_PATH, { force: true });
+      return out({ ok: false, step: "seed", error: seeded.stderr }, 1);
+    }
+  }
+
+  const token = randomBytes(16).toString("hex");
+  const daemonArgs = [fileURLToPath(import.meta.url), "__daemon", "--token", token, "--artifacts", artifacts, "--run", runId];
+  if (port != null) daemonArgs.push("--port", String(port));
+  if (head != null) daemonArgs.push("--head", head);
+  if (flags.video) daemonArgs.push("--video");
+  const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
+  const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+  daemon.unref();
+  const portFile = path.join(artifacts, ".daemon-port");
+  const browserDeadline = Date.now() + 30000;
+  while (!fs.existsSync(portFile) && Date.now() < browserDeadline && alive(daemon.pid)) await sleep(100);
+  if (!fs.existsSync(portFile)) {
+    processes.forEach((p) => killGroup(p.pid));
+    killGroup(daemon.pid);
+    fs.rmSync(SESSION_PATH, { force: true });
+    return out({ ok: false, step: "browser", error: "browser session did not start", logs: path.join(artifacts, "logs", "browser.log") }, 1);
+  }
+  session.daemon = { pid: daemon.pid, port: Number(fs.readFileSync(portFile, "utf8")), token };
+  fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
+  const opened = await callDaemon(session, "goto", { url: cfg.baseUrl });
+  return out({ ok: opened.ok, runId, url: cfg.baseUrl, revision: health.revision, artifacts, processes: processes.map((p) => p.name), page: opened }, opened.ok ? 0 : 1);
+}
+
+function loadSession() {
+  if (!fs.existsSync(SESSION_PATH)) return null;
+  return readJson(SESSION_PATH);
+}
+
+async function callDaemon(session, cmd, args) {
+  const res = await fetch(`http://127.0.0.1:${session.daemon.port}/`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-verify-token": session.daemon.token },
+    body: JSON.stringify({ cmd, args }),
+    signal: AbortSignal.timeout(120000),
+  });
+  return res.json();
+}
+
+async function doctor() {
+  readRawConfig();
+  const session = loadSession();
+  if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  const cfg = loadConfig(sessionCtx(session));
+  const processes = session.processes.map((p) => ({ name: p.name, alive: alive(p.pid) }));
+  const health = await checkHealth(cfg);
+  const browser = session.daemon && alive(session.daemon.pid) ? await callDaemon(session, "identify", { app: cfg.app, marker: cfg.marker || null }) : { ok: false, error: "browser session is gone" };
+  const expectedRevision = cfg.health.expectRevision || null;
+  const revisionOk = !expectedRevision || health.revision === expectedRevision;
+  const ok = processes.every((p) => p.alive) && health.ok && browser.ok && revisionOk;
+  return out({ ok, runId: session.runId, url: cfg.baseUrl, processes, health, revisionOk, browser }, ok ? 0 : 1);
+}
+
+function locatorArgs(flags) {
+  const by = {};
+  for (const key of ["role", "name", "label", "text", "component", "testid", "within-role", "within-name", "nth"]) {
+    if (flags[key] !== undefined) by[key] = flags[key];
+  }
+  if (by.role && ROLES_NEEDING_NAME.has(by.role) && by.name === undefined) {
+    throw new UsageError(`--role ${by.role} needs --name: find controls by role and accessible name`);
+  }
+  if (!by.role && !by.label && !by.text && !by.component && !by.testid) {
+    throw new UsageError("name the control: --role R --name N, --label L, --text T, --component C or --testid T");
+  }
+  return by;
+}
+
+async function browser(positional, flags) {
+  const action = positional[0];
+  const args = {};
+  switch (action) {
+    case "goto": args.url = positional[1] || flags.url; if (!args.url) throw new UsageError("goto needs a path or URL"); break;
+    case "click": case "check": case "uncheck": Object.assign(args, locatorArgs(flags)); break;
+    case "fill": Object.assign(args, locatorArgs(flags)); if (flags.value === undefined) throw new UsageError("fill needs --value"); args.value = String(flags.value === true ? "" : flags.value); break;
+    case "select": Object.assign(args, locatorArgs(flags)); if (flags.option === undefined) throw new UsageError("select needs --option"); args.option = String(flags.option); break;
+    case "press": if (!flags.key) throw new UsageError("press needs --key"); args.key = flags.key; break;
+    case "expect": Object.assign(args, locatorArgs(flags)); args.absent = Boolean(flags.absent); args.disabled = Boolean(flags.disabled); args.enabled = Boolean(flags.enabled); if (flags.contains) args.contains = String(flags.contains); if (flags.value !== undefined) args.value = String(flags.value); break;
+    case "snapshot": if (!flags.path) throw new UsageError("snapshot needs --path"); args.path = path.resolve(flags.path); break;
+    case "screenshot": if (!flags.path) throw new UsageError("screenshot needs --path"); args.path = path.resolve(flags.path); args.full = Boolean(flags.full); break;
+    case "viewport": args.width = Number(flags.width); args.height = Number(flags.height || 900); if (!args.width) throw new UsageError("viewport needs --width"); break;
+    default: throw new UsageError(`unknown browser action: ${action}`);
+  }
+  if (flags.timeout) args.timeout = Number(flags.timeout);
+  const session = loadSession();
+  if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  const result = await callDaemon(session, action, args);
+  return out(result, result.ok ? 0 : 1);
+}
+
+async function api(positional) {
+  if (positional[0] !== "get") throw new UsageError("api supports only get: inspection never changes state");
+  const target = positional[1];
+  if (!target) throw new UsageError("api get needs a path");
+  readRawConfig();
+  const session = loadSession();
+  if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  const cfg = loadConfig(sessionCtx(session));
+  const url = new URL(target, (cfg.apiUrl || cfg.baseUrl).replace(/\/?$/, "/"));
+  for (const pair of positional.slice(2)) {
+    const [k, ...rest] = pair.split("=");
+    url.searchParams.set(k, rest.join("="));
+  }
+  const headers = {};
+  for (const [k, v] of Object.entries(cfg.apiHeaders || {})) headers[k] = v.replace(/\$\{(\w+)\}/g, (_, name) => process.env[name] || "");
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) });
+  const text = await res.text();
+  let body = text;
+  try { body = JSON.parse(text); } catch { /* not JSON */ }
+  return out({ ok: res.ok, status: res.status, path: url.pathname + url.search, body }, res.ok ? 0 : 1);
+}
+
+async function trace(positional, flags) {
+  const session = loadSession();
+  if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  const which = positional[0];
+  if (which === "start") return out(await callDaemon(session, "traceStart", {}), 0);
+  if (which === "stop") {
+    if (!flags.path) throw new UsageError("trace stop needs --path");
+    const result = await callDaemon(session, "traceStop", { path: path.resolve(flags.path) });
+    return out(result, result.ok ? 0 : 1);
+  }
+  throw new UsageError("trace start | trace stop --path P");
+}
+
+async function reset() {
+  if (!readRawConfig().reset) throw new UsageError('verify.config.json has no "reset" command');
+  const session = loadSession();
+  if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  const cfg = loadConfig(sessionCtx(session));
+  const res = runShell(cfg.reset, process.cwd(), runEnv(cfg));
+  if (res.code !== 0) return out({ ok: false, step: "reset", error: res.stderr }, 1);
+  const page = session.daemon ? await callDaemon(session, "fresh", { url: cfg.baseUrl }) : null;
+  return out({ ok: true, reset: true, page }, 0);
+}
+
+async function down() {
+  const session = loadSession();
+  if (!session) return out({ ok: true, stopped: [], note: "no session was running" }, 0);
+  const cfg = fs.existsSync(CONFIG_PATH) ? substitute(readJson(CONFIG_PATH), sessionCtx(session)) : {};
+  const stopped = [];
+  let video = null;
+  if (session.daemon && alive(session.daemon.pid)) {
+    try { video = (await callDaemon(session, "close", {})).video || null; } catch { /* already closing */ }
+    await sleep(300);
+    killGroup(session.daemon.pid);
+    stopped.push("browser");
+  }
+  for (const p of session.processes) {
+    if (killGroup(p.pid)) stopped.push(p.name);
+  }
+  const removed = [];
+  for (const dir of cfg.cleanup?.remove || []) {
+    const target = path.resolve(dir);
+    if (target === path.resolve(process.cwd()) || !target.includes(session.runId)) continue;
+    fs.rmSync(target, { recursive: true, force: true });
+    removed.push(target);
+  }
+  fs.rmSync(path.join(session.artifacts, ".daemon-port"), { force: true });
+  fs.rmSync(SESSION_PATH, { force: true });
+  return out({ ok: true, stopped, removed, kept: session.artifacts, video }, 0);
+}
+
+// ---------------------------------------------------------------- the browser session daemon
+
+async function daemonMain(flags) {
+  const { chromium } = loadPlaywright();
+  const cfg = loadConfig({ runId: String(flags.run), port: flags.port ? Number(flags.port) : null, head: flags.head || null });
+  const viewport = cfg.viewport || { width: 1440, height: 900 };
+  const browserInstance = await chromium.launch({ headless: cfg.headless !== false });
+  const contextOptions = { viewport, locale: cfg.locale || "en-US" };
+  if (flags.video) contextOptions.recordVideo = { dir: path.join(flags.artifacts, "video"), size: viewport };
+  let context = await browserInstance.newContext(contextOptions);
+  let page = await context.newPage();
+  let tracing = false;
+  const timeout = cfg.actionTimeoutMs || 10000;
+
+  function locate(args) {
+    let scope = page;
+    if (args["within-role"]) scope = page.getByRole(args["within-role"], { name: args["within-name"], exact: true });
+    let loc;
+    if (args.role) loc = scope.getByRole(args.role, args.name === undefined ? {} : { name: String(args.name), exact: true });
+    else if (args.label) loc = scope.getByLabel(String(args.label), { exact: true });
+    else if (args.text) loc = scope.getByText(String(args.text), { exact: true });
+    else if (args.component) loc = scope.locator(`[data-component="${String(args.component).replaceAll('"', '\\"')}"]`);
+    else loc = scope.getByTestId(String(args.testid));
+    if (args.nth !== undefined) loc = loc.nth(Number(args.nth));
+    return loc;
+  }
+
+  function describe(args) {
+    if (args.role) return `${args.role} "${args.name ?? ""}"`;
+    if (args.label) return `label "${args.label}"`;
+    if (args.text) return `text "${args.text}"`;
+    if (args.component) return `component "${args.component}"`;
+    return `testid "${args.testid}"`;
+  }
+
+  async function withRequests(fn) {
+    const seen = [];
+    let pending = 0;
+    let lastActivity = Date.now();
+    const onRequest = (req) => { if (["document", "xhr", "fetch"].includes(req.resourceType())) { pending++; lastActivity = Date.now(); } };
+    const onDone = (req) => { if (["document", "xhr", "fetch"].includes(req.resourceType())) { pending = Math.max(0, pending - 1); lastActivity = Date.now(); } };
+    const onResponse = (res) => {
+      const req = res.request();
+      if (["document", "xhr", "fetch"].includes(req.resourceType())) {
+        const u = new URL(req.url());
+        seen.push({ method: req.method(), path: u.pathname + u.search, status: res.status() });
+      }
+    };
+    page.on("request", onRequest);
+    page.on("requestfinished", onDone);
+    page.on("requestfailed", onDone);
+    page.on("response", onResponse);
+    try {
+      const extra = await fn();
+      // Settle: wait until no page request has been in flight for 300 ms (at most 5 s), so a
+      // save the action started is reported with the action, not with the next one.
+      const settleBy = Date.now() + 5000;
+      await sleep(150);
+      while (Date.now() < settleBy && (pending > 0 || Date.now() - lastActivity < 300)) await sleep(50);
+      return { ...extra, requests: seen };
+    } finally {
+      page.off("request", onRequest);
+      page.off("requestfinished", onDone);
+      page.off("requestfailed", onDone);
+      page.off("response", onResponse);
+    }
+  }
+
+  async function state() {
+    return { url: page.url(), title: await page.title() };
+  }
+
+  const handlers = {
+    async identify({ app, marker }) {
+      const title = await page.title();
+      let markerFound = null;
+      if (marker) markerFound = (await locate(marker).count()) > 0;
+      const ok = title.includes(app) || markerFound === true;
+      return { ok, title, url: page.url(), markerFound, note: ok ? "app identity confirmed" : `page title "${title}" does not name "${app}" and the marker was not found` };
+    },
+    async goto({ url }) {
+      const target = new URL(url, cfg.baseUrl).toString();
+      const r = await withRequests(async () => ({ status: (await page.goto(target, { timeout }))?.status() ?? null }));
+      return { ok: r.status === null || r.status < 400, ...r, ...(await state()) };
+    },
+    async fresh({ url }) {
+      await context.clearCookies();
+      await page.goto(new URL(url, cfg.baseUrl).toString(), { timeout });
+      return { ok: true, ...(await state()) };
+    },
+    async click(args) {
+      const loc = locate(args);
+      const r = await withRequests(async () => { await loc.click({ timeout: args.timeout || timeout }); return {}; });
+      return { ok: true, action: `click ${describe(args)}`, ...r, ...(await state()) };
+    },
+    async check(args) {
+      await locate(args).check({ timeout: args.timeout || timeout });
+      return { ok: true, action: `check ${describe(args)}`, ...(await state()) };
+    },
+    async uncheck(args) {
+      await locate(args).uncheck({ timeout: args.timeout || timeout });
+      return { ok: true, action: `uncheck ${describe(args)}`, ...(await state()) };
+    },
+    async fill(args) {
+      const loc = locate(args);
+      await loc.fill(args.value, { timeout: args.timeout || timeout });
+      return { ok: true, action: `fill ${describe(args)}`, value: await loc.inputValue(), ...(await state()) };
+    },
+    async select(args) {
+      const r = await withRequests(async () => ({ selected: await locate(args).selectOption({ label: args.option }, { timeout: args.timeout || timeout }) }));
+      return { ok: true, action: `select ${describe(args)}`, ...r, ...(await state()) };
+    },
+    async press({ key }) {
+      const r = await withRequests(async () => { await page.keyboard.press(key); return {}; });
+      return { ok: true, action: `press ${key}`, ...r, ...(await state()) };
+    },
+    async expect(args) {
+      const loc = locate(args);
+      const wait = args.timeout || timeout;
+      try {
+        if (args.absent) {
+          await loc.first().waitFor({ state: "detached", timeout: wait }).catch(async () => {
+            if ((await loc.count()) > 0 && (await loc.first().isVisible())) throw new Error(`${describe(args)} is still visible`);
+          });
+          return { ok: true, check: `${describe(args)} absent`, ...(await state()) };
+        }
+        await loc.first().waitFor({ state: "visible", timeout: wait });
+        const found = { count: await loc.count(), text: (await loc.first().innerText().catch(() => "")).slice(0, 500) };
+        if (args.contains !== undefined && !found.text.includes(args.contains)) return { ok: false, check: `${describe(args)} contains "${args.contains}"`, found, ...(await state()) };
+        if (args.value !== undefined) {
+          found.value = await loc.first().inputValue();
+          if (found.value !== args.value) return { ok: false, check: `${describe(args)} has value "${args.value}"`, found, ...(await state()) };
+        }
+        if (args.disabled && (await loc.first().isEnabled())) return { ok: false, check: `${describe(args)} disabled`, found, ...(await state()) };
+        if (args.enabled && !(await loc.first().isEnabled())) return { ok: false, check: `${describe(args)} enabled`, found, ...(await state()) };
+        return { ok: true, check: describe(args), found, ...(await state()) };
+      } catch (err) {
+        return { ok: false, check: describe(args), error: String(err.message).split("\n")[0], ...(await state()) };
+      }
+    },
+    async snapshot({ path: file }) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const aria = await page.locator("body").ariaSnapshot();
+      fs.writeFileSync(file, aria + "\n");
+      return { ok: true, path: file, lines: aria.split("\n").length, ...(await state()) };
+    },
+    async screenshot({ path: file, full }) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      await page.screenshot({ path: file, fullPage: full });
+      return { ok: true, path: file, ...(await state()) };
+    },
+    async viewport({ width, height }) {
+      await page.setViewportSize({ width, height });
+      return { ok: true, viewport: { width, height } };
+    },
+    async traceStart() {
+      await context.tracing.start({ screenshots: true, snapshots: true });
+      tracing = true;
+      return { ok: true, tracing };
+    },
+    async traceStop({ path: file }) {
+      if (!tracing) return { ok: false, error: "no trace running: run verify-app trace start first" };
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      await context.tracing.stop({ path: file });
+      tracing = false;
+      return { ok: true, path: file, open: `npx playwright show-trace ${file}` };
+    },
+    async close() {
+      const video = page.video();
+      await context.close();
+      await browserInstance.close();
+      return { ok: true, video: video ? await video.path() : null };
+    },
+  };
+
+  const server = createServer((req, res) => {
+    if (req.headers["x-verify-token"] !== flags.token) { res.writeHead(403); res.end(); return; }
+    let body = "";
+    req.on("data", (c) => { body += c; });
+    req.on("end", async () => {
+      let result;
+      try {
+        const { cmd, args } = JSON.parse(body);
+        const fn = handlers[cmd];
+        result = fn ? await fn(args || {}) : { ok: false, error: `unknown command ${cmd}` };
+      } catch (err) {
+        result = { ok: false, error: String(err.message).split("\n")[0], url: page.url() };
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(result));
+      if (result && result.video !== undefined) setTimeout(() => process.exit(0), 50);
+    });
+  });
+  server.listen(0, "127.0.0.1", () => {
+    fs.writeFileSync(path.join(flags.artifacts, ".daemon-port"), String(server.address().port));
+  });
+}
+
+// ---------------------------------------------------------------- entry
+
+async function main() {
+  const [command, ...rest] = process.argv.slice(2);
+  const { positional, flags } = parseArgs(rest);
+  try {
+    switch (command) {
+      case "__daemon": return await daemonMain(flags);
+      case "up": return await up(flags);
+      case "doctor": return await doctor();
+      case "browser": return await browser(positional, flags);
+      case "api": return await api(positional);
+      case "trace": return await trace(positional, flags);
+      case "reset": return await reset();
+      case "down": return await down();
+      default: throw new UsageError(`usage: verify-app up | doctor | browser <action> | api get <path> | trace start|stop | reset | down`);
+    }
+  } catch (err) {
+    if (err instanceof UsageError) return out({ ok: false, error: err.message }, 2);
+    return out({ ok: false, error: String(err.message).split("\n")[0] }, 1);
+  }
+}
+
+main();

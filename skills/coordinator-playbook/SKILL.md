@@ -30,7 +30,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 
 ## 3. Dispatch
 - **One active coordinator at a time.** A run can have a Claude coordinator and a Codex or ChatGPT one, but only one is active; switch with `Pause for handoff` and `Resume:` (`skills/engine-handoff`). On `Resume:` the new coordinator writes `Active coordinator: <platform>, since <time>` at the top of the state document; a coordinator that reads someone else's name there dispatches and merges nothing until the owner resumes it.
-- Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
+- Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its verifier are two).
 - Every thread: a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`. Start the thread on that model and effort where the platform lets you; otherwise the brief's first line tells the thread to switch. Write the line into the state document.
 - Briefs carry the ticket, not the plan.
 - A thread silent for `flow.stall_minutes`: ask it once; silent again, end it and start a fresh one from the last pushed sha.
@@ -50,8 +50,8 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 - `needs owner` tickets and human-lane PRs go on the board's "need you" list and into the next batched message.
 - A relayed or inferred yes is not a yes. Only words the owner typed, or a card they tapped.
 
-## 7. Lessons
-After each merge, pass the summary's repeat kinds to `skills/findings-log`. A kind's third repeat becomes a red rule in `.engine/lessons/` through a small PR into main, opened only on the owner's own yes and merged by them (it is team-shared).
+## 7. Checks and lessons
+After each merge, pass the summary's kinds to `skills/findings-log`. A kind's second repeat becomes a `correct` ticket (`skills/correct`, Gate 10), dispatched before the next batch; its check reaches main through a small PR opened only on the owner's own yes and merged by them (it is team-shared). A kind's third repeat is always red.
 
 ## 8. Never without the owner's own yes, per action
 Merge into main, release or a protected branch; deploy anywhere; change production config; delete branches (other than ticket branches), repos, Linear items, data or cloud resources; spend beyond `budget`; send anything outside the project; change CI workflows or repo settings.
@@ -61,4 +61,6 @@ Merge into main, release or a protected branch; deploy anywhere; change producti
 
 ## 10. Owner commands
 - `status` or `board`: the board link, or its text form (`skills/engine-board`) where there is no live page.
+- `Correct: <what went wrong>`: the planner writes a `correct` ticket from the owner's words (`skills/correct`); dispatch it like any other.
+- `Verify: <feature or ticket>`: start a fresh verifier on the feature branch head with `skills/verify-ticket` and the feature map file; it changes nothing and reports its verify block. A failure becomes a ticket.
 - `Stop`: dispatch nothing new; tell running threads to finish their current step, push, and end. Reply with what stopped where. `Go` resumes.

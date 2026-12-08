@@ -1,0 +1,84 @@
+---
+name: "verify-harness"
+description: "Create or maintain a product repo's verify harness: one skill that launches the app, checks it is the right build, drives it like a user, keeps evidence and cleans up, plus the feature map that says how to reach every feature."
+---
+
+# Verify harness
+
+Every behaviour ticket is proved by driving the real app (Gate 9). That needs two things in the product repo, and this skill makes and maintains both:
+
+- **The harness** in `.engine/verify/` (`verify.harness`): a page called `SKILL.md` with six fixed sections, the control CLI `verify-app.mjs`, and its `verify.config.json`.
+- **The feature map** in `.engine/feature-map/` (`verify.feature_map`): one file per user feature saying where it lives, how to reach it, what it should do and how to prove it.
+
+A verifier who has both can check any ticket in minutes without asking anyone how the app starts.
+
+## When it runs
+- **Create:** ticket 0 of the first run in a repo that has no `.engine/verify/`. The planner adds it at kickoff (`skills/idea-to-linear`) as the first ticket, blocking every behaviour ticket. Adopted projects get it as the first ticket after adoption.
+- **Maintain:** the builder, on any ticket that changes how the app starts, seeds, signs in or is reached; the QA thread at each checkpoint (section Maintain).
+
+## Create (ticket 0)
+
+### 1. Copy the templates
+From the engine: `templates/engine/verify/verify-app.mjs` and `verify.config.example.json` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
+
+Rules for the config:
+- Start commands use `{run}` wherever a port, database name or data folder must be unique, so parallel verifiers never share state.
+- `cleanup.remove` lists only folders whose path contains `{run}`. The CLI refuses to remove anything else.
+- `seed` loads synthetic data only. Never a copy of production, never a real person's name, pay or tax figure.
+- Secrets come from the cloud environment's variables, never the file. If a needed secret is missing, the ticket stops with a `needs owner` line naming the variable, not the value.
+
+### 2. Write the control adapter
+The CLI is the default adapter for web apps (Playwright underneath). A repo that is not a web app (a desktop app, a mobile app, a CLI, a service with no UI) writes its own adapter with the same contract: seven capabilities, one JSON line out, exit codes 0 ok, 1 failed, 2 bad input, 3 no session.
+
+| Capability | What it means | `verify-app.mjs` |
+|---|---|---|
+| Bring up | Start an isolated copy for this run, wait until healthy, seed it | `up --run <id>` |
+| Prove identity | Show it is this repo at this commit, not some other server on the port | `doctor` |
+| Drive the UI | Act as a user: by role and name, label, text, component, test id | `browser click/fill/...` |
+| Drive mapped states | Reach the states the feature map names (signed in as a role, empty list, error) | `browser` plus `reset` and seed variants |
+| Inspect, read only | Look at what the app stored or returned, without changing it | `api get` (GET only) |
+| Evidence | Screenshot, accessibility snapshot, trace or recording | `browser screenshot/snapshot`, `trace start/stop`, `up --video` |
+| Clean up | Stop everything it started, remove run data, keep the evidence | `down` |
+
+Fail closed: if a capability cannot be done, the adapter exits non-zero with the reason. It never falls back to a shared server, a production URL, or skipping the step.
+
+### 3. The nine-step setup check
+Ticket 0 is done when all nine pass in the builder's container and again in the verifier's. Each step's output goes in the Checklist note.
+
+1. `up --run t0a` exits 0 and prints the base URL.
+2. `doctor` shows the expected revision (the head sha) and the app's identity marker.
+3. A second `up --run t0b` in parallel also works, on different ports and data.
+4. One feature from the map is driven end to end with `browser` commands only.
+5. The same action's network calls are visible in the command output (`requests`).
+6. `api get` confirms the stored result without changing it.
+7. A screenshot, a snapshot and a trace land in the artifacts folder.
+8. `down` for both runs exits 0; no process from either run is left; run data is gone; evidence is kept.
+9. A deliberately wrong check (expect text that is not there) exits 1 with a reason a person can read.
+
+### 4. Write the harness page
+`.engine/verify/SKILL.md`, these six sections, in this order, each short and exact:
+
+```
+# Verify <app>
+## Launch      the one up command, what "ready" looks like, how long it takes
+## Doctor      the doctor command and what each field must say
+## Drive       how to reach each role and state; the locator habits that work in this app
+## Evidence    what to capture for UI, API and background work; where it lands
+## Cleanup     the down command; what it removes and what it keeps
+## Helpers     seeds, resets, fake sign-in, clock control, anything else a verifier needs
+```
+
+### 5. Seed the feature map
+One file per user feature the spec or the app already has, in the shape `templates/engine/feature-map/feature.md` sets. Start with the features the first batch of tickets touches; every later ticket adds or updates its own (builder checklist).
+
+## Maintain
+Run it whenever a ticket touches start-up, seed, sign-in or routing, and at each checkpoint. Re-run the nine steps. Then write one of three verdicts on the ticket or the QA report:
+
+- **Clean:** all nine pass; nothing changed.
+- **Changed:** the harness or a map file was updated in this ticket; list the files.
+- **Blocked:** a step fails and the fix is outside this ticket. Open a ticket for it, mark it blocking every behaviour ticket it affects, and tell the coordinator. Behaviour tickets do not merge on a broken harness.
+
+## Never
+- Point the harness at production or a shared environment.
+- Store real data, secrets or screenshots of real records in the repo or artifacts.
+- Let a verifier pass a ticket without driving it because "the harness is flaky". Fix the harness first.

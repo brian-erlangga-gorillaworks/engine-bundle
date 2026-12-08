@@ -1,6 +1,6 @@
 # ENGINE.md
 
-The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, reviewer, auditor, QA, specialist) reads this file first, then only what its role's load list names.
+The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, verifier, auditor, QA, specialist) reads this file first, then only what its role's load list names.
 
 ## 1. Where things live
 
@@ -35,7 +35,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 - The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
 - No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
-- Builder and reviewer are always separate threads on separate machines. A reviewer never edits the branch. A builder never reviews its own work.
+- Builder and verifier are always separate threads on separate machines. A verifier never edits the branch. A builder never reviews its own work.
 - Only the coordinator merges. Threads never merge.
 - A relayed or inferred yes is not a yes. The standing yes for a run is the owner's kickoff message, quoted in `DECISIONS.md`.
 
@@ -46,7 +46,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 3. **Plan** (`skills/idea-to-linear`, `skills/ticket-fold`): the planner cuts and folds. A project already under way is adopted instead (`skills/adopt-project`): nothing re-cut, one adoption gate.
 4. **Design** (`skills/design-step`): mockups for UI tickets.
 5. **Plan gate** (`flow.plan_gate`): the owner approves tickets and mockups once.
-6. **Build and review** (`skills/review-loop-runner`, `skills/builder-ticket`, `skills/pr-review-gate`): one builder thread and one reviewer thread per ticket.
+6. **Build and verify** (`skills/review-loop-runner`, `skills/builder-ticket`, `skills/pr-review-gate`, `skills/verify-ticket`): one builder thread and one verifier thread per ticket; both drive the running app through the repo's harness (`skills/verify-harness`, built by ticket 0). A mistake class seen twice becomes a check (`skills/correct`).
 7. **Triage and merge** (`skills/review-loop-runner` section Triage): the coordinator merges the auto lane; the human lane waits for the owner.
 8. **Checkpoint** per milestone (`skills/qa-findings-loop`, `skills/checkpoint-replan`, `skills/independent-audit`).
 9. **Release stages** when the spec reaches them: `security-privacy-review`, `performance-check`, `eval-regression-runner`, `release-readiness`, `production-cutover`.
@@ -62,10 +62,11 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
 | planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
-| builder | `roles/builder.md` | builder-ticket, port-ticket (build part) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
-| reviewer | `roles/reviewer.md` | pr-review-gate | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
-| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md` |
-| qa-regression | `roles/qa-regression.md` | qa-findings-loop | its brief, `ci.commands` |
+| builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
+| verifier | `roles/verifier.md` | pr-review-gate, verify-ticket | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
+| formal-verifier | `roles/formal-verifier.md` | formal-check | its brief, the ticket, the code files the model covers |
+| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md` |
+| qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | its brief, `ci.commands`, `.engine/verify/SKILL.md`, `.engine/feature-map/` |
 | specialist | `.engine/roles/<name>.md` | as its page says | its brief |
 
 ## 6. Thread rules (every thread)
@@ -78,4 +79,4 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 
 ## 7. Codex and ChatGPT
 
-The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), reviewer passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.
+The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), verifier passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.

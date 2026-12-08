@@ -1,0 +1,105 @@
+"""Tests for scripts/engine_merge_check.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_merge_check as mc  # noqa: E402
+
+SHA = "a" * 40
+OTHER = "b" * 40
+SUMMARY = f"## Review summary\n<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->"
+
+
+def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None):
+    pr = {"head": {"sha": SHA}, "mergeable": True, "mergeable_state": "clean", "body": "", **(pr or {})}
+    data = {
+        "pulls/7?": None,
+        "issues/7/comments": comments if comments is not None else [{"body": SUMMARY}],
+        "pulls/7/reviews": reviews or [],
+        "check-runs": {"check_runs": runs if runs is not None else [{"name": "test", "status": "completed", "conclusion": "success"}]},
+        "/status": {"statuses": statuses or []},
+    }
+
+    def fetch(path: str):
+        if path == "repos/o/r/pulls/7":
+            return pr
+        for key, value in data.items():
+            if key in path and value is not None:
+                return value
+        raise AssertionError(path)
+    return fetch
+
+
+def run(fetch, sha=SHA):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = mc.main(["o/r", "7", sha], fetch)
+    return code, json.loads(out.getvalue())
+
+
+class MergeCheckTest(unittest.TestCase):
+    def test_ready(self) -> None:
+        code, res = run(fake())
+        self.assertEqual((code, res["verdict"]), (0, "ready"))
+
+    def test_head_moved(self) -> None:
+        code, res = run(fake(pr={"head": {"sha": OTHER}}))
+        self.assertEqual((code, res["verdict"]), (10, "head-moved"))
+
+    def test_short_reviewed_sha_matches(self) -> None:
+        self.assertEqual(run(fake(), sha=SHA[:12])[1]["verdict"], "ready")
+
+    def test_no_summary_is_not_verified(self) -> None:
+        code, res = run(fake(comments=[{"body": "lgtm"}]))
+        self.assertEqual((code, res["verdict"]), (11, "not-verified"))
+
+    def test_summary_verified_at_old_sha_is_not_verified(self) -> None:
+        old = SUMMARY.replace(SHA, OTHER)
+        self.assertEqual(run(fake(comments=[{"body": old}]))[1]["verdict"], "not-verified")
+
+    def test_summary_in_body_counts(self) -> None:
+        self.assertEqual(run(fake(pr={"body": SUMMARY}, comments=[]))[1]["verdict"], "ready")
+
+    def test_conflicts(self) -> None:
+        code, res = run(fake(pr={"mergeable": False, "mergeable_state": "dirty"}))
+        self.assertEqual((code, res["verdict"]), (12, "conflicts"))
+
+    def test_changes_requested_unless_later_approved(self) -> None:
+        req = {"user": {"login": "dev"}, "state": "CHANGES_REQUESTED"}
+        self.assertEqual(run(fake(reviews=[req]))[1]["verdict"], "changes-requested")
+        ok = {"user": {"login": "dev"}, "state": "APPROVED"}
+        self.assertEqual(run(fake(reviews=[req, ok]))[1]["verdict"], "ready")
+
+    def test_failing_check_run_and_status(self) -> None:
+        bad = [{"name": "e2e", "status": "completed", "conclusion": "failure"}]
+        code, res = run(fake(runs=bad))
+        self.assertEqual((code, res["verdict"]), (14, "failing-checks"))
+        self.assertIn("e2e", res["reason"])
+        self.assertEqual(run(fake(statuses=[{"context": "ci/x", "state": "error"}]))[1]["verdict"], "failing-checks")
+
+    def test_pending(self) -> None:
+        running = [{"name": "test", "status": "in_progress", "conclusion": None}]
+        self.assertEqual(run(fake(runs=running))[0], 15)
+        self.assertEqual(run(fake(pr={"mergeable": None}))[1]["verdict"], "pending-checks")
+        self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
+
+    def test_bad_input(self) -> None:
+        self.assertEqual(mc.main(["repo", "7", SHA], fake()), 2)
+        self.assertEqual(mc.main(["o/r", "x", SHA], fake()), 2)
+
+    def test_api_error_is_exit_2(self) -> None:
+        def broken(path):
+            raise RuntimeError("gh api: 404")
+        code, res = run(broken)
+        self.assertEqual((code, res["verdict"]), (2, "error"))
+
+
+if __name__ == "__main__":
+    unittest.main()

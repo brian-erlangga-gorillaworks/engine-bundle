@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_merged  # noqa: E402
+from engine_config import RENAMED_ROLES, load_merged  # noqa: E402
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -64,6 +64,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--config", default=".engine/config.yaml")
     ap.add_argument("--run", default=None)
     args = ap.parse_args(argv)
+
+    if args.role in RENAMED_ROLES:
+        new = RENAMED_ROLES[args.role]
+        print(f"engine-dispatch: role '{args.role}' is now '{new}'; using '{new}'", file=sys.stderr)
+        args.role = new
 
     try:
         cfg = load_merged(args.config, args.run)

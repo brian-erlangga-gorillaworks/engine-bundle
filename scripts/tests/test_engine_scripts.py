@@ -41,7 +41,7 @@ class SubsetLoaderTest(unittest.TestCase):
         self.assertEqual(subset["review"]["round_cap"], 3)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
-        self.assertEqual(subset["models"]["roles"]["reviewer"]["raise_when"], ["high-risk", "lines-over-400", "red-found"])
+        self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400", "red-found"])
         self.assertIs(subset["review"]["human_review"]["red_found_in_loop"], False)
         if engine_config.yaml is not None:
             self.assertEqual(subset, engine_config.yaml.safe_load(text))
@@ -105,12 +105,28 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("high-risk -> strongest", out)
 
     def test_reviewer_raises_on_lines_or_red(self) -> None:
-        _, low, _ = self.run_dispatch("T-2", "reviewer", "--lines", "400")
+        _, low, _ = self.run_dispatch("T-2", "verifier", "--lines", "400")
         self.assertIn("effort=medium", low)
-        _, big, _ = self.run_dispatch("T-2", "reviewer", "--lines", "401")
-        self.assertIn("effort=high because reviewer base coding/medium; 401 lines -> high", big)
-        _, red, _ = self.run_dispatch("T-2", "reviewer", "--red", "--risk", "high")
+        _, big, _ = self.run_dispatch("T-2", "verifier", "--lines", "401")
+        self.assertIn("effort=high because verifier base coding/medium; 401 lines -> high", big)
+        _, red, _ = self.run_dispatch("T-2", "verifier", "--red", "--risk", "high")
         self.assertIn("high-risk and red found -> high", red)
+
+    def test_old_reviewer_name_dispatches_verifier(self) -> None:
+        code, out, err = self.run_dispatch("T-2", "reviewer")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("T-2 verifier tier=coding"))
+        self.assertIn("now 'verifier'", err)
+
+    def test_old_reviewer_key_in_team_config_is_migrated(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  roles:\n    reviewer: { tier: strongest, effort: low }\nreview:"))
+        cfg = engine_config.load_merged(self.team, None)
+        self.assertNotIn("reviewer", cfg["models"]["roles"])
+        self.assertEqual(cfg["models"]["roles"]["verifier"]["tier"], "strongest")
+        _, out, _ = self.run_dispatch("T-2", "verifier")
+        self.assertIn("tier=strongest", out)
+        self.assertIn("effort=low", out)
 
     def test_unset_model_prints_line_and_exits_3(self) -> None:
         code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")

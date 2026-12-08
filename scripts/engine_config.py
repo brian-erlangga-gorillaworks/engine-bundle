@@ -151,13 +151,34 @@ def engine_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# Role names that changed between versions: old name -> new name.
+RENAMED_ROLES = {"reviewer": "verifier"}
+
+
+def migrate(overlay: Any) -> Any:
+    """Move renamed role keys in a team or run overlay to their new names.
+
+    A repo set up before v1.1 has models.roles.reviewer; v1.1 calls that role verifier.
+    When both keys are present the new name wins and the old one is dropped.
+    """
+    if not isinstance(overlay, dict):
+        return overlay
+    roles = (overlay.get("models") or {}).get("roles")
+    if isinstance(roles, dict):
+        for old, new in RENAMED_ROLES.items():
+            if old in roles:
+                value = roles.pop(old)
+                roles.setdefault(new, value)
+    return overlay
+
+
 def load_merged(team_config: str | None, run_file: str | None) -> dict:
     cfg = read(os.path.join(engine_root(), "templates", "engine", "config.yaml"))
     if team_config and os.path.exists(team_config):
-        cfg = merge(cfg, read(team_config))
+        cfg = merge(cfg, migrate(read(team_config)))
     if run_file and os.path.exists(run_file):
         run = read(run_file) or {}
-        cfg = merge(cfg, run.get("overrides") or {})
+        cfg = merge(cfg, migrate(run.get("overrides") or {}))
     return cfg
 
 

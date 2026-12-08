@@ -8,6 +8,6 @@ Run: `.engine/runs/<feature-slug>/run.yaml` on <feature branch>.
 Spec: <link>
 Linear project: <link> (exists; do not create another)
 Task: <kickoff cut with skills/idea-to-linear then skills/ticket-fold on the first batch | checkpoint <milestone> re-plan with skills/checkpoint-replan | spec mismatch on <ticket>>
-Settings that matter: review.high_risk_areas = <list>; ui.viewports = <list>; product.languages = <list>.
+Settings that matter: review.high_risk_areas = <list>; ui.viewports = <list>; product.languages = <list>; verify.formal = <off | propose | required>; harness present: <yes | no: ticket 0 first>.
 
 Hand back as `roles/planner.md` says. You never write product code.

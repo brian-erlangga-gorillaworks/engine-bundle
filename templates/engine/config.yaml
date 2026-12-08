@@ -23,7 +23,8 @@ models:
     planner:       { tier: strongest, effort: high }
     designer:      { tier: design,    effort: high }
     builder:       { tier: coding,    effort: high,   high_risk_tier: strongest }
-    reviewer:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400, red-found] }
+    verifier:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400, red-found] }
+    formal-verifier: { tier: strongest, effort: high }   # opt-in V3 tickets only (verify.formal)
     auditor:       { tier: strongest, effort: medium, raise_effort_to: high, raise_when: [high-risk] }
     qa-regression: { tier: coding,    effort: medium }
     clerical:      { tier: small,     effort: low }
@@ -42,9 +43,30 @@ review:
   mutation_tests: high-risk-only   # high-risk-only | always | never
   audit_pass_grade: B+
 
+verify:
+  # The verification layer: what every ticket must prove before a person sees it
+  # (skills/verify-ticket). Levels: V1 drive it live, V2 also UI properties, V3 also a formal check.
+  static: true                # ci.commands.static runs first, before any verifier round (Gate 2)
+  root_cause: true            # fix the cause, never guard the symptom; can be tightened, not turned off
+  comments: keep-list         # keep-list | off: the comment pass before every round (skills/comment-pass)
+  runtime: true               # every behaviour ticket is driven live through .engine/verify/ (V1)
+  correct: true               # a mistake class seen twice becomes a check (skills/correct, Gate 10)
+  verifiers: 1                # 1 | swarm: swarm gives high-risk tickets three verifiers on different models
+  property_ui: checkpoint     # checkpoint | per-ticket | off: Bombadil UI properties (web UIs only)
+  formal: propose             # off | propose | required: V3 formal checks (skills/formal-check)
+  sampling: daily             # daily | per-checkpoint | off: the auditor samples merged auto-lane PRs
+  feature_map: .engine/feature-map/   # one file per user feature (templates/engine/feature-map/)
+  harness: .engine/verify/    # the verify skill and its control CLI (skills/verify-harness)
+
+trust:
+  # How far auto-merge reaches in this repo. new: the human lane is wider until the verifiers
+  # have a track record. proven: review.human_review as set. Only the owner raises it, on the
+  # auditor's recommendation (skills/independent-audit).
+  level: new                  # new | proven
+
 flow:
   plan_gate: true             # owner approves tickets and mockups once before builds
-  max_parallel_threads: 4     # a builder and its reviewer count as two
+  max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
   run_on_device: false        # true only if builds must run on a developer machine
   ticket_branch: "{feature}--{ticket}"
@@ -59,6 +81,7 @@ ui:
 
 ci:
   commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
+    static: ""                # types, lint and dependency rules, fastest first; runs before every round
     test: ""
     lint: ""
     build: ""

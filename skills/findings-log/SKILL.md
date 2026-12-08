@@ -1,11 +1,11 @@
 ---
 name: "findings-log"
-description: "Turn review findings into team lessons: log each red and amber kind from PR summaries, and when a kind repeats, write it as a lesson file that every builder and reviewer reads, so recurring mistakes are fixed at the source."
+description: "Count review findings by kind from PR summaries; when a kind repeats, hand it to skills/correct to become an automatic check, and keep prose lessons for what no check can express."
 ---
 
 # Findings log and lessons
 
-Reviewers keep flagging the same kinds of mistake. The engine catches the repeats and moves them into `.engine/lessons/`, which every builder and reviewer reads before starting.
+Verifiers keep flagging the same kinds of mistake. The engine catches the repeats and turns each into a check the build runs (`skills/correct`). Only what no check can express becomes a prose lesson in `.engine/lessons/`, which every builder and verifier reads before starting.
 
 ## Where
 - **The log** is the PR summaries themselves (their machine block lists each finding's kind). Nothing extra to keep per run. The coordinator keeps a running count of kinds in the Linear state document (`Kinds seen` table: kind, count, tickets).
@@ -13,9 +13,9 @@ Reviewers keep flagging the same kinds of mistake. The engine catches the repeat
 
 ## After each merge (coordinator)
 1. Read the summary's findings. Add each red and amber kind to the `Kinds seen` table. Kinds are short and stable: `claim-exceeds-code`, `guard-untested`, `missing-state`, `authz-gap`, `unwired-config`, and so on.
-2. A kind seen on **2 tickets**: write a lesson file (format below) as a checklist line.
-3. A kind seen on **3 tickets**: mark the lesson `red: true`. From then on that kind is always red (Gate 3).
-4. Lessons go to main through a small PR (`engine: lessons <date>`), because they are shared by the whole team. The kickoff yes covers only the feature branch, so the coordinator asks in its next batched message ("open a lessons PR into main with these N lessons?") and opens it only on the owner's own yes; the owner merges it. Until then, the coordinator pastes the new lines into the briefs of this run.
+2. A kind seen on **2 tickets** is a mistake class: open a `correct` ticket for it (`skills/correct`, Gate 10) before the next batch is dispatched. The check it adds is a row in `.engine/RULES.md` section Checks. Only when that ticket ends on the prose rung, write a lesson file (format below).
+3. A kind seen on **3 tickets**: any lesson for it is marked `red: true`, and that kind is always red (Gate 3). A kind at 3 with only a prose lesson is flagged to the auditor.
+4. Checks and lessons go to main through a small PR (`engine: lessons <date>`), because they are shared by the whole team. The kickoff yes covers only the feature branch, so the coordinator asks in its next batched message ("open a PR into main with these N checks and lessons?") and opens it only on the owner's own yes; the owner merges it. Until then, the coordinator pastes the new lines into the briefs of this run.
 
 ## Lesson file
 ```

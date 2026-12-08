@@ -21,10 +21,13 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
    - shared-code lines present for every shared file in the diff (gate 4);
    - proof comment present at Done (gate 5);
    - every round line ends "Round N, mutants M" and the PR summary carries every round (gate 7);
-   - findings logged, repeats promoted to `.engine/lessons/`;
+   - verification: a verifier's verify block at the merged head, at the ticket's level, with evidence paths that exist (gate 9); bug tickets show the failing repro; feature map updated where a feature changed;
+   - findings logged; every kind at 2 or more has a check row in `.engine/RULES.md` or a written reason (gate 10); each row's check still runs;
    - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
 3. **Anti-drift grade.** Over the same sample and the whole next batch: ticket text against the code; flag-off or shared-path parity still proven (existing products only); no shared-code change a ticket does not name; no rulings stacked under a ticket; nothing marked Done that is not merged; scope fence held in the diff; the planner's summary against what it finds.
-4. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
+4. **Sample the auto lane** (`verify.sampling`): re-verify merged auto-lane PRs yourself at the feature branch head (at least two; one per day of the milestone under `daily`), driving them with the harness. A defect the verifiers should have caught caps process at B and is reported as a lane miss.
+5. **Trust:** recommend `trust.level` to the owner (`roles/auditor.md`): `proven` only after two passing checkpoints with no lane miss and no red reaching the feature branch; back to `new` after a lane miss.
+6. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
 
 ## Default grading scale (the owner may change it)
 Count sampled tickets with at least one violation of the area graded.

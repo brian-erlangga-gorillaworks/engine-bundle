@@ -23,7 +23,7 @@ Follow pagination to the end on every list.
 |---|---|---|
 | **Done** | Done in Linear and merged into the feature branch | Nothing. Counts toward the board. |
 | **Done, not merged** | Done in Linear, no merge found | Listed as drift in the gate. Not reopened without the owner. |
-| **Open PR** | A PR into the feature branch exists | Gets one engine reviewer at the PR head (step 4). No rebuild. |
+| **Open PR** | A PR into the feature branch exists | Gets one engine verifier at the PR head (step 4). No rebuild. |
 | **Started, no PR** | In Progress, or a ticket branch with commits | The engine builder resumes from the pushed head, round 1, after the gate. Unpushed work elsewhere is the owner's to push first. |
 | **Ready** | Todo, blockers merged | Folded (`skills/ticket-fold`) after the gate, then dispatched. |
 | **Waiting** | Blocked, on hold, or labelled for the owner | Stays as is; owner items show under Need you. |
@@ -40,7 +40,7 @@ After the gate, only tickets in the Ready lane are folded, which may rewrite the
 - **Real data:** the project's existing real-data procedure stays with the owner. Every real-data step is a `needs owner` ticket (create one only where none exists). Nothing the engine writes (state document, briefs, comments, summaries, memory) quotes real files, names, figures or excerpts; refer to items by the codes the project already uses.
 
 ## 4. Open PRs
-An open PR already has CI, so the engine reviews it where it is: one reviewer thread at the PR head using `skills/pr-review-gate`, findings sent to a builder thread, fixes pushed to the PR (each push runs CI; say so in the gate). The summary comment and triage then work as for any engine PR. An open PR whose last review was clean under the project's own rules may skip straight to triage if the owner says so in the gate.
+An open PR already has CI, so the engine reviews it where it is: one verifier thread at the PR head using `skills/pr-review-gate`, findings sent to a builder thread, fixes pushed to the PR (each push runs CI; say so in the gate). The summary comment and triage then work as for any engine PR. An open PR whose last review was clean under the project's own rules may skip straight to triage if the owner says so in the gate.
 
 ## 5. Build the run state
 Update the `Engine state: <feature-slug>` document that `engine-setup` created, from what step 2 found: In flight (Open PR and Started lanes, with sha and round 0), Waiting on the owner, and an `Adopted` section with the lane counts and the date. Leave `run.yaml` and `DECISIONS.md` as setup wrote them, adding only the `overrides` from step 3 (one commit on the feature branch). Older engine files in the repo stay where they are; list them in the gate with a recommendation (keep as history, or remove in one commit after the owner says yes).
@@ -54,7 +54,7 @@ When `design.mockups` is on, the design step (`skills/design-step`) runs first f
 5. The mockups for unbuilt UI tickets, if any.
 6. Up to 3 questions, each with a recommendation.
 
-No builder or reviewer starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more.
+No builder or verifier starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more.
 
 ## Never
 Re-cut or renumber tickets; move a ticket backwards; close, rebase or force-push an existing PR or branch; delete old engine files without the owner's yes; copy real data into anything.

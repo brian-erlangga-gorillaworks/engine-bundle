@@ -7,17 +7,32 @@ No ticket is dispatched until it carries the planner's line:
 `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
 The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. Over 600 non-test lines is not dispatchable without the owner's exception. Procedure: `skills/ticket-fold`.
 
-## Gate 2. Pre-review (builder meets it, reviewer checks it)
-A review round starts only when all three hold:
-- (a) the latest feature branch is merged into the ticket branch, and the test, lint and build commands pass on the pushed head;
+## Gate 2. Pre-review (builder meets it, verifier checks it)
+A review round starts only when all of these hold:
+- (a) the latest feature branch is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
 - (b) a Checklist note answers every line of the builder checklist (`.engine/lessons/` plus the core list in `skills/builder-ticket`) with evidence: a test name, a probe and its result, or "n/a because ...";
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
-Otherwise the reviewer returns round 1 unread. That return is not a round.
+- (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
+- (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
+Otherwise the verifier returns round 1 unread. That return is not a round.
 
-## Gate 3. Red kinds (reviewer)
+## Gate 3. Red kinds (verifier)
 Always red: wrong behaviour; a security or privacy problem; anything that could hide a wrong figure or a false claim; a claim that exceeds the code; a guard with no failing test; an instruction value nobody confirmed; a scope-fence breach; missing tests or a missing `ci.commands` entry; any kind that `.engine/lessons/` marks red (a kind's third repeat).
 
-## Gate 4. Shared code (builder writes, reviewer checks)
+Also red, from the verification layer:
+- a workaround with no root cause (the root-cause rule below);
+- a touched feature with no live proof at this head (Gate 9);
+- a bug fix never shown failing before the fix;
+- a broken formal property, or a V3 ticket with no planted-bug run (`skills/formal-check`);
+- a shared-contract consumer missing from the blast radius table, or marked safe with no proof (`skills/blast-radius`).
+
+Every finding, any colour, carries its proof: the command and its output, the file and line, or the screenshot. A finding without proof is not raised.
+
+**Root-cause rule** (`verify.root_cause`, can be tightened, never turned off): a fix names the cause in one line in the Checklist note (`Cause: ...`) and changes the code at the cause. A guard, retry, catch, sleep or special case that makes the symptom go away while the cause stays is a workaround. A workaround is allowed only when the cause is outside the repo or outside the ticket's fence; then it names the cause, links the ticket that fixes it, and carries a test that fails when the cause is gone (so the workaround is removed in time).
+
+**Comment rule:** comments this ticket adds are on the keep-list in `skills/comment-pass`. A narrating comment is amber.
+
+## Gate 4. Shared code (builder writes, verifier checks)
 Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.
 
 ## Gate 5. Proof at Done (coordinator)
@@ -26,13 +41,29 @@ After the merge, a proof comment on the ticket: merged sha, CI run link, and the
 ## Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).
 - Triage put the PR in the auto lane (`skills/review-loop-runner`, Triage).
-- Every required check finished green on the exact head the reviewer reviewed.
+- Every required check finished green on the exact head the verifier reviewed.
+- A verdict covers one head sha. Any push after it, including a merge-in, needs a new verify block from the verifier at the new head before the merge.
 - The feature branch moving after the checks ran is normal (dispatch keeps parallel tickets off each other's files). If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.
-- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the summary's `ci_run` line), and a reviewer confirms the PR's own diff is unchanged. The new head becomes the reviewed sha.
+- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the summary's `ci_run` line), and a verifier confirms the PR's own diff is unchanged. The new head becomes the reviewed sha.
 - Squash merge pinned to the reviewed sha, into the run's feature branch only.
 
-## Gate 7. Round line (reviewer)
+## Gate 7. Round line (verifier)
 Every round's findings end with `Round N, mutants M`. Mutation checks run only on tickets in `review.high_risk_areas`, unless `review.mutation_tests` says otherwise.
 
 ## Gate 8. Checkpoint close (auditor)
 A checkpoint closes only after an independent audit grades process and anti-drift at `review.audit_pass_grade` (default B+) or better. Procedure: `skills/independent-audit`.
+
+## Gate 9. Verification (builder proves, verifier re-proves)
+- Every ticket carries a level on its text: `Verify: V0 | V1 | V2 | V3`, set by the planner at fold time (V0 only with a reason).
+- **The proof rule:** a behaviour claim stands only on evidence from the running app at the head under review (`skills/verify-ticket`). The verifier drives it again in its own container; the builder's evidence is never the verifier's proof.
+- No behaviour ticket starts until the repo's harness passes its nine-step check (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
+- A ticket that changes a user feature updates that feature's file in `.engine/feature-map/` in the same PR.
+- V2 tickets: the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
+- When `verify.verifiers` is `swarm`, high-risk tickets get three verifiers on different models; a red from any one stands until the builder fixes it or the other two disprove it with evidence.
+- The summary's machine block carries `verify:` with the level and the evidence paths.
+
+## Gate 10. Correct the repo (coordinator triggers, auditor grades)
+- A finding kind seen on 2 tickets is a mistake class. The coordinator opens a `correct` ticket for it (`skills/correct`) before dispatching the next batch.
+- The check climbs the ladder (type, static rule, test, runtime proof, prose) and stops at the first rung that can catch the class; the ticket says in one line why each lower rung cannot.
+- A check is accepted only with proof it fails on a past instance of the mistake and passes on the head.
+- Every check is a row in `.engine/RULES.md` section Checks. The auditor grades the table at each checkpoint: every row's check still runs, and every class at 2 or more has a row or a written reason.

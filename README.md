@@ -1,6 +1,6 @@
 # engine-bundle
 
-Send one message, get a feature built. You give a spec, a Linear project and a feature branch. The engine plans the work as Linear tickets, mocks up the screens, gets your one approval, then builds every ticket with a builder and a separate reviewer, merges what passes into your feature branch, checks itself at every milestone, and tells you only when it needs you.
+Send one message, get a feature built. You give a spec, a Linear project and a feature branch. The engine plans the work as Linear tickets, mocks up the screens, gets your one approval, then builds every ticket with a builder and a separate verifier, merges what passes into your feature branch, checks itself at every milestone, and tells you only when it needs you.
 
 It works in any Claude project, and carries on in another Claude account, Codex or ChatGPT when your usage runs out.
 
@@ -40,7 +40,7 @@ You get one reply with three links: **the Linear project, the live board, the fe
 | Plan: milestones, tickets of about 400 lines with scope fences and tests, a checkpoint per milestone | planner | |
 | Design: clickable HTML prototypes and screenshots for every UI screen, on the tickets | designer | |
 | **Plan gate**: tickets, prototypes and up to 3 questions, in one message | coordinator | **One yes** (or changes) |
-| Build and review every ticket, in parallel where files don't overlap | builder + reviewer | |
+| Build and review every ticket, in parallel where files don't overlap | builder + verifier | |
 | Triage each PR: auto merge, or human review | coordinator | Only PRs in the human lane |
 | Checkpoint per milestone: full regression, re-plan, independent audit | QA, planner, auditor | |
 | Release stages (security, performance, staging, cutover) | specialists | A yes per merge to main, deploy, or spend |
@@ -49,38 +49,51 @@ The coordinator never sends you progress; the board shows it. Messages to you ar
 
 ## The review loop, and why CI runs once
 
-Every ticket gets **a builder thread and a reviewer thread, each in its own cloud machine**. They never share a machine, and the reviewer never sees the builder's reasoning.
+Every ticket gets **a builder thread and a verifier thread, each in its own cloud machine**. They never share a machine, and the verifier never sees the builder's reasoning.
 
 1. The builder pushes the ticket branch. **No PR is open**, so no CI runs.
-2. The reviewer checks out that exact commit, runs the tests itself, and reviews against the ticket and the spec.
+2. The verifier checks out that exact commit, runs the tests itself, **drives the running app itself**, and reviews against the ticket and the spec.
 3. The builder fixes and pushes; repeat, at most 3 rounds.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
 The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
 
 Severities:
-- **Red, a blocker**: wrong behaviour, security or privacy, a claim the code doesn't back, missing tests, scope breach. Must be fixed. The only thing that earns another round.
+- **Red, a blocker**: wrong behaviour, security or privacy, a claim the code doesn't back, missing tests, scope breach, a patched symptom with the cause left in place, a changed feature nobody drove. Must be fixed. The only thing that earns another round.
 - **Amber**: fixed in the loop if it stays in the ticket's files, otherwise a follow-up ticket. Never blocks.
 - **Blue, nits**: not raised.
 
 If your workflows run CI on every branch push, setup tells you once which line the repo owner could change. It never edits workflows.
 
+## Verification: proof from the running app
+
+Reading a diff tells you what the code says. Driving the app tells you what it does. The engine wants the second kind of proof before you ever see a PR.
+
+- **The harness.** The first ticket in a repo builds `.engine/verify/`: a small control CLI (`verify-app.mjs`, Playwright underneath) that starts an isolated copy of the app at the commit under review, proves it is the right build, drives it by role and visible name like a user, reads stored state without changing it, saves screenshots and traces, and cleans up. Not a web app? The ticket writes an adapter with the same seven capabilities (`skills/verify-harness`).
+- **The feature map.** `.engine/feature-map/` holds one file per user feature: what it does, how a user gets there, the exact commands that drive it and what you should see, and the traps. Builders keep it true. A worked example is in `examples/feature-map/`.
+- **Levels per ticket.** V0 no behaviour change; V1 drive it live (the default); V2 also UI properties checked by exploring the app (Bombadil); V3 also a formal check (TLA+ by default) for state that can go wrong in an order nobody tested, such as approvals, retries or money movements. The planner sets the level; V3 is proposed at the plan gate.
+- **The proof rule.** The builder drives it and writes a verify block. The verifier drives it again in its own machine; the builder's evidence is never the verifier's proof. Bugs are reproduced twice before they are fixed, and fixed at the cause.
+- **Correct the repo.** A kind of mistake seen on two tickets becomes an automatic check (a type, a lint rule, a test, a verify step), proved to fail on the old mistake (`skills/correct`). Prose lessons are the last resort.
+- **Blast radius.** A change to a shared contract (an API shape, a column, an event) lists every consumer and proves each still works.
+- **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
+
 ## Triage and merging
 
-Each PR goes to the **auto lane** unless a trigger sends it to **you**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, rounds at the cap, or any change to CI or deploy files. Human-lane PRs get the `needs-human-review` label and show under "Need you" on the board.
+Each PR goes to the **auto lane** unless a trigger sends it to **you**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, rounds at the cap, or any change to CI or deploy files. While a repo is new to the engine (`trust.level: new`), any red found in the loop and anything over 300 lines also come to you; the auditor recommends `proven` once the verifiers have earned it, and samples merged auto-lane PRs to keep checking. Human-lane PRs get the `needs-human-review` label and show under "Need you" on the board.
 
-Only the coordinator merges: squash, pinned to the exact commit the reviewer cleared, with green checks, into the feature branch only. **Main is always yours.** When the last checkpoint closes, the coordinator removes the run files from the feature branch and tells you it is ready for your PR to main.
+Only the coordinator merges: squash, pinned to the exact commit the verifier cleared and drove, with green checks (`scripts/engine-merge-check.sh` prints one typed verdict), into the feature branch only. **Main is always yours.** When the last checkpoint closes, the coordinator removes the run files from the feature branch and tells you it is ready for your PR to main.
 
 ## Testing
 
 - Tests come with every behaviour. Missing tests are a blocker.
 - UI tickets: a Playwright test of the main path, screenshots at 1440 and 390 px, keyboard path, visible focus, contrast. The screenshots go next to the prototype on the ticket ("Prototype vs actual").
-- If the repo has no test setup, the first ticket adds it.
-- At every checkpoint: the full suite and every e2e test on the feature branch, every screen in every language at each width, compared with the approved prototypes. Failures become tickets.
+- If the repo has no test setup or verify harness, the first ticket adds them.
+- Every behaviour ticket is driven live by the builder and again by the verifier (see Verification).
+- At every checkpoint: the full suite and every e2e test on the feature branch, every feature in the map driven end to end, property runs on the touched screens, every formal model rerun, every screen in every language at each width, compared with the approved prototypes. Failures become tickets.
 
 ## Models and effort
 
-Each role gets a tier and an effort by its work: planner strongest/high, builder coding/high (strongest on high-risk tickets), reviewer coding/medium (high on high-risk, big or red-found tickets), clerical work small/low. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 reviewer tier=coding model=<id> effort=high because 520 lines -> high`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. You map tiers to real model ids in `.engine/config.yaml`; setup fills them for your platform.
+Each role gets a tier and an effort by its work: planner strongest/high, builder coding/high (strongest on high-risk tickets), verifier coding/medium (high on high-risk, big or red-found tickets), clerical work small/low. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 verifier tier=coding model=<id> effort=high because 520 lines -> high`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. You map tiers to real model ids in `.engine/config.yaml`; setup fills them for your platform.
 
 ## The board
 
@@ -122,11 +135,16 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.merge_when` | `no-red` | `no-red-no-amber` to make amber block too |
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
-| `flow.max_parallel_threads` | 4 | A builder and its reviewer count as two |
+| `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
 | `design.mockups` | true | Prototypes before UI builds |
 | `ui.viewports` | [1440, 390] | |
 | `product.languages` | [en] | Every screen checked in each |
 | `budget.cap` | 0 | No paid API runs without your yes |
+| `verify.runtime` | true | Drive every behaviour ticket live |
+| `verify.formal` | `propose` | `off`, or `required` for every stateful high-risk ticket |
+| `verify.property_ui` | `checkpoint` | `per-ticket` for V2 tickets, or `off` |
+| `verify.verifiers` | 1 | `swarm`: three verifiers on high-risk tickets |
+| `trust.level` | `new` | `proven` widens the auto lane; only you change it |
 
 ## What the engine never does without your own yes
 
@@ -145,8 +163,9 @@ templates/briefs/    what each thread is given; summary and state formats
 templates/engine/    the .engine/ overlay copied into your repo
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, scrub check, Codex build, tests
+scripts/             dispatch lines, merge check, scrub check, Codex build, tests
 examples/notes-app/  a small made-up run to try it
+examples/feature-map/ a filled-in feature map file
 ```
 
-**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) and `python3 -m unittest discover -s scripts/tests`.
+**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs` (needs Playwright).
