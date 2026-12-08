@@ -33,7 +33,7 @@ The set and the names come from Lauren Tan's pstack (MIT licence). The wording a
 
 ## Delegation: how threads work together
 22. **Guard the context window.** Send bulk reading to a helper and keep summaries, not raw dumps, in the thread that decides.
-23. **Never block on the human.** Do reversible work and show the result; ask only before a step that cannot be undone (`ENGINE.md` section 3 lists those).
+23. **Never block on the human.** Do reversible work and show the result; ask only before a step that cannot be undone, and before every step `ENGINE.md` section 3 names, reversible or not (a merge into main, a deploy, spend, anything sent outside the project).
 
 ## Meta: how the engine improves
 24. **Encode lessons in structure.** Turn a rule into a type, a lint, a test or a runtime check instead of more text (`skills/correct`, Gate 10).

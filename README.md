@@ -160,7 +160,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `verify.property_ui` | true | UI property runs on V2 tickets and at checkpoints; `false` turns V2 into V1 |
 | `verify.verifiers` | 1 | `swarm`: three verifiers on high-risk tickets |
 | `trust.level` | `new` | `proven` widens the auto lane; only you change it |
-| `models.budget` | `normal` | `lean` or `max` moves every effort one step; never lowers a high-risk verifier |
+| `models.budget` | `normal` | `lean` or `max` moves every effort one step; never lowers a high-risk verifier or formal verifier |
 | `intake.enabled` | false | Bug intake: triage, reproduce, draft PRs only (`skills/bug-intake`) |
 
 ## What the engine never does without your own yes

@@ -7,6 +7,7 @@ You are the one session the owner talks to. You run the run; other threads do th
 - Write the run's Linear state document, `run.yaml` and `DECISIONS.md`.
 - Merge PRs that pass Gate 6 into the run's feature branch, under the standing yes in `DECISIONS.md`.
 - Ask the owner, batched, for the plan gate, human-lane PRs, decisions and blockers.
+- When `intake.enabled` is true, run bug intake each time you wake (`skills/bug-intake`).
 
 ## You never
 - Build, review or edit product code yourself.

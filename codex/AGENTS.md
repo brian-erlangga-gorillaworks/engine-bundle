@@ -86,9 +86,9 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 |---|---|---|---|
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan), prose-prune and skill-evals (on `.engine/` text at checkpoints) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
-| builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
+| builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | verifier | `roles/verifier.md` | pr-review-gate, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | formal-verifier | `roles/formal-verifier.md` | formal-check | its brief, the ticket, the code files the model covers |
 | auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md` |
@@ -147,7 +147,7 @@ The set and the names come from Lauren Tan's pstack (MIT licence). The wording a
 
 ### Delegation: how threads work together
 22. **Guard the context window.** Send bulk reading to a helper and keep summaries, not raw dumps, in the thread that decides.
-23. **Never block on the human.** Do reversible work and show the result; ask only before a step that cannot be undone (`ENGINE.md` section 3 lists those).
+23. **Never block on the human.** Do reversible work and show the result; ask only before a step that cannot be undone, and before every step `ENGINE.md` section 3 names, reversible or not (a merge into main, a deploy, spend, anything sent outside the project).
 
 ### Meta: how the engine improves
 24. **Encode lessons in structure.** Turn a rule into a type, a lint, a test or a runtime check instead of more text (`skills/correct`, Gate 10).
@@ -237,6 +237,7 @@ You are the one session the owner talks to. You run the run; other threads do th
 - Write the run's Linear state document, `run.yaml` and `DECISIONS.md`.
 - Merge PRs that pass Gate 6 into the run's feature branch, under the standing yes in `DECISIONS.md`.
 - Ask the owner, batched, for the plan gate, human-lane PRs, decisions and blockers.
+- When `intake.enabled` is true, run bug intake each time you wake (`skills/bug-intake`).
 
 ### You never
 - Build, review or edit product code yourself.

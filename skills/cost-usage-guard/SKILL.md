@@ -31,7 +31,7 @@ Why it is split this way:
 - **Verifiers vary in effort, not model, and prefer the other family.** A different model family catches more than the same model at a higher effort. When `models.platforms` lists both `claude` and `codex`, the verifier runs on the platform the builder does not (Claude builders with Sol verifiers, or the reverse).
 - **The design tier is for the designer only.** Raise it to the planner only if ticket cuts start coming out wrong, and say so in `DECISIONS.md`.
 
-**Budget level** (`models.budget`): `lean` lowers every effort one step (never below low, and never for a verifier on a high-risk ticket), `max` raises every effort one step, `normal` leaves them. One switch for when usage is tight or a release is close.
+**Budget level** (`models.budget`): `lean` lowers every effort one step (never below low, and never for a verifier or formal verifier on a high-risk ticket), `max` raises every effort one step, `normal` leaves them. One switch for when usage is tight or a release is close.
 
 The bootstrap thread is the one exception: it runs on the coordinator's own model with no dispatch line, and it checks that every default id is offered on the platforms in use.
 

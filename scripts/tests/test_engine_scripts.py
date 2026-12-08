@@ -146,6 +146,9 @@ class DispatchTest(unittest.TestCase):
         _, risky, _ = self.run_dispatch("T-6", "verifier", "--risk", "high")
         self.assertIn("effort=high", risky)
         self.assertIn("kept: high-risk verifier", risky)
+        _, formal, _ = self.run_dispatch("T-6", "formal-verifier", "--risk", "high")
+        self.assertIn("effort=high", formal)
+        self.assertIn("kept: high-risk formal-verifier", formal)
         with open(self.team, "w", encoding="utf-8") as fh:
             fh.write(TEAM.replace("\nreview:", "\n  budget: max\nreview:"))
         _, planner, _ = self.run_dispatch("T-6", "planner")
