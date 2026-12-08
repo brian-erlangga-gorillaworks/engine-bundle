@@ -45,7 +45,8 @@ verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<link to the verifier's
 root_cause: "<the Cause line | n/a>"
 high_risk: <false | area>
 models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on; under a swarm, every verifier's, comma separated>", dispatch_match: <true|false> }
-cost: { builder_rounds: <n>, verifier_rounds: <n>, verifiers: <1 | 3>, formal: <true|false> }
+fresh_start: <true|false>
+cost: { builder_rounds: <n>, verifier_rounds: <n>, builders: <1 | 2 after a fresh start>, verifiers: <1 | 3>, formal: <true|false> }
 trust: <new | proven>
 triage: <auto | human: trigger>
 ci_run: <link>[, <second run link and why, after a merge-in>]

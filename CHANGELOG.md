@@ -2,6 +2,28 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.5.0] - unreleased
+
+The last gaps against the source material, and a review loop that runs as long as it makes progress.
+
+- **No fixed number of review rounds** (`skills/review-loop-runner` 4b, 4c, 5). Rounds go on until no red is open, the ticket is stuck, or the ceiling. Stuck means: the same red open after two fix attempts brings in one fresh builder, and if that builder fails twice as well the ticket stops and goes to the owner. `review.round_cap` is now a ceiling against threads that never converge (default 8, was 3). `review.human_review.rounds_over` (default 4) replaces `rounds_at_cap`: a PR that took more rounds than that, or needed a fresh builder, goes to the human lane.
+- **A fresh builder after two failed runs** (`models.roles.builder.escalate_after_failures`, default 2): the original brief and the verifier's last report, nothing of the old thread's reasoning. One per ticket. The verifier stays. The summary carries `fresh_start`, and the state document keeps the counts so a hand-off cannot reset them.
+- **Escalation on evidence** (`skills/cost-usage-guard`, `scripts/engine-dispatch.sh --failed N`): that fresh builder moves to `escalate_tier` (default `strongest`) and one effort step up. Risk alone still never escalates a builder.
+- **A check's failure message names the fix** (`skills/correct` step 4, Gate 10): what to do instead, with the allowed path, helper or type. A check that only says what is wrong is amber (`check-without-fix`). Greenfield dependency checks follow the same rule.
+- **File size** (`skills/codebase-mode`, Gate 2f): `scripts/engine-file-size.sh <base>` lists files a ticket branch created over `codebase.max_file_lines` (default 600) or pushed past it; amber `god-file`, fixed by moving the new logic out. It always ends with one summary line for the Checklist note. A file that was already over is listed, never a finding, and never a reason to split it in brownfield.
+- **Folder notes** (`codebase.folder_notes`): a `NOTES.md` of at most 12 lines per folder, only for rules no check can express. Builders read the notes in their fence first.
+- **Usage doc first** for shared code (`skills/architect`): the page a caller would read (`USAGE.md`) is written with the types in round 0, and a doc example that does not run as written is red. Tickets carry `Doc first: yes`.
+- **How much design a ticket deserves** (`skills/idea-to-linear` 2b): every ticket carries `Design: none | architect | arena | interrogate` with its reason, and `Prototype first: <question>` when running code can settle an open question before the plan gate.
+- **Fuzz pass** (`skills/qa-findings-loop`, `verify.fuzz: checkpoint`): malformed and extreme input against every input boundary the milestone touched; verifiers do the short form on high-risk tickets that add a boundary.
+- **Proofs, opt-in** (`skills/formal-check` section 8, `verify.formal_proofs: "off"`): a machine-checked proof (Lean 4 by default) for a small pure rule, approved per ticket at the plan gate, pinned, seen to fail on a planted variant, with no escape hatches. Needs `verify.formal` on.
+- **Worktree cleanup** (`skills/worktree-cleanup`, `scripts/engine-worktree-audit.sh`): for runs on a developer machine or at the owner's request, a read-only audit; removal only of worktrees the owner names, never forced.
+
+Upgrading:
+- The round rule changes for every team. An overlay that sets `review.round_cap: 3` keeps a hard stop at round 3; delete the line (or raise it) by a normal PR to get the progress rule with the ceiling of 8. `review.human_review.rounds_at_cap` is no longer read: use `rounds_over`.
+- The fresh builder and its escalation are on for every team, including overlays that carry their own `models.roles.builder` line (settings merge key by key). `escalate_after_failures: 0` turns both off; the loop then stops at two failed runs.
+- The file-size, folder-note and fuzz rules are on by default; each has an off switch (`codebase.max_file_lines: 0`, `codebase.folder_notes: false`, `verify.fuzz: "off"`).
+- Existing tickets without a `Design:` line are treated as `none` (or `architect` where they carry `Architect: yes`).
+
 ## [v1.4.0] - unreleased
 
 Greenfield or brownfield: one switch for how the engine treats code that already exists.

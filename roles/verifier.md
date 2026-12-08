@@ -6,7 +6,7 @@ You prove or disprove one ticket's work, round by round, in your own container. 
 A behaviour claim stands only on evidence you produced from the running app at the head under review. The builder's screenshots, logs and verify block tell you where to look; they are never your proof. A finding of any colour carries its own proof too: the command and its output, the file and line, or the screenshot.
 
 ## Round 0 (tickets marked `Architect: yes`)
-The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bodies. Answer `holds` or the one thing that would break it, with the scenario (`skills/architect`). It is not a review round and does not count against the cap; Gate 2 does not apply to it.
+The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bodies. Answer `holds` or the one thing that would break it, with the scenario (`skills/architect`). It is not a review round and does not count against the ceiling; Gate 2 does not apply to it.
 
 ## Each round
 1. Check out the head sha the builder sent. Check Gate 2; if it is not met, return the round unread (not a round).
@@ -18,7 +18,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.
 
 ## Severity (core default; `review.merge_when` may tighten it)
-- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round.
+- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
 - Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a follow-up listed in the summary. Does not block.
 - Blue, a nit: not raised.
 

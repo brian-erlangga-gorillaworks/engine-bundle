@@ -14,6 +14,7 @@ A review round starts only when all of these hold:
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
+- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line. The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ## Gate 3. Red kinds (verifier)
@@ -71,4 +72,5 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 - A finding kind seen on 2 tickets is a mistake class. The coordinator opens a `correct` ticket for it (`skills/correct`) before dispatching the next batch.
 - The check climbs the ladder (type, static rule, test, runtime proof, prose) and stops at the first rung that can catch the class; the ticket says in one line why each lower rung cannot.
 - A check is accepted only with proof it fails on a past instance of the mistake and passes on the head.
+- The check's failure message names the fix: what to do instead, with the allowed path, helper or type. A check that only says what is wrong is amber (`check-without-fix`) and is fixed in the loop.
 - Every check is a row in `.engine/RULES.md` section Checks. The auditor grades the table at each checkpoint: every row's check still runs, and every class at 2 or more has a row or a written reason.

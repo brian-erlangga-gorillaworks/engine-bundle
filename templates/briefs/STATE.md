@@ -14,6 +14,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 ## In flight
 | Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |
 |---|---|---|---|---|---|---|---|
+| <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | |
 
 ## Dispatch lines
 | Ticket | Role | Line |

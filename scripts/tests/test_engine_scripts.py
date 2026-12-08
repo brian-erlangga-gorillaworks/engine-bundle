@@ -38,7 +38,7 @@ class SubsetLoaderTest(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "engine", "config.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         subset = engine_config._SubsetLoader(text).load()
-        self.assertEqual(subset["review"]["round_cap"], 3)
+        self.assertEqual(subset["review"]["round_cap"], 8)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
         self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])
@@ -252,3 +252,335 @@ class ScrubCheckTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn("line 2 of the denylist", proc.stdout)
         self.assertNotIn("Acme", proc.stdout)
+
+
+class EscalationTest(unittest.TestCase):
+    setUp = DispatchTest.setUp
+    tearDown = DispatchTest.tearDown
+    run_dispatch = DispatchTest.run_dispatch
+
+    def test_two_failed_runs_move_the_builder_up(self) -> None:
+        _, once, _ = self.run_dispatch("T-1", "builder", "--failed", "1")
+        self.assertIn("tier=coding model=model-code effort=high", once)
+        _, twice, _ = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertIn("tier=strongest model=model-strong effort=xhigh", twice)
+        self.assertIn("2 failed runs of this brief -> strongest/xhigh", twice)
+
+    def test_risk_alone_still_does_not_escalate(self) -> None:
+        _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high")
+        self.assertIn("tier=coding", out)
+        self.assertNotIn("failed runs", out)
+
+    def test_lean_does_not_lower_an_escalated_builder(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n  effort_level: lean\n", 1))
+        _, plain, _ = self.run_dispatch("T-1", "builder")
+        self.assertIn("effort=medium", plain)
+        _, out, _ = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertIn("effort=xhigh", out)
+        self.assertIn("effort level lean, kept: escalated builder", out)
+
+    def test_old_overlay_builder_line_still_escalates_and_zero_turns_it_off(self) -> None:
+        old_line = "  roles:\n    builder: { tier: coding, effort: high, small_tier: fast, small_effort: medium, small_lines_max: 150 }\n"
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + old_line, 1))
+        _, out, _ = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertIn("tier=strongest", out)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + old_line.replace(" }", ", escalate_after_failures: 0 }"), 1))
+        _, off, _ = self.run_dispatch("T-1", "builder", "--failed", "9")
+        self.assertIn("tier=coding model=model-code effort=high", off)
+
+    def test_quoted_zero_is_off_and_a_non_number_exits_2(self) -> None:
+        line = '  roles:\n    builder: { tier: coding, effort: high, escalate_after_failures: "0" }\n'
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + line, 1))
+        _, out, _ = self.run_dispatch("T-1", "builder")
+        self.assertIn("tier=coding model=model-code effort=high", out)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + line.replace('"0"', "soon"), 1))
+        code, _, err = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("must be a whole number", err)
+
+    def test_negative_numbers_exit_2(self) -> None:
+        code, _, err = self.run_dispatch("T-1", "builder", "--failed", "-1")
+        self.assertEqual(code, 2)
+        self.assertIn("--failed must be 0 or more", err)
+
+    def test_role_without_the_setting_ignores_failed(self) -> None:
+        _, out, _ = self.run_dispatch("T-2", "verifier", "--failed", "5")
+        self.assertIn("tier=coding", out)
+        self.assertNotIn("failed runs", out)
+
+
+def _git(cwd: str, *args: str) -> str:
+    who = "t" + chr(64) + "example.invalid"  # built at run time so the scrub check sees no address
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL=who, GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL=who)
+    proc = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+    return proc.stdout.strip()
+
+
+def _write(path: str, lines: int) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(f"line {i}\n" for i in range(lines)))
+
+
+class FileSizeTest(unittest.TestCase):
+    SCRIPT = os.path.join(SCRIPTS, "engine-file-size.sh")
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = self.tmp.name
+        _git(self.repo, "init", "-q", "-b", "main")
+        _write(os.path.join(self.repo, "src", "small.txt"), 5)
+        _write(os.path.join(self.repo, "src", "big.txt"), 30)
+        _write(os.path.join(self.repo, "src", "untouched.txt"), 40)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "base")
+        self.base = _git(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_check(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([self.SCRIPT, self.base, *args], cwd=self.repo, capture_output=True, text=True, check=False)
+
+    def commit(self) -> None:
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "change")
+
+    def test_clean_branch_passes(self) -> None:
+        _write(os.path.join(self.repo, "src", "small.txt"), 8)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertRegex(proc.stdout, r"^engine-file-size: 0 new over 10, 0 already over, base [0-9a-f]{7}, head [0-9a-f]+\n$")
+
+    def test_new_and_grown_files_fail_and_name_the_fix(self) -> None:
+        _write(os.path.join(self.repo, "src", "small.txt"), 12)
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("src/small.txt lines=12 was=5 added=7 kind=grew-past fix: move the new logic into its own file", proc.stdout)
+        self.assertIn("src/new.txt lines=11 was=new added=11 kind=new-over", proc.stdout)
+        self.assertNotIn("untouched", proc.stdout)
+
+    def test_file_already_over_is_listed_but_does_not_fail(self) -> None:
+        _write(os.path.join(self.repo, "src", "big.txt"), 31)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("src/big.txt lines=31 was=30 added=1 kind=already-over", proc.stdout)
+
+    def test_ignore_patterns_limit_from_config_and_off(self) -> None:
+        _write(os.path.join(self.repo, "deps.lock"), 50)
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        cfg = os.path.join(self.repo, "team.yaml")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            fh.write("codebase:\n  max_file_lines: 10\n")
+        proc = self.run_check("--config", cfg)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertNotIn("deps.lock", proc.stdout)
+        self.assertIn("src/new.txt", proc.stdout)
+        self.assertEqual(self.run_check("--config", cfg, "--max", "0").returncode, 0)
+
+    def test_odd_names_are_not_skipped(self) -> None:
+        for name in ("caf\u00e9.txt", "sp ace.txt", "ta\tb.txt", 'qu"ote.txt'):
+            _write(os.path.join(self.repo, "src", name), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        for name in ("caf\u00e9.txt", "sp ace.txt", "ta\tb.txt", 'qu"ote.txt'):
+            self.assertIn(f"src/{name} lines=11 was=new", proc.stdout)
+        self.assertIn("engine-file-size: 4 new over 10, 0 already over", proc.stdout)
+
+    def test_names_git_reads_as_patterns_are_plain_names(self) -> None:
+        for name in (":colon.txt", "glob*[x].txt", "[id].txt"):
+            _write(os.path.join(self.repo, "src", name), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        for name in (":colon.txt", "glob*[x].txt", "[id].txt"):
+            self.assertIn(f"src/{name} lines=11 was=new added=11 kind=new-over", proc.stdout)
+
+    def test_a_name_that_is_not_utf8_does_not_end_the_check(self) -> None:
+        with open(os.path.join(os.fsencode(self.repo), b"src", b"caf\xe9.txt"), "w", encoding="utf-8") as fh:
+            fh.write("x\n" * 11)
+        self.commit()
+        proc = subprocess.run([self.SCRIPT, self.base, "--max", "10"], cwd=self.repo, capture_output=True, check=False)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(b"src/caf\xe9.txt lines=11 was=new", proc.stdout)
+
+    def test_an_ignore_pattern_matches_the_file_name_not_a_folder(self) -> None:
+        _write(os.path.join(self.repo, "a.min.dir", "logic.txt"), 11)
+        _write(os.path.join(self.repo, "src", "app.min.js"), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertIn("a.min.dir/logic.txt lines=11", proc.stdout)
+        self.assertNotIn("app.min.js", proc.stdout)
+
+    def test_a_moved_file_is_compared_with_its_old_path(self) -> None:
+        _git(self.repo, "mv", "src/big.txt", "src/moved.txt")
+        with open(os.path.join(self.repo, "src", "moved.txt"), "a", encoding="utf-8") as fh:
+            fh.write("one more\n")
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("src/moved.txt lines=31 was=30 added=1 kind=already-over", proc.stdout)
+
+    def test_wrong_config_types_exit_2(self) -> None:
+        cfg = os.path.join(self.repo, "team.yaml")
+        for body in ('codebase:\n  file_lines_ignore: "*.txt"\n', "codebase:\n  max_file_lines: true\n"):
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            self.assertEqual(self.run_check("--config", cfg).returncode, 2, body)
+
+    def test_symlinks_and_submodules_are_skipped(self) -> None:
+        sub = self.tmp.name + "-sub"
+        os.makedirs(sub)
+        try:
+            _git(sub, "init", "-q", "-b", "main")
+            _write(os.path.join(sub, "s.txt"), 50)
+            _git(sub, "add", "-A")
+            _git(sub, "commit", "-q", "-m", "sub")
+            _git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sm")
+            os.symlink("big.txt", os.path.join(self.repo, "src", "link.txt"))
+            self.commit()
+            proc = self.run_check("--max", "10")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("engine-file-size: 0 new over 10, 0 already over", proc.stdout)
+        finally:
+            subprocess.run(["rm", "-rf", sub], check=True)
+
+    def test_team_config_is_found_from_a_subfolder_and_a_missing_run_file_exits_2(self) -> None:
+        os.makedirs(os.path.join(self.repo, ".engine"))
+        with open(os.path.join(self.repo, ".engine", "config.yaml"), "w", encoding="utf-8") as fh:
+            fh.write("codebase:\n  max_file_lines: 10\n")
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        proc = subprocess.run([self.SCRIPT, self.base], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("engine-file-size: 1 new over 10", proc.stdout)
+        missing = self.run_check("--run", ".engine/runs/nope/run.yaml")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("no such run file", missing.stderr)
+
+    def test_bad_base_exits_2_and_says_what_to_do(self) -> None:
+        proc = subprocess.run([self.SCRIPT, "no-such-ref"], cwd=self.repo, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("fetch the feature branch and pass it as origin/<branch>", proc.stderr)
+
+
+class WorktreeAuditTest(unittest.TestCase):
+    SCRIPT = os.path.join(SCRIPTS, "engine-worktree-audit.sh")
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        tmp = self.tmp.name
+        origin, self.repo = os.path.join(tmp, "origin.git"), os.path.join(tmp, "repo")
+        _git(tmp, "init", "-q", "--bare", "-b", "main", origin)
+        _git(tmp, "clone", "-q", origin, self.repo)
+        _write(os.path.join(self.repo, "a.txt"), 1)
+        with open(os.path.join(self.repo, ".gitignore"), "w", encoding="utf-8") as fh:
+            fh.write("local.env\n")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "base")
+        _git(self.repo, "push", "-q", "-u", "origin", "HEAD:main")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def add(self, name: str, *extra: str) -> str:
+        path = os.path.join(self.tmp.name, name)
+        _git(self.repo, "worktree", "add", "-q", *extra, path)
+        return path
+
+    def audit(self, *args: str) -> dict[str, str]:
+        proc = subprocess.run([self.SCRIPT, "--repo", self.repo, *args], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return {os.path.basename(ln.split(" branch=")[0]): ln for ln in proc.stdout.strip().splitlines()}
+
+    def test_verdicts_and_nothing_removed(self) -> None:
+        pushed = self.add("pushed", "-b", "pushed")
+        _git(pushed, "push", "-q", "-u", "origin", "pushed")
+        dirty = self.add("dirty", "-b", "dirty")
+        _write(os.path.join(dirty, "wip.txt"), 1)
+        ignored = self.add("ignored", "-b", "ignored")
+        _write(os.path.join(ignored, "local.env"), 1)
+        local = self.add("local", "-b", "local")
+        _write(os.path.join(local, "b.txt"), 1)
+        _git(local, "add", "-A")
+        _git(local, "commit", "-q", "-m", "local only")
+        detached = self.add("detached", "--detach")
+        gone = self.add("gone", "-b", "gone")
+        subprocess.run(["rm", "-rf", gone], check=True)
+
+        by = self.audit("--days", "0")
+        self.assertEqual(len(by), 7)
+        self.assertTrue(by["repo"].endswith("verdict=keep:main"))
+        self.assertTrue(by["pushed"].endswith("dirty=0 ignored=0 unpushed=0 age_days=0 verdict=candidate"))
+        self.assertTrue(by["dirty"].endswith("verdict=keep:dirty"))
+        self.assertIn("dirty=0 ignored=1", by["ignored"])
+        self.assertTrue(by["ignored"].endswith("verdict=keep:ignored-files"))
+        self.assertIn("unpushed=1", by["local"])
+        self.assertTrue(by["local"].endswith("verdict=keep:unpushed"))
+        self.assertIn("branch=detached", by["detached"])
+        self.assertTrue(by["detached"].endswith("verdict=candidate"))
+        self.assertTrue(by["gone"].endswith("verdict=missing"))
+        self.assertTrue(self.audit()["pushed"].endswith("verdict=keep:recent"))
+        for path in (pushed, dirty, ignored, local, detached):
+            self.assertTrue(os.path.isdir(path))
+
+    def test_hidden_untracked_files_still_keep_a_worktree(self) -> None:
+        _git(self.repo, "config", "status.showUntrackedFiles", "no")
+        dirty = self.add("dirty", "-b", "dirty")
+        _git(dirty, "push", "-q", "-u", "origin", "dirty")
+        _write(os.path.join(dirty, "wip.txt"), 1)
+        ignored = self.add("ignored", "-b", "ignored")
+        _git(ignored, "push", "-q", "-u", "origin", "ignored")
+        _write(os.path.join(ignored, "local.env"), 1)
+        by = self.audit("--days", "0")
+        self.assertTrue(by["dirty"].endswith("verdict=keep:dirty"), by["dirty"])
+        self.assertTrue(by["ignored"].endswith("verdict=keep:ignored-files"), by["ignored"])
+        proc = subprocess.run(["git", "-c", "status.showUntrackedFiles=normal", "worktree", "remove", dirty],
+                              cwd=self.repo, capture_output=True, text=True, check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(os.path.isfile(os.path.join(dirty, "wip.txt")))
+
+    def test_a_fresh_checkout_of_an_old_commit_is_recent(self) -> None:
+        when = "2020-01-01T00:00:00"
+        env = dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+        who = "t" + chr(64) + "example.invalid"
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=" + who, "-c", "commit.gpgsign=false", "commit", "-q",
+                        "--allow-empty", "-m", "old"], cwd=self.repo, env=env, check=True)
+        _git(self.repo, "push", "-q", "origin", "HEAD:main")
+        self.add("old", "--detach")
+        self.assertTrue(self.audit()["old"].endswith("verdict=keep:recent"))
+
+    def test_an_unreadable_worktree_is_never_a_candidate(self) -> None:
+        broken = self.add("broken", "-b", "broken")
+        _git(broken, "push", "-q", "-u", "origin", "broken")
+        git_dir = _git(broken, "rev-parse", "--absolute-git-dir")
+        with open(os.path.join(git_dir, "index"), "w", encoding="utf-8") as fh:
+            fh.write("not an index")
+        self.assertTrue(self.audit("--days", "0")["broken"].endswith("dirty=? ignored=? unpushed=? age_days=? verdict=keep:unreadable"))
+
+    def test_locked_and_merged_branches(self) -> None:
+        locked = self.add("locked", "-b", "locked")
+        _git(self.repo, "worktree", "lock", locked)
+        merged = self.add("merged", "-b", "merged")
+        _git(merged, "push", "-q", "-u", "origin", "merged")
+        _git(self.repo, "push", "-q", "origin", "--delete", "merged")
+        _git(self.repo, "fetch", "-q", "--prune")
+        by = self.audit("--days", "0")
+        self.assertTrue(by["locked"].endswith("verdict=keep:locked"))
+        self.assertTrue(by["merged"].endswith("unpushed=0 age_days=0 verdict=candidate"))
+
+    def test_not_a_repo_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run([self.SCRIPT, "--repo", tmp], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 2)

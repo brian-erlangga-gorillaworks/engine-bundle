@@ -6,7 +6,7 @@ description: "Pick the model tier and effort for every thread by its work, with 
 # Cost and usage guard
 
 ## 1. Model routing (the coordinator does this for every thread)
-Run `scripts/engine-dispatch.sh <ticket> <role> --run .engine/runs/<feature-slug>/run.yaml [--risk high|normal] [--lines N] [--red] [--platform claude|codex]`. It reads `models.tiers` and `models.roles` from the merged config and prints:
+Run `scripts/engine-dispatch.sh <ticket> <role> --run .engine/runs/<feature-slug>/run.yaml [--risk high|normal] [--lines N] [--red] [--failed N] [--platform claude|codex]`. It reads `models.tiers` and `models.roles` from the merged config and prints:
 
 ```
 <ticket> <role> platform=<platform> tier=<tier> model=<id> effort=<effort> because <rule>
@@ -27,7 +27,8 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run; mo
 | clerical (ticket edits, merges-in, state writes) | small | Haiku 5.5 | `gpt-6-luna` | low |
 
 Why it is split this way:
-- **Builders do not escalate on high-risk tickets.** Payroll-grade risk comes from mistakes in judgment, not typing. A high-risk ticket gets a high-effort verifier and goes to the owner's lane instead (`skills/review-loop-runner`, Triage).
+- **Builders do not escalate on risk.** High risk comes from mistakes in judgment, not typing. A high-risk ticket gets a high-effort verifier and goes to the owner's lane instead (`skills/review-loop-runner`, Triage).
+- **Builders escalate on evidence: two failed runs of the same brief.** A failed run is a fix attempt that left the same red open, or a thread ended for a stall (the exact count: `skills/review-loop-runner` 4c). At `models.roles.builder.escalate_after_failures` (default 2; 0 turns it off) the coordinator ends that thread and dispatches a fresh builder with `--failed <n>`: the line moves it to `escalate_tier` (default `strongest`) and one effort step up, and says why. This one key decides both when the builder is replaced and when the replacement is escalated. The strongest tier is otherwise used for building only when the owner names it for a ticket, in their own words, recorded in `DECISIONS.md`. Where the strongest and coding tiers are the same model, the effort step is the whole escalation.
 - **Verifiers vary in effort, not model, and prefer the other family.** A different model family catches more than the same model at a higher effort. When `models.platforms` lists both `claude` and `codex`, the verifier runs on the platform the builder does not (Claude builders with Sol verifiers, or the reverse).
 - **The design tier is for the designer only.** Raise it to the planner only if ticket cuts start coming out wrong, and say so in `DECISIONS.md`.
 

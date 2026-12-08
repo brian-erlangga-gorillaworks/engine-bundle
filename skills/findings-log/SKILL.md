@@ -12,7 +12,7 @@ Verifiers keep flagging the same kinds of mistake. The engine catches the repeat
 - **Lessons** are team-shared files in `.engine/lessons/`, one file per lesson, so developers working on different features never conflict: `.engine/lessons/<yyyy-mm-dd>-<kind-slug>.md`.
 
 ## After each merge (coordinator)
-1. Read the summary's findings. Add each red and amber kind to the `Kinds seen` table. Kinds are short and stable: `claim-exceeds-code`, `guard-untested`, `missing-state`, `authz-gap`, `unwired-config`, and so on.
+1. Read the summary's findings. Add each red and amber kind to the `Kinds seen` table. Kinds are short and stable: `claim-exceeds-code`, `guard-untested`, `missing-state`, `authz-gap`, `unwired-config`, `god-file`, `check-without-fix`, and so on.
 2. A kind seen on **2 tickets** is a mistake class: open a `correct` ticket for it (`skills/correct`, Gate 10) before the next batch is dispatched. The check it adds is a row in `.engine/RULES.md` section Checks. Only when that ticket ends on the prose rung, write a lesson file (format below).
 3. A kind seen on **3 tickets**: any lesson for it is marked `red: true`, and that kind is always red (Gate 3). A kind at 3 with only a prose lesson is flagged to the auditor.
 4. Checks and lessons go to main through a small PR (`engine: lessons <date>`), because they are shared by the whole team. The kickoff yes covers only the feature branch, so the coordinator asks in its next batched message ("open a PR into main with these N checks and lessons?") and opens it only on the owner's own yes; the owner merges it. Until then, the coordinator pastes the new lines into the briefs of this run.

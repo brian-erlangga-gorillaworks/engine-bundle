@@ -17,7 +17,7 @@ Write the question first, in one plain sentence. Then pick:
 | "Whatever order these steps happen in, and whatever fails or retries, is X always true?" | **TLA+** with the TLC model checker (default) | Built for interleavings, retries, crashes; checks every order up to the bound |
 | "Can the user always get out of every screen, and does every action lead where the spec says?" | **Statechart** (the designer draws it at the plan gate; tests are generated from it) | The UI flow is a state machine; dead ends and unreachable states show up on the chart |
 | "For any input of this shape, does the rule hold?" (rounding, tax brackets, parsing) | **Property-based tests** (fast-check, FsCheck, Hypothesis) | Random inputs plus shrinking find the smallest failing case |
-| "Is this algorithm proved correct for all inputs?" | Out of scope. Proof assistants (Lean, Coq) cost more than the engine's tickets can carry. Ask the owner. | |
+| "Is this rule proved correct for every input, not only the ones a generator found?" | **A machine-checked proof** (Lean 4 by default), only when `verify.formal_proofs` is `propose` and the owner approved it for this ticket (section 8) | The strongest promise there is, and the most expensive. Property tests answer almost every such question well enough |
 
 ## 2. Write the model (formal-verifier role)
 - Model only what the question needs: the states, the actions, the invariant. A good first model is one page.
@@ -39,7 +39,7 @@ Before trusting a pass, break it on purpose. Make a copy with a planted bug that
 - Any later change to a modelled file changes the model in the **same commit**, or says in the commit why the model is unaffected. The verifier checks this on every ticket that touches a file named in a model header.
 - QA reruns every model at each checkpoint.
 
-## Evidence (in the verify block)
+## 6. Evidence (in the verify block)
 ```
 V3 formal: <question>
 Model: <path> at <sha>, bounds <...>
@@ -47,5 +47,15 @@ Planted bug: <what> -> violated, trace <n> steps (<path>)
 Real model: <states> states, no violation, <time>
 ```
 
-## Verifier
+## 7. Verifier
 A broken formal property is red (Gate 3). A V3 ticket with no planted-bug run is red. A modelled file changed without its model or a written reason is red.
+
+## 8. Proofs (opt-in, `verify.formal_proofs`)
+Off by default, and only available when `verify.formal` is `propose` or `required`: a proof is a V3 tool, so `verify.formal: off` turns proofs off too, whatever `verify.formal_proofs` says. A proof is worth its cost only for a small, pure rule whose every wrong answer is expensive and whose inputs no generator can cover with confidence: a rounding or allocation rule that must always sum to the total, a parser's core, a permission lattice. Never for code with I/O, time or framework types in it.
+
+- **Who decides.** With `verify.formal_proofs: propose` the planner may mark such a ticket `V3 proposed, tool: proof`, with the theorem as one plain sentence ("the split amounts always add up to the total, for any total and any number of parts"). The owner approves each one at the plan gate. With `verify.formal_proofs: "off"` the planner uses property tests and says in one line what they do not cover.
+- **What is proved.** The formal-verifier restates the rule as a function in the proof language and proves the theorem about it. The risk is the gap between that function and the product code, so close it mechanically: the same table of example inputs and outputs runs against both in `ci.commands.test`, and property tests compare the two on generated inputs where the product language can call or mirror it. The header names the product function and the sha it matches.
+- **It must be seen to fail** (section 3): state the theorem about a planted wrong variant of the rule (off by one, the remainder dropped) and show the proof does not go through. Record both.
+- **Pinned and reproducible.** The toolchain version is pinned in the proof folder (`lean-toolchain`), the check runs from one command recorded in the header, and no proof uses an escape hatch (`sorry`, `axiom`, `admit`): the verifier greps for them and any hit is red.
+- **Kept in step** as in section 5, and rerun by QA at each checkpoint. A change to the product rule without the matching proof change is red.
+- A cloud environment that cannot install the toolchain: the ticket stops with a `needs owner` line naming what to allow, and falls back to property tests only on the owner's word.

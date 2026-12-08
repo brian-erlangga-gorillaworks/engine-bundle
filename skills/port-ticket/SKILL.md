@@ -10,7 +10,7 @@ Rebuilding what already works spends money to reintroduce bugs. Porting without 
 ## Rules
 1. **Port first.** Start from the proven code (named PR, commit or pin). Change only what the new design or a failing test requires. Never rewrite from scratch.
 2. **Source is reference only.** The old PRs and branches stay open and unmerged; nobody builds on them or merges them.
-3. **Ported code gets the full review** (`pr-review-gate`, same gates, same cap). A hash or diff check against the source is extra proof, never a substitute. For a large byte-faithful file the review proves: every hash matches, all its tests run and pass, and every line the PR itself writes gets a deep review.
+3. **Ported code gets the full review** (`pr-review-gate`, same gates, same ceiling). A hash or diff check against the source is extra proof, never a substitute. For a large byte-faithful file the review proves: every hash matches, all its tests run and pass, and every line the PR itself writes gets a deep review.
 4. **Findings are fixed in the port PR's loop** like any PR; a new ticket only for a fix outside the ported files or size.
 5. **Port byte for byte first, improve after.** Splitting a proven file into smaller modules is a separate refactor ticket (in brownfield, a plan-gate proposal instead, and a port of code already on the feature branch is a fork unless its area is in `codebase.greenfield_paths`: `skills/codebase-mode`), one step per PR, each proven by identical real-set outputs before and after. Improvements come later as their own small PRs judged by the real-set eval.
 

@@ -60,7 +60,7 @@ Every role also reads this file and `PRINCIPLES.md` first (section 6); the last 
 
 | Role | Page | Skills it runs | Loads (and nothing else) |
 |---|---|---|---|
-| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
+| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
 | planner | `roles/planner.md` | idea-to-linear or adopt-project, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |
@@ -76,7 +76,7 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 ## 6. Thread rules (every thread)
 
 - First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read this file, `PRINCIPLES.md` and your load list.
-- Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it.
+- Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it, or when the owner asks, in their own words, for a step on a machine they name (`skills/worktree-cleanup`).
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.
 - Never: merge, deploy, push to a branch your brief does not name, touch another ticket's files, quote real data.

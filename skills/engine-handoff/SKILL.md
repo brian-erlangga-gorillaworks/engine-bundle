@@ -26,9 +26,9 @@ Nothing to do in the old place. Work since the last push is lost; the last round
 On `Resume: <feature branch link>`:
 1. Read `.engine/runs/<feature-slug>/run.yaml` and `DECISIONS.md` on that branch. If the run was already closed, read both from the `Closed run` section of the Linear state document. Check out the engine at `engine.version`.
 2. Read the Linear state document, the tickets, the open PRs and their comments, and every ticket branch's head on GitHub.
-3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the cap does not reset), and note it.
+3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the ceiling and the failed-run counts do not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
-5. Restart threads: for each in-flight ticket a fresh builder and a fresh verifier, with the same briefs plus `Resume at round N, sha S, open findings: ...`. The new verifier re-verifies every open finding at the sha before reviewing anything new.
+5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding with its id and attempt count from the state document, and whether a fresh builder took over). The new verifier re-verifies every open finding at the sha before reviewing anything new.
 6. Write `Active coordinator: <this platform>, since <time>` at the top of the state document.
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
@@ -41,4 +41,4 @@ On `Resume: <feature branch link>`:
 A data-flow approval that named the old vendor's model does not cover the new one (`skills/security-privacy-review`). Synthetic data only until the owner approves again.
 
 ## Never
-Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1 to dodge the cap; assume a sha exists without checking GitHub.
+Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1, or reset its failed-run counts or its used fresh start (they are in the state document's Round column), to dodge the stop rule; assume a sha exists without checking GitHub.

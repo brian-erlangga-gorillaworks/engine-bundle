@@ -11,7 +11,7 @@ CI proves each PR. This proves the product works for the user once the pieces ar
 The coordinator starts a QA thread (`roles/qa-regression.md`, dispatched with `scripts/engine-dispatch.sh`: fast tier, medium by default) on the feature branch head when a milestone's last ticket merges.
 1. In your own cloud container: run every `ci.commands` entry, the full test suite and every e2e test.
 2. UI: Playwright through each acceptance state on the milestone's `ui` tickets, at each `ui.viewports` width, every language in `product.languages`, keyboard only, plus the `ui.checks` (`.engine/verify/ui-check.mjs` on every touched screen; each red is a red ticket). Synthetic data only.
-3. Drive the whole feature map with the harness (`.engine/feature-map/`), every recipe, with evidence; re-run the harness check (`skills/verify-harness` section Maintain); run the property runs (section Properties) and every formal model (`skills/formal-check`).
+3. Drive the whole feature map with the harness (`.engine/feature-map/`), every recipe, with evidence; re-run the harness check (`skills/verify-harness` section Maintain); run the property runs (section Properties), the fuzz pass (section Fuzz pass, when your brief says it is on) and every formal model (`skills/formal-check`).
 4. Compare each screen with the approved prototype on its ticket (Prototype vs actual). A visible difference is amber; a missing state or broken path is red.
 5. Each failure: one Linear ticket in the milestone with steps, expected, actual, the failing test or screenshot, and severity (red or amber). Group duplicates. Never fix in place.
 6. Report to the coordinator: what ran, pass and fail counts, the new tickets. The checkpoint stays open while a red QA ticket is open; the fixes go through `skills/review-loop-runner` like any ticket.
@@ -44,6 +44,18 @@ export const finishesLoading = eventually(() => !loading.current).within(5, "sec
 `timeout 600 npx bombadil test <url from verify-app up> .engine/verify/properties.ts --headless --exit-on-violation --output-path artifacts/properties/<checkpoint>`
 4. Read violations: `jq -r 'select(.violations != []) | .url' artifacts/properties/<checkpoint>/trace.jsonl`. Each one becomes a ticket with the trace attached. Exit codes are not documented; trust the trace file, not the exit code.
 5. V2 tickets run the same on their own screens, builder and verifier, as part of their proof (`skills/verify-ticket`); QA runs it at the checkpoint on every screen the milestone touched. `verify.property_ui: false` turns both off (V2 tickets are then proved at V1, and the ticket says so). Native and desktop apps skip it and say so.
+
+## Fuzz pass (inputs, `verify.fuzz`)
+A property run explores screens. A fuzz pass attacks inputs: it throws malformed and extreme data at every place the milestone lets data in, to find crashes and bad stored state before a user does. Runs at each checkpoint unless `verify.fuzz` is `"off"` (quote it in YAML, where a bare `off` means false).
+
+1. **List the input boundaries the milestone touched**, from the tickets' fences and the feature map: file imports and uploads, API request bodies and query strings, form fields, parsers, webhooks, anything read from another system.
+2. **Pick the generator per boundary.** Where the repo has a property-test library (`skills/formal-check` section 1), raise its run count for the checkpoint and add generators for the shapes below. Where it has none, drive the boundary through the harness with the list below, one input per command, so the failing input is in the evidence.
+3. **The inputs:** empty and whitespace-only; one item, and thousands; the longest value the field allows, and one longer; wrong types (text where a number goes, a list where one value goes); negative, zero, huge and non-finite numbers; dates at month, year and time-zone edges; odd encodings, a byte-order mark, mixed line endings, right-to-left and combining characters; blank rows, a missing header, duplicated columns, a truncated file; the same request twice, and two at once. Synthetic values only.
+4. **What counts as a failure:** an unhandled error or a 500; a hang past the page's own timeout; a wrong or partial value stored (read it back, read only, as in `skills/verify-ticket`); an error message that shows raw data or a stack trace; a second submission that doubles a record.
+5. **Each failure becomes one ticket** with the smallest input that still fails (shrink it by hand or with the library), the command, and what was stored. `Bug: yes`, so its builder reproduces first. A crash on malformed input in a high-risk area is red and holds the checkpoint; elsewhere it is amber.
+6. Only against the harness's own isolated copy of the app. Never a shared, staging or production environment, and never real files.
+
+Unless `verify.fuzz` is `"off"`, verifiers do the short form on every ticket that adds an input boundary in a high-risk area: the list in step 3 against that one boundary, as part of the edges they drive (`skills/verify-ticket` step 6).
 
 ## Rules
 - A "finding" that is really a new feature goes to the planner, not into a fix.
