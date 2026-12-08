@@ -252,3 +252,153 @@ class ScrubCheckTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn("line 2 of the denylist", proc.stdout)
         self.assertNotIn("Acme", proc.stdout)
+
+
+class EscalationTest(unittest.TestCase):
+    setUp = DispatchTest.setUp
+    tearDown = DispatchTest.tearDown
+    run_dispatch = DispatchTest.run_dispatch
+
+    def test_two_failed_runs_move_the_builder_up(self) -> None:
+        _, once, _ = self.run_dispatch("T-1", "builder", "--failed", "1")
+        self.assertIn("tier=coding model=model-code effort=high", once)
+        _, twice, _ = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertIn("tier=strongest model=model-strong effort=xhigh", twice)
+        self.assertIn("2 failed runs of this brief -> strongest/xhigh", twice)
+
+    def test_risk_alone_still_does_not_escalate(self) -> None:
+        _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high")
+        self.assertIn("tier=coding", out)
+        self.assertNotIn("failed runs", out)
+
+    def test_lean_does_not_lower_an_escalated_builder(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n  effort_level: lean\n", 1))
+        _, plain, _ = self.run_dispatch("T-1", "builder")
+        self.assertIn("effort=medium", plain)
+        _, out, _ = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertIn("effort=xhigh", out)
+        self.assertIn("effort level lean, kept: escalated builder", out)
+
+    def test_role_without_the_setting_ignores_failed(self) -> None:
+        _, out, _ = self.run_dispatch("T-2", "verifier", "--failed", "5")
+        self.assertIn("tier=coding", out)
+        self.assertNotIn("failed runs", out)
+
+
+def _git(cwd: str, *args: str) -> str:
+    who = "t" + chr(64) + "example.invalid"  # built at run time so the scrub check sees no address
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL=who, GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL=who)
+    proc = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd, env=env, capture_output=True, text=True, check=True)
+    return proc.stdout.strip()
+
+
+def _write(path: str, lines: int) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(f"line {i}\n" for i in range(lines)))
+
+
+class FileSizeTest(unittest.TestCase):
+    SCRIPT = os.path.join(SCRIPTS, "engine-file-size.sh")
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = self.tmp.name
+        _git(self.repo, "init", "-q", "-b", "main")
+        _write(os.path.join(self.repo, "src", "small.txt"), 5)
+        _write(os.path.join(self.repo, "src", "big.txt"), 30)
+        _write(os.path.join(self.repo, "src", "untouched.txt"), 40)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "base")
+        self.base = _git(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_check(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([self.SCRIPT, self.base, *args], cwd=self.repo, capture_output=True, text=True, check=False)
+
+    def commit(self) -> None:
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "change")
+
+    def test_clean_branch_passes(self) -> None:
+        _write(os.path.join(self.repo, "src", "small.txt"), 8)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual((proc.returncode, proc.stdout), (0, ""), proc.stderr)
+
+    def test_new_and_grown_files_fail_and_name_the_fix(self) -> None:
+        _write(os.path.join(self.repo, "src", "small.txt"), 12)
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("src/small.txt lines=12 was=5 added=7 kind=grew-past fix: move the new logic into its own file", proc.stdout)
+        self.assertIn("src/new.txt lines=11 was=new added=11 kind=new-over", proc.stdout)
+        self.assertNotIn("untouched", proc.stdout)
+
+    def test_file_already_over_is_listed_but_does_not_fail(self) -> None:
+        _write(os.path.join(self.repo, "src", "big.txt"), 31)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("src/big.txt lines=31 was=30 added=1 kind=already-over", proc.stdout)
+
+    def test_ignore_patterns_limit_from_config_and_off(self) -> None:
+        _write(os.path.join(self.repo, "deps.lock"), 50)
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        cfg = os.path.join(self.repo, "team.yaml")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            fh.write("codebase:\n  max_file_lines: 10\n")
+        proc = self.run_check("--config", cfg)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertNotIn("deps.lock", proc.stdout)
+        self.assertIn("src/new.txt", proc.stdout)
+        self.assertEqual(self.run_check("--config", cfg, "--max", "0").returncode, 0)
+
+    def test_bad_base_exits_2(self) -> None:
+        proc = subprocess.run([self.SCRIPT, "no-such-ref"], cwd=self.repo, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 2)
+
+
+class WorktreeAuditTest(unittest.TestCase):
+    SCRIPT = os.path.join(SCRIPTS, "engine-worktree-audit.sh")
+
+    def test_verdicts_and_nothing_removed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            origin, repo = os.path.join(tmp, "origin.git"), os.path.join(tmp, "repo")
+            _git(tmp, "init", "-q", "--bare", "-b", "main", origin)
+            _git(tmp, "clone", "-q", origin, repo)
+            _write(os.path.join(repo, "a.txt"), 1)
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "base")
+            _git(repo, "push", "-q", "-u", "origin", "HEAD:main")
+            trees = {name: os.path.join(tmp, name) for name in ("pushed", "dirty", "local")}
+            for name, path in trees.items():
+                _git(repo, "worktree", "add", "-q", "-b", name, path)
+            _git(trees["pushed"], "push", "-q", "-u", "origin", "pushed")
+            _git(trees["dirty"], "push", "-q", "-u", "origin", "dirty")
+            _write(os.path.join(trees["dirty"], "wip.txt"), 1)
+            proc = subprocess.run([self.SCRIPT, "--repo", repo, "--days", "0"], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            lines = proc.stdout.strip().splitlines()
+            self.assertEqual(len(lines), 4)
+            self.assertIn("verdict=keep:main", lines[0])
+            by = {ln.split(" branch=")[1].split(" ")[0]: ln for ln in lines[1:]}
+            self.assertIn("ahead=0", by["pushed"])
+            self.assertTrue(by["pushed"].endswith("verdict=candidate"))
+            self.assertTrue(by["dirty"].endswith("verdict=keep:dirty"))
+            self.assertIn("ahead=no-upstream", by["local"])
+            self.assertTrue(by["local"].endswith("verdict=keep:unpushed"))
+            recent = subprocess.run([self.SCRIPT, "--repo", repo], capture_output=True, text=True, check=False)
+            self.assertIn("branch=pushed dirty=0 ahead=0 age_days=0 verdict=keep:recent", recent.stdout)
+            for path in trees.values():
+                self.assertTrue(os.path.isdir(path))
+
+    def test_not_a_repo_exits_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = subprocess.run([self.SCRIPT, "--repo", tmp], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 2)

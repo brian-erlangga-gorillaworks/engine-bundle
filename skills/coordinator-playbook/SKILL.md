@@ -34,7 +34,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 - Every thread: a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`. Start the thread on that model and effort where the platform lets you; otherwise the brief's first line tells the thread to switch. Write the line into the state document.
 - **Name every worker so the owner can find it.** Every thread, chat or cloud task you start is titled `[<feature.tag>] <Role> <ticket>` (`[notes] Builder DEMO-12`, `[notes] Verifier DEMO-12`, `[notes] Designer approve flow`), and gets a row with its link in the state document's `Workers` table the moment it starts. Start it inside the owner's project where the platform allows; where it does not (Codex cloud tasks never join a desktop project, and cannot be moved into one), the title and the table are how the owner finds it. Never start a second worker for a ticket and role that already has one: reuse it.
 - Briefs carry the ticket, not the plan.
-- A thread silent for `flow.stall_minutes`: ask it once; silent again, end it and start a fresh one from the last pushed sha.
+- A thread silent for `flow.stall_minutes`: ask it once; silent again, end it and start a fresh one from the last pushed sha. A second stall on the same step, or the same red open after `review.fresh_builder_after` fix attempts, is a failed brief: the fresh builder is dispatched with `--failed` and the original brief (`skills/review-loop-runner` 4b).
 
 ## 4. Drift guards
 - The builder's pre-start check (`Spec checked against <sha>`) and the planner's Folded line (Gate 1) on every ticket.

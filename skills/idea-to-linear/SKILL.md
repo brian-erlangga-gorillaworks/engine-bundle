@@ -18,7 +18,8 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
   - a plain-language goal and the user it serves;
   - acceptance criteria a verifier can check, and a **done check**: a command, test or drive that passes or fails ("work on it for a day" is not one);
   - **Proof boxes:** `[ ] unit` `[ ] live` (the harness drive, always for behaviour), and `[ ] perf` where speed matters, each naming the number or behaviour wanted. Tests alone never tick live;
-  - `Architect: yes` when it crosses a module boundary, adds a core type or changes a shared contract (`skills/architect`); a real design fork goes to `skills/arena` before the plan gate;
+  - **Design:** how much design the ticket deserves, with a one-clause reason, from the ladder in section 2b: `none`, `architect`, `arena`, `prototype` or `interrogate`. Most tickets are `none`;
+  - `Architect: yes` when it crosses a module boundary, adds a core type or changes a shared contract (`skills/architect`), with `Doc first: yes` when it adds code other tickets will call; a real design fork goes to `skills/arena` before the plan gate;
   - **Tests:** what proves it (unit, integration, Playwright path for UI);
   - **Verify:** `V0` (with the reason), `V1`, `V2` or `V3` (`skills/verify-ticket`). V2 and V3 list their properties as plain sentences. V3 (only when `verify.formal` is not `off`) names the one-sentence question the formal check answers; under `propose` it is marked "V3 proposed" for the plan gate;
   - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);
@@ -33,6 +34,19 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
 - **`needs owner` tickets** for anything only a person can do or decide: real data, accounts, tokens for private package feeds in the cloud environment, external services, legal copy. Synthetic data is the default for everything else.
 - **Cross-repo work:** one ticket per repo, linked, the contract ticket first.
 - Check for duplicates before creating anything.
+
+## 2b. How much design a ticket deserves
+Most changes need no design step at all. Pick the lowest rung that fits and write it on the ticket as `Design: <level>, <why>`. Spending a rung the ticket did not need is as much a planning mistake as skipping one it did.
+
+| The ticket | Design | What happens |
+|---|---|---|
+| A change inside one module with an obvious shape: a label, a rule, a field, a bug at its cause | `none` | Build and review. The verifier's gate is the design check. |
+| Crosses a module boundary, adds a type others use, changes a shared contract | `architect` | Types and signatures first, round 0 with the verifier (`skills/architect`); `Architect: yes` |
+| A real fork: two or three shapes all defensible, and the choice is costly to undo | `arena` | Two or three small prototypes compared before the plan gate (`skills/arena`); `Architect: yes` on the ticket that builds the winner |
+| An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) | `prototype` | A throwaway spike or a designer prototype answers it before the plan gate. Bring the owner the result, not the question. |
+| High-risk and hard to test by example: money, permissions, state that many orders can reach | `interrogate` | Built as `architect`, then reviewers on other models try to break it (`skills/interrogate`), with `verify.verifiers: swarm` where the team has it on |
+
+A coverage job (the same check over many files, a migration of every caller) is not a design question: cut it as tickets of one pattern each and let `skills/correct` hold the pattern.
 
 ## 3. The project description
 Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:

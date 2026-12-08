@@ -60,7 +60,7 @@ Every role also reads this file and `PRINCIPLES.md` first (section 6); the last 
 
 | Role | Page | Skills it runs | Loads (and nothing else) |
 |---|---|---|---|
-| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
+| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
 | planner | `roles/planner.md` | idea-to-linear or adopt-project, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |

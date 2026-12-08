@@ -2,6 +2,23 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.5.0] - unreleased
+
+The last gaps against the source material: ten rules that were planned or left out and are now in.
+
+- **A check's failure message names the fix** (`skills/correct` step 4, Gate 10): what to do instead, with the allowed path, helper or type. A check that only says what is wrong is amber (`check-without-fix`). Greenfield dependency checks follow the same rule.
+- **File size** (`skills/codebase-mode`, Gate 2f): `scripts/engine-file-size.sh <base>` lists files a ticket branch created over `codebase.max_file_lines` (default 600) or pushed past it; amber `god-file`, fixed by moving the new logic out. A file that was already over is listed, never a finding, and never a reason to split it in brownfield.
+- **Folder notes** (`codebase.folder_notes`): a `README.md` of at most 12 lines per folder, only for rules no check can express. Builders read the notes in their fence first.
+- **Usage doc first** for shared code (`skills/architect`): the page a caller would read is written with the types in round 0, and a doc example that does not run as written is red. Tickets carry `Doc first: yes`.
+- **How much design a ticket deserves** (`skills/idea-to-linear` 2b): every ticket carries `Design: none | architect | arena | prototype | interrogate` with its reason. An open question that running code can answer is settled with a prototype before the plan gate.
+- **Fuzz pass** (`skills/qa-findings-loop`, `verify.fuzz: checkpoint`): malformed and extreme input against every input boundary the milestone touched; verifiers do the short form on high-risk tickets that add a boundary.
+- **Escalation on evidence** (`skills/cost-usage-guard`, `scripts/engine-dispatch.sh --failed N`): after two failed runs of the same brief the replacing builder moves to `escalate_tier` (default `strongest`) and one effort step up. Risk alone still never escalates a builder.
+- **A fresh builder when the same red will not die** (`skills/review-loop-runner` 4b, `review.fresh_builder_after: 2`): the original brief and the verifier's last report, nothing of the old thread's reasoning; the round cap does not reset and the verifier stays.
+- **Proofs, opt-in** (`skills/formal-check` section 6, `verify.formal_proofs: "off"`): a machine-checked proof (Lean 4 by default) for a small pure rule, approved per ticket at the plan gate, pinned, seen to fail on a planted variant, with no escape hatches.
+- **Worktree cleanup** (`skills/worktree-cleanup`, `scripts/engine-worktree-audit.sh`): for runs on a developer machine, a read-only audit; removal only of worktrees the owner names.
+
+Upgrading: nothing is required. A team overlay that copied the whole default config keeps its own `models.roles.builder` and so has no escalation; add `escalate_after_failures: 2, escalate_tier: strongest` to it by a normal PR to get it. Existing tickets without a `Design:` line are treated as `none` (or `architect` where they carry `Architect: yes`).
+
 ## [v1.4.0] - unreleased
 
 Greenfield or brownfield: one switch for how the engine treats code that already exists.

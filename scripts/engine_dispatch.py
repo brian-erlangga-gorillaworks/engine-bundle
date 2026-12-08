@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the dispatch line for one thread: which model tier, model id and effort, and why.
 
-  engine-dispatch.sh <ticket> <role> [--risk high|normal] [--lines N] [--red]
+  engine-dispatch.sh <ticket> <role> [--risk high|normal] [--lines N] [--red] [--failed N]
                      [--platform claude|codex] [--config .engine/config.yaml]
                      [--run .engine/runs/<slug>/run.yaml]
 
@@ -9,6 +9,10 @@ Output:  <ticket> <role> platform=<platform> tier=<tier> model=<id> effort=<effo
 
 --platform is the platform the run's builders use. A role marked cross_family (the verifier)
 moves to the other platform when models.platforms lists both and that platform maps the tier.
+--failed is how many runs of this same brief have already failed (a fix round that left the
+same red open, or a thread that ended with nothing pushed). At the role's
+escalate_after_failures the fresh thread moves to escalate_tier and one effort step up.
+Risk alone never moves a builder to a bigger model; only failed runs do.
 Exit 0 on success; 2 on bad input; 3 when the tier has no model id configured
 (the line is still printed, with model=unset, so the coordinator sees what to fix).
 """
@@ -24,7 +28,7 @@ from engine_config import RENAMED_ROLES, load_merged  # noqa: E402
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
-def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str, str, list[str]]:
+def decide(cfg: dict, role: str, risk: str, lines: int, red: bool, failed: int = 0) -> tuple[str, str, list[str]]:
     roles = (cfg.get("models") or {}).get("roles") or {}
     if role not in roles:
         raise KeyError(f"unknown role '{role}'; known: {', '.join(sorted(roles))}")
@@ -65,11 +69,22 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str,
             raised = True
             why.append(f"{' and '.join(hits)} -> {effort}")
 
+    escalated = False
+    after = spec.get("escalate_after_failures")
+    if after and failed >= int(after):
+        to_tier = spec.get("escalate_tier") or tier
+        effort = EFFORTS[min(EFFORTS.index(effort) + 1, len(EFFORTS) - 1)]
+        tier = to_tier
+        escalated = True
+        why.append(f"{failed} failed runs of this brief -> {tier}/{effort}")
+
     level = (cfg.get("models") or {}).get("effort_level") or "normal"
     if level not in ("lean", "normal", "max"):
         raise ValueError("models.effort_level must be lean, normal or max")
     step = {"lean": -1, "normal": 0, "max": 1}[level]
-    if step < 0 and role in ("verifier", "formal-verifier") and (risk == "high" or raised):
+    if step < 0 and escalated:
+        why.append(f"effort level lean, kept: escalated {role}")
+    elif step < 0 and role in ("verifier", "formal-verifier") and (risk == "high" or raised):
         why.append(f"effort level lean, kept: {'high-risk' if risk == 'high' else 'raised'} {role}")
     elif step:
         moved = EFFORTS[min(max(EFFORTS.index(effort) + step, 0), len(EFFORTS) - 1)]
@@ -102,6 +117,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--risk", choices=("high", "normal"), default="normal")
     ap.add_argument("--lines", type=int, default=0)
     ap.add_argument("--red", action="store_true")
+    ap.add_argument("--failed", type=int, default=0)
     ap.add_argument("--platform", default="claude")
     ap.add_argument("--config", default=".engine/config.yaml")
     ap.add_argument("--run", default=None)
@@ -114,7 +130,7 @@ def main(argv: list[str]) -> int:
 
     try:
         cfg = load_merged(args.config, args.run)
-        tier, effort, why = decide(cfg, args.role, args.risk, args.lines, args.red)
+        tier, effort, why = decide(cfg, args.role, args.risk, args.lines, args.red, args.failed)
         platform = pick_platform(cfg, args.role, tier, args.platform, why)
     except (KeyError, ValueError, OSError) as exc:
         print(f"engine-dispatch: {exc}", file=sys.stderr)

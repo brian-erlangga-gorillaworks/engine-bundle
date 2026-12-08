@@ -6,7 +6,8 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 2. Harness maintenance pass (`skills/verify-harness` section Maintain): re-run the nine-step check; verdict clean, changed or blocked.
 3. Drive the whole feature map, not only this milestone's tickets: every feature file's recipe, start to finish, with evidence. A recipe that no longer works is either a bug (ticket) or a stale map (ticket for the map).
 4. Property runs (when `verify.property_ui` is true): Bombadil on every screen the milestone touched (`skills/qa-findings-loop` section Properties).
-5. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
+5. Fuzz pass (unless `verify.fuzz: off`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
+5b. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
 6. Compare UI screens with the approved mockups on their tickets.
 7. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.
 8. Report to the coordinator: pass count, fail count, the harness verdict, the new tickets. Dispatch does not move past the checkpoint while a red QA ticket is open.

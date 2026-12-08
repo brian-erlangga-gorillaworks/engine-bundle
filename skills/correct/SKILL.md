@@ -29,7 +29,7 @@ This replaces the old flow where every repeat became a prose lesson. Prose lesso
 1. **Name the class** in one line, as a cause not a symptom: `amounts in different currencies added together`, not `wrong total on invoice 7`.
 2. **Find the past mistakes.** The tickets and shas where it happened (from the summaries' `kinds`).
 3. **Pick the rung.** The lowest number that can catch it. Write why each lower rung cannot, in one line each.
-4. **Build the check.**
+4. **Build the check, and make its failure message name the fix.** Agents read error text literally, so the message says what to do instead, not only what is wrong: `Don't import TaxClient in UI code. Call usePreview() from src/preview/hooks instead.`, never `Disallowed import.` Name the allowed path, helper or type. A type or constraint that cannot carry a message gets a one-line comment at the type and the same sentence in its rule-table row.
 5. **Prove it bites.** Check out the commit that had the mistake (or apply the bad change to a scratch branch) and show the new check fails on it. Then show it passes on the current head. A check that never failed on a real past mistake is not accepted.
 6. **Fix what it finds.** In brownfield (`codebase.mode`, `skills/codebase-mode`) the check covers new code only (new files, or changed lines) unless the owner says otherwise, so legacy code is not swept into the ticket. Otherwise, if the new check fails on today's code elsewhere, those are real bugs: fix them in this ticket if small, otherwise ticket them and add the check with a narrow, dated allow-list that names those tickets.
 7. **Record it** in the rule table in `.engine/RULES.md` (below).

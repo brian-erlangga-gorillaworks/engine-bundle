@@ -31,11 +31,14 @@ models:
   # max raises each by one step. Not the spend cap: that is the top-level budget section.
   effort_level: normal               # lean | normal | max
   # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
+  # escalate_after_failures: after that many failed runs of the same brief (a fix round that left the
+  # same red open, or a thread that ended with nothing pushed), the fresh thread that replaces it moves
+  # to escalate_tier and one effort step up (dispatch --failed N). Risk alone never does this.
   roles:
     coordinator:   { tier: strongest, effort: medium }
     planner:       { tier: strongest, effort: high }
     designer:      { tier: design,    effort: high }
-    builder:       { tier: coding,    effort: high, small_tier: fast, small_effort: medium, small_lines_max: 150 }
+    builder:       { tier: coding,    effort: high, small_tier: fast, small_effort: medium, small_lines_max: 150, escalate_after_failures: 2, escalate_tier: strongest }
     verifier:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400], cross_family: true }
     formal-verifier: { tier: strongest, effort: high }   # opt-in V3 tickets only (verify.formal)
     auditor:       { tier: strongest, effort: high }
@@ -51,9 +54,13 @@ codebase:
   mode: brownfield            # greenfield | brownfield (a missing key means brownfield)
   contract: .engine/CONTRACT.md   # greenfield: the design contract (templates/engine/CONTRACT.md)
   greenfield_paths: []        # brownfield only: new folders, or a rewrite's area, that follow the contract, for example [src/features/]
+  max_file_lines: 600         # a file a ticket creates over this, or grows past it, is amber (scripts/engine-file-size.sh); 0 = off
+  file_lines_ignore: ["*.lock", "*-lock.json", "*-lock.yaml", "*.min.*", "*.snap", "*.svg", "*.generated.*"]
+  folder_notes: true          # short README notes per folder, only for rules no check can express (skills/codebase-mode, Folder notes)
 
 review:
   round_cap: 3
+  fresh_builder_after: 2      # the same red still open after this many fix attempts: a fresh builder takes over (0 = never)
   merge_when: no-red          # no-red | no-red-no-amber (tighter)
   high_risk_areas: [money, auth, permissions, personal data, accuracy figures, migrations, production config]
   human_review:               # any match sends the PR to the owner instead of auto-merge
@@ -76,6 +83,8 @@ verify:
   verifiers: 1                # 1 | swarm: swarm gives high-risk tickets three verifiers on different models
   property_ui: true           # Bombadil UI properties (web UIs only): V2 tickets run them on their screens, QA on every touched screen at the checkpoint
   formal: propose             # off | propose | required: V3 formal checks (skills/formal-check)
+  formal_proofs: "off"        # "off" | propose: machine-checked proofs (Lean) for small pure rules, each approved at the plan gate
+  fuzz: checkpoint            # checkpoint | off: QA throws malformed input at every input boundary the milestone touched
   sampling: daily             # daily | per-checkpoint | off: the auditor samples merged auto-lane PRs
   feature_map: .engine/feature-map/   # one file per user feature (templates/engine/feature-map/)
   harness: .engine/verify/    # the verify skill and its control CLI (skills/verify-harness)
@@ -98,7 +107,7 @@ flow:
   plan_gate: true             # owner approves tickets and mockups once before builds
   max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
-  run_on_device: false        # true only if builds must run on a developer machine
+  run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
   ticket_branch: "{feature}--{ticket}"
 
 design:

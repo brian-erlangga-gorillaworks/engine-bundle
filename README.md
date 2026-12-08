@@ -63,6 +63,8 @@ Every ticket gets **a builder thread and a verifier thread, each in its own clou
 3. The builder fixes and pushes; repeat, at most 3 rounds.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
+A builder that fails twice at the same red is replaced: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and a stronger model or one more effort step. The round count carries on.
+
 The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
 
 Severities:
@@ -98,6 +100,11 @@ Skills that load only when a ticket needs them, so they cost little per run:
 - **Engine quality:** `skill-evals` tests every change to the engine's own text blind across models, with cases in `evals/`; `prose-prune` cuts text that does not change behaviour.
 - **Bug intake** (`bug-intake`, off by default): triage bug reports where users post them, reproduce twice, verify any existing fix, open draft PRs only.
 - **Effort level** (`models.effort_level: lean | normal | max`) moves every effort together.
+- **How much design a ticket deserves:** the planner writes `Design: none | architect | arena | prototype | interrogate` on every ticket from one ladder; most are `none`. Code other tickets will call gets its usage doc first.
+- **Small files and folder notes:** `scripts/engine-file-size.sh` flags a file a ticket created or pushed past 600 lines; a folder's short `README.md` holds only the rules no check can express.
+- **Fuzz pass:** at each checkpoint QA throws malformed and extreme input at every input boundary the milestone touched; each failure becomes a ticket with the smallest failing input.
+- **Proofs** (`verify.formal_proofs`, off by default): a machine-checked proof (Lean) for a small pure rule, approved per ticket at the plan gate.
+- **Worktree cleanup** (`worktree-cleanup`): for runs on a developer machine, a read-only audit of git worktrees; nothing is removed without your yes.
 
 ## Triage and merging
 
@@ -115,7 +122,7 @@ Only the coordinator merges: squash, pinned to the exact commit the verifier cle
 
 ## Models and effort
 
-Each role gets a tier and an effort by its work. The defaults: Opus 5.5 (Claude) or `gpt-6.2-astra` (Codex) for the coordinator, planner and auditor; Opus 5.5 or `gpt-6.2-sol` for builders (high effort, never escalated on high-risk tickets; Sonnet 5.5 or Sol at medium for small low-risk tickets) and verifiers (medium, high on high-risk or 400+ line tickets); Fable 5.2 for the designer only; Sonnet 5.5 or Sol for QA; Haiku 5.5 or `gpt-6-luna` for clerical work. Running both platforms? List both in `models.platforms` and verifiers run on the other family from the builder, which catches more than the same model at higher effort. The full table and the reasons are in `skills/cost-usage-guard`. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 verifier platform=codex tier=coding model=gpt-6.2-sol effort=high because verifier base coding/medium; 520 lines -> high; cross-family -> codex`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. Change any id in `.engine/config.yaml` (team) or `run.yaml` (one run).
+Each role gets a tier and an effort by its work. The defaults: Opus 5.5 (Claude) or `gpt-6.2-astra` (Codex) for the coordinator, planner and auditor; Opus 5.5 or `gpt-6.2-sol` for builders (high effort, never escalated for risk, escalated only after two failed runs of the same brief; Sonnet 5.5 or Sol at medium for small low-risk tickets) and verifiers (medium, high on high-risk or 400+ line tickets); Fable 5.2 for the designer only; Sonnet 5.5 or Sol for QA; Haiku 5.5 or `gpt-6-luna` for clerical work. Running both platforms? List both in `models.platforms` and verifiers run on the other family from the builder, which catches more than the same model at higher effort. The full table and the reasons are in `skills/cost-usage-guard`. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 verifier platform=codex tier=coding model=gpt-6.2-sol effort=high because verifier base coding/medium; 520 lines -> high; cross-family -> codex`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. Change any id in `.engine/config.yaml` (team) or `run.yaml` (one run).
 
 ## The board
 
@@ -157,6 +164,8 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `codebase.mode` | set at kickoff | `greenfield`: a design contract scaffolded on day one and enforced by verifiers. `brownfield`: add, don't edit; an edit to existing code the ticket did not need is red (`skills/codebase-mode`) |
 | `codebase.greenfield_paths` | [] | Brownfield repos: new folders that follow the greenfield contract |
 | `review.round_cap` | 3 | |
+| `review.fresh_builder_after` | 2 | The same red still open after this many fix attempts: a fresh, escalated builder takes over. 0 turns it off |
+| `codebase.max_file_lines` | 600 | A file a ticket creates over this, or grows past it, is amber. 0 turns it off |
 | `review.merge_when` | `no-red` | `no-red-no-amber` to make amber block too |
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
@@ -170,6 +179,8 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `budget.cap` | 0 | No paid API runs without your yes |
 | `verify.runtime` | true | Drive every behaviour ticket live |
 | `verify.formal` | `propose` | `off`, or `required` for every stateful high-risk ticket |
+| `verify.formal_proofs` | `off` | `propose`: the planner may propose a machine-checked proof for a small pure rule |
+| `verify.fuzz` | `checkpoint` | Malformed-input pass at each checkpoint; `off` to skip |
 | `verify.property_ui` | true | UI property runs on V2 tickets and at checkpoints; `false` turns V2 into V1 |
 | `verify.verifiers` | 1 | `swarm`: three verifiers on high-risk tickets |
 | `trust.level` | `new` | `proven` widens the auto lane; only you change it |
@@ -193,7 +204,7 @@ templates/briefs/    what each thread is given; summary and state formats
 templates/engine/    the .engine/ overlay copied into your repo
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, merge check, scrub check, Codex build, tests
+scripts/             dispatch lines, merge check, file-size check, worktree audit, scrub check, Codex build, tests
 PRINCIPLES.md        the 24 shared rules every thread reads
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it
