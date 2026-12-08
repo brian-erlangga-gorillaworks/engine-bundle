@@ -175,7 +175,7 @@ A review round starts only when all of these hold:
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
-- (f) `scripts/engine-file-size.sh` was run against the feature branch and its output is in the Checklist note (`skills/codebase-mode`, File size; skipped when `codebase.max_file_lines` is 0).
+- (f) `scripts/engine-file-size.sh` was run against the feature branch and its summary line is in the Checklist note's `File size` line (`skills/codebase-mode`, File size). The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ### Gate 3. Red kinds (verifier)
@@ -384,7 +384,7 @@ Started only for V3 tickets (`verify.formal` is `propose` and the owner approved
 The ticket, the one-sentence question the planner wrote (for example "a timesheet is never paid twice, whatever order approvals and retries happen in"), the code files the model must match, and the builder's ticket branch.
 
 ### You do
-1. Pick the tool from the question (TLA+ by default; statechart for UI flows; property tests for data rules; a machine-checked proof only for a ticket the owner approved as `tool: proof`, `skills/formal-check` section 6).
+1. Pick the tool from the question (TLA+ by default; statechart for UI flows; property tests for data rules; a machine-checked proof only for a ticket the owner approved as `tool: proof`, which needs `verify.formal_proofs: propose` as well as `verify.formal`, `skills/formal-check` section 6).
 2. Write the smallest model that can answer it, with every action naming the code that does it.
 3. Plant a bug that matches a real risk and show the checker catches it. Then run the real model.
 4. Message the model files to the builder, who commits them on the ticket branch in the same commit as the code they match. You never push.
@@ -421,7 +421,7 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 2. Harness maintenance pass (`skills/verify-harness` section Maintain): re-run the nine-step check; verdict clean, changed or blocked.
 3. Drive the whole feature map, not only this milestone's tickets: every feature file's recipe, start to finish, with evidence. A recipe that no longer works is either a bug (ticket) or a stale map (ticket for the map).
 4. Property runs (when `verify.property_ui` is true): Bombadil on every screen the milestone touched (`skills/qa-findings-loop` section Properties).
-5. Fuzz pass (unless `verify.fuzz: off`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
+5. Fuzz pass (unless `verify.fuzz` is `"off"`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
 5b. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
 6. Compare UI screens with the approved mockups on their tickets.
 7. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.

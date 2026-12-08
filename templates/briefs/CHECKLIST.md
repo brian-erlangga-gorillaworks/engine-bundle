@@ -33,6 +33,7 @@ Existing files touched (brownfield: code at codebase_base in run.yaml, plus main
 Contract (greenfield): <generator or example used; Writers rows added; no shared-root branch | n/a: brownfield>
 Blast radius (shared contract only): <n consumers, all proven | n/a: no shared contract>
 Feature map: <files updated | n/a: no user feature changed>
+File size: <the last line of scripts/engine-file-size.sh, with any file lines it printed>
 
 Verify <ticket> at <sha>, level V<n>   (skills/verify-ticket)
 Doctor: revision <sha>, identity <marker>

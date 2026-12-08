@@ -26,7 +26,7 @@ Principles used: <names from PRINCIPLES.md and the decision each changed>
 Write it as code where possible: a types file or interface with no bodies, committed first on the ticket branch.
 
 ## Shared code: the usage doc comes first
-When the ticket adds code other tickets or teams will call (a shared package, a plug-in point, a generator, a public endpoint), write the page a caller would read before any body exists: what it is for, the smallest working example, what it returns and how it fails, what it deliberately does not do. Commit it beside the types file (the package's `README.md`, or the doc comment on the public entry point) and send both in round 0. A doc that is awkward to write means the shape is wrong: change the shape, not the doc.
+When the ticket adds code other tickets or teams will call (a shared package, a plug-in point, a generator, a public endpoint), write the page a caller would read before any body exists: what it is for, the smallest working example, what it returns and how it fails, what it deliberately does not do. Commit it beside the types file as `USAGE.md` in the package's folder (or as the doc comment on the public entry point, when the language's tooling publishes those) and send both in round 0. It is not a folder note: the 12-line limit in `skills/codebase-mode` does not apply to it. A doc that is awkward to write means the shape is wrong: change the shape, not the doc.
 
 The verifier's round 0 answer covers the doc as well, and at every later round checks the build against it: an example in the doc that does not run as written is red (a claim the code does not back). The planner marks these tickets `Architect: yes` with `Doc first: yes`.
 

@@ -44,17 +44,18 @@ Who does what:
 - **Auditor:** at each checkpoint, every contract rule still has a running check and every exception still matches its files.
 
 ## File size (both modes)
-One huge file that does everything is a file no agent can hold in its context, so it gets edited badly. `scripts/engine-file-size.sh <feature branch> --run <run.yaml>` lists every file the ticket branch added lines to that is over `codebase.max_file_lines` (default 600; 0 turns it off; `codebase.file_lines_ignore` skips lock files, snapshots and generated files). The builder runs it before each round (Gate 2) and the verifier runs it again.
+One huge file that does everything is a file no agent can hold in its context, so it gets edited badly. `scripts/engine-file-size.sh <feature branch> --run <run.yaml>` lists every file the ticket branch added lines to that is over `codebase.max_file_lines` (default 600; 0 turns it off; `codebase.file_lines_ignore` skips lock files, snapshots and generated files). It always ends with one summary line (`engine-file-size: <n> over <limit> ...`), which the builder pastes into the Checklist note before each round (Gate 2f); the verifier runs it again.
 - `new-over` (a new file over the limit) and `grew-past` (a file the ticket pushed over it): amber, kind `god-file`. Fixed in the loop by moving the new logic into its own file.
 - `already-over` (it was over the limit before the ticket): never a finding by itself and never a reason to split the file. In brownfield new logic goes in a new file beside it anyway (rule 1); in greenfield the planner adds one cleanup ticket for the file at the next checkpoint's gardening pass (`skills/checkpoint-replan`).
 - The kind counts like any other: seen on two tickets, it goes to `skills/correct`, which usually ends as a size rule in the repo's own lint config, on new files and changed lines only in brownfield.
 
 ## Folder notes (both modes, `codebase.folder_notes`)
-A short `README.md` at the top of a folder that says what lives there and what does not, for agents working in it. Prose is the weakest kind of rule, so a note holds only what no check can express.
+A short `NOTES.md` at the top of a folder that says what lives there and what does not, for agents working in it. Prose is the weakest kind of rule, so a note holds only what no check can express. It is not the folder's `README.md` and not a usage doc (`skills/architect`): those are for people who call the code and have no length limit.
 - At most 12 lines. What the folder is for, what never goes in it, the one example to copy, and where the generator is.
 - A line that states a rule a check already enforces is deleted, or replaced by the check's name. A line that states a rule a check could enforce is a candidate for `skills/correct`, not a note.
-- Greenfield: the contract ticket writes one per kind of folder in the contract's Layout table, and a feature ticket that adds a folder of a new kind adds its note. Brownfield: notes go in new folders only; existing folders get one only as a `hook:` the fence names.
+- Greenfield: the contract ticket writes one per kind of folder in the contract's Layout table, and a feature ticket that adds a folder of a new kind adds its note. Brownfield: notes go in new folders only; an existing folder gets one only when the ticket's fence lists that `NOTES.md` as a new file.
 - The builder reads the note of every folder in its fence before editing (`skills/builder-ticket` step 2). The verifier treats a note line that restates a checked rule, or a note over 12 lines, as amber.
+- `codebase.folder_notes: false`: no notes are written or required and the verifier raises nothing about them. Notes already in the repo are still read.
 
 ## Brownfield: add, don't edit
 The code in the repo already works for its users and is already understood by its reviewers. Every line the engine changes in it is a line a human must re-review and a chance to break something nobody asked about. So the ticket's diff to existing code is as small as the ticket allows.

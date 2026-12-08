@@ -43,8 +43,10 @@ Most changes need no design step at all. Pick the lowest rung that fits and writ
 | A change inside one module with an obvious shape: a label, a rule, a field, a bug at its cause | `none` | Build and review. The verifier's gate is the design check. |
 | Crosses a module boundary, adds a type others use, changes a shared contract | `architect` | Types and signatures first, round 0 with the verifier (`skills/architect`); `Architect: yes` |
 | A real fork: two or three shapes all defensible, and the choice is costly to undo | `arena` | Two or three small prototypes compared before the plan gate (`skills/arena`); `Architect: yes` on the ticket that builds the winner |
-| An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) | `prototype` | A throwaway spike or a designer prototype answers it before the plan gate. Bring the owner the result, not the question. |
-| High-risk and hard to test by example: money, permissions, state that many orders can reach | `interrogate` | Built as `architect`, then reviewers on other models try to break it (`skills/interrogate`), with `verify.verifiers: swarm` where the team has it on |
+| An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) | `prototype` | Answered before the plan gate, by the rules of `skills/arena` with one entry: a separate builder thread the coordinator starts, on a throwaway branch that is never merged and never opened as a PR, synthetic data only. A screen question goes to the designer's prototype instead. The planner never writes it. Bring the owner the result, not the question. |
+| High-risk and hard to test by example: money, permissions, state that many orders can reach | `interrogate` | `Architect: yes`, so it gets round 0; then reviewers on other models try to break it (`skills/interrogate`), with `verify.verifiers: swarm` where the team has it on |
+
+`Design:` says how much and why; `Architect: yes` is the flag threads act on (round 0). The two never disagree: `architect`, `arena` and `interrogate` tickets carry `Architect: yes`, and `none` and `prototype` tickets carry `Architect: no`.
 
 A coverage job (the same check over many files, a migration of every caller) is not a design question: cut it as tickets of one pattern each and let `skills/correct` hold the pattern.
 

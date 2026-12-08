@@ -46,7 +46,7 @@ export const finishesLoading = eventually(() => !loading.current).within(5, "sec
 5. V2 tickets run the same on their own screens, builder and verifier, as part of their proof (`skills/verify-ticket`); QA runs it at the checkpoint on every screen the milestone touched. `verify.property_ui: false` turns both off (V2 tickets are then proved at V1, and the ticket says so). Native and desktop apps skip it and say so.
 
 ## Fuzz pass (inputs, `verify.fuzz`)
-A property run explores screens. A fuzz pass attacks inputs: it throws malformed and extreme data at every place the milestone lets data in, to find crashes and bad stored state before a user does. Runs at each checkpoint unless `verify.fuzz: off`.
+A property run explores screens. A fuzz pass attacks inputs: it throws malformed and extreme data at every place the milestone lets data in, to find crashes and bad stored state before a user does. Runs at each checkpoint unless `verify.fuzz` is `"off"` (quote it in YAML, where a bare `off` means false).
 
 1. **List the input boundaries the milestone touched**, from the tickets' fences and the feature map: file imports and uploads, API request bodies and query strings, form fields, parsers, webhooks, anything read from another system.
 2. **Pick the generator per boundary.** Where the repo has a property-test library (`skills/formal-check` section 1), raise its run count for the checkpoint and add generators for the shapes below. Where it has none, drive the boundary through the harness with the list below, one input per command, so the failing input is in the evidence.
@@ -55,7 +55,7 @@ A property run explores screens. A fuzz pass attacks inputs: it throws malformed
 5. **Each failure becomes one ticket** with the smallest input that still fails (shrink it by hand or with the library), the command, and what was stored. `Bug: yes`, so its builder reproduces first. A crash on malformed input in a high-risk area is red and holds the checkpoint; elsewhere it is amber.
 6. Only against the harness's own isolated copy of the app. Never a shared, staging or production environment, and never real files.
 
-Verifiers do the short form on every ticket that adds an input boundary in a high-risk area: the list in step 3 against that one boundary, as part of the edges they drive (`skills/verify-ticket` step 6).
+Unless `verify.fuzz` is `"off"`, verifiers do the short form on every ticket that adds an input boundary in a high-risk area: the list in step 3 against that one boundary, as part of the edges they drive (`skills/verify-ticket` step 6).
 
 ## Rules
 - A "finding" that is really a new feature goes to the planner, not into a fix.

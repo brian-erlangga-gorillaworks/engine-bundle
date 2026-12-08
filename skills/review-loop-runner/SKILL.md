@@ -8,7 +8,7 @@ description: "Run one ticket from dispatch to merge: a builder thread and a veri
 The coordinator runs this for every ticket. It decides the two threads, carries their messages, triages the finished PR and merges the auto lane. The builder follows `skills/builder-ticket`; the verifier follows `skills/pr-review-gate`. Gates: `gates/QUALITY-GATES.md`.
 
 ## Inputs
-From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (default 3), `review.fresh_builder_after` (default 2), `review.merge_when` (default `no-red`), `review.high_risk_areas`, `review.human_review`, `ci.commands`, `flow.max_parallel_threads`. From Linear: the folded ticket (Gate 1).
+From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (default 3), `models.roles.builder.escalate_after_failures` (default 2), `review.merge_when` (default `no-red`), `review.high_risk_areas`, `review.human_review`, `ci.commands`, `flow.max_parallel_threads`. From Linear: the folded ticket (Gate 1).
 
 ## 1. Dispatch
 1. Check Gate 1 (Folded line, not stale; an `Adopted` line counts). Check `flow.max_parallel_threads`: a builder and its verifier count as two. Every ticket has its `Verify:` level. Behaviour tickets also need Gate 9's harness: ticket 0 merged and its last verdict not blocked. Ticket 0 itself is exempt (it builds the harness; its level is V1 against the nine-step check).
@@ -25,12 +25,13 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 3. The builder fixes every red, and every amber that stays inside the ticket's files, each with a failing-then-passing test, pushes, and messages the new sha.
    **Waiting costs nothing.** Between rounds the verifier parks: it ends its turn and is woken by the builder's `Ready for round N at <sha>` message. It never polls a branch or CI. Once the PR is open both threads end; the coordinator watches the PR's CI. A red required check gets a short builder thread on the same ticket branch to fix it, then a verifier round on the new head with a re-verify comment (`templates/briefs/REVIEW-SUMMARY.md`); that head becomes the reviewed sha and the extra run goes in the new machine block's `ci_run` line.
 4. Only a red earns another round. An amber outside the ticket's files becomes a follow-up ticket, listed in the summary. Blues are not raised. Under `review.merge_when: no-red-no-amber` every amber counts as red (`skills/pr-review-gate`).
-4b. **A fresh builder when the same red will not die** (`review.fresh_builder_after`, default 2; 0 turns it off). A thread that has failed twice at one problem is anchored on its own wrong idea, and more context makes it worse. When the verifier reports the same red still open after that many fix attempts (it says so on the finding: `still open, attempt N`), or the builder thread ended or stalled twice with nothing pushed for its step:
-   - End the builder thread. Dispatch a new one with `scripts/engine-dispatch.sh <ticket> builder --failed <attempts>` plus the usual flags, so it moves up a tier or an effort step (`skills/cost-usage-guard`).
+4b. **A fresh builder after two failed runs** (`models.roles.builder.escalate_after_failures`, default 2; 0 turns it off). A thread that has failed twice at one problem is anchored on its own wrong idea, and more context makes it worse. A **failed run** is either a fix attempt after which the verifier marks the same red `still open, attempt N`, or a builder thread on this ticket that was ended for a stall (`skills/coordinator-playbook`): the first stalled thread is one failed run, and its replacement stalling on the same step is the second. When the count reaches the threshold:
+   - End the builder thread. Dispatch a new one with `scripts/engine-dispatch.sh <ticket> builder --failed <count>` plus the usual flags: the line moves it to the escalation tier and one effort step up, and says why (`skills/cost-usage-guard`).
    - Its brief is the **original brief, unchanged**, plus one line: `Fresh start at round N, sha S. Open findings: <the verifier's last report, verbatim>`. It gets the ticket branch at its last pushed sha and nothing of the old thread's reasoning, notes or theories. It may keep, rework or revert what is on the branch; a revert of the old attempt inside the fence is not a scope breach.
    - By *attack the premise*, its first step is to write down the assumption the failed attempts shared and test it, in the Checklist note, before any code.
-   - The round count carries on and the cap does not reset. The verifier stays: it holds the findings and rechecks each one at the new sha. Write the restart and both dispatch lines into the state document, and the summary's `cost` line counts the extra builder.
-5. At `round_cap` with a red still open: stop. No PR. Label the ticket `needs owner`, comment the open findings on it, and put one decision in the next batched message to the owner, with your recommendation: one more round, re-plan or split (the planner), or cancel. The branch stays as it is until they answer.
+   - **The fresh-start round.** `round_cap` limits how long one builder may keep trying. The fresh builder gets exactly one round of its own, even when the count was reached at the cap. With the defaults it always is: a red found in round 1 has its two fix attempts judged in rounds 2 and 3. That round is numbered `round_cap + 1`, happens at most once per ticket, and its PR always goes to the human lane (`rounds_at_cap`). A red still open after it: step 5.
+   - The verifier stays: it holds the findings and rechecks each one at the new sha. Write the restart and both dispatch lines into the state document; the summary's `cost` line counts the extra builder.
+5. At `round_cap` with a red still open, and no fresh-start round left to give (4b: already used, or turned off): stop. No PR. Label the ticket `needs owner`, comment the open findings on it, and put one decision in the next batched message to the owner, with your recommendation: one more round, re-plan or split (the planner), or cancel. The branch stays as it is until they answer.
 
 ## 2b. Across platforms (when `models.platforms` lists both)
 Dispatch can put the verifier on the other platform from the builder. Threads on two platforms cannot message each other, so:
@@ -51,7 +52,7 @@ Read the summary's machine block. The PR goes to the **human lane** if any `revi
 - `high_risk`: the ticket touches an area in `review.high_risk_areas`;
 - `lines_over`: non-test lines above the number (default 600);
 - `shared_contract`: an API, schema, event or shared-file contract changed (the ticket has a shared-changes file);
-- `rounds_at_cap`: rounds reached `round_cap`;
+- `rounds_at_cap`: rounds reached `round_cap` (always true after a fresh-start round, 4b);
 - `red_found_in_loop`: any red was found in any round (off by default);
 - `trust.level: new` (the default for a repo new to the engine) widens the lane: `red_found_in_loop` counts as on and `lines_over` as 300, until the owner sets `proven` on the auditor's recommendation;
 - a V3 ticket whose formal check needed a change to the invariant during the loop;
