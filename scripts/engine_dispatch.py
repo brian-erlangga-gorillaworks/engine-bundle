@@ -70,8 +70,11 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool, failed: int =
             why.append(f"{' and '.join(hits)} -> {effort}")
 
     escalated = False
-    after = spec.get("escalate_after_failures")
-    if after and failed >= int(after):
+    after = spec.get("escalate_after_failures") or 0
+    if isinstance(after, bool) or not str(after).lstrip("-").isdigit():
+        raise ValueError(f"models.roles.{role}.escalate_after_failures must be a whole number (0 turns it off)")
+    after = int(after)
+    if after > 0 and failed >= after:
         to_tier = spec.get("escalate_tier") or tier
         effort = EFFORTS[min(EFFORTS.index(effort) + 1, len(EFFORTS) - 1)]
         tier = to_tier

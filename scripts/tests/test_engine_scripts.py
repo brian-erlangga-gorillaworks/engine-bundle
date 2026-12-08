@@ -38,7 +38,7 @@ class SubsetLoaderTest(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "engine", "config.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         subset = engine_config._SubsetLoader(text).load()
-        self.assertEqual(subset["review"]["round_cap"], 3)
+        self.assertEqual(subset["review"]["round_cap"], 8)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
         self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])
@@ -291,6 +291,18 @@ class EscalationTest(unittest.TestCase):
         _, off, _ = self.run_dispatch("T-1", "builder", "--failed", "9")
         self.assertIn("tier=coding model=model-code effort=high", off)
 
+    def test_quoted_zero_is_off_and_a_non_number_exits_2(self) -> None:
+        line = '  roles:\n    builder: { tier: coding, effort: high, escalate_after_failures: "0" }\n'
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + line, 1))
+        _, out, _ = self.run_dispatch("T-1", "builder")
+        self.assertIn("tier=coding model=model-code effort=high", out)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("models:\n", "models:\n" + line.replace('"0"', "soon"), 1))
+        code, _, err = self.run_dispatch("T-1", "builder", "--failed", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("must be a whole number", err)
+
     def test_role_without_the_setting_ignores_failed(self) -> None:
         _, out, _ = self.run_dispatch("T-2", "verifier", "--failed", "5")
         self.assertIn("tier=coding", out)
@@ -339,7 +351,7 @@ class FileSizeTest(unittest.TestCase):
         self.commit()
         proc = self.run_check("--max", "10")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertRegex(proc.stdout, r"^engine-file-size: 0 over 10 \(0 already over\), base [0-9a-f]{7}, head [0-9a-f]+\n$")
+        self.assertRegex(proc.stdout, r"^engine-file-size: 0 new over 10, 0 already over, base [0-9a-f]{7}, head [0-9a-f]+\n$")
 
     def test_new_and_grown_files_fail_and_name_the_fix(self) -> None:
         _write(os.path.join(self.repo, "src", "small.txt"), 12)
@@ -379,7 +391,7 @@ class FileSizeTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 1, proc.stderr)
         for name in ("caf\u00e9.txt", "sp ace.txt", "ta\tb.txt", 'qu"ote.txt'):
             self.assertIn(f"src/{name} lines=11 was=new", proc.stdout)
-        self.assertIn("engine-file-size: 4 over 10", proc.stdout)
+        self.assertIn("engine-file-size: 4 new over 10, 0 already over", proc.stdout)
 
     def test_a_moved_file_is_compared_with_its_old_path(self) -> None:
         _git(self.repo, "mv", "src/big.txt", "src/moved.txt")
@@ -397,9 +409,40 @@ class FileSizeTest(unittest.TestCase):
                 fh.write(body)
             self.assertEqual(self.run_check("--config", cfg).returncode, 2, body)
 
-    def test_bad_base_exits_2(self) -> None:
+    def test_symlinks_and_submodules_are_skipped(self) -> None:
+        sub = self.tmp.name + "-sub"
+        os.makedirs(sub)
+        try:
+            _git(sub, "init", "-q", "-b", "main")
+            _write(os.path.join(sub, "s.txt"), 50)
+            _git(sub, "add", "-A")
+            _git(sub, "commit", "-q", "-m", "sub")
+            _git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sm")
+            os.symlink("big.txt", os.path.join(self.repo, "src", "link.txt"))
+            self.commit()
+            proc = self.run_check("--max", "10")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("engine-file-size: 0 new over 10, 0 already over", proc.stdout)
+        finally:
+            subprocess.run(["rm", "-rf", sub], check=True)
+
+    def test_team_config_is_found_from_a_subfolder_and_a_missing_run_file_exits_2(self) -> None:
+        os.makedirs(os.path.join(self.repo, ".engine"))
+        with open(os.path.join(self.repo, ".engine", "config.yaml"), "w", encoding="utf-8") as fh:
+            fh.write("codebase:\n  max_file_lines: 10\n")
+        _write(os.path.join(self.repo, "src", "new.txt"), 11)
+        self.commit()
+        proc = subprocess.run([self.SCRIPT, self.base], cwd=os.path.join(self.repo, "src"), capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("engine-file-size: 1 new over 10", proc.stdout)
+        missing = self.run_check("--run", ".engine/runs/nope/run.yaml")
+        self.assertEqual(missing.returncode, 2)
+        self.assertIn("no such run file", missing.stderr)
+
+    def test_bad_base_exits_2_and_says_what_to_do(self) -> None:
         proc = subprocess.run([self.SCRIPT, "no-such-ref"], cwd=self.repo, capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 2)
+        self.assertIn("fetch the feature branch and pass it as origin/<branch>", proc.stderr)
 
 
 class WorktreeAuditTest(unittest.TestCase):
@@ -471,6 +514,14 @@ class WorktreeAuditTest(unittest.TestCase):
         _git(self.repo, "push", "-q", "origin", "HEAD:main")
         self.add("old", "--detach")
         self.assertTrue(self.audit()["old"].endswith("verdict=keep:recent"))
+
+    def test_an_unreadable_worktree_is_never_a_candidate(self) -> None:
+        broken = self.add("broken", "-b", "broken")
+        _git(broken, "push", "-q", "-u", "origin", "broken")
+        git_dir = _git(broken, "rev-parse", "--absolute-git-dir")
+        with open(os.path.join(git_dir, "index"), "w", encoding="utf-8") as fh:
+            fh.write("not an index")
+        self.assertTrue(self.audit("--days", "0")["broken"].endswith("dirty=? ignored=? unpushed=? age_days=? verdict=keep:unreadable"))
 
     def test_locked_and_merged_branches(self) -> None:
         locked = self.add("locked", "-b", "locked")

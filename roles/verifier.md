@@ -18,7 +18,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.
 
 ## Severity (core default; `review.merge_when` may tighten it)
-- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round.
+- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
 - Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a follow-up listed in the summary. Does not block.
 - Blue, a nit: not raised.
 

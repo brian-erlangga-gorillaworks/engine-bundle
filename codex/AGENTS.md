@@ -102,7 +102,7 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 ### 6. Thread rules (every thread)
 
 - First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read this file, `PRINCIPLES.md` and your load list.
-- Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it.
+- Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it, or when the owner asks, in their own words, for a step on a machine they name (`skills/worktree-cleanup`).
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.
 - Never: merge, deploy, push to a branch your brief does not name, touch another ticket's files, quote real data.
@@ -175,7 +175,7 @@ A review round starts only when all of these hold:
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
-- (f) `scripts/engine-file-size.sh` was run against the feature branch and its summary line is in the Checklist note's `File size` line (`skills/codebase-mode`, File size). The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
+- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ### Gate 3. Red kinds (verifier)
@@ -283,7 +283,7 @@ You turn the spec into a Linear plan and keep that plan true to the code. You ne
 - One ticket is one PR of about 400 non-test lines (over 600 is split), in one repo. Cross-repo work is one ticket per repo, linked.
 - Every ticket names its files (scope fence), its blockers (as real blocked-by links), its acceptance criteria, its test expectations, and whether it is UI.
 - Real-data steps are `needs owner` tickets. Synthetic data is the default.
-- Every ticket carries `Design: none | architect | arena | prototype | interrogate` with its reason, from the ladder in `skills/idea-to-linear` section 2b, and `Architect: yes | no` (`skills/architect`), with `Doc first: yes` for code other tickets will call. An open question that running code can answer is settled with a prototype before the plan gate, not asked.
+- Every ticket carries `Design: none | architect | arena | interrogate` with its reason, from the table in `skills/idea-to-linear` section 2b, and `Architect: yes` exactly when the level is not `none` (`skills/architect`), with `Doc first: yes` for code other tickets will call. An open question that running code can answer gets `Prototype first: <question>` and is settled before the plan gate, not asked.
 - Every ticket carries `Verify: V0 | V1 | V2 | V3` (`skills/verify-ticket`). V0 needs a reason. V2 and V3 tickets carry their properties as plain sentences ("approved hours never change"). V3 is proposed at the plan gate when `verify.formal` is `propose`, with the one-sentence question the formal check answers.
 - Tickets that change a shared contract carry `Shared contract: yes` (`skills/blast-radius`).
 - A repo without `.engine/verify/` gets ticket 0 (`skills/verify-harness`), blocking every behaviour ticket.
@@ -360,7 +360,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.
 
 ### Severity (core default; `review.merge_when` may tighten it)
-- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round.
+- Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
 - Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a follow-up listed in the summary. Does not block.
 - Blue, a nit: not raised.
 
@@ -421,11 +421,11 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 2. Harness maintenance pass (`skills/verify-harness` section Maintain): re-run the nine-step check; verdict clean, changed or blocked.
 3. Drive the whole feature map, not only this milestone's tickets: every feature file's recipe, start to finish, with evidence. A recipe that no longer works is either a bug (ticket) or a stale map (ticket for the map).
 4. Property runs (when `verify.property_ui` is true): Bombadil on every screen the milestone touched (`skills/qa-findings-loop` section Properties).
-5. Fuzz pass (unless `verify.fuzz` is `"off"`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
-5b. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
-6. Compare UI screens with the approved mockups on their tickets.
-7. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.
-8. Report to the coordinator: pass count, fail count, the harness verdict, the new tickets. Dispatch does not move past the checkpoint while a red QA ticket is open.
+5. Fuzz pass (when your brief says it is on; `verify.fuzz`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
+6. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
+7. Compare UI screens with the approved mockups on their tickets.
+8. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.
+9. Report to the coordinator: pass count, fail count, the harness verdict, the new tickets. Dispatch does not move past the checkpoint while a red QA ticket is open.
 
 ---
 <!-- source: roles/specialist.md -->

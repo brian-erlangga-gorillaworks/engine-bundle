@@ -8,7 +8,7 @@ description: "Settle the shape before code on a ticket that crosses a module bou
 Most rework comes from code written before the shape was settled. For tickets that cross a module boundary, add a core type, change a shared contract or start a new subsystem, the builder settles the shape first, in writing, and the verifier checks the build against it.
 
 ## When
-- The planner marks the ticket `Architect: yes` when folding: it crosses a module or service boundary, adds a type other modules will use, changes a shared contract, or the planner cannot name the files with confidence.
+- The planner marks the ticket `Architect: yes` when folding, which goes with every `Design:` level but `none` (`skills/idea-to-linear` section 2b): it crosses a module or service boundary, adds a type other modules will use, changes a shared contract, or the planner cannot name the files with confidence.
 - A builder who finds mid-ticket that the shape is unclear stops and does this step before more code.
 
 ## The design note (on the ticket, before code)

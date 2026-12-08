@@ -41,4 +41,4 @@ On `Resume: <feature branch link>`:
 A data-flow approval that named the old vendor's model does not cover the new one (`skills/security-privacy-review`). Synthetic data only until the owner approves again.
 
 ## Never
-Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1 to dodge the cap; assume a sha exists without checking GitHub.
+Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1, or reset its failed-run counts or its used fresh start (they are in the state document's Round column), to dodge the stop rule; assume a sha exists without checking GitHub.

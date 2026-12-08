@@ -14,7 +14,10 @@ already-over (was over before; listed for the reader, does not fail the check). 
 moved file is compared with its old path. The last line is always a summary, so a clean run
 still leaves something to paste:
 
-  engine-file-size: <n> over <limit> (<n> already over), base <sha>, head <sha>
+  engine-file-size: <n> new over <limit>, <n> already over, base <sha>, head <sha>
+
+Run it from anywhere inside the product repo: --config and --run are read relative to the
+repo root. Symlinks and submodules are skipped.
 
 The limit is --max, else codebase.max_file_lines, else 600. 0 turns the check off.
 Files matching codebase.file_lines_ignore (glob patterns) are skipped, as are binary files.
@@ -41,6 +44,12 @@ def git(*args: str) -> str:
     if proc.returncode != 0:
         raise OSError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout
+
+
+def is_regular_file(rev: str, path: str) -> bool:
+    """False for a symlink (mode 120000) or a submodule (160000): neither is a file an agent edits."""
+    entry = git("ls-tree", "-z", "--full-tree", rev, "--", path)
+    return entry.startswith("100")
 
 
 def line_count(rev: str, path: str) -> int | None:
@@ -76,6 +85,8 @@ def scan(merge_base: str, head: str, limit: int, patterns: list[str]) -> list[tu
     for added, old_path, path in changed(merge_base, head):
         if added == "-" or int(added) == 0 or ignored(path, patterns):
             continue  # binary, nothing added (a deletion or a pure move), or skipped by pattern
+        if not is_regular_file(head, path):
+            continue
         now = line_count(head, path)
         if now is None:
             raise OSError(f"cannot read {path!r} at {head}")
@@ -97,7 +108,10 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     try:
-        cfg = load_merged(args.config, args.run)
+        top = git("rev-parse", "--show-toplevel").strip()
+        if args.run and not os.path.isfile(os.path.join(top, args.run)):
+            raise ValueError(f"no such run file: {args.run} (give its path from the repo root, .engine/runs/<slug>/run.yaml)")
+        cfg = load_merged(os.path.join(top, args.config), os.path.join(top, args.run) if args.run else None)
         codebase = cfg.get("codebase") or {}
         limit = args.max if args.max is not None else codebase.get("max_file_lines", DEFAULT_MAX)
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
@@ -108,7 +122,10 @@ def main(argv: list[str]) -> int:
         if limit == 0:
             print("engine-file-size: off (limit 0)")
             return 0
-        merge_base = git("merge-base", args.base, args.head).strip()
+        try:
+            merge_base = git("merge-base", args.base, args.head).strip()
+        except OSError as exc:
+            raise OSError(f"{exc}; fetch the feature branch and pass it as origin/<branch>") from exc
         head = git("rev-parse", "--short", args.head).strip()
         rows = scan(merge_base, args.head, limit, patterns)
     except (OSError, ValueError) as exc:
@@ -124,7 +141,7 @@ def main(argv: list[str]) -> int:
             fix = f"move the new logic into its own file so this one stays at or under {limit} lines"
         print(f"{path} lines={now} was={'new' if was is None else was} added={added} kind={kind} fix: {fix}")
     already = sum(1 for row in rows if row[4] == "already-over")
-    print(f"engine-file-size: {len(rows) - already} over {limit} ({already} already over), base {merge_base[:7]}, head {head}")
+    print(f"engine-file-size: {len(rows) - already} new over {limit}, {already} already over, base {merge_base[:7]}, head {head}")
     return 1 if failed else 0
 
 

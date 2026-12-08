@@ -14,7 +14,8 @@ that are on no remote branch; age is days since the last commit or the last chec
 activity, whichever is newer.
 
 Verdicts, first match wins: keep:main (the repo's own checkout), missing (the folder is gone;
-`git worktree prune` clears the entry), keep:locked, keep:dirty, keep:ignored-files,
+`git worktree prune` clears the entry), keep:unreadable (git could not read the worktree, so
+nothing is known about it), keep:locked, keep:dirty, keep:ignored-files,
 keep:unpushed, keep:recent (newer than --days, default 2), candidate (nothing in it that a
 remote does not have, and not recent).
 It never removes anything: a candidate is only a suggestion for the owner, who decides.
@@ -68,12 +69,15 @@ def verdict(tree: dict[str, str], first: bool, days: int) -> str:
     branch = tree.get("branch", "").replace("refs/heads/", "") or "detached"
     if "prunable" in tree or not os.path.isdir(path):
         return f"path={path} branch={branch} dirty=0 ignored=0 unpushed=0 age_days=0 verdict=missing"
-    _, status = git(path, "status", "--porcelain", "--ignored")
+    status_code, status = git(path, "status", "--porcelain", "--ignored")
+    count_code, count = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    if status_code != 0 or count_code != 0:  # fail closed: an unreadable worktree is never a candidate
+        why = "keep:main" if first else "keep:unreadable"
+        return f"path={path} branch={branch} dirty=? ignored=? unpushed=? age_days=? verdict={why}"
     lines = [ln for ln in status.splitlines() if ln.strip()]
     ignored = len([ln for ln in lines if ln.startswith("!!")])
     dirty = len(lines) - ignored
-    _, count = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
-    unpushed = int(count.strip() or 0)
+    unpushed = int(count.strip())
     age = int((time.time() - last_activity(path)) // 86400)
     if first:
         why = "keep:main"

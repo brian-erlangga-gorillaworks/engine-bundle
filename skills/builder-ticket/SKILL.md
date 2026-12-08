@@ -34,7 +34,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 
 ## 3. Ready for a round (Gate 2)
 - Comment pass (`skills/comment-pass`) on every comment you added or changed. It changes files, so it comes before the checks.
-- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run `scripts/engine-file-size.sh <feature branch>` from the engine checkout and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line.
+- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run the file-size check (from anywhere in the product repo, `<engine checkout>/scripts/engine-file-size.sh origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`) and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line.
 - Drive the ticket live at its level and write the verify block (`skills/verify-ticket`), at this head.
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.

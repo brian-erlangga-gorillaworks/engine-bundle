@@ -16,3 +16,4 @@ One reviewer misses what its model tends to miss. Several reviewers on different
 ## Where it is used
 - High-risk tickets under `verify.verifiers: swarm`: the swarm runs in this mode.
 - The owner's `Interrogate: <PR or ticket>` command: on a merged or open change, read only; findings become tickets.
+- A `Design: interrogate` ticket (`skills/idea-to-linear` section 2b) when the team runs one verifier: the planner proposes it at the plan gate, and the owner's yes there counts as their `Interrogate:` command for that ticket's PR.

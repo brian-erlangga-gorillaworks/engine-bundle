@@ -11,7 +11,7 @@ Spec section: <link or quote>
 UI ticket: <yes, prototype v<n> on the ticket | no>
 Verify level: <V0 (reason) | V1 | V2 | V3>   Shared contract: <yes | no>
 Codebase mode: <greenfield | brownfield>   Greenfield paths: <list | none>   (skills/codebase-mode)
-High-risk: <yes: area | no>   Round cap: <review.round_cap>   Merge rule: <review.merge_when>
+High-risk: <yes: area | no>   Round ceiling: <review.round_cap> (no fixed number of rounds; skills/review-loop-runner 4b)   Merge rule: <review.merge_when>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your builder: <builder thread or session>. Wait for `Ready for round N at <sha>` (or `Shape for round 0 at <sha>` on an `Architect: yes` ticket: see `roles/verifier.md`).
 <Resume only: continue at round N; re-verify these open findings first: ...>
