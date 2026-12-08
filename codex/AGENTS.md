@@ -129,7 +129,7 @@ A review round starts only when all of these hold:
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ### Gate 3. Red kinds (verifier)
-Always red: wrong behaviour; a security or privacy problem; anything that could hide a wrong figure or a false claim; a claim that exceeds the code; a guard with no failing test; an instruction value nobody confirmed; a scope-fence breach; missing tests or a missing `ci.commands` entry; any kind that `.engine/lessons/` marks red (a kind's third repeat).
+Always red: wrong behaviour; a security or privacy problem; anything that could hide a wrong figure or a false claim; a claim that exceeds the code; a guard with no failing test; an instruction value nobody confirmed; a scope-fence breach; missing tests or a missing `ci.commands` entry; any finding kind seen on 3 or more tickets (the `Kinds seen` table in the state document, a red lesson in `.engine/lessons/`, or a row in `.engine/RULES.md` section Checks).
 
 Also red, from the verification layer:
 - a workaround with no root cause (the root-cause rule below);
@@ -154,9 +154,9 @@ After the merge, a proof comment on the ticket: merged sha, CI run link, and the
 - Review clean under `review.merge_when` (default: no red open).
 - Triage put the PR in the auto lane (`skills/review-loop-runner`, Triage).
 - Every required check finished green on the exact head the verifier reviewed.
-- A verdict covers one head sha. Any push after it, including a merge-in, needs a new verify block from the verifier at the new head before the merge.
+- A verdict covers one head sha. After any push to the PR (a merge-in or a CI fix) the verifier confirms the PR's own diff is unchanged, drives the acceptance criteria again at the new head, and a re-verify comment with a new machine block is posted (`templates/briefs/REVIEW-SUMMARY.md`). Only then is the new head the reviewed sha.
 - The feature branch moving after the checks ran is normal (dispatch keeps parallel tickets off each other's files). If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.
-- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the summary's `ci_run` line), and a verifier confirms the PR's own diff is unchanged. The new head becomes the reviewed sha.
+- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the `ci_run` line), and the verifier re-verifies as above. The new head becomes the reviewed sha.
 - Squash merge pinned to the reviewed sha, into the run's feature branch only.
 
 ### Gate 7. Round line (verifier)
@@ -167,12 +167,12 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 
 ### Gate 9. Verification (builder proves, verifier re-proves)
 - Every ticket carries a level on its text: `Verify: V0 | V1 | V2 | V3`, set by the planner at fold time (V0 only with a reason).
-- **The proof rule:** a behaviour claim stands only on evidence from the running app at the head under review (`skills/verify-ticket`). The verifier drives it again in its own container; the builder's evidence is never the verifier's proof.
-- No behaviour ticket starts until the repo's harness passes its nine-step check (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
+- **The proof rule:** a behaviour claim stands only on evidence from the running app at the head under review (`skills/verify-ticket`). The verifier drives it again in its own container; the builder's evidence is never the verifier's proof. Evidence is kept as a verify comment on the ticket, never in the repo.
+- No behaviour ticket starts until the repo's harness passes its nine-step check (ticket 0 itself is exempt: it is V1 against that check) (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
 - A ticket that changes a user feature updates that feature's file in `.engine/feature-map/` in the same PR.
 - V2 tickets: the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
 - When `verify.verifiers` is `swarm`, high-risk tickets get three verifiers on different models; a red from any one stands until the builder fixes it or the other two disprove it with evidence.
-- The summary's machine block carries `verify:` with the level and the evidence paths.
+- The summary's machine block carries `verify:` with the level, the verified sha and the link to the verify comment on the ticket.
 
 ### Gate 10. Correct the repo (coordinator triggers, auditor grades)
 - A finding kind seen on 2 tickets is a mistake class. The coordinator opens a `correct` ticket for it (`skills/correct`) before dispatching the next batch.
@@ -339,7 +339,7 @@ You read Linear, the repo, PRs, their summary comments and CI. You write only yo
 
 You also grade:
 - **Model routing:** mismatches between dispatch lines and summary comments are process violations.
-- **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9); evidence paths exist.
+- **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9), with its evidence attached to the verify comment on the ticket.
 - **The rule table** in `.engine/RULES.md` (Gate 10): every row's check still runs, every finding class at 2 or more has a row or a written reason. Recurring findings with no row go back to the coordinator as `correct` tickets; prose lessons only when the ticket shows rungs 1 to 4 cannot express it.
 - **Sampling** (`verify.sampling`): re-verify a sample of merged auto-lane PRs yourself (one per day of the milestone, at least two), driving them at the feature branch head. A miss is a finding against the lane, not just the ticket.
 - **Trust:** recommend `trust.level: proven` to the owner only when the last two checkpoints passed, sampling found no miss the verifiers should have caught, and no red reached the feature branch. Recommend going back to `new` after any such miss. Only the owner changes it.

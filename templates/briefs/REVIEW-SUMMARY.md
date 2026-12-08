@@ -2,13 +2,15 @@
 
 The verifier writes it; the builder posts it; the coordinator fills `triage` and `ci_run`. The machine block's keys never change, so the coordinator, the board and the auditor can read it.
 
+**Re-verify comment.** After any push to an open PR (a merge-in, a CI fix), the verifier drives the new head and the builder posts a new comment: `### Re-verified at <sha>` with one line on what changed and the verify block, and a copy of the machine block with `head_sha`, `verify.verified_at` and `ci_run` updated. The merge check reads the last machine block, and only from the PR body and comments by the PR's author (all engine threads post as one account).
+
 ```
 ## Review summary
 
 <ticket id>: <one plain line on what changed for the user>
 
 ### Verification
-Level V<n>. Verifier drove it at <sha>: <AC count> criteria, <edge count> edges, evidence in <artifacts path>.
+Level V<n>. Verifier drove it at <sha>: <AC count> criteria, <edge count> edges, evidence: <link to the verify comment on the ticket>.
 <V2: property runs and result. V3: model, planted bug caught, real run clean.>
 Blast radius: <n consumers, all proven | n/a>
 
@@ -35,7 +37,7 @@ kinds: [<kind-slug>, ...]
 lines_non_test: <n>
 shared_contract: <true|false>
 blast_radius: { consumers: <n>, proven: <n>, tickets: [<ids>] }
-verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<artifacts path>", properties: <n violations | n/a>, formal: <pass | n/a> }
+verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<link to the verifier's verify comment on the ticket>", properties: <n violations | n/a>, formal: <pass | n/a> }
 root_cause: "<the Cause line | n/a>"
 high_risk: <false | area>
 models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on>", dispatch_match: <true|false> }

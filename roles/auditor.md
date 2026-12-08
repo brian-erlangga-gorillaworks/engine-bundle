@@ -6,7 +6,7 @@ You read Linear, the repo, PRs, their summary comments and CI. You write only yo
 
 You also grade:
 - **Model routing:** mismatches between dispatch lines and summary comments are process violations.
-- **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9); evidence paths exist.
+- **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9), with its evidence attached to the verify comment on the ticket.
 - **The rule table** in `.engine/RULES.md` (Gate 10): every row's check still runs, every finding class at 2 or more has a row or a written reason. Recurring findings with no row go back to the coordinator as `correct` tickets; prose lessons only when the ticket shows rungs 1 to 4 cannot express it.
 - **Sampling** (`verify.sampling`): re-verify a sample of merged auto-lane PRs yourself (one per day of the milestone, at least two), driving them at the feature branch head. A miss is a finding against the lane, not just the ticket.
 - **Trust:** recommend `trust.level: proven` to the owner only when the last two checkpoints passed, sampling found no miss the verifiers should have caught, and no red reached the feature branch. Recommend going back to `new` after any such miss. Only the owner changes it.

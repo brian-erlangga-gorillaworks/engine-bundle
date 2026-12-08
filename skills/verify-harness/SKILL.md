@@ -19,11 +19,13 @@ A verifier who has both can check any ticket in minutes without asking anyone ho
 ## Create (ticket 0)
 
 ### 1. Copy the templates
-From the engine: `templates/engine/verify/verify-app.mjs` and `verify.config.example.json` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
+From the engine: `templates/engine/verify/verify-app.mjs`, `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
 
 Rules for the config:
-- Start commands use `{run}` wherever a port, database name or data folder must be unique, so parallel verifiers never share state.
-- `cleanup.remove` lists only folders whose path contains `{run}`. The CLI refuses to remove anything else.
+- Placeholders: `{run}` (the run id), `{port}` (a free port the CLI picks at `up`), `{head}` (the commit checked out at `up`). Use `{port}` for every port and `{run}` for every database name or data folder, so parallel runs never share state.
+- `cleanup.remove` entries are removed only when written with `{run}` and only when the final folder name holds the run id. Anything else is ignored, so a run can never delete a folder other runs share.
+- **The revision must come from the build itself**: embedded at build time or read from git by the app, and served on the health URL. Never pass it in through `env` from the harness, or a stale build would pass `doctor`. Set `health.expectRevision` to `{head}`.
+- Add the `artifacts/` folder (verify runs and property runs write there) to the repo's `.gitignore`. Evidence never goes into a commit (see `skills/verify-ticket`, Evidence).
 - `seed` loads synthetic data only. Never a copy of production, never a real person's name, pay or tax figure.
 - Secrets come from the cloud environment's variables, never the file. If a needed secret is missing, the ticket stops with a `needs owner` line naming the variable, not the value.
 
@@ -40,19 +42,21 @@ The CLI is the default adapter for web apps (Playwright underneath). A repo that
 | Evidence | Screenshot, accessibility snapshot, trace or recording | `browser screenshot/snapshot`, `trace start/stop`, `up --video` |
 | Clean up | Stop everything it started, remove run data, keep the evidence | `down` |
 
+Several runs in one checkout: pass `--run <id>` to every command (or set `VERIFY_APP_RUN`). With one run up, commands find it on their own.
+
 Fail closed: if a capability cannot be done, the adapter exits non-zero with the reason. It never falls back to a shared server, a production URL, or skipping the step.
 
 ### 3. The nine-step setup check
 Ticket 0 is done when all nine pass in the builder's container and again in the verifier's. Each step's output goes in the Checklist note.
 
 1. `up --run t0a` exits 0 and prints the base URL.
-2. `doctor` shows the expected revision (the head sha) and the app's identity marker.
-3. A second `up --run t0b` in parallel also works, on different ports and data.
+2. `doctor` shows the expected revision (the head sha, served by the build itself) and the app's identity marker.
+3. A second `up --run t0b` in parallel also works, on different ports and data; from here, every command names its run with `--run`.
 4. One feature from the map is driven end to end with `browser` commands only.
 5. The same action's network calls are visible in the command output (`requests`).
 6. `api get` confirms the stored result without changing it.
 7. A screenshot, a snapshot and a trace land in the artifacts folder.
-8. `down` for both runs exits 0; no process from either run is left; run data is gone; evidence is kept.
+8. `down --run t0a` and `down --run t0b` exit 0; no process from either run is left; run data is gone; evidence is kept.
 9. A deliberately wrong check (expect text that is not there) exits 1 with a reason a person can read.
 
 ### 4. Write the harness page

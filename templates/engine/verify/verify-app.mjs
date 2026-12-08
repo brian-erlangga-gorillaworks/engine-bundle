@@ -12,6 +12,8 @@
 //   verify-app reset                        restore the seed data between two attempts
 //   verify-app down                         stop everything this run started, keep proof
 //
+// With several runs up at once, pass --run ID to every command (or set VERIFY_APP_RUN).
+//
 // Every command prints one JSON object and exits 0 on success, 1 when the check or action
 // failed, 2 on bad input, 3 when no session is running. Settings: verify.config.json beside
 // this file (template: verify.config.example.json).
@@ -25,7 +27,12 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_PATH = process.env.VERIFY_APP_CONFIG || path.join(HERE, "verify.config.json");
-const SESSION_PATH = process.env.VERIFY_APP_SESSION || path.join(HERE, ".session.json");
+// One session file per run, so several runs can be up in one checkout. VERIFY_APP_SESSION
+// names the file directly instead (one run per file). Session files hold the browser token:
+// they are gitignored (.gitignore beside this file).
+const SESSION_ENV = process.env.VERIFY_APP_SESSION || null;
+const SESSION_DIR = path.dirname(CONFIG_PATH);   // beside the config, normally .engine/verify/
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ROLES_NEEDING_NAME = new Set(["button", "link", "textbox", "searchbox", "checkbox", "radio", "tab", "row", "menuitem", "option", "combobox", "dialog", "region", "heading", "table", "list", "status", "alert", "form", "cell", "switch"]);
 
 class UsageError extends Error {}
@@ -115,10 +122,36 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+// Signal the whole process group even when its leader has exited: a start command that is a
+// shell backgrounding the server leaves the server in the group after the shell is gone.
 function killGroup(pid) {
-  if (!alive(pid)) return false;
-  try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { return false; } }
-  return true;
+  let hit = false;
+  try { process.kill(-pid, "SIGTERM"); hit = true; } catch { /* no such group */ }
+  if (!hit) { try { process.kill(pid, "SIGTERM"); hit = true; } catch { /* already gone */ } }
+  return hit;
+}
+
+function sessionPath(runId) {
+  return SESSION_ENV || path.join(SESSION_DIR, `.session-${runId}.json`);
+}
+
+// The session a command acts on: --run, then VERIFY_APP_RUN, then the only one that is up.
+function findSessionFile(flags = {}) {
+  if (SESSION_ENV) return fs.existsSync(SESSION_ENV) ? SESSION_ENV : null;
+  const runId = flags.run || process.env.VERIFY_APP_RUN;
+  if (runId) {
+    if (!RUN_ID.test(String(runId))) throw new UsageError("--run must start with a letter or digit and hold only letters, digits, dash and underscore");
+    const file = sessionPath(String(runId));
+    return fs.existsSync(file) ? file : null;
+  }
+  const files = (fs.existsSync(SESSION_DIR) ? fs.readdirSync(SESSION_DIR) : []).filter((f) => /^\.session-.+\.json$/.test(f));
+  if (files.length > 1) throw new UsageError(`${files.length} runs are up: pass --run ID (${files.map((f) => f.slice(9, -5)).join(", ")})`);
+  return files.length ? path.join(SESSION_DIR, files[0]) : null;
+}
+
+function stopSession(session) {
+  if (session.daemon) killGroup(session.daemon.pid);
+  for (const p of session.processes || []) killGroup(p.pid);
 }
 
 async function sleep(ms) {
@@ -147,14 +180,16 @@ function runShell(cmd, cwd, env) {
 }
 
 async function up(flags) {
+  const runId = String(flags.run || process.env.VERIFY_APP_RUN || `${Date.now()}-${randomBytes(3).toString("hex")}`);
+  if (!RUN_ID.test(runId)) throw new UsageError("--run must start with a letter or digit and hold only letters, digits, dash and underscore");
+  const SESSION_PATH = sessionPath(runId);
   if (fs.existsSync(SESSION_PATH)) {
     const prior = readJson(SESSION_PATH);
-    if (prior.daemon && alive(prior.daemon.pid)) throw new UsageError("a session is already running; run verify-app down first");
+    if (prior.daemon && alive(prior.daemon.pid)) throw new UsageError(`run ${prior.runId} is already up; run verify-app down --run ${prior.runId} first`);
+    stopSession(prior);   // a crashed run: stop what it left behind before starting again
     fs.rmSync(SESSION_PATH);
   }
   const raw = readRawConfig();
-  const runId = String(flags.run || `${Date.now()}-${randomBytes(3).toString("hex")}`);
-  if (!/^[A-Za-z0-9._-]+$/.test(runId)) throw new UsageError("--run may hold only letters, digits, dot, dash and underscore");
   const rawText = JSON.stringify(raw);
   const port = rawText.includes("{port}") ? await freePort() : null;
   let head = null;
@@ -175,7 +210,10 @@ async function up(flags) {
     child.unref();
     processes.push({ name: proc.name, pid: child.pid });
   }
-  const session = { runId, port, head, artifacts, processes, daemon: null, startedAt: new Date().toISOString() };
+  // Only cleanup entries written with {run} may be removed, so a run can never delete a folder
+  // that other runs share.
+  const cleanup = (raw.cleanup?.remove || []).filter((d) => typeof d === "string" && d.includes("{run}")).map((d) => path.resolve(substitute(d, { runId, port, head })));
+  const session = { runId, port, head, artifacts, cleanup, processes, daemon: null, startedAt: new Date().toISOString() };
   fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
 
   const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
@@ -222,9 +260,10 @@ async function up(flags) {
   return out({ ok: opened.ok, runId, url: cfg.baseUrl, revision: health.revision, artifacts, processes: processes.map((p) => p.name), page: opened }, opened.ok ? 0 : 1);
 }
 
-function loadSession() {
-  if (!fs.existsSync(SESSION_PATH)) return null;
-  return readJson(SESSION_PATH);
+function loadSession(flags) {
+  const file = findSessionFile(flags);
+  if (!file) return null;
+  return { ...readJson(file), file };
 }
 
 async function callDaemon(session, cmd, args) {
@@ -237,9 +276,9 @@ async function callDaemon(session, cmd, args) {
   return res.json();
 }
 
-async function doctor() {
+async function doctor(flags) {
   readRawConfig();
-  const session = loadSession();
+  const session = loadSession(flags);
   if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const cfg = loadConfig(sessionCtx(session));
   const processes = session.processes.map((p) => ({ name: p.name, alive: alive(p.pid) }));
@@ -281,21 +320,24 @@ async function browser(positional, flags) {
     default: throw new UsageError(`unknown browser action: ${action}`);
   }
   if (flags.timeout) args.timeout = Number(flags.timeout);
-  const session = loadSession();
+  const session = loadSession(flags);
   if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const result = await callDaemon(session, action, args);
   return out(result, result.ok ? 0 : 1);
 }
 
-async function api(positional) {
+async function api(positional, flags) {
   if (positional[0] !== "get") throw new UsageError("api supports only get: inspection never changes state");
   const target = positional[1];
   if (!target) throw new UsageError("api get needs a path");
+  if (/^[a-z][a-z0-9+.-]*:|^[\\/]{2}/i.test(target)) throw new UsageError("api get takes a path under apiUrl, not a full URL");
   readRawConfig();
-  const session = loadSession();
+  const session = loadSession(flags);
   if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const cfg = loadConfig(sessionCtx(session));
-  const url = new URL(target, (cfg.apiUrl || cfg.baseUrl).replace(/\/?$/, "/"));
+  const base = new URL((cfg.apiUrl || cfg.baseUrl).replace(/\/?$/, "/"));
+  const url = new URL(target.replace(/^\/+/, ""), base);
+  if (url.origin !== base.origin) throw new UsageError("api get may only read from the app's own apiUrl");
   for (const pair of positional.slice(2)) {
     const [k, ...rest] = pair.split("=");
     url.searchParams.set(k, rest.join("="));
@@ -310,7 +352,7 @@ async function api(positional) {
 }
 
 async function trace(positional, flags) {
-  const session = loadSession();
+  const session = loadSession(flags);
   if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const which = positional[0];
   if (which === "start") return out(await callDaemon(session, "traceStart", {}), 0);
@@ -322,9 +364,9 @@ async function trace(positional, flags) {
   throw new UsageError("trace start | trace stop --path P");
 }
 
-async function reset() {
+async function reset(flags) {
   if (!readRawConfig().reset) throw new UsageError('verify.config.json has no "reset" command');
-  const session = loadSession();
+  const session = loadSession(flags);
   if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const cfg = loadConfig(sessionCtx(session));
   const res = runShell(cfg.reset, process.cwd(), runEnv(cfg));
@@ -333,10 +375,9 @@ async function reset() {
   return out({ ok: true, reset: true, page }, 0);
 }
 
-async function down() {
-  const session = loadSession();
+async function down(flags) {
+  const session = loadSession(flags);
   if (!session) return out({ ok: true, stopped: [], note: "no session was running" }, 0);
-  const cfg = fs.existsSync(CONFIG_PATH) ? substitute(readJson(CONFIG_PATH), sessionCtx(session)) : {};
   const stopped = [];
   let video = null;
   if (session.daemon && alive(session.daemon.pid)) {
@@ -349,14 +390,13 @@ async function down() {
     if (killGroup(p.pid)) stopped.push(p.name);
   }
   const removed = [];
-  for (const dir of cfg.cleanup?.remove || []) {
-    const target = path.resolve(dir);
-    if (target === path.resolve(process.cwd()) || !target.includes(session.runId)) continue;
+  for (const target of session.cleanup || []) {
+    if (target === path.resolve(process.cwd()) || !path.basename(target).includes(session.runId)) continue;
     fs.rmSync(target, { recursive: true, force: true });
     removed.push(target);
   }
   fs.rmSync(path.join(session.artifacts, ".daemon-port"), { force: true });
-  fs.rmSync(SESSION_PATH, { force: true });
+  fs.rmSync(session.file, { force: true });
   return out({ ok: true, stopped, removed, kept: session.artifacts, video }, 0);
 }
 
@@ -567,12 +607,12 @@ async function main() {
     switch (command) {
       case "__daemon": return await daemonMain(flags);
       case "up": return await up(flags);
-      case "doctor": return await doctor();
+      case "doctor": return await doctor(flags);
       case "browser": return await browser(positional, flags);
-      case "api": return await api(positional);
+      case "api": return await api(positional, flags);
       case "trace": return await trace(positional, flags);
-      case "reset": return await reset();
-      case "down": return await down();
+      case "reset": return await reset(flags);
+      case "down": return await down(flags);
       default: throw new UsageError(`usage: verify-app up | doctor | browser <action> | api get <path> | trace start|stop | reset | down`);
     }
   } catch (err) {

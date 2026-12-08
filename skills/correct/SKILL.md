@@ -42,7 +42,7 @@ This replaces the old flow where every repeat became a prose lesson. Prose lesso
 The auditor grades this table at each checkpoint: every row's check still exists and still runs in CI or the verify harness, and every class at 2 or more has a row.
 
 ## Rules
-- A check goes into main by a normal PR, like lessons, because it changes the whole team's build. The coordinator asks the owner in its next batched message; until it merges, the check runs on the feature branch only.
+- A `correct` ticket is built and merged on the feature branch like any ticket, its rule-table row included. The check and its row reach main by a small PR, because they change the whole team's build: the coordinator asks the owner in its next batched message, and opens it only on their own yes. Until then the check runs on the feature branch only.
 - Checks never read real data. Their fixtures are synthetic.
 - A check that blocks good code is a bug in the check. Fix it the same day or roll it back; never teach people to skip it.
 - A class that reaches 3 with only a prose lesson is always red (Gate 3), and the auditor flags why rungs 1 to 4 were not used.

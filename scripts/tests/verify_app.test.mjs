@@ -13,11 +13,11 @@ const ROOT = path.resolve(HERE, "..", "..");
 const CLI = path.join(ROOT, "templates", "engine", "verify", "verify-app.mjs");
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "verify-app-test-"));
 
-function cliWith(sessionFile, ...args) {
+function cliEnv(extra, ...args) {
   const res = spawnSync(process.execPath, [CLI, ...args], {
     cwd: work,
     encoding: "utf8",
-    env: { ...process.env, VERIFY_APP_CONFIG: path.join(work, "verify.config.json"), VERIFY_APP_SESSION: path.join(work, sessionFile) },
+    env: { ...process.env, VERIFY_APP_CONFIG: path.join(work, "verify.config.json"), ...extra },
     timeout: 120000,
   });
   let json = null;
@@ -25,7 +25,7 @@ function cliWith(sessionFile, ...args) {
   return { code: res.status, json, stderr: res.stderr };
 }
 
-const cli = (...args) => cliWith(".session.json", ...args);
+const cli = (...args) => cliEnv({}, ...args);
 
 before(() => {
   const base = "http://127.0.0.1:{port}";
@@ -40,7 +40,7 @@ before(() => {
     seed: `${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(HERE, "fixtures", "tiny-seed.mjs"))}`,
     reset: `${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(HERE, "fixtures", "tiny-seed.mjs"))}`,
     artifacts: path.join(work, "artifacts", "{run}"),
-    cleanup: { remove: [path.join(work, "data-{run}")] },
+    cleanup: { remove: [path.join(work, "data-{run}"), path.join(work, "shared-keep")] },
     startTimeoutSeconds: 20,
   }));
 });
@@ -131,11 +131,11 @@ test("bad input exits 2 with a hint", () => {
 });
 
 test("two runs side by side get their own port and data", (t) => {
-  const a = (...args) => cliWith(".session-a.json", ...args);
-  const b = (...args) => cliWith(".session-b.json", ...args);
+  const a = (cmd, ...rest) => cli(cmd, ...rest, "--run", "pa");
+  const b = (cmd, ...rest) => cliEnv({ VERIFY_APP_RUN: "pb" }, cmd, ...rest);
   t.after(() => { a("down"); b("down"); });
-  const upA = a("up", "--run", "pa");
-  const upB = b("up", "--run", "pb");
+  const upA = a("up");
+  const upB = b("up");
   assert.equal(upA.code, 0, JSON.stringify(upA.json) + upA.stderr);
   assert.equal(upB.code, 0, JSON.stringify(upB.json) + upB.stderr);
   assert.notEqual(upA.json.url, upB.json.url);
@@ -145,6 +145,8 @@ test("two runs side by side get their own port and data", (t) => {
   assert.equal(a("browser", "fill", "--role", "textbox", "--name", "Title", "--value", "Only in A").code, 0);
   assert.equal(a("browser", "click", "--role", "button", "--name", "Add note").code, 0);
   assert.equal(b("browser", "expect", "--text", "Only in A", "--absent").code, 0);
+  const which = cli("doctor");
+  assert.equal(which.code, 2, "with two runs up, a command must name its run");
 
   assert.equal(a("down").code, 0);
   assert.equal(b("down").code, 0);
@@ -152,7 +154,23 @@ test("two runs side by side get their own port and data", (t) => {
   assert.equal(fs.existsSync(path.join(work, "data-pb")), false);
 });
 
-test("a run id that could escape its folder is refused", () => {
-  const r = cli("up", "--run", "../x");
-  assert.equal(r.code, 2);
+test("run ids that could escape their folder are refused", () => {
+  for (const id of ["../x", ".", "..", "-x", "a/b"]) {
+    assert.equal(cli("up", "--run", id).code, 2, id);
+  }
+});
+
+test("api get refuses other hosts; down removes only per-run folders", (t) => {
+  t.after(() => cli("down"));
+  fs.mkdirSync(path.join(work, "shared-keep"), { recursive: true });
+  assert.equal(cli("up", "--run", "t9").code, 0);
+  for (const target of ["https://example.invalid/x", "//example.invalid/x"]) {
+    const r = cli("api", "get", target);
+    assert.equal(r.code, 2, target);
+  }
+  assert.equal(cli("api", "get", "/notes").code, 0);
+  const down = cli("down");
+  assert.equal(down.code, 0);
+  assert.equal(fs.existsSync(path.join(work, "shared-keep")), true);
+  assert.equal(fs.existsSync(path.join(work, "data-t9")), false);
 });

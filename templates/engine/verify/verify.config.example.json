@@ -22,8 +22,7 @@
     }
   ],
   "env": {
-    "APP_DATA_DIR": "/tmp/verify-{run}",
-    "APP_REVISION": "{head}"
+    "APP_DATA_DIR": "/tmp/verify-{run}"
   },
   "seed": "npm run seed:verify",
   "reset": "npm run seed:verify -- --reset",

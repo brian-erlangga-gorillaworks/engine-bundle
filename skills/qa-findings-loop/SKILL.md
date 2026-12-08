@@ -27,15 +27,18 @@ The coordinator starts a QA thread (`roles/qa-regression.md`, coding tier, mediu
 A test checks the path someone wrote. A property run explores the UI on its own (random clicks, typing, navigation) and checks rules that must hold on every screen it reaches. The engine uses Bombadil (Antithesis, open source) for web UIs.
 
 1. Install in the product repo: `npm install --save-dev @antithesishq/bombadil`.
-2. Write the properties in `.engine/verify/properties.ts`, one per plain sentence from the tickets. Always include the defaults:
+2. Write the properties in `.engine/verify/properties.ts`, one per plain sentence from the tickets. Always include the defaults. Bombadil is young: check the shape below against its manual for the version you install, and pin that version.
 ```ts
 import { extract, always, eventually } from "@antithesishq/bombadil";
-export * from "@antithesishq/bombadil/defaults";   // no uncaught errors, no failed requests, and so on
+export * from "@antithesishq/bombadil/defaults";   // the built-in properties (uncaught errors and the like)
 
-const savingShown = extract((state) => state.document.querySelector('[role="status"]')?.textContent ?? "");
-// "A save always finishes, one way or the other, within five seconds."
-export const saveFinishes = always(() => savingShown.current !== "Saving...")
-  .or(eventually(() => savingShown.current !== "Saving...").within(5, "seconds"));
+const alertText = extract((state) => state.document.querySelector('[role="alert"]')?.textContent ?? "");
+const loading = extract((state) => state.document.querySelector('[aria-busy="true"]') !== null);
+
+// "An error message is always words a person can read, never raw data."
+export const readableErrors = always(() => !alertText.current.trim().startsWith("{"));
+// "The page finishes loading within five seconds."
+export const finishesLoading = eventually(() => !loading.current).within(5, "seconds");
 ```
 3. Run it against the harness's app, bounded by time, because it explores until stopped:
 `timeout 600 npx bombadil test <url from verify-app up> .engine/verify/properties.ts --headless --exit-on-violation --output-path artifacts/properties/<checkpoint>`

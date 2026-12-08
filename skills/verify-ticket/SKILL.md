@@ -24,7 +24,7 @@ The planner sets one per ticket (`Verify: V1 | V2 | V3` in the ticket text). Eac
 4. **Look for an existing fix.** Before writing a patch, search open PRs, ticket branches and the feature branch for a change that already touches this cause. If one exists, verify that fix instead of writing a competing one, and say so on the ticket.
 5. **Drive each acceptance criterion.** As a user would: by role and name, label, visible text. One command per action, so the evidence lists the steps. Check what the user would see and, read only, what got stored.
 6. **Drive the edges the ticket names:** empty, error, permission denied, every language in `product.languages`, keyboard only, and each `ui.viewports` width.
-7. **Capture evidence.** For each criterion: the command lines and their JSON output, one screenshot or snapshot, and for anything that went wrong a trace. Evidence lives in the artifacts folder of the run, named `<ticket>/<round>/`.
+7. **Capture evidence.** For each criterion: the command lines and their JSON output, one screenshot or snapshot, and for anything that went wrong a trace. Capture into the run's artifacts folder (gitignored), then **keep it on the ticket**: post the verify block as a Linear comment on the ticket with the screenshots and traces attached (one comment per round, edited in place). The comment's link is the `evidence` value in the summary. The container ends with the thread; the ticket does not. Never commit evidence to the repo.
 8. **Level extras.** V2: the property run on the touched screens. V3: the formal check passes and its model was updated in the same commit as the code.
 9. **Tear down.** `down`. Nothing from the run may be left running.
 

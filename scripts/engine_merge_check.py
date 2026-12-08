@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Read a PR and print one typed merge verdict for the coordinator (Gate 6).
 
-  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha>
+  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login]
+
+The engine summary is read only from the PR body and from comments by the PR's author (all
+engine threads post as one account) or by a login named with --trust, so an outside comment
+cannot mark a PR verified.
 
 Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdict:
   0 ready             head is the reviewed sha, verified there, mergeable, every check green
@@ -59,7 +63,7 @@ def verified_at(texts: list[str]) -> str | None:
     return found
 
 
-def decide(repo: str, number: int, reviewed: str, fetch: Fetch) -> dict:
+def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset()) -> dict:
     reviewed = reviewed.lower()
     pr = fetch(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"].lower()
@@ -67,7 +71,10 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch) -> dict:
     if not head.startswith(reviewed) and not reviewed.startswith(head):
         return {**base, "verdict": "head-moved", "reason": "the PR head is not the sha the verifier cleared"}
 
-    comments = pages(fetch, f"repos/{repo}/issues/{number}/comments")
+    author = (pr.get("user") or {}).get("login")
+    allowed = set(trusted) | ({author} if author else set())
+    comments = [c for c in pages(fetch, f"repos/{repo}/issues/{number}/comments")
+                if (c.get("user") or {}).get("login") in allowed]
     sha = verified_at([pr.get("body") or ""] + [c.get("body") or "" for c in comments])
     if not sha or not (head.startswith(sha) or sha.startswith(head)):
         return {**base, "verdict": "not-verified", "reason": f"engine summary verified_at is {sha or 'missing'}"}
@@ -100,11 +107,15 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch) -> dict:
 
 
 def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
+    trusted: frozenset[str] = frozenset()
+    if len(argv) == 5 and argv[3] == "--trust":
+        trusted = frozenset(x for x in argv[4].split(",") if x)
+        argv = argv[:3]
     if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
-        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha>", file=sys.stderr)
+        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login]", file=sys.stderr)
         return 2
     try:
-        result = decide(argv[0], int(argv[1]), argv[2], fetch)
+        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted)
     except (RuntimeError, KeyError, ValueError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc)}))
         return 2

@@ -18,10 +18,10 @@ SUMMARY = f"## Review summary\n<!-- engine-summary\nticket: T-1\nverify: {{ leve
 
 
 def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None):
-    pr = {"head": {"sha": SHA}, "mergeable": True, "mergeable_state": "clean", "body": "", **(pr or {})}
+    pr = {"head": {"sha": SHA}, "user": {"login": "engine-bot"}, "mergeable": True, "mergeable_state": "clean", "body": "", **(pr or {})}
     data = {
         "pulls/7?": None,
-        "issues/7/comments": comments if comments is not None else [{"body": SUMMARY}],
+        "issues/7/comments": comments if comments is not None else [{"body": SUMMARY, "user": {"login": "engine-bot"}}],
         "pulls/7/reviews": reviews or [],
         "check-runs": {"check_runs": runs if runs is not None else [{"name": "test", "status": "completed", "conclusion": "success"}]},
         "/status": {"statuses": statuses or []},
@@ -57,12 +57,27 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(), sha=SHA[:12])[1]["verdict"], "ready")
 
     def test_no_summary_is_not_verified(self) -> None:
-        code, res = run(fake(comments=[{"body": "lgtm"}]))
+        code, res = run(fake(comments=[{"body": "lgtm", "user": {"login": "engine-bot"}}]))
         self.assertEqual((code, res["verdict"]), (11, "not-verified"))
 
     def test_summary_verified_at_old_sha_is_not_verified(self) -> None:
         old = SUMMARY.replace(SHA, OTHER)
-        self.assertEqual(run(fake(comments=[{"body": old}]))[1]["verdict"], "not-verified")
+        self.assertEqual(run(fake(comments=[{"body": old, "user": {"login": "engine-bot"}}]))[1]["verdict"], "not-verified")
+
+    def test_summary_from_an_outsider_is_ignored(self) -> None:
+        outsider = [{"body": SUMMARY, "user": {"login": "someone-else"}}]
+        self.assertEqual(run(fake(comments=outsider))[1]["verdict"], "not-verified")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mc.main(["o/r", "7", SHA, "--trust", "someone-else"], fake(comments=outsider))
+        self.assertEqual(code, 0)
+
+    def test_latest_summary_wins_after_reverify(self) -> None:
+        moved = fake(pr={"head": {"sha": OTHER}}, comments=[
+            {"body": SUMMARY, "user": {"login": "engine-bot"}},
+            {"body": SUMMARY.replace(SHA, OTHER), "user": {"login": "engine-bot"}},
+        ])
+        self.assertEqual(run(moved, sha=OTHER)[1]["verdict"], "ready")
 
     def test_summary_in_body_counts(self) -> None:
         self.assertEqual(run(fake(pr={"body": SUMMARY}, comments=[]))[1]["verdict"], "ready")

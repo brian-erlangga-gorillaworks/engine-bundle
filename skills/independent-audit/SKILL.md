@@ -21,7 +21,7 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
    - shared-code lines present for every shared file in the diff (gate 4);
    - proof comment present at Done (gate 5);
    - every round line ends "Round N, mutants M" and the PR summary carries every round (gate 7);
-   - verification: a verifier's verify block at the merged head, at the ticket's level, with evidence paths that exist (gate 9); bug tickets show the failing repro; feature map updated where a feature changed;
+   - verification: a verifier's verify block at the merged head, at the ticket's level, with its evidence attached to the verify comment on the ticket (gate 9); bug tickets show the failing repro; feature map updated where a feature changed;
    - findings logged; every kind at 2 or more has a check row in `.engine/RULES.md` or a written reason (gate 10); each row's check still runs;
    - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
 3. **Anti-drift grade.** Over the same sample and the whole next batch: ticket text against the code; flag-off or shared-path parity still proven (existing products only); no shared-code change a ticket does not name; no rulings stacked under a ticket; nothing marked Done that is not merged; scope fence held in the diff; the planner's summary against what it finds.
