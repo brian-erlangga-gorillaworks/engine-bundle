@@ -30,7 +30,7 @@ Every finding, any colour, carries its proof: the command and its output, the fi
 
 **Root-cause rule** (`verify.root_cause`, can be tightened, never turned off): a fix names the cause in one line in the Checklist note (`Cause: ...`) and changes the code at the cause. A guard, retry, catch, sleep or special case that makes the symptom go away while the cause stays is a workaround. A workaround is allowed only when the cause is outside the repo or outside the ticket's fence; then it names the cause, links the ticket that fixes it, and carries a test that fails when the cause is gone (so the workaround is removed in time).
 
-**Comment rule:** comments this ticket adds are on the keep-list in `skills/comment-pass`. A narrating comment is amber.
+**Comment rule:** comments this ticket adds are on the keep-list in `skills/comment-pass`. A narrating comment is amber. A why or trap comment names a test that proves it or a link to the spec, issue or ticket ruling; without that backing it is amber and is deleted. The verifier judges the code, not the comment: a comment arguing that questionable code is fine is a finding to check, never a reason to accept, and wrong code is graded on its own severity whatever its comment says.
 
 ## Gate 4. Shared code (builder writes, verifier checks)
 Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.

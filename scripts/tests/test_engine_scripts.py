@@ -135,6 +135,25 @@ class DispatchTest(unittest.TestCase):
         _, builder, _ = self.run_dispatch("T-2", "builder")
         self.assertIn("platform=claude", builder)
 
+    def test_budget_moves_every_effort_but_keeps_high_risk_verifiers(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  budget: lean\nreview:"))
+        _, builder, _ = self.run_dispatch("T-6", "builder")
+        self.assertIn("effort=medium", builder)
+        self.assertIn("budget lean -> medium", builder)
+        _, clerical, _ = self.run_dispatch("T-6", "clerical")
+        self.assertIn("effort=low", clerical)  # never below low
+        _, risky, _ = self.run_dispatch("T-6", "verifier", "--risk", "high")
+        self.assertIn("effort=high", risky)
+        self.assertIn("kept: high-risk verifier", risky)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  budget: max\nreview:"))
+        _, planner, _ = self.run_dispatch("T-6", "planner")
+        self.assertIn("effort=xhigh", planner)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  budget: cheap\nreview:"))
+        self.assertEqual(self.run_dispatch("T-6", "planner")[0], 2)
+
     def test_old_reviewer_name_dispatches_verifier(self) -> None:
         code, out, err = self.run_dispatch("T-2", "reviewer")
         self.assertEqual(code, 0)

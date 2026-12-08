@@ -62,6 +62,18 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str,
         if hits and EFFORTS.index(raise_to) > EFFORTS.index(effort):
             effort = raise_to
             why.append(f"{' and '.join(hits)} -> {effort}")
+
+    budget = (cfg.get("models") or {}).get("budget") or "normal"
+    if budget not in ("lean", "normal", "max"):
+        raise ValueError("models.budget must be lean, normal or max")
+    step = {"lean": -1, "normal": 0, "max": 1}[budget]
+    if step < 0 and role == "verifier" and risk == "high":
+        why.append("budget lean, kept: high-risk verifier")
+    elif step:
+        moved = EFFORTS[min(max(EFFORTS.index(effort) + step, 0), len(EFFORTS) - 1)]
+        if moved != effort:
+            effort = moved
+            why.append(f"budget {budget} -> {effort}")
     return tier, effort, why
 
 

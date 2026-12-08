@@ -77,6 +77,21 @@ Reading a diff tells you what the code says. Driving the app tells you what it d
 - **Blast radius.** A change to a shared contract (an API shape, a column, an event) lists every consumer and proves each still works.
 - **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
 
+## The technique pack
+
+Skills that load only when a ticket needs them, so they cost little per run:
+
+- **24 principles** (`PRINCIPLES.md`), read by every thread. Agents name the one that changed a decision, so a finding like "violates fix root causes" teaches as it blocks.
+- **Design before code:** `architect` settles types and signatures for tickets that cross a boundary; `arena` builds two or three prototypes of a real design fork and compares them; `interrogate` has reviewers on different models try to break a change, keeping only proven findings.
+- **Performance** (`performance-check`): baseline trace first, query large traces instead of reading them, the cheapest-first order of fixes, one change and one measurement at a time, and seven questions before trusting any number.
+- **Refactor and rewrite:** characterization tests and visual parity in `port-ticket`; an opt-in `rewrite` playbook that moves a fragile codebase into a strict shape in verified waves.
+- **Understanding and explaining:** `understand-code` (how and why, with file and commit evidence) before touching unfamiliar code; `explain` (teach, reframe, sharpen, in your own words, plain) for anything a person reads, and the owner's `Teach:` command.
+- **Writing** (`writing-standard`): one mode per document, one name per thing, the tells of machine text removed, a fixed PR body shape.
+- **Type rules** (`type-rules`): strict TypeScript and C# settings and the rules that let the compiler catch what review would.
+- **Engine quality:** `skill-evals` tests every change to the engine's own text blind across models, with cases in `evals/`; `prose-prune` cuts text that does not change behaviour.
+- **Bug intake** (`bug-intake`, off by default): triage bug reports where users post them, reproduce twice, verify any existing fix, open draft PRs only.
+- **Budget level** (`models.budget: lean | normal | max`) moves every effort together.
+
 ## Triage and merging
 
 Each PR goes to the **auto lane** unless a trigger sends it to **you**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, rounds at the cap, or any change to CI or deploy files. While a repo is new to the engine (`trust.level: new`), any red found in the loop and anything over 300 lines also come to you; the auditor recommends `proven` once the verifiers have earned it, and samples merged auto-lane PRs to keep checking. Human-lane PRs get the `needs-human-review` label and show under "Need you" on the board.
@@ -164,6 +179,8 @@ templates/engine/    the .engine/ overlay copied into your repo
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
 scripts/             dispatch lines, merge check, scrub check, Codex build, tests
+PRINCIPLES.md        the 24 shared rules every thread reads
+evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it
 examples/feature-map/ a filled-in feature map file
 ```

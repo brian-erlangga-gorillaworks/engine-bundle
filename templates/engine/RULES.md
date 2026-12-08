@@ -1,6 +1,6 @@
 # Team rules for the engine
 
-Rules this team adds on top of the engine. Plain lines, one rule each. They win over the engine's defaults but cannot loosen its safety floor (`ENGINE.md` section 3). Change this file by a normal PR into main. One exception: a `correct` ticket adds its row under Checks on the feature branch, and the row reaches main with its check through the owner-approved PR (`skills/correct`).
+Rules this team adds on top of the engine and its 24 principles (`PRINCIPLES.md` in the engine repo, read by every thread). Plain lines, one rule each. They win over the engine's defaults but cannot loosen its safety floor (`ENGINE.md` section 3). Change this file by a normal PR into main. One exception: a `correct` ticket adds its row under Checks on the feature branch, and the row reaches main with its check through the owner-approved PR (`skills/correct`).
 
 ## Review
 <!-- e.g. Amber on public API names blocks too. -->

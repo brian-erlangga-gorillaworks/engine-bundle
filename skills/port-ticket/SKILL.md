@@ -33,3 +33,10 @@ Rebuilding what already works spends money to reintroduce bugs. Porting without 
 
 ## After the port
 For code on an evaluated path (a reader, parser, model wrapper), re-run the real-set eval after the port merges and after every service ticket that wraps it. Real-set runs are `needs owner` tickets; results come back as counts and codes only.
+
+## Characterization tests and visual parity
+For a port or a refactor that should change nothing a user sees:
+- **Pin first.** Before moving code, add tests that record what it does now through its public surface (inputs and outputs, not internals). They must pass on the source and on the port.
+- **Visual parity.** For UI, take baseline screenshots of every touched screen through the harness (`verify-app browser screenshot`) at each `ui.viewports` width and language, on the source build. After the port, take the same set and compare by image diff. Any pixel difference above the agreed tolerance is a finding until explained; a difference that is intended is listed as an intentional delta.
+- Keep the baseline images in the run's artifacts and attach the diff summary to the verify comment on the ticket, never in the repo.
+

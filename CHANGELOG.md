@@ -2,6 +2,22 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.2.0] - unreleased
+
+The technique pack. Skills load only when a ticket needs them.
+
+- `PRINCIPLES.md`: 24 named rules (set and names from pstack, MIT), read by every thread; agents and verifiers name the rule a decision rests on.
+- New skills: `architect`, `arena`, `interrogate`, `rewrite` (opt-in), `understand-code`, `explain`, `writing-standard`, `type-rules`, `skill-evals`, `prose-prune`, `bug-intake` (opt-in, `intake.enabled`).
+- `performance-check`: cheapest-first order, trace-first with queryable traces, hill-climbing, seven questions before trusting a number.
+- `port-ticket`: characterization tests and visual parity.
+- Tickets carry a runnable done check and proof boxes (unit, live, perf) and an `Architect` flag; builders restate the goal first and read unfamiliar code with `understand-code`; PR bodies follow the writing standard.
+- Checkpoints add a gardening pass; the auditor mines thread transcripts for repeated corrections.
+- Coordinator catch-up format; owner commands `Interrogate:` and `Teach:`.
+- `models.budget: lean | normal | max` moves every effort together (never lowers a high-risk verifier).
+- A step a platform cannot do is skipped with one line, never silently replaced (`ENGINE.md` section 7).
+- Comments cannot vouch for code: a why or trap comment names a test that proves it or a link to the ruling, else it is deleted; the verifier judges the code, not the comment (`skills/comment-pass`, Gate 3 comment rule, verifier brief).
+- `evals/` with the first cases, each from a real failure.
+
 ## [v1.1.0] - unreleased
 
 The verification layer: proof from the running app before anyone reads a PR.

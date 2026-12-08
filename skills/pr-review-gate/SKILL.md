@@ -32,6 +32,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/verif
 ```
 Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
 
+ 0. Principles. When a finding rests on one of the 24 in PRINCIPLES.md, name it (for example "violates fix root causes"): it makes the finding checkable and teaches the builder the rule.
  1. Findings with proof. Each: file and line, severity, one-sentence claim, a concrete failure scenario (inputs -> wrong outcome), the code excerpt that proves it, and a concrete fix. No fix you can propose means it is not a finding.
  2. Verify against the real file at this sha, not the diff hunk alone. No speculation. "No red open" is a valid and expected result.
  3. The builder's claims. Commit messages, the Checklist note and the builder's verify block against the code and against what you saw driving it. A claim the code or the running app does not support is red. The Cause line: is the change at the cause, or does it hide the symptom (root-cause rule)?
