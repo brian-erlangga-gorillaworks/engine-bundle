@@ -17,7 +17,7 @@ Your verifier: <verifier thread or session>. Message it directly: `Ready for rou
 <Architect only: settle the shape first and send `Shape for round 0 at <sha>` (skills/architect)>
 <Intake only: Intake: draft PR into <target_branch> (skills/bug-intake)>
 <Resume only: Resume at round N, sha S. Open findings: ...>
-<Fresh start only: Fresh start at round N, sha S. Open findings: <the verifier's last report, verbatim | none yet>. You replace a builder that failed twice at this. First write down the assumption its attempts shared and test it (skills/review-loop-runner 4c).>
+<Fresh start only: Fresh start at round N, sha S. Open findings: <the verifier's last report, verbatim | none yet>. You replace a builder that failed at this more than once. Check out the existing ticket branch at sha S; do not create it. First write down the assumption its attempts shared and test it (skills/review-loop-runner 4c).>
 
 Rules that bite: push the ticket branch at each round, but open no PR until the verifier says `No red open at <sha>`; then open it ready (not draft) with the summary; with an `Intake:` line, open it as a draft into that branch instead, and it is never marked ready by you. Never merge. No real data. Work in your own cloud container.
 Report to the coordinator in two lines.

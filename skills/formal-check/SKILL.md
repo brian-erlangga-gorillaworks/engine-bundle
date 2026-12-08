@@ -39,7 +39,7 @@ Before trusting a pass, break it on purpose. Make a copy with a planted bug that
 - Any later change to a modelled file changes the model in the **same commit**, or says in the commit why the model is unaffected. The verifier checks this on every ticket that touches a file named in a model header.
 - QA reruns every model at each checkpoint.
 
-## Evidence (in the verify block)
+## 6. Evidence (in the verify block)
 ```
 V3 formal: <question>
 Model: <path> at <sha>, bounds <...>
@@ -47,10 +47,10 @@ Planted bug: <what> -> violated, trace <n> steps (<path>)
 Real model: <states> states, no violation, <time>
 ```
 
-## Verifier
+## 7. Verifier
 A broken formal property is red (Gate 3). A V3 ticket with no planted-bug run is red. A modelled file changed without its model or a written reason is red.
 
-## 6. Proofs (opt-in, `verify.formal_proofs`)
+## 8. Proofs (opt-in, `verify.formal_proofs`)
 Off by default, and only available when `verify.formal` is `propose` or `required`: a proof is a V3 tool, so `verify.formal: off` turns proofs off too, whatever `verify.formal_proofs` says. A proof is worth its cost only for a small, pure rule whose every wrong answer is expensive and whose inputs no generator can cover with confidence: a rounding or allocation rule that must always sum to the total, a parser's core, a permission lattice. Never for code with I/O, time or framework types in it.
 
 - **Who decides.** With `verify.formal_proofs: propose` the planner may mark such a ticket `V3 proposed, tool: proof`, with the theorem as one plain sentence ("the split amounts always add up to the total, for any total and any number of parts"). The owner approves each one at the plan gate. With `verify.formal_proofs: "off"` the planner uses property tests and says in one line what they do not cover.

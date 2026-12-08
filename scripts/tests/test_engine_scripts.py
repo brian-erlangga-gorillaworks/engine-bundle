@@ -303,6 +303,11 @@ class EscalationTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("must be a whole number", err)
 
+    def test_negative_numbers_exit_2(self) -> None:
+        code, _, err = self.run_dispatch("T-1", "builder", "--failed", "-1")
+        self.assertEqual(code, 2)
+        self.assertIn("--failed must be 0 or more", err)
+
     def test_role_without_the_setting_ignores_failed(self) -> None:
         _, out, _ = self.run_dispatch("T-2", "verifier", "--failed", "5")
         self.assertIn("tier=coding", out)
@@ -392,6 +397,31 @@ class FileSizeTest(unittest.TestCase):
         for name in ("caf\u00e9.txt", "sp ace.txt", "ta\tb.txt", 'qu"ote.txt'):
             self.assertIn(f"src/{name} lines=11 was=new", proc.stdout)
         self.assertIn("engine-file-size: 4 new over 10, 0 already over", proc.stdout)
+
+    def test_names_git_reads_as_patterns_are_plain_names(self) -> None:
+        for name in (":colon.txt", "glob*[x].txt", "[id].txt"):
+            _write(os.path.join(self.repo, "src", name), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        for name in (":colon.txt", "glob*[x].txt", "[id].txt"):
+            self.assertIn(f"src/{name} lines=11 was=new added=11 kind=new-over", proc.stdout)
+
+    def test_a_name_that_is_not_utf8_does_not_end_the_check(self) -> None:
+        with open(os.path.join(os.fsencode(self.repo), b"src", b"caf\xe9.txt"), "w", encoding="utf-8") as fh:
+            fh.write("x\n" * 11)
+        self.commit()
+        proc = subprocess.run([self.SCRIPT, self.base, "--max", "10"], cwd=self.repo, capture_output=True, check=False)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn(b"src/caf\xe9.txt lines=11 was=new", proc.stdout)
+
+    def test_an_ignore_pattern_matches_the_file_name_not_a_folder(self) -> None:
+        _write(os.path.join(self.repo, "a.min.dir", "logic.txt"), 11)
+        _write(os.path.join(self.repo, "src", "app.min.js"), 11)
+        self.commit()
+        proc = self.run_check("--max", "10")
+        self.assertIn("a.min.dir/logic.txt lines=11", proc.stdout)
+        self.assertNotIn("app.min.js", proc.stdout)
 
     def test_a_moved_file_is_compared_with_its_old_path(self) -> None:
         _git(self.repo, "mv", "src/big.txt", "src/moved.txt")
@@ -504,6 +534,22 @@ class WorktreeAuditTest(unittest.TestCase):
         self.assertTrue(self.audit()["pushed"].endswith("verdict=keep:recent"))
         for path in (pushed, dirty, ignored, local, detached):
             self.assertTrue(os.path.isdir(path))
+
+    def test_hidden_untracked_files_still_keep_a_worktree(self) -> None:
+        _git(self.repo, "config", "status.showUntrackedFiles", "no")
+        dirty = self.add("dirty", "-b", "dirty")
+        _git(dirty, "push", "-q", "-u", "origin", "dirty")
+        _write(os.path.join(dirty, "wip.txt"), 1)
+        ignored = self.add("ignored", "-b", "ignored")
+        _git(ignored, "push", "-q", "-u", "origin", "ignored")
+        _write(os.path.join(ignored, "local.env"), 1)
+        by = self.audit("--days", "0")
+        self.assertTrue(by["dirty"].endswith("verdict=keep:dirty"), by["dirty"])
+        self.assertTrue(by["ignored"].endswith("verdict=keep:ignored-files"), by["ignored"])
+        proc = subprocess.run(["git", "-c", "status.showUntrackedFiles=normal", "worktree", "remove", dirty],
+                              cwd=self.repo, capture_output=True, text=True, check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(os.path.isfile(os.path.join(dirty, "wip.txt")))
 
     def test_a_fresh_checkout_of_an_old_commit_is_recent(self) -> None:
         when = "2020-01-01T00:00:00"

@@ -14,7 +14,7 @@ A review round starts only when all of these hold:
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
-- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
+- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line. The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ## Gate 3. Red kinds (verifier)

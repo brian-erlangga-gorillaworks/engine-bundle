@@ -45,7 +45,7 @@ Most changes need no design step at all. Write the level on the ticket as `Desig
 | A real fork: two or three shapes all defensible, and the choice is costly to undo | `arena` | Two or three small prototypes compared before the plan gate (`skills/arena`); the ticket that builds the winner is built as `architect` |
 | High-risk and hard to test by example: money, permissions, state that many orders can reach | `interrogate` | Built as `architect`, then reviewers on other models try to break it (`skills/interrogate`). Under `verify.verifiers: swarm` the swarm does this on its own. Under the default of one verifier, nothing extra is dispatched: put it in the plan gate as a proposal ("run Interrogate on <ticket> once its PR is open"), and the owner's yes there is their `Interrogate:` command |
 
-`Design:` says how much and why; `Architect: yes` is the flag threads act on (round 0). The two never disagree: `none` carries `Architect: no`, and every other level carries `Architect: yes`.
+`Design:` says how much and why; `Architect: yes` is the flag threads act on (round 0). The two never disagree: `none` carries `Architect: no`, and every other level carries `Architect: yes`. A ticket cut before this line existed reads as `none`, or as `architect` where it carries `Architect: yes`.
 
 **Prototype first** is separate from the level and can go with any of them. An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) is answered before the plan gate, not asked: add the line `Prototype first: <the question>` to the ticket. It runs by the rules of `skills/arena` with one entry: a separate builder thread the coordinator starts, on a throwaway branch that is never merged and never opened as a PR, synthetic data only. A screen question goes to the designer's prototype instead. The planner never writes it. Bring the owner the result, not the question.
 
@@ -53,7 +53,7 @@ A coverage job (the same check over many files, a migration of every caller) is 
 
 ## 3. The project description
 Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:
-1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, for as many rounds as make progress (a builder stuck twice on one blocker is replaced once; `review.round_cap` is a far ceiling). Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
+1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, for as many rounds as it takes (a builder stuck twice on one blocker is replaced once; `review.round_cap` is a far ceiling). Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
 2. The builder checks the ticket against the code before starting and stops on a mismatch.
 3. A PR touches only its ticket's files. Shared changes are listed and reviewed.
 4. Rulings rewrite the ticket text; they never pile up as comments.

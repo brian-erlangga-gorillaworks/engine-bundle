@@ -10,7 +10,7 @@ Output:  <ticket> <role> platform=<platform> tier=<tier> model=<id> effort=<effo
 --platform is the platform the run's builders use. A role marked cross_family (the verifier)
 moves to the other platform when models.platforms lists both and that platform maps the tier.
 --failed is how many runs of this same brief have already failed (a fix round that left the
-same red open, or a thread that ended with nothing pushed). At the role's
+same red open, or a thread that was ended for a stall). At the role's
 escalate_after_failures the fresh thread moves to escalate_tier and one effort step up.
 Risk alone never moves a builder to a bigger model; only failed runs do.
 Exit 0 on success; 2 on bad input; 3 when the tier has no model id configured
@@ -71,9 +71,11 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool, failed: int =
 
     escalated = False
     after = spec.get("escalate_after_failures") or 0
-    if isinstance(after, bool) or not str(after).lstrip("-").isdigit():
-        raise ValueError(f"models.roles.{role}.escalate_after_failures must be a whole number (0 turns it off)")
+    if isinstance(after, bool) or not str(after).isdigit():
+        raise ValueError(f"models.roles.{role}.escalate_after_failures must be a whole number, 0 (off) or more")
     after = int(after)
+    if failed < 0:
+        raise ValueError("--failed must be 0 or more: pass the number of failed runs of this brief")
     if after > 0 and failed >= after:
         to_tier = spec.get("escalate_tier") or tier
         effort = EFFORTS[min(EFFORTS.index(effort) + 1, len(EFFORTS) - 1)]

@@ -40,7 +40,8 @@ DEFAULT_IGNORE = ["*.lock", "*-lock.json", "*-lock.yaml", "*.min.*", "*.snap", "
 
 
 def git(*args: str) -> str:
-    proc = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    proc = subprocess.run(["git", "--literal-pathspecs", *args], capture_output=True, text=True, check=False,
+                          errors="surrogateescape")
     if proc.returncode != 0:
         raise OSError(proc.stderr.strip() or f"git {' '.join(args)} failed")
     return proc.stdout
@@ -53,7 +54,10 @@ def is_regular_file(rev: str, path: str) -> bool:
 
 
 def line_count(rev: str, path: str) -> int | None:
-    proc = subprocess.run(["git", "show", f"{rev}:{path}"], capture_output=True, check=False)
+    spec = os.fsencode(f"{rev}:{path}")  # bytes: a name need not be UTF-8
+    if subprocess.run([b"git", b"cat-file", b"-e", spec], capture_output=True, check=False).returncode != 0:
+        return None  # git show would exit 0 with no output for a missing name that looks like a glob
+    proc = subprocess.run([b"git", b"show", spec], capture_output=True, check=False)
     if proc.returncode != 0:
         return None
     data = proc.stdout
@@ -61,8 +65,9 @@ def line_count(rev: str, path: str) -> int | None:
 
 
 def ignored(path: str, patterns: list[str]) -> bool:
+    """A pattern with a slash matches the whole path; one without matches the file name only, never a folder."""
     name = os.path.basename(path)
-    return any(fnmatch.fnmatch(path, pat) or fnmatch.fnmatch(name, pat) for pat in patterns)
+    return any(fnmatch.fnmatch(path if "/" in pat else name, pat) for pat in patterns)
 
 
 def changed(merge_base: str, head: str) -> list[tuple[str, str, str]]:
@@ -146,4 +151,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="surrogateescape")  # a file name need not be UTF-8
     sys.exit(main(sys.argv[1:]))

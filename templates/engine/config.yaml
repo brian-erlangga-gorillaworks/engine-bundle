@@ -68,7 +68,7 @@ review:
     red_found_in_loop: false
     lines_over: 600
     shared_contract: true
-    rounds_over: 4            # a ticket that took more rounds than this
+    rounds_over: 4            # a ticket that took more rounds than this (0 turns the trigger off)
   mutation_tests: high-risk-only   # high-risk-only | always | never
   audit_pass_grade: B+
 

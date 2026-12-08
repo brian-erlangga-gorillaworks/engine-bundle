@@ -31,7 +31,7 @@ When the ticket adds code other tickets or teams will call (a shared package, a 
 The verifier's round 0 answer covers the doc as well, and at every later round checks the build against it: an example in the doc that does not run as written is red (a claim the code does not back). The planner marks these tickets `Architect: yes` with `Doc first: yes`.
 
 ## Check it
-- Send it to the verifier as `Shape for round 0 at <sha>` (no code yet). The verifier answers: holds, or the one thing that would break it, with the scenario. This is not a review round and does not count against the cap.
+- Send it to the verifier as `Shape for round 0 at <sha>` (no code yet). The verifier answers: holds, or the one thing that would break it, with the scenario. This is not a review round and does not count against the ceiling.
 - A real fork (two shapes both defensible) goes to `skills/arena` instead of being argued.
 
 ## Then

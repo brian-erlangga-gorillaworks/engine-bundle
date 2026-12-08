@@ -69,7 +69,7 @@ def verdict(tree: dict[str, str], first: bool, days: int) -> str:
     branch = tree.get("branch", "").replace("refs/heads/", "") or "detached"
     if "prunable" in tree or not os.path.isdir(path):
         return f"path={path} branch={branch} dirty=0 ignored=0 unpushed=0 age_days=0 verdict=missing"
-    status_code, status = git(path, "status", "--porcelain", "--ignored")
+    status_code, status = git(path, "status", "--porcelain", "--ignored", "--untracked-files=normal")
     count_code, count = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
     if status_code != 0 or count_code != 0:  # fail closed: an unreadable worktree is never a candidate
         why = "keep:main" if first else "keep:unreadable"
@@ -112,4 +112,8 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except BrokenPipeError:  # piped into head: the reader left, nothing went wrong
+        sys.stderr.close()
+        sys.exit(0)

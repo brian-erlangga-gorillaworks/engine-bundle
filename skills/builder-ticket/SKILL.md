@@ -12,7 +12,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 
 ## 1. Pre-start check (before any code)
 0. Restate the ticket in your own words at the top of the Checklist note: goal, done check, constraints, two or three lines (`skills/explain`, In your own words). Before changing code you did not write in this ticket, run `skills/understand-code` and keep its two lines. Tickets marked `Architect: yes` get the design note right after step 1 creates the ticket branch, before any other code (`skills/architect`).
-1. Fetch the feature branch (with an `Intake:` line in the brief: its target branch, here and in every later step) and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
+1. Fetch the feature branch (with an `Intake:` line in the brief: its target branch, here and in every later step) and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead. With a `Fresh start` or `Resume` line in the brief: check out the existing ticket branch at the sha the line names.
 2. Open every file, route, table and contract the ticket names, and read the folder note (`NOTES.md`, where one exists) of every folder in your fence (`skills/codebase-mode`, Folder notes). Check each exists and looks as the ticket says. Check each blocker is merged, not only marked Done.
 3. Check the ticket carries a Folded line that is not stale, or an `Adopted` line (Gate 1).
 4. Anything differs: **stop**. Comment `Spec mismatch: <the ticket says> / <the code says> / <what you would change>` and tell the coordinator. Do not work around it or widen the scope.

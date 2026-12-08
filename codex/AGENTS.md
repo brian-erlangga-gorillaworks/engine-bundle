@@ -175,7 +175,7 @@ A review round starts only when all of these hold:
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
-- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
+- (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line. The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ### Gate 3. Red kinds (verifier)
@@ -348,7 +348,7 @@ You prove or disprove one ticket's work, round by round, in your own container. 
 A behaviour claim stands only on evidence you produced from the running app at the head under review. The builder's screenshots, logs and verify block tell you where to look; they are never your proof. A finding of any colour carries its own proof too: the command and its output, the file and line, or the screenshot.
 
 ### Round 0 (tickets marked `Architect: yes`)
-The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bodies. Answer `holds` or the one thing that would break it, with the scenario (`skills/architect`). It is not a review round and does not count against the cap; Gate 2 does not apply to it.
+The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bodies. Answer `holds` or the one thing that would break it, with the scenario (`skills/architect`). It is not a review round and does not count against the ceiling; Gate 2 does not apply to it.
 
 ### Each round
 1. Check out the head sha the builder sent. Check Gate 2; if it is not met, return the round unread (not a round).

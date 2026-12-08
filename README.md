@@ -60,10 +60,10 @@ Every ticket gets **a builder thread and a verifier thread, each in its own clou
 
 1. The builder pushes the ticket branch. **No PR is open**, so no CI runs.
 2. The verifier checks out that exact commit, runs the tests itself, **drives the running app itself**, and reviews against the ticket and the spec.
-3. The builder fixes and pushes; repeat for as many rounds as it takes, while each round fixes what the last one found.
+3. The builder fixes and pushes; repeat for as many rounds as it takes.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
-There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and a stronger model and one more effort step. If that one fails twice too, work stops and the decision comes to you. A ceiling of 8 rounds (`review.round_cap`) guards against a pair of threads that never converge. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
+There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops and the decision comes to you. A ceiling of 8 rounds (`review.round_cap`) guards against a pair of threads that never converge. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
 
 The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
 
