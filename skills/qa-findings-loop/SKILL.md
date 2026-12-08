@@ -26,8 +26,8 @@ The coordinator starts a QA thread (`roles/qa-regression.md`, coding tier, mediu
 ## Properties (web UIs, `verify.property_ui`)
 A test checks the path someone wrote. A property run explores the UI on its own (random clicks, typing, navigation) and checks rules that must hold on every screen it reaches. The engine uses Bombadil (Antithesis, open source) for web UIs.
 
-1. Install in the product repo: `npm install --save-dev @antithesishq/bombadil`.
-2. Write the properties in `.engine/verify/properties.ts`, one per plain sentence from the tickets. Always include the defaults. Bombadil is young: check the shape below against its manual for the version you install, and pin that version.
+1. Ticket 0 (`skills/verify-harness`) adds Bombadil as a pinned dev dependency (`npm install --save-dev @antithesishq/bombadil`) and a first `.engine/verify/properties.ts`. Each V2 ticket adds its own properties to that file. QA only runs it; a missing or broken file is a QA finding, not something QA fixes in place.
+2. The properties in `.engine/verify/properties.ts`, one per plain sentence from the tickets. Always include the defaults. Bombadil is young: check the shape below against its manual for the version you install, and pin that version.
 ```ts
 import { extract, always, eventually } from "@antithesishq/bombadil";
 export * from "@antithesishq/bombadil/defaults";   // the built-in properties (uncaught errors and the like)
@@ -43,7 +43,7 @@ export const finishesLoading = eventually(() => !loading.current).within(5, "sec
 3. Run it against the harness's app, bounded by time, because it explores until stopped:
 `timeout 600 npx bombadil test <url from verify-app up> .engine/verify/properties.ts --headless --exit-on-violation --output-path artifacts/properties/<checkpoint>`
 4. Read violations: `jq -r 'select(.violations != []) | .url' artifacts/properties/<checkpoint>/trace.jsonl`. Each one becomes a ticket with the trace attached. Exit codes are not documented; trust the trace file, not the exit code.
-5. `per-ticket` runs the same on V2 tickets' touched screens; `checkpoint` (default) runs it here only; `off` skips it. Native and desktop apps skip it and say so.
+5. V2 tickets run the same on their own screens, builder and verifier, as part of their proof (`skills/verify-ticket`); QA runs it at the checkpoint on every screen the milestone touched. `verify.property_ui: false` turns both off (V2 tickets are then proved at V1, and the ticket says so). Native and desktop apps skip it and say so.
 
 ## Rules
 - A "finding" that is really a new feature goes to the planner, not into a fix.

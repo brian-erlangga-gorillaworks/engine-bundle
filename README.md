@@ -93,7 +93,7 @@ Only the coordinator merges: squash, pinned to the exact commit the verifier cle
 
 ## Models and effort
 
-Each role gets a tier and an effort by its work: planner strongest/high, builder coding/high (strongest on high-risk tickets), verifier coding/medium (high on high-risk, big or red-found tickets), clerical work small/low. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 verifier tier=coding model=<id> effort=high because 520 lines -> high`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. You map tiers to real model ids in `.engine/config.yaml`; setup fills them for your platform.
+Each role gets a tier and an effort by its work. The defaults: Opus 5.5 (Claude) or `gpt-6.2-astra` (Codex) for the coordinator, planner and auditor; Opus 5.5 or `gpt-6.1-sol` for builders (high effort, never escalated on high-risk tickets; Sonnet 5.5 or Sol at medium for small low-risk tickets) and verifiers (medium, high on high-risk or 400+ line tickets); Fable 5.2 for the designer only; Sonnet 5.5 or Sol for QA; Haiku 5.5 or `gpt-6-luna` for clerical work. Running both platforms? List both in `models.platforms` and verifiers run on the other family from the builder, which catches more than the same model at higher effort. The full table and the reasons are in `skills/cost-usage-guard`. `scripts/engine-dispatch.sh` prints a line for every thread, such as `T-12 verifier platform=codex tier=coding model=gpt-6.1-sol effort=high because verifier base coding/medium; 520 lines -> high; cross-family -> codex`. The thread confirms it at start, writes what it actually runs on into its notes, and the PR summary carries both, so the coordinator and the auditor can check it was followed. Change any id in `.engine/config.yaml` (team) or `run.yaml` (one run).
 
 ## The board
 
@@ -142,7 +142,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `budget.cap` | 0 | No paid API runs without your yes |
 | `verify.runtime` | true | Drive every behaviour ticket live |
 | `verify.formal` | `propose` | `off`, or `required` for every stateful high-risk ticket |
-| `verify.property_ui` | `checkpoint` | `per-ticket` for V2 tickets, or `off` |
+| `verify.property_ui` | true | UI property runs on V2 tickets and at checkpoints; `false` turns V2 into V1 |
 | `verify.verifiers` | 1 | `swarm`: three verifiers on high-risk tickets |
 | `trust.level` | `new` | `proven` widens the auto lane; only you change it |
 

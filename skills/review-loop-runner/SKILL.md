@@ -14,7 +14,7 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 1. Check Gate 1 (Folded line, not stale; an `Adopted` line counts). Check `flow.max_parallel_threads`: a builder and its verifier count as two. Every ticket has its `Verify:` level. Behaviour tickets also need Gate 9's harness: ticket 0 merged and its last verdict not blocked. Ticket 0 itself is exempt (it builds the harness; its level is V1 against the nine-step check).
 2. Run `scripts/engine-dispatch.sh <ticket> builder --run .engine/runs/<feature-slug>/run.yaml` and the same for `verifier`, with `--risk high` on high-risk tickets and `--lines <folded size>`. Paste each line into the thread's brief and into the Linear state document.
 3. Start the **verifier thread first** (it waits), then the builder thread, each in its own cloud container, each with its brief from `templates/briefs/`. Each brief names the other thread so they can message each other directly. Ticket branch name: from `flow.ticket_branch` (default `{feature}--{ticket}`).
-4. **V3 tickets:** also dispatch `formal-verifier` and start it beside the builder (`roles/formal-verifier.md`).
+4. **V3 tickets:** also dispatch `formal-verifier` and start it beside the builder with `templates/briefs/FORMAL-VERIFIER.md` (`roles/formal-verifier.md`).
 5. **Swarm** (`verify.verifiers: swarm`, high-risk tickets only): start three verifier threads instead of one, each in its own container and blind to the others until all report: the dispatched verifier, one on the strongest tier, and one on the other platform's coding tier when `models.tiers` maps one (otherwise the design tier). The builder messages all three. A red from any one stands until fixed or disproved by the other two with evidence.
 6. Set the ticket In Progress with the dispatch lines as a comment.
 
@@ -49,7 +49,7 @@ Otherwise the **auto lane**. Write the lane and the trigger into the summary's `
 Human lane: add the `needs-human-review` label to the PR and ticket, put it on the board's "need you" list, and include it in the next batched message to the owner with one line on why.
 
 ## 5. Merge (coordinator only)
-Check Gate 6 by hand on the PR: head equals the reviewed sha, the summary's `verify.verified_at` equals that sha, every required check green on it, no red open, auto lane (or the owner's own yes for a human-lane PR). `scripts/engine-merge-check.sh <owner/repo> <n> <reviewed sha>` does the reading and prints one typed verdict (`ready`, `head-moved`, `not-verified`, `conflicts`, `changes-requested`, `failing-checks`, `pending-checks`); merge only on `ready`. Then:
+Check Gate 6 by hand on the PR: head equals the reviewed sha, the summary's `verify.verified_at` equals that sha, every required check green on it, no red open, auto lane (or the owner's own yes for a human-lane PR). `scripts/engine-merge-check.sh <owner/repo> <n> <reviewed sha> [--trust <engine login>]` does the reading (it reads the summary only from the PR's author; add `--trust` with the account the engine's threads post as when someone else opened the PR, as on adopted PRs) and prints one typed verdict (`ready`, `head-moved`, `not-verified`, `conflicts`, `changes-requested`, `failing-checks`, `pending-checks`); merge only on `ready`. Then:
 
 ```
 gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha>

@@ -170,7 +170,7 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 - **The proof rule:** a behaviour claim stands only on evidence from the running app at the head under review (`skills/verify-ticket`). The verifier drives it again in its own container; the builder's evidence is never the verifier's proof. Evidence is kept as a verify comment on the ticket, never in the repo.
 - No behaviour ticket starts until the repo's harness passes its nine-step check (ticket 0 itself is exempt: it is V1 against that check) (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
 - A ticket that changes a user feature updates that feature's file in `.engine/feature-map/` in the same PR.
-- V2 tickets: the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
+- V2 tickets (when `verify.property_ui` is true): the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
 - When `verify.verifiers` is `swarm`, high-risk tickets get three verifiers on different models; a red from any one stands until the builder fixes it or the other two disprove it with evidence.
 - The summary's machine block carries `verify:` with the level, the verified sha and the link to the verify comment on the ticket.
 
@@ -300,7 +300,7 @@ A behaviour claim stands only on evidence you produced from the running app at t
 - Blue, a nit: not raised.
 
 ### Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)
-Three verifiers on different models, each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. One of the three writes the summary.
+Three verifiers on different models, each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and all three models in the machine block's `models.verifier` (a list).
 
 ### Summary
 When no red is open, write the summary in the `templates/briefs/REVIEW-SUMMARY.md` format, every round's findings verbatim, your verify block in the Verification section, and hand it to the builder for the PR.
@@ -322,7 +322,7 @@ The ticket, the one-sentence question the planner wrote (for example "a timeshee
 1. Pick the tool from the question (TLA+ by default; statechart for UI flows; property tests for data rules).
 2. Write the smallest model that can answer it, with every action naming the code that does it.
 3. Plant a bug that matches a real risk and show the checker catches it. Then run the real model.
-4. Commit the model on the ticket branch in the same commit as the code it matches, through the builder (you message the files; the builder commits). Or, when your brief names you as a second builder for the `formal/` folder only, commit there yourself.
+4. Message the model files to the builder, who commits them on the ticket branch in the same commit as the code they match. You never push.
 5. Hand the verify block's V3 lines to the builder and the verifier.
 
 ### Never
@@ -341,7 +341,7 @@ You also grade:
 - **Model routing:** mismatches between dispatch lines and summary comments are process violations.
 - **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9), with its evidence attached to the verify comment on the ticket.
 - **The rule table** in `.engine/RULES.md` (Gate 10): every row's check still runs, every finding class at 2 or more has a row or a written reason. Recurring findings with no row go back to the coordinator as `correct` tickets; prose lessons only when the ticket shows rungs 1 to 4 cannot express it.
-- **Sampling** (`verify.sampling`): re-verify a sample of merged auto-lane PRs yourself (one per day of the milestone, at least two), driving them at the feature branch head. A miss is a finding against the lane, not just the ticket.
+- **Sampling** (`verify.sampling`): pick a sample of merged auto-lane PRs (one per day of the milestone, at least two); a fresh verifier the coordinator starts drives each at the feature branch head, and you grade its verify blocks. A miss is a finding against the lane, not just the ticket.
 - **Trust:** recommend `trust.level: proven` to the owner only when the last two checkpoints passed, sampling found no miss the verifiers should have caught, and no red reached the feature branch. Recommend going back to `new` after any such miss. Only the owner changes it.
 
 ---
@@ -354,7 +354,7 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 1. Run the full static and test suites and every e2e test (`ci.commands`). Run the UI checks at each viewport, keyboard, every language.
 2. Harness maintenance pass (`skills/verify-harness` section Maintain): re-run the nine-step check; verdict clean, changed or blocked.
 3. Drive the whole feature map, not only this milestone's tickets: every feature file's recipe, start to finish, with evidence. A recipe that no longer works is either a bug (ticket) or a stale map (ticket for the map).
-4. Property runs (`verify.property_ui` is `checkpoint` or `per-ticket`): Bombadil on every screen the milestone touched (`skills/qa-findings-loop` section Properties).
+4. Property runs (when `verify.property_ui` is true): Bombadil on every screen the milestone touched (`skills/qa-findings-loop` section Properties).
 5. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
 6. Compare UI screens with the approved mockups on their tickets.
 7. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.

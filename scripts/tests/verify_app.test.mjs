@@ -40,7 +40,7 @@ before(() => {
     seed: `${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(HERE, "fixtures", "tiny-seed.mjs"))}`,
     reset: `${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(HERE, "fixtures", "tiny-seed.mjs"))}`,
     artifacts: path.join(work, "artifacts", "{run}"),
-    cleanup: { remove: [path.join(work, "data-{run}"), path.join(work, "shared-keep")] },
+    cleanup: { remove: [path.join(work, "data-{run}"), path.join(work, "shared-keep"), path.join(work, "shared-keep", "{run}", "..")] },
     startTimeoutSeconds: 20,
   }));
 });
@@ -152,6 +152,25 @@ test("two runs side by side get their own port and data", (t) => {
   assert.equal(b("down").code, 0);
   assert.equal(fs.existsSync(path.join(work, "data-pa")), false);
   assert.equal(fs.existsSync(path.join(work, "data-pb")), false);
+});
+
+test("a crashed browser session is replaced cleanly, and down leaves nothing running", (t) => {
+  t.after(() => cli("down", "--run", "crash"));
+  const first = cli("up", "--run", "crash");
+  assert.equal(first.code, 0, JSON.stringify(first.json));
+  const session = JSON.parse(fs.readFileSync(path.join(work, ".session-crash.json"), "utf8"));
+  process.kill(session.daemon.pid, "SIGKILL");
+  const again = cli("up", "--run", "crash");
+  assert.equal(again.code, 0, JSON.stringify(again.json));
+  assert.equal(cli("doctor", "--run", "crash").code, 0);
+  const next = JSON.parse(fs.readFileSync(path.join(work, ".session-crash.json"), "utf8"));
+  const down = cli("down", "--run", "crash");
+  assert.equal(down.code, 0, JSON.stringify(down.json));
+  for (const pid of [next.daemon.pid, ...next.processes.map((p) => p.pid), ...session.processes.map((p) => p.pid)]) {
+    let state = "gone";
+    try { state = fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0]; } catch { /* gone */ }
+    assert.ok(state === "gone" || state === "Z", `pid ${pid} still running (${state})`);
+  }
 });
 
 test("run ids that could escape their folder are refused", () => {

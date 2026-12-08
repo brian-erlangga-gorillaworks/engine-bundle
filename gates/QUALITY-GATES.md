@@ -58,7 +58,7 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 - **The proof rule:** a behaviour claim stands only on evidence from the running app at the head under review (`skills/verify-ticket`). The verifier drives it again in its own container; the builder's evidence is never the verifier's proof. Evidence is kept as a verify comment on the ticket, never in the repo.
 - No behaviour ticket starts until the repo's harness passes its nine-step check (ticket 0 itself is exempt: it is V1 against that check) (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
 - A ticket that changes a user feature updates that feature's file in `.engine/feature-map/` in the same PR.
-- V2 tickets: the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
+- V2 tickets (when `verify.property_ui` is true): the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
 - When `verify.verifiers` is `swarm`, high-risk tickets get three verifiers on different models; a red from any one stands until the builder fixes it or the other two disprove it with evidence.
 - The summary's machine block carries `verify:` with the level, the verified sha and the link to the verify comment on the ticket.
 

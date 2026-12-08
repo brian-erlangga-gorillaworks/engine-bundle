@@ -24,6 +24,7 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 
 ## Greenfield
 - Premise check is "n/a because no merges exist". Size is an estimate labelled as one; a no-code ticket writes "no code".
+- Ticket 0 builds the harness and, with no app yet, a walking skeleton for it to drive (`skills/verify-harness` step 0); its size counts both.
 - Fold only the first batch at plan time; other tickets carry `Not folded yet: fold at <checkpoint id>`.
 
 ## Coordinator check before dispatch

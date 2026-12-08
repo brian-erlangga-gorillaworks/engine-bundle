@@ -20,8 +20,8 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 
 ## 2. The run
 1. **Bootstrap**: start `skills/engine-setup`. Reply to the owner once with three links.
-2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step covers only unbuilt UI tickets with no approved mockup.
-3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`). Up to `flow.max_parallel_threads`.
+2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step runs only after the adoption gate's yes, only for unbuilt UI tickets with no existing mockup (existing mockups are reused).
+3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`), skipping any ticket that already has a mockup. On an `Adopt` kickoff this step moves after the adoption gate. Up to `flow.max_parallel_threads`.
 4. **Plan gate**: when `flow.plan_gate` is true (the adoption gate of an `Adopt` kickoff is always sent), send the owner one message: the Linear project link, milestone and ticket counts, the mockups, decisions with your recommendation each. Ask for one yes. While waiting, nothing builds. Changes they ask for go back to the planner or designer, then one more gate message.
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
 6. **Checkpoint** at the end of each milestone: QA regression (`roles/qa-regression.md`), then the planner's re-plan, then the auditor (`skills/independent-audit`). Dispatch past the checkpoint only when it closes.

@@ -25,7 +25,7 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
   - `ui` label when it changes a screen; `high-risk` label when it touches `review.high_risk_areas`;
   - "port from <commit>: <files>" when code is reused;
   - an `Agent notes` collapsible section at the end for implementation detail.
-- **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). It blocks every behaviour ticket.
+- **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). In a repo with no app yet, ticket 0 also builds the walking skeleton the harness drives (`skills/verify-harness` step 0). It blocks every behaviour ticket.
 - **`needs owner` tickets** for anything only a person can do or decide: real data, accounts, tokens for private package feeds in the cloud environment, external services, legal copy. Synthetic data is the default for everything else.
 - **Cross-repo work:** one ticket per repo, linked, the contract ticket first.
 - Check for duplicates before creating anything.

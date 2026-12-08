@@ -7,6 +7,6 @@ Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/qa-regression.md`, 
 Checkpoint: <milestone>. Feature branch <branch> at <sha>.
 UI tickets in this milestone: <ids, each with prototype version>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
-Property runs: <verify.property_ui>. Formal models to rerun: <paths | none>.
+Property runs: <on: screens touched this milestone | off>. Formal models to rerun: <paths | none>.
 Viewports: <ui.viewports>. Languages: <product.languages>. Checks: <ui.checks>.
 Work in your own cloud container. Synthetic data only. Never fix in place: each failure is a ticket.

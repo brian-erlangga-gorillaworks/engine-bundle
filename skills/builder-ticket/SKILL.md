@@ -31,8 +31,8 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 - Deployment values: mark each `confirmed by <who>` or list it under `Unconfirmed, for the owner`.
 
 ## 3. Ready for a round (Gate 2)
+- Comment pass (`skills/comment-pass`) on every comment you added or changed. It changes files, so it comes before the checks.
 - Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head.
-- Comment pass (`skills/comment-pass`) on every comment you added or changed.
 - Drive the ticket live at its level and write the verify block (`skills/verify-ticket`), at this head.
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.

@@ -18,6 +18,9 @@ A verifier who has both can check any ticket in minutes without asking anyone ho
 
 ## Create (ticket 0)
 
+### 0. A repo with no app yet (greenfield)
+The nine steps need something to drive. In a new repo ticket 0 also builds a **walking skeleton**: the app's start command, a health route that serves the build's revision, one screen with the app's name as its marker, and one tiny round trip (a form that saves one value and shows it back, and a read-only API route that returns it). Steps 4 to 6 run against that round trip, and it becomes the first feature map file. The first real feature ticket replaces it. Keep it under 150 lines; it is scaffolding, not a feature.
+
 ### 1. Copy the templates
 From the engine: `templates/engine/verify/verify-app.mjs`, `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
 
@@ -72,7 +75,10 @@ Ticket 0 is done when all nine pass in the builder's container and again in the 
 ## Helpers     seeds, resets, fake sign-in, clock control, anything else a verifier needs
 ```
 
-### 5. Seed the feature map
+### 5. Property runs (web UIs, when `verify.property_ui` is true)
+Add Bombadil as a pinned dev dependency and a first `.engine/verify/properties.ts` with the defaults and one property, and run it once against the app for 60 seconds (`skills/qa-findings-loop` section Properties). V2 tickets add to this file; QA runs it at checkpoints.
+
+### 6. Seed the feature map
 One file per user feature the spec or the app already has, in the shape `templates/engine/feature-map/feature.md` sets. Start with the features the first batch of tickets touches; every later ticket adds or updates its own (builder checklist).
 
 ## Maintain

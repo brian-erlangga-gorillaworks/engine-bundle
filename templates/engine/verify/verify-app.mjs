@@ -118,7 +118,20 @@ function loadPlaywright() {
   throw new UsageError("playwright is not installed: add @playwright/test as a dev dependency");
 }
 
+// On Linux a killed process whose parent never waits for it stays as a zombie, which kill(0)
+// still reports; read /proc so zombies count as stopped. Elsewhere fall back to kill(0).
+const HAS_PROC = fs.existsSync("/proc/self/stat");
+
+function procStat(pid) {
+  try {
+    const text = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const rest = text.slice(text.lastIndexOf(")") + 2).split(" ");
+    return { state: rest[0], pgrp: Number(rest[2]) };
+  } catch { return null; }
+}
+
 function alive(pid) {
+  if (HAS_PROC) { const st = procStat(pid); return Boolean(st && st.state !== "Z"); }
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
@@ -129,6 +142,26 @@ function killGroup(pid) {
   try { process.kill(-pid, "SIGTERM"); hit = true; } catch { /* no such group */ }
   if (!hit) { try { process.kill(pid, "SIGTERM"); hit = true; } catch { /* already gone */ } }
   return hit;
+}
+
+function groupAlive(pid) {
+  if (HAS_PROC) {
+    if (alive(pid)) return true;
+    return fs.readdirSync("/proc").some((d) => /^\d+$/.test(d) && (() => { const st = procStat(d); return st && st.pgrp === pid && st.state !== "Z"; })());
+  }
+  try { process.kill(-pid, 0); return true; } catch { return alive(pid); }
+}
+
+// SIGTERM the group, wait, then SIGKILL whatever is left. True when nothing of it is running.
+async function stopGroup(pid) {
+  if (!groupAlive(pid)) return true;
+  killGroup(pid);
+  for (let i = 0; i < 30 && groupAlive(pid); i++) await sleep(100);
+  if (groupAlive(pid)) {
+    try { process.kill(-pid, "SIGKILL"); } catch { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+    for (let i = 0; i < 20 && groupAlive(pid); i++) await sleep(100);
+  }
+  return !groupAlive(pid);
 }
 
 function sessionPath(runId) {
@@ -149,9 +182,9 @@ function findSessionFile(flags = {}) {
   return files.length ? path.join(SESSION_DIR, files[0]) : null;
 }
 
-function stopSession(session) {
-  if (session.daemon) killGroup(session.daemon.pid);
-  for (const p of session.processes || []) killGroup(p.pid);
+async function stopSession(session) {
+  if (session.daemon) await stopGroup(session.daemon.pid);
+  for (const p of session.processes || []) await stopGroup(p.pid);
 }
 
 async function sleep(ms) {
@@ -186,7 +219,7 @@ async function up(flags) {
   if (fs.existsSync(SESSION_PATH)) {
     const prior = readJson(SESSION_PATH);
     if (prior.daemon && alive(prior.daemon.pid)) throw new UsageError(`run ${prior.runId} is already up; run verify-app down --run ${prior.runId} first`);
-    stopSession(prior);   // a crashed run: stop what it left behind before starting again
+    await stopSession(prior);   // a crashed run: stop what it left behind before starting again
     fs.rmSync(SESSION_PATH);
   }
   const raw = readRawConfig();
@@ -212,14 +245,16 @@ async function up(flags) {
   }
   // Only cleanup entries written with {run} may be removed, so a run can never delete a folder
   // that other runs share.
-  const cleanup = (raw.cleanup?.remove || []).filter((d) => typeof d === "string" && d.includes("{run}")).map((d) => path.resolve(substitute(d, { runId, port, head })));
+  const cleanup = (raw.cleanup?.remove || [])
+    .filter((d) => typeof d === "string" && path.basename(d).includes("{run}") && !d.split(/[\\/]/).includes(".."))
+    .map((d) => path.resolve(substitute(d, { runId, port, head })));
   const session = { runId, port, head, artifacts, cleanup, processes, daemon: null, startedAt: new Date().toISOString() };
   fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
 
   const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
   let health = await checkHealth(cfg);
   while (!health.ok && Date.now() < deadline) {
-    if (processes.every((p) => !alive(p.pid))) break;
+    if (processes.every((p) => !groupAlive(p.pid))) break;   // the leader may exit and leave its server running
     await sleep(500);
     health = await checkHealth(cfg);
   }
@@ -238,23 +273,23 @@ async function up(flags) {
   }
 
   const token = randomBytes(16).toString("hex");
-  const daemonArgs = [fileURLToPath(import.meta.url), "__daemon", "--token", token, "--artifacts", artifacts, "--run", runId];
+  const portFile = path.join(artifacts, `.daemon-${token.slice(0, 12)}.port`);   // unique per daemon, never a stale one
+  const daemonArgs = [fileURLToPath(import.meta.url), "__daemon", "--token", token, "--artifacts", artifacts, "--run", runId, "--port-file", portFile];
   if (port != null) daemonArgs.push("--port", String(port));
   if (head != null) daemonArgs.push("--head", head);
   if (flags.video) daemonArgs.push("--video");
   const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
   const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
   daemon.unref();
-  const portFile = path.join(artifacts, ".daemon-port");
   const browserDeadline = Date.now() + 30000;
   while (!fs.existsSync(portFile) && Date.now() < browserDeadline && alive(daemon.pid)) await sleep(100);
   if (!fs.existsSync(portFile)) {
-    processes.forEach((p) => killGroup(p.pid));
-    killGroup(daemon.pid);
+    for (const p of processes) await stopGroup(p.pid);
+    await stopGroup(daemon.pid);
     fs.rmSync(SESSION_PATH, { force: true });
     return out({ ok: false, step: "browser", error: "browser session did not start", logs: path.join(artifacts, "logs", "browser.log") }, 1);
   }
-  session.daemon = { pid: daemon.pid, port: Number(fs.readFileSync(portFile, "utf8")), token };
+  session.daemon = { pid: daemon.pid, port: Number(fs.readFileSync(portFile, "utf8")), token, portFile };
   fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
   const opened = await callDaemon(session, "goto", { url: cfg.baseUrl });
   return out({ ok: opened.ok, runId, url: cfg.baseUrl, revision: health.revision, artifacts, processes: processes.map((p) => p.name), page: opened }, opened.ok ? 0 : 1);
@@ -379,15 +414,17 @@ async function down(flags) {
   const session = loadSession(flags);
   if (!session) return out({ ok: true, stopped: [], note: "no session was running" }, 0);
   const stopped = [];
+  const left = [];
   let video = null;
-  if (session.daemon && alive(session.daemon.pid)) {
+  if (session.daemon && groupAlive(session.daemon.pid)) {
     try { video = (await callDaemon(session, "close", {})).video || null; } catch { /* already closing */ }
-    await sleep(300);
-    killGroup(session.daemon.pid);
-    stopped.push("browser");
+    for (let i = 0; i < 10 && groupAlive(session.daemon.pid); i++) await sleep(100);
+    (await stopGroup(session.daemon.pid) ? stopped : left).push("browser");
   }
   for (const p of session.processes) {
-    if (killGroup(p.pid)) stopped.push(p.name);
+    const wasUp = groupAlive(p.pid);
+    if (!(await stopGroup(p.pid))) left.push(p.name);
+    else if (wasUp) stopped.push(p.name);
   }
   const removed = [];
   for (const target of session.cleanup || []) {
@@ -395,7 +432,8 @@ async function down(flags) {
     fs.rmSync(target, { recursive: true, force: true });
     removed.push(target);
   }
-  fs.rmSync(path.join(session.artifacts, ".daemon-port"), { force: true });
+  if (session.daemon?.portFile) fs.rmSync(session.daemon.portFile, { force: true });
+  if (left.length) return out({ ok: false, error: "these did not stop; the session file is kept so down can be run again", left, stopped, removed }, 1);
   fs.rmSync(session.file, { force: true });
   return out({ ok: true, stopped, removed, kept: session.artifacts, video }, 0);
 }
@@ -407,6 +445,13 @@ async function daemonMain(flags) {
   const cfg = loadConfig({ runId: String(flags.run), port: flags.port ? Number(flags.port) : null, head: flags.head || null });
   const viewport = cfg.viewport || { width: 1440, height: 900 };
   const browserInstance = await chromium.launch({ headless: cfg.headless !== false });
+  // The HTTP server would keep this process alive after a SIGTERM: close the browser and exit.
+  const quit = () => {
+    setTimeout(() => process.exit(0), 2000).unref();
+    browserInstance.close().catch(() => {}).finally(() => process.exit(0));
+  };
+  process.on("SIGTERM", quit);
+  process.on("SIGINT", quit);
   const contextOptions = { viewport, locale: cfg.locale || "en-US" };
   if (flags.video) contextOptions.recordVideo = { dir: path.join(flags.artifacts, "video"), size: viewport };
   let context = await browserInstance.newContext(contextOptions);
@@ -594,7 +639,7 @@ async function daemonMain(flags) {
     });
   });
   server.listen(0, "127.0.0.1", () => {
-    fs.writeFileSync(path.join(flags.artifacts, ".daemon-port"), String(server.address().port));
+    fs.writeFileSync(flags["port-file"], String(server.address().port));
   });
 }
 

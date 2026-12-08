@@ -21,7 +21,7 @@ Read this index before driving the app. Then open the feature file for what you 
 - Capture the action and its result, not only the final screen.
 - UI proof: an accessibility snapshot plus a screenshot with the app's name visible.
 - A change to stored data is proven by a read-only second view of it (`api get`), not by a toast.
-- Name proof files `<ticket>/<round>/<feature-id>-<step>.<ext>`.
+- Save proof files under the run's artifacts folder (gitignored), named `artifacts/verify/<run>/<feature-id>-<step>.<ext>`, then attach them to the verify comment on the ticket.
 - If a path cannot be reached, report the command tried and the missing precondition. Do not work around it.
 
 ## Features

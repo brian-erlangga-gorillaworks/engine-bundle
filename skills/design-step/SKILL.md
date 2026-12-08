@@ -7,6 +7,9 @@ description: "After tickets are cut and before builds: a designer thread per scr
 
 Runs when `design.mockups` is true, after the planner has cut the tickets and before any UI ticket is dispatched. The coordinator starts one designer thread per screen or flow (not per ticket) on the `design` tier at high effort. Builders build to the approved prototype; the verifier and QA compare against it.
 
+## 0. Reuse what exists
+Before any designer starts, the coordinator checks each UI ticket for a mockup that already exists (attached to the ticket, a Prototype or Design section, a design-tool link, a prototype or image in the repo). A ticket that has one is not redrawn: its mockup is the approved prototype, linked in its `Prototype vs actual` section. Designers run only for UI tickets with none. On an `Adopt` kickoff the whole step waits for the adoption gate's yes (`skills/adopt-project`).
+
 ## 1. Before drawing
 From the spec and the tickets in this flow, write down: who the user is, what they are trying to finish right now, what they came for, their devices, every language in `product.languages`. Start from the task, not the data model. Put what they came for first and cut what does not help them get it.
 

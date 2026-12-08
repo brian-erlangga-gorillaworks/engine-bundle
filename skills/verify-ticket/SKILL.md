@@ -12,9 +12,9 @@ The planner sets one per ticket (`Verify: V1 | V2 | V3` in the ticket text). Eac
 
 | Level | When | Proof |
 |---|---|---|
-| V0 | No behaviour change: docs, config comments, build scripts, pure refactors already covered by tests | Tests and static checks only. The ticket says why it is V0. |
+| V0 | No behaviour change: docs, config comments, build scripts, pure refactors already covered by tests | Tests and static checks only. The ticket says why it is V0. The summary still sets `verified_at` to the sha the verifier cleared, with `evidence: "n/a (V0: <reason>)"`. |
 | V1 | Default for any behaviour ticket | Drive the feature live through `.engine/verify/`, every acceptance criterion, with evidence |
-| V2 | UI tickets where "never" or "always" matters (no dead ends, no lost input, focus never lost) | V1 plus a Bombadil property run on the touched screens (`skills/qa-findings-loop` section Properties) |
+| V2 | UI tickets where "never" or "always" matters (no dead ends, no lost input, focus never lost) | V1 plus a Bombadil property run on the touched screens, with the ticket's properties added to `.engine/verify/properties.ts` (`skills/qa-findings-loop` section Properties). When `verify.property_ui` is false, V2 tickets are proved at V1 and say so |
 | V3 | State that can go wrong in an order nobody tested: concurrency, retries, approvals, money movements, sync | V2 where UI, plus a formal check (`skills/formal-check`) whose model matches the code |
 
 ## The steps (builder before each round, verifier every round)

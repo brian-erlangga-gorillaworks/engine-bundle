@@ -40,7 +40,7 @@ blast_radius: { consumers: <n>, proven: <n>, tickets: [<ids>] }
 verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<link to the verifier's verify comment on the ticket>", properties: <n violations | n/a>, formal: <pass | n/a> }
 root_cause: "<the Cause line | n/a>"
 high_risk: <false | area>
-models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on>", dispatch_match: <true|false> }
+models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on; under a swarm, all three, comma separated>", dispatch_match: <true|false> }
 cost: { builder_rounds: <n>, verifier_rounds: <n>, verifiers: <1 | 3>, formal: <true|false> }
 trust: <new | proven>
 triage: <auto | human: trigger>

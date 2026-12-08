@@ -20,7 +20,7 @@ A behaviour claim stands only on evidence you produced from the running app at t
 - Blue, a nit: not raised.
 
 ## Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)
-Three verifiers on different models, each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. One of the three writes the summary.
+Three verifiers on different models, each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and all three models in the machine block's `models.verifier` (a list).
 
 ## Summary
 When no red is open, write the summary in the `templates/briefs/REVIEW-SUMMARY.md` format, every round's findings verbatim, your verify block in the Verification section, and hand it to the builder for the PR.
