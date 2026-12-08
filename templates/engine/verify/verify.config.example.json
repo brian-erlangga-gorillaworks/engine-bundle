@@ -1,0 +1,42 @@
+{
+  "app": "<the product name as it appears in the page title>",
+  "marker": {
+    "role": "banner",
+    "name": "<the product name>"
+  },
+  "baseUrl": "http://127.0.0.1:{port}",
+  "apiUrl": "http://127.0.0.1:{port}/api/",
+  "health": {
+    "url": "http://127.0.0.1:{port}/healthz",
+    "expect": {
+      "status": 200
+    },
+    "revisionField": "revision",
+    "expectRevision": "{head}"
+  },
+  "start": [
+    {
+      "name": "app",
+      "cmd": "npm run dev -- --port {port} --strictPort",
+      "cwd": "."
+    }
+  ],
+  "env": {
+    "APP_DATA_DIR": "/tmp/verify-{run}"
+  },
+  "seed": "npm run seed:verify",
+  "reset": "npm run seed:verify -- --reset",
+  "artifacts": "artifacts/verify/{run}",
+  "cleanup": {
+    "remove": [
+      "/tmp/verify-{run}"
+    ]
+  },
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "locale": "en-US",
+  "startTimeoutSeconds": 90,
+  "actionTimeoutMs": 10000
+}

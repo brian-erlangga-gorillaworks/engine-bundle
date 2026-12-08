@@ -16,6 +16,7 @@ Existing Claude project instructions that describe the old workflow are left as 
 Follow pagination to the end on every list.
 - **Linear:** the project description (its standing rules), every milestone, every ticket with its state, labels, blockers, scope or Files lines, and the last comment date. Note the project's own labels for owner decisions, external waits and checkpoints.
 - **GitHub:** the feature branch head; every open PR into it with its head sha, CI state and review state; every remote branch that names a ticket; merged PRs since the oldest open ticket was raised.
+- **Mockups that already exist,** for every UI ticket (and every ticket whose text or labels say it changes a screen): images, HTML or design-tool links attached to the ticket or its comments; a `Prototype`, `Mockup`, `Design` or `Prototype vs actual` section in its text; Linear project documents or milestones that hold designs; design files or prototypes in the repo (for example `design/`, `mockups/`, `prototypes/`, `*.html` prototypes, exported images, design-tool links in docs). Record, per ticket, where its mockup is, or "none found".
 - **Repo:** any `.engine/` or older engine files already there (a state file, a decisions file, a findings log, briefs). Read them as history; never trust them over Linear and GitHub.
 
 ## 2. Sort every ticket into one lane
@@ -23,7 +24,7 @@ Follow pagination to the end on every list.
 |---|---|---|
 | **Done** | Done in Linear and merged into the feature branch | Nothing. Counts toward the board. |
 | **Done, not merged** | Done in Linear, no merge found | Listed as drift in the gate. Not reopened without the owner. |
-| **Open PR** | A PR into the feature branch exists | Gets one engine reviewer at the PR head (step 4). No rebuild. |
+| **Open PR** | A PR into the feature branch exists | Gets one engine verifier at the PR head (step 4). No rebuild. |
 | **Started, no PR** | In Progress, or a ticket branch with commits | The engine builder resumes from the pushed head, round 1, after the gate. Unpushed work elsewhere is the owner's to push first. |
 | **Ready** | Todo, blockers merged | Folded (`skills/ticket-fold`) after the gate, then dispatched. |
 | **Waiting** | Blocked, on hold, or labelled for the owner | Stays as is; owner items show under Need you. |
@@ -36,25 +37,25 @@ After the gate, only tickets in the Ready lane are folded, which may rewrite the
 ## 3. Map, don't replace
 - **Labels:** add the engine's labels (`needs owner`, `checkpoint`, `ui`, `high-risk`) next to the project's own equivalents. Never remove a label.
 - **Rules:** compare the project description's standing rules with the engine's defaults (severities, round cap, merge rule, review venue, CI, who merges). Where the project is stricter, write the stricter rule into `run.yaml` `overrides` or the team's `.engine/RULES.md`, quoting the line. Where the project is looser than the engine's safety floor, the floor wins. Every difference goes into the gate as one line: "project says X, engine will do Y".
-- **Design step:** only for Ready or Waiting UI tickets that have no approved mockup or reference. Never for Done, Open PR or Started tickets.
+- **Design step:** existing mockups are reused as they are: they become the ticket's approved prototype, and the builder and verifier compare against them. The design step runs only for Ready or Waiting UI tickets with no mockup found, and only **after** the owner's yes to the adoption gate. Never for Done, Open PR or Started tickets. No designer thread starts during adoption.
 - **Real data:** the project's existing real-data procedure stays with the owner. Every real-data step is a `needs owner` ticket (create one only where none exists). Nothing the engine writes (state document, briefs, comments, summaries, memory) quotes real files, names, figures or excerpts; refer to items by the codes the project already uses.
 
 ## 4. Open PRs
-An open PR already has CI, so the engine reviews it where it is: one reviewer thread at the PR head using `skills/pr-review-gate`, findings sent to a builder thread, fixes pushed to the PR (each push runs CI; say so in the gate). The summary comment and triage then work as for any engine PR. An open PR whose last review was clean under the project's own rules may skip straight to triage if the owner says so in the gate.
+An open PR already has CI, so the engine reviews it where it is: one verifier thread at the PR head using `skills/pr-review-gate`, findings sent to a builder thread, fixes pushed to the PR (each push runs CI; say so in the gate). The summary comment and triage then work as for any engine PR. The PR's author is usually not the engine's account, so the coordinator runs the merge check with `--trust <the engine's account>` (`skills/review-loop-runner` section Merge). An open PR whose last review was clean under the project's own rules may skip straight to triage if the owner says so in the gate.
 
 ## 5. Build the run state
 Update the `Engine state: <feature-slug>` document that `engine-setup` created, from what step 2 found: In flight (Open PR and Started lanes, with sha and round 0), Waiting on the owner, and an `Adopted` section with the lane counts and the date. Leave `run.yaml` and `DECISIONS.md` as setup wrote them, adding only the `overrides` from step 3 (one commit on the feature branch). Older engine files in the repo stay where they are; list them in the gate with a recommendation (keep as history, or remove in one commit after the owner says yes).
 
 ## 6. The adoption gate (one message, one yes)
-When `design.mockups` is on, the design step (`skills/design-step`) runs first for Ready and Waiting UI tickets that have no approved mockup, so the gate can carry them. Then, to the coordinator, who sends it to the owner as one message:
+No design work runs before this gate. To the coordinator, who sends it to the owner as one message:
 1. Counts per lane, and percent done.
 2. Drift: Done-not-merged tickets, branches with no ticket, PRs with no ticket.
 3. Rule differences (step 3), each with what the engine will do.
 4. The first dispatch: which open PRs get reviewed and which Ready tickets start, in order, with dispatch lines.
-5. The mockups for unbuilt UI tickets, if any.
+5. Mockups: the UI tickets whose existing mockups will be reused (with where each was found), and the UI tickets with none found, for which the design step will run after the yes (unless the owner points to mockups the inventory missed, or says to skip it).
 6. Up to 3 questions, each with a recommendation.
 
-No builder or reviewer starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more.
+No designer, builder or verifier starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more. After the yes: designer threads for the "none found" UI tickets first; those tickets are dispatched only once the owner approves their mockups (one short design gate message); every other ticket starts at once.
 
 ## Never
-Re-cut or renumber tickets; move a ticket backwards; close, rebase or force-push an existing PR or branch; delete old engine files without the owner's yes; copy real data into anything.
+Start a designer before the gate yes, or redraw a screen that already has a mockup; re-cut or renumber tickets; move a ticket backwards; close, rebase or force-push an existing PR or branch; delete old engine files without the owner's yes; copy real data into anything.

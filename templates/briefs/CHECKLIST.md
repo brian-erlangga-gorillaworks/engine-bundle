@@ -6,7 +6,9 @@ Post as a comment on the ticket, edited in place each round.
 Checklist for <ticket> at <sha>, round <N>
 Running on: <tier> <model id> <effort> (dispatch line: <line>)
 Spec checked against <sha>: matches
-Feature branch merged in at <sha>; test, lint, build, e2e pass on this head.
+Feature branch merged in at <sha>; static, test, lint, build, e2e pass on this head.
+Cause (bug or fix tickets): <one line naming the cause, and where the change is made | n/a: new behaviour>
+Comment pass: <n> removed, <n> kept (reasons: why, trap, link, contract, decision, required)
 
 Core
 1. Claims match code: <evidence>
@@ -24,5 +26,16 @@ Lessons (.engine/lessons/)
 - <kind>: <evidence>
 
 Shared changes: <none | rows in shared-changes/<ticket>.md>
+Blast radius (shared contract only): <n consumers, all proven | n/a: no shared contract>
+Feature map: <files updated | n/a: no user feature changed>
+
+Verify <ticket> at <sha>, level V<n>   (skills/verify-ticket)
+Doctor: revision <sha>, identity <marker>
+- AC1 <criterion>: <commands> -> <what was seen> (shot: <path>)
+- Edge <state>: ...
+- Repro (bug only): failed on <base sha> twice; passes at <sha>
+- Existing fix: none found | verified <branch or PR> instead
+- V2 properties: <runs, violations | n/a>
+- V3 formal: <spec, checker, planted-bug result, real result | n/a>
 Mutation table (high-risk only): <guard -> failing test | n/a: not high-risk>
 ```

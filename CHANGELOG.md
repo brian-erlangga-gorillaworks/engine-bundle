@@ -2,14 +2,39 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.1.0] - unreleased
+
+The verification layer: proof from the running app before anyone reads a PR.
+
+- The reviewer role is now the **verifier**, under the proof rule: behaviour claims stand only on evidence from the running app at the reviewed head, which the verifier produces itself. Old configs and dispatch calls that say `reviewer` still work and are mapped to `verifier`.
+- **Verify harness** (`skills/verify-harness`, ticket 0): the control CLI `templates/engine/verify/verify-app.mjs` (up, doctor, browser, read-only api, trace, reset, down; one JSON line per command; parallel runs on their own port and data), a seven-capability adapter contract for non-web apps, and a nine-step setup check.
+- **Feature map** (`templates/engine/feature-map/`, example in `examples/feature-map/`): one file per user feature, in four sections, kept true by builders.
+- **Verification levels** V0 to V3 per ticket (`skills/verify-ticket`): repro twice before a fix, verify an existing fix instead of writing a competing one, evidence block in the Checklist note and the summary.
+- **Formal checks** opt-in (`skills/formal-check`, `roles/formal-verifier.md`): the question picks the tool (TLA+ default, statechart, property tests), a planted bug must be caught, model and code change in the same commit.
+- **UI property runs** with Bombadil at checkpoints (`skills/qa-findings-loop` section Properties).
+- **Correct the repo** (`skills/correct`, Gate 10): a mistake class seen twice becomes the strongest automatic check that catches it, proved on the past mistake, recorded in the rule table in `.engine/RULES.md`. Prose lessons are the last rung.
+- **Root-cause and comment rules** (Gate 3, `skills/comment-pass`), **blast radius** for shared contracts (`skills/blast-radius`), static checks first (`ci.commands.static`).
+- Gates 2, 3 and 6 extended; new Gates 9 (Verification) and 10 (Correct the repo).
+- **Trust level** per repo (`trust.level`): `new` widens the human lane until the auditor recommends `proven`; the auditor samples merged auto-lane PRs (`verify.sampling`).
+- Optional verifier swarm for high-risk tickets (`verify.verifiers: swarm`).
+- `scripts/engine-merge-check.sh`: one typed merge verdict (ready, head-moved, not-verified, conflicts, changes-requested, failing-checks, pending-checks).
+- Per-stage cost guide in `skills/cost-usage-guard`; `cost` and `verify` keys in the summary's machine block.
+- **Default models per role** ship in `templates/engine/config.yaml` for Claude and Codex: Opus 5.5 / `gpt-6.2-astra` for coordinator, planner and auditor; Opus 5.5 / `gpt-6.2-sol` for builders and verifiers; Fable 5.2 for the designer only; Sonnet 5.5 / `gpt-6.2-sol` for QA and small low-risk builds; Haiku 5.5 / `gpt-6-luna` for clerical work. Builders no longer escalate on high-risk tickets. With `models.platforms: [claude, codex]`, verifiers run on the other family from the builder. The dispatch line now names the platform.
+- **Adopt reuses existing mockups**: the inventory finds mockups on tickets, in Linear and in the repo; no designer starts before the adoption gate's yes, and design runs only for UI tickets with none. Normal runs skip tickets that already have a mockup too.
+
+### Upgrading a repo set up on v1.0
+- `models.roles.reviewer` in `.engine/config.yaml` or `run.yaml` is read as `verifier`; rename it when convenient.
+- v1.0 overlays copied the whole default config, so they keep v1.0's routing: `builder.high_risk_tier: strongest` (builders escalate on high-risk tickets) and the verifier's `red-found` trigger. To follow v1.1, delete those two entries by a normal PR. Delete the `models.tiers` block too (an empty id there overrides the new default with nothing), unless you want to keep the ids setup chose.
+- Add `.engine/verify/` with ticket 0 (`skills/verify-harness`) before the next behaviour ticket.
+
 ## [v1.0.0] - unreleased
 
 First generic release.
 
 - One kickoff message starts a run; no paste step. Bootstrap thread checks connectors and workflows (read-only), writes the run files, the Linear state document and the board.
-- Roles: coordinator, planner, designer, builder, reviewer, auditor, QA regression, and project specialists from a template.
+- Roles: coordinator, planner, designer, builder, verifier, auditor, QA regression, and project specialists from a template.
 - Design step: HTML prototypes and screenshots per screen or flow, with a Prototype vs actual section on every UI ticket, approved at the plan gate.
-- Review loop: builder and reviewer in separate threads on separate machines; rounds on a pushed ticket branch with no PR; one ready PR with a fixed review summary when no red is open; one CI run per PR.
+- Review loop: builder and verifier in separate threads on separate machines; rounds on a pushed ticket branch with no PR; one ready PR with a fixed review summary when no red is open; one CI run per PR.
 - Severities: red blocks and is the only thing that earns a round; amber is fixed in the loop or followed up; blue is not raised. Round cap 3.
 - Triage: auto lane or human lane by configurable triggers; only the coordinator merges, pinned to the reviewed sha, into the feature branch only.
 - Model routing by tier and effort per role, printed as a checkable dispatch line (`scripts/engine-dispatch.sh`).
@@ -18,7 +43,7 @@ First generic release.
 - Handoff to another Claude account, Codex or ChatGPT with `Pause for handoff` and `Resume: <link>`.
 - Team overlay in `.engine/` (shared settings, rules, roles, one file per lesson) and per-run files on the feature branch only, so several developers can run features in one repo.
 - Adopt a project already under way: import tickets, milestones, rules and open PRs without re-planning, one adoption gate.
-- Reviewers park while waiting and are woken by the builder's next push, never polling; fixes every branch needs are merged in at each builder's next push.
+- Verifiers park while waiting and are woken by the builder's next push, never polling; fixes every branch needs are merged in at each builder's next push.
 - One active coordinator at a time, recorded in the state document; switch with Pause and Resume.
 - Live board page reading Linear through the viewer's connector.
 - `scripts/scrub-check.sh` keeps project-specific details out of the engine.

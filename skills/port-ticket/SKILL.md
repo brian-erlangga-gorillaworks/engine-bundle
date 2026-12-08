@@ -26,7 +26,7 @@ Rebuilding what already works spends money to reintroduce bugs. Porting without 
 4. Produce the **port proof**: a hash check or normalized diff of each ported file against the source showing only the listed adaptations. Paste the command and the result in the Checklist note.
 5. List intentional deltas in the commit messages and the Checklist note. A delta not on the list is a finding.
 
-## Review (reviewer)
+## Review (verifier)
 - Re-run the port proof yourself, then review the ported code: tests that assert the wrong thing, guards with no failing test, claims the code does not support, security and data handling.
 - Targeted mutants on the guards the builder's table and the guard-test file leave unproven.
 - Confirm the source branch or PR was not merged or changed.

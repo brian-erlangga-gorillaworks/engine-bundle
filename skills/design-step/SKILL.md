@@ -5,7 +5,10 @@ description: "After tickets are cut and before builds: a designer thread per scr
 
 # Design step
 
-Runs when `design.mockups` is true, after the planner has cut the tickets and before any UI ticket is dispatched. The coordinator starts one designer thread per screen or flow (not per ticket) on the `design` tier at high effort. Builders build to the approved prototype; the reviewer and QA compare against it.
+Runs when `design.mockups` is true, after the planner has cut the tickets and before any UI ticket is dispatched. The coordinator starts one designer thread per screen or flow (not per ticket) on the `design` tier at high effort. Builders build to the approved prototype; the verifier and QA compare against it.
+
+## 0. Reuse what exists
+Before any designer starts, the coordinator checks each UI ticket for a mockup that already exists (attached to the ticket, a Prototype or Design section, a design-tool link, a prototype or image in the repo). A ticket that has one is not redrawn: its mockup is the approved prototype, linked in its `Prototype vs actual` section. Designers run only for UI tickets with none. On an `Adopt` kickoff the whole step waits for the adoption gate's yes (`skills/adopt-project`).
 
 ## 1. Before drawing
 From the spec and the tickets in this flow, write down: who the user is, what they are trying to finish right now, what they came for, their devices, every language in `product.languages`. Start from the task, not the data model. Put what they came for first and cut what does not help them get it.
@@ -26,7 +29,7 @@ Prototype: <link to the HTML file attached to this ticket>, version <n>
 | Screen and state | Prototype | Actual |
 |---|---|---|
 | <screen>, <state>, <width> | <image> | (builder adds) |
-Acceptance states: <list the reviewer and QA check in a browser>
+Acceptance states: <list the verifier and QA check in a browser>
 ```
 
 Attach the HTML and images to the ticket (Linear upload). Label the ticket `ui`.
@@ -37,7 +40,7 @@ To the coordinator: the flows covered, the tickets updated, the open questions (
 ## After approval
 - The approved version is fixed. A later change is a new version and needs the owner's yes.
 - The builder builds the prototype, not a reinterpretation, and fills the Actual column with its Playwright screenshots.
-- The reviewer: a visible difference from the prototype is amber; a missing named state or a broken keyboard path is red.
+- The verifier: a visible difference from the prototype is amber; a missing named state or a broken keyboard path is red.
 - QA at checkpoints compares the merged screens against the prototypes.
 
 ## Games and other non-web products

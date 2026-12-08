@@ -1,0 +1,2 @@
+# Session files hold the browser session token; never commit them.
+.session-*.json

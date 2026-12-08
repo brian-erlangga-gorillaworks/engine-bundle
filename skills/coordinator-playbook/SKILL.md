@@ -20,8 +20,8 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 
 ## 2. The run
 1. **Bootstrap**: start `skills/engine-setup`. Reply to the owner once with three links.
-2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step covers only unbuilt UI tickets with no approved mockup.
-3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`). Up to `flow.max_parallel_threads`.
+2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step runs only after the adoption gate's yes, only for unbuilt UI tickets with no existing mockup (existing mockups are reused).
+3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`), skipping any ticket that already has a mockup. On an `Adopt` kickoff this step moves after the adoption gate. Up to `flow.max_parallel_threads`.
 4. **Plan gate**: when `flow.plan_gate` is true (the adoption gate of an `Adopt` kickoff is always sent), send the owner one message: the Linear project link, milestone and ticket counts, the mockups, decisions with your recommendation each. Ask for one yes. While waiting, nothing builds. Changes they ask for go back to the planner or designer, then one more gate message.
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
 6. **Checkpoint** at the end of each milestone: QA regression (`roles/qa-regression.md`), then the planner's re-plan, then the auditor (`skills/independent-audit`). Dispatch past the checkpoint only when it closes.
@@ -30,7 +30,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 
 ## 3. Dispatch
 - **One active coordinator at a time.** A run can have a Claude coordinator and a Codex or ChatGPT one, but only one is active; switch with `Pause for handoff` and `Resume:` (`skills/engine-handoff`). On `Resume:` the new coordinator writes `Active coordinator: <platform>, since <time>` at the top of the state document; a coordinator that reads someone else's name there dispatches and merges nothing until the owner resumes it.
-- Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
+- Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its verifier are two).
 - Every thread: a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`. Start the thread on that model and effort where the platform lets you; otherwise the brief's first line tells the thread to switch. Write the line into the state document.
 - Briefs carry the ticket, not the plan.
 - A thread silent for `flow.stall_minutes`: ask it once; silent again, end it and start a fresh one from the last pushed sha.
@@ -50,8 +50,8 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 - `needs owner` tickets and human-lane PRs go on the board's "need you" list and into the next batched message.
 - A relayed or inferred yes is not a yes. Only words the owner typed, or a card they tapped.
 
-## 7. Lessons
-After each merge, pass the summary's repeat kinds to `skills/findings-log`. A kind's third repeat becomes a red rule in `.engine/lessons/` through a small PR into main, opened only on the owner's own yes and merged by them (it is team-shared).
+## 7. Checks and lessons
+After each merge, pass the summary's kinds to `skills/findings-log`. A kind's second repeat becomes a `correct` ticket (`skills/correct`, Gate 10), dispatched before the next batch; its check reaches main through a small PR opened only on the owner's own yes and merged by them (it is team-shared). A kind's third repeat is always red.
 
 ## 8. Never without the owner's own yes, per action
 Merge into main, release or a protected branch; deploy anywhere; change production config; delete branches (other than ticket branches), repos, Linear items, data or cloud resources; spend beyond `budget`; send anything outside the project; change CI workflows or repo settings.
@@ -61,4 +61,6 @@ Merge into main, release or a protected branch; deploy anywhere; change producti
 
 ## 10. Owner commands
 - `status` or `board`: the board link, or its text form (`skills/engine-board`) where there is no live page.
+- `Correct: <what went wrong>`: the planner writes a `correct` ticket from the owner's words (`skills/correct`); dispatch it like any other.
+- `Verify: <feature or ticket>`: start a fresh verifier on the feature branch head with `skills/verify-ticket` and the feature map file; it changes nothing and reports its verify block. A failure becomes a ticket.
 - `Stop`: dispatch nothing new; tell running threads to finish their current step, push, and end. Reply with what stopped where. `Go` resumes.

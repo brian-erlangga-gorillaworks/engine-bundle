@@ -5,27 +5,37 @@
 # Safety-floor rules (ENGINE.md section 3) cannot be loosened here.
 
 models:
-  # Map each tier to a real model id per platform. The engine never hard-codes ids.
+  # Tier -> real model id per platform. These are the engine's defaults (checked 2026-12);
+  # change them here when newer models ship. Rules: builders never escalate to a bigger model on
+  # high-risk tickets (risk is handled by a high-effort verifier and the human lane); the design
+  # tier is for the designer only; verifiers run on the other platform when both are available.
   tiers:
     claude:
-      strongest: ""   # your strongest model
-      coding: ""      # your main coding model
-      small: ""       # a fast, cheap model
-      design: ""      # the model you trust most for visual design
+      strongest: claude-opus-5-5     # coordinator, planner, auditor, formal checks
+      coding: claude-opus-5-5        # builders and verifiers
+      fast: claude-sonnet-5-5        # QA, and builders on small low-risk tickets
+      small: claude-haiku-5-5        # clerical work
+      design: claude-fable-5-2       # the designer only
     codex:
-      strongest: ""
-      coding: ""
-      small: ""
-      design: ""
-  # Base tier and effort per role, and when they rise. Read by scripts/engine-dispatch.sh.
+      strongest: gpt-6.2-astra
+      coding: gpt-6.2-sol
+      fast: gpt-6.2-sol
+      small: gpt-6-luna
+      design: gpt-6.2-astra
+  # Platforms this team can start threads on. With both listed, roles marked cross_family
+  # (the verifier) run on the other platform from the builder: a different model family
+  # catches more than the same model at a higher effort.
+  platforms: [claude]                # [claude, codex] when you run both
+  # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
   roles:
     coordinator:   { tier: strongest, effort: medium }
     planner:       { tier: strongest, effort: high }
     designer:      { tier: design,    effort: high }
-    builder:       { tier: coding,    effort: high,   high_risk_tier: strongest }
-    reviewer:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400, red-found] }
-    auditor:       { tier: strongest, effort: medium, raise_effort_to: high, raise_when: [high-risk] }
-    qa-regression: { tier: coding,    effort: medium }
+    builder:       { tier: coding,    effort: high, small_tier: fast, small_effort: medium, small_lines_max: 150 }
+    verifier:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400], cross_family: true }
+    formal-verifier: { tier: strongest, effort: high }   # opt-in V3 tickets only (verify.formal)
+    auditor:       { tier: strongest, effort: high }
+    qa-regression: { tier: fast,      effort: medium }
     clerical:      { tier: small,     effort: low }
     specialist:    { tier: coding,    effort: medium }   # default for project roles; add models.roles.<name> to change one
 
@@ -42,9 +52,30 @@ review:
   mutation_tests: high-risk-only   # high-risk-only | always | never
   audit_pass_grade: B+
 
+verify:
+  # The verification layer: what every ticket must prove before a person sees it
+  # (skills/verify-ticket). Levels: V1 drive it live, V2 also UI properties, V3 also a formal check.
+  static: true                # ci.commands.static runs first, before any verifier round (Gate 2)
+  root_cause: true            # fix the cause, never guard the symptom; can be tightened, not turned off
+  comments: keep-list         # keep-list | off: the comment pass before every round (skills/comment-pass)
+  runtime: true               # every behaviour ticket is driven live through .engine/verify/ (V1)
+  correct: true               # a mistake class seen twice becomes a check (skills/correct, Gate 10)
+  verifiers: 1                # 1 | swarm: swarm gives high-risk tickets three verifiers on different models
+  property_ui: true           # Bombadil UI properties (web UIs only): V2 tickets run them on their screens, QA on every touched screen at the checkpoint
+  formal: propose             # off | propose | required: V3 formal checks (skills/formal-check)
+  sampling: daily             # daily | per-checkpoint | off: the auditor samples merged auto-lane PRs
+  feature_map: .engine/feature-map/   # one file per user feature (templates/engine/feature-map/)
+  harness: .engine/verify/    # the verify skill and its control CLI (skills/verify-harness)
+
+trust:
+  # How far auto-merge reaches in this repo. new: the human lane is wider until the verifiers
+  # have a track record. proven: review.human_review as set. Only the owner raises it, on the
+  # auditor's recommendation (skills/independent-audit).
+  level: new                  # new | proven
+
 flow:
   plan_gate: true             # owner approves tickets and mockups once before builds
-  max_parallel_threads: 4     # a builder and its reviewer count as two
+  max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
   run_on_device: false        # true only if builds must run on a developer machine
   ticket_branch: "{feature}--{ticket}"
@@ -59,6 +90,7 @@ ui:
 
 ci:
   commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
+    static: ""                # types, lint and dependency rules, fastest first; runs before every round
     test: ""
     lint: ""
     build: ""

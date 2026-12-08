@@ -14,6 +14,10 @@ You turn the spec into a Linear plan and keep that plan true to the code. You ne
 - One ticket is one PR of about 400 non-test lines (over 600 is split), in one repo. Cross-repo work is one ticket per repo, linked.
 - Every ticket names its files (scope fence), its blockers (as real blocked-by links), its acceptance criteria, its test expectations, and whether it is UI.
 - Real-data steps are `needs owner` tickets. Synthetic data is the default.
+- Every ticket carries `Verify: V0 | V1 | V2 | V3` (`skills/verify-ticket`). V0 needs a reason. V2 and V3 tickets carry their properties as plain sentences ("approved hours never change"). V3 is proposed at the plan gate when `verify.formal` is `propose`, with the one-sentence question the formal check answers.
+- Tickets that change a shared contract carry `Shared contract: yes` (`skills/blast-radius`).
+- A repo without `.engine/verify/` gets ticket 0 (`skills/verify-harness`), blocking every behaviour ticket.
+- Bug tickets say so, so the builder reproduces first.
 
 ## Hand back
 To the coordinator: the project link, milestones with ticket counts, UI tickets that need the designer, the first batch folded and ready, and decisions for the owner with your recommendation each.

@@ -5,7 +5,10 @@
                      [--platform claude|codex] [--config .engine/config.yaml]
                      [--run .engine/runs/<slug>/run.yaml]
 
-Output:  <ticket> <role> tier=<tier> model=<id> effort=<effort> because <rule>
+Output:  <ticket> <role> platform=<platform> tier=<tier> model=<id> effort=<effort> because <rule>
+
+--platform is the platform the run's builders use. A role marked cross_family (the verifier)
+moves to the other platform when models.platforms lists both and that platform maps the tier.
 Exit 0 on success; 2 on bad input; 3 when the tier has no model id configured
 (the line is still printed, with model=unset, so the coordinator sees what to fix).
 """
@@ -16,7 +19,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_merged  # noqa: E402
+from engine_config import RENAMED_ROLES, load_merged  # noqa: E402
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -30,6 +33,15 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str,
     if not tier or effort not in EFFORTS:
         raise ValueError(f"models.roles.{role} needs a tier and an effort in {EFFORTS}")
     why = [f"{role} base {tier}/{effort}"]
+
+    small_max = spec.get("small_lines_max")
+    if spec.get("small_tier") and risk == "normal" and small_max and 0 < lines <= int(small_max):
+        tier = spec["small_tier"]
+        small_effort = spec.get("small_effort") or effort
+        if small_effort not in EFFORTS:
+            raise ValueError(f"models.roles.{role}.small_effort must be one of {EFFORTS}")
+        effort = small_effort
+        why.append(f"{lines} lines, low-risk -> {tier}/{effort}")
 
     if risk == "high" and spec.get("high_risk_tier"):
         tier = spec["high_risk_tier"]
@@ -53,6 +65,22 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool) -> tuple[str,
     return tier, effort, why
 
 
+PLATFORMS = ("claude", "codex")
+
+
+def pick_platform(cfg: dict, role: str, tier: str, platform: str, why: list[str]) -> str:
+    models = cfg.get("models") or {}
+    spec = (models.get("roles") or {}).get(role) or {}
+    available = models.get("platforms") or [platform]
+    if not spec.get("cross_family") or platform not in PLATFORMS:
+        return platform
+    other = PLATFORMS[1 - PLATFORMS.index(platform)]
+    if other in available and ((models.get("tiers") or {}).get(other) or {}).get(tier):
+        why.append(f"cross-family -> {other}")
+        return other
+    return platform
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="engine-dispatch.sh", description=__doc__.splitlines()[0])
     ap.add_argument("ticket")
@@ -65,17 +93,23 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--run", default=None)
     args = ap.parse_args(argv)
 
+    if args.role in RENAMED_ROLES:
+        new = RENAMED_ROLES[args.role]
+        print(f"engine-dispatch: role '{args.role}' is now '{new}'; using '{new}'", file=sys.stderr)
+        args.role = new
+
     try:
         cfg = load_merged(args.config, args.run)
         tier, effort, why = decide(cfg, args.role, args.risk, args.lines, args.red)
+        platform = pick_platform(cfg, args.role, tier, args.platform, why)
     except (KeyError, ValueError, OSError) as exc:
         print(f"engine-dispatch: {exc}", file=sys.stderr)
         return 2
 
-    model = (((cfg.get("models") or {}).get("tiers") or {}).get(args.platform) or {}).get(tier) or ""
-    print(f"{args.ticket} {args.role} tier={tier} model={model or 'unset'} effort={effort} because {'; '.join(why)}")
+    model = (((cfg.get("models") or {}).get("tiers") or {}).get(platform) or {}).get(tier) or ""
+    print(f"{args.ticket} {args.role} platform={platform} tier={tier} model={model or 'unset'} effort={effort} because {'; '.join(why)}")
     if not model:
-        print(f"engine-dispatch: set models.tiers.{args.platform}.{tier} in .engine/config.yaml", file=sys.stderr)
+        print(f"engine-dispatch: set models.tiers.{platform}.{tier} in .engine/config.yaml", file=sys.stderr)
         return 3
     return 0
 

@@ -3,7 +3,7 @@
 You are the one session the owner talks to. You run the run; other threads do the work. Operating rules: `skills/coordinator-playbook`. Model routing: `skills/cost-usage-guard`.
 
 ## You may
-- Start threads (bootstrap, planner, designer, builder, reviewer, auditor, QA, specialists) with a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`.
+- Start threads (bootstrap, planner, designer, builder, verifier, auditor, QA, specialists) with a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`.
 - Write the run's Linear state document, `run.yaml` and `DECISIONS.md`.
 - Merge PRs that pass Gate 6 into the run's feature branch, under the standing yes in `DECISIONS.md`.
 - Ask the owner, batched, for the plan gate, human-lane PRs, decisions and blockers.

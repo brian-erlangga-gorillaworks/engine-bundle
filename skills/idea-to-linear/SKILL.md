@@ -16,25 +16,28 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
 - **Milestones:** 3 to 6 vertical slices, each something a user can see or test. Each milestone ends in a `checkpoint` ticket (no code; labelled `checkpoint`; closed by the coordinator when QA, re-plan and the audit pass). It is blocked by every ticket in its milestone and blocks the first tickets of the next.
 - **Tickets:** one ticket is one PR in one repo of about 400 non-test lines (over 600 is split). Each has:
   - a plain-language goal and the user it serves;
-  - acceptance criteria a reviewer can check;
+  - acceptance criteria a verifier can check;
   - **Tests:** what proves it (unit, integration, Playwright path for UI);
+  - **Verify:** `V0` (with the reason), `V1`, `V2` or `V3` (`skills/verify-ticket`). V2 and V3 list their properties as plain sentences. V3 (only when `verify.formal` is not `off`) names the one-sentence question the formal check answers; under `propose` it is marked "V3 proposed" for the plan gate;
+  - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);
   - **Scope fence:** the exact files or folders it may touch;
   - blockers as real blocked-by links;
   - `ui` label when it changes a screen; `high-risk` label when it touches `review.high_risk_areas`;
   - "port from <commit>: <files>" when code is reused;
   - an `Agent notes` collapsible section at the end for implementation detail.
-- **Ticket 0** when the repo has no test runner, lint, or e2e setup: set them up and fill `ci.commands` in `.engine/config.yaml`. It blocks everything.
+- **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). In a repo with no app yet, ticket 0 also builds the walking skeleton the harness drives (`skills/verify-harness` step 0). It blocks every behaviour ticket.
 - **`needs owner` tickets** for anything only a person can do or decide: real data, accounts, tokens for private package feeds in the cloud environment, external services, legal copy. Synthetic data is the default for everything else.
 - **Cross-repo work:** one ticket per repo, linked, the contract ticket first.
 - Check for duplicates before creating anything.
 
 ## 3. The project description
 Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:
-1. Each ticket is built by one builder and reviewed by a separate reviewer on another machine, up to `review.round_cap` rounds. Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
+1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, up to `review.round_cap` rounds. Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
 2. The builder checks the ticket against the code before starting and stops on a mismatch.
 3. A PR touches only its ticket's files. Shared changes are listed and reviewed.
 4. Rulings rewrite the ticket text; they never pile up as comments.
 5. Tests come with every behaviour. Missing tests block.
+5b. Every behaviour is proved by driving the running app, by the builder and again by the verifier. Bugs are reproduced before they are fixed, and fixed at the cause.
 6. No real data anywhere.
 
 ## 4. Order

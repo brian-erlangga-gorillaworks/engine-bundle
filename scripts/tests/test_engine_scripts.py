@@ -41,7 +41,9 @@ class SubsetLoaderTest(unittest.TestCase):
         self.assertEqual(subset["review"]["round_cap"], 3)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
-        self.assertEqual(subset["models"]["roles"]["reviewer"]["raise_when"], ["high-risk", "lines-over-400", "red-found"])
+        self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])
+        self.assertEqual(subset["models"]["tiers"]["claude"]["design"], "claude-fable-5-2")
+        self.assertEqual(subset["models"]["platforms"], ["claude"])
         self.assertIs(subset["review"]["human_review"]["red_found_in_loop"], False)
         if engine_config.yaml is not None:
             self.assertEqual(subset, engine_config.yaml.safe_load(text))
@@ -75,7 +77,7 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(cfg["review"]["round_cap"], 1)
         self.assertEqual(cfg["review"]["merge_when"], "no-red")  # default kept
         self.assertEqual(cfg["models"]["tiers"]["claude"]["coding"], "model-code")
-        self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "")  # default kept
+        self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "gpt-6.2-sol")  # default kept
 
 
 class DispatchTest(unittest.TestCase):
@@ -97,22 +99,61 @@ class DispatchTest(unittest.TestCase):
     def test_builder_normal(self) -> None:
         code, out, _ = self.run_dispatch("T-1", "builder")
         self.assertEqual(code, 0)
-        self.assertEqual(out, "T-1 builder tier=coding model=model-code effort=high because builder base coding/high")
+        self.assertEqual(out, "T-1 builder platform=claude tier=coding model=model-code effort=high because builder base coding/high")
 
-    def test_builder_high_risk_moves_to_strongest(self) -> None:
-        _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high")
-        self.assertIn("tier=strongest model=model-strong effort=high", out)
-        self.assertIn("high-risk -> strongest", out)
+    def test_builder_high_risk_stays_on_coding_tier(self) -> None:
+        _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high", "--lines", "80")
+        self.assertIn("tier=coding model=model-code effort=high", out)
 
-    def test_reviewer_raises_on_lines_or_red(self) -> None:
-        _, low, _ = self.run_dispatch("T-2", "reviewer", "--lines", "400")
+    def test_small_low_risk_builder_uses_fast_tier(self) -> None:
+        _, small, _ = self.run_dispatch("T-1", "builder", "--lines", "150")
+        self.assertIn("tier=fast model=claude-sonnet-5-5 effort=medium", small)
+        self.assertIn("150 lines, low-risk -> fast/medium", small)
+        _, bigger, _ = self.run_dispatch("T-1", "builder", "--lines", "151")
+        self.assertIn("tier=coding", bigger)
+        _, unknown, _ = self.run_dispatch("T-1", "builder")
+        self.assertIn("tier=coding", unknown)  # size unknown: no downgrade
+
+    def test_verifier_raises_on_lines_or_risk(self) -> None:
+        _, low, _ = self.run_dispatch("T-2", "verifier", "--lines", "400")
         self.assertIn("effort=medium", low)
-        _, big, _ = self.run_dispatch("T-2", "reviewer", "--lines", "401")
-        self.assertIn("effort=high because reviewer base coding/medium; 401 lines -> high", big)
-        _, red, _ = self.run_dispatch("T-2", "reviewer", "--red", "--risk", "high")
-        self.assertIn("high-risk and red found -> high", red)
+        _, big, _ = self.run_dispatch("T-2", "verifier", "--lines", "401")
+        self.assertIn("effort=high because verifier base coding/medium; 401 lines -> high", big)
+        _, risky, _ = self.run_dispatch("T-2", "verifier", "--risk", "high")
+        self.assertIn("high-risk -> high", risky)
+
+    def test_verifier_goes_cross_family_only_when_both_platforms_are_listed(self) -> None:
+        _, same, _ = self.run_dispatch("T-2", "verifier")
+        self.assertIn("platform=claude", same)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  platforms: [claude, codex]\nreview:"))
+        _, cross, _ = self.run_dispatch("T-2", "verifier")
+        self.assertIn("T-2 verifier platform=codex tier=coding model=gpt-6.2-sol effort=medium", cross)
+        self.assertIn("cross-family -> codex", cross)
+        _, back, _ = self.run_dispatch("T-2", "verifier", "--platform", "codex")
+        self.assertIn("platform=claude tier=coding model=model-code", back)
+        _, builder, _ = self.run_dispatch("T-2", "builder")
+        self.assertIn("platform=claude", builder)
+
+    def test_old_reviewer_name_dispatches_verifier(self) -> None:
+        code, out, err = self.run_dispatch("T-2", "reviewer")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("T-2 verifier platform=claude tier=coding"))
+        self.assertIn("now 'verifier'", err)
+
+    def test_old_reviewer_key_in_team_config_is_migrated(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n  roles:\n    reviewer: { tier: strongest, effort: low }\nreview:"))
+        cfg = engine_config.load_merged(self.team, None)
+        self.assertNotIn("reviewer", cfg["models"]["roles"])
+        self.assertEqual(cfg["models"]["roles"]["verifier"]["tier"], "strongest")
+        _, out, _ = self.run_dispatch("T-2", "verifier")
+        self.assertIn("tier=strongest", out)
+        self.assertIn("effort=low", out)
 
     def test_unset_model_prints_line_and_exits_3(self) -> None:
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM.replace("\nreview:", "\n    codex:\n      coding: \"\"\nreview:"))
         code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
         self.assertEqual(code, 3)
         self.assertIn("model=unset", out)
@@ -130,7 +171,7 @@ class DispatchTest(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(proc.stdout.strip(), "T-5 planner tier=strongest model=model-strong effort=high because planner base strongest/high")
+        self.assertEqual(proc.stdout.strip(), "T-5 planner platform=claude tier=strongest model=model-strong effort=high because planner base strongest/high")
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ Nothing to do in the old place. In the new place send `Resume: <feature branch l
 1. Open your product repo in Codex with cloud tasks on, and Linear connected.
 2. Copy `codex/AGENTS.md` from the engine at the run's version into the session, or point Codex at it.
 3. Send `Resume: <feature branch link>` and re-send the permission line when asked.
-4. Each role runs as its own cloud task. Builder and reviewer tasks are always separate.
+4. Each role runs as its own cloud task. Builder and verifier tasks are always separate.
 
 ## ChatGPT
 

@@ -17,12 +17,14 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
    - About 400 non-test lines is the target; over 600 is split. List generated files, fixtures, translations and pure moves separately.
 5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
 6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
-7. **Dispatch fields.** Builder and reviewer effort (from `scripts/engine-dispatch.sh`: reviewer effort rises on high-risk tickets and over 400 lines) and any owner-hands steps.
-8. **Write the line, on the ticket:**
+7. **Verify fields.** The `Verify:` level is still right for what the ticket now does (V0 has a reason; V3 has its question). `Shared contract` and `Bug` are set. The feature map files it touches are named.
+8. **Dispatch fields.** Builder and verifier effort (from `scripts/engine-dispatch.sh`: verifier effort rises on high-risk tickets and over 400 lines) and any owner-hands steps.
+9. **Write the line, on the ticket:**
    `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
 
 ## Greenfield
 - Premise check is "n/a because no merges exist". Size is an estimate labelled as one; a no-code ticket writes "no code".
+- Ticket 0 builds the harness and, with no app yet, a walking skeleton for it to drive (`skills/verify-harness` step 0); its size counts both.
 - Fold only the first batch at plan time; other tickets carry `Not folded yet: fold at <checkpoint id>`.
 
 ## Coordinator check before dispatch

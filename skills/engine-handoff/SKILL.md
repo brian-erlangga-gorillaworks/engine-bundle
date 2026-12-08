@@ -8,13 +8,13 @@ description: "Move a running engine to another Claude account, ChatGPT or Codex,
 A run can move at any moment because nothing important lives in a chat. The plan and live state are in Linear (the tickets and the `Engine state: <feature-slug>` document). The code is on pushed branches: the feature branch, ticket branches pushed at every round boundary, and PRs. The run's settings and the owner's standing yes are in `.engine/runs/<feature-slug>/` on the feature branch. The owner's guide is `HANDOFF.md`.
 
 ## A. Always on (no extra work)
-- Builders push the ticket branch at every round boundary. Reviewers message findings, and the coordinator writes each round line into the state document.
+- Builders push the ticket branch at every round boundary. Verifiers message findings, and the coordinator writes each round line into the state document.
 - The coordinator rewrites the state document's `In flight` table after every dispatch, round line, PR and merge. Under 30 lines; history goes to Linear comments.
 - A run's facts are never only in memory, chat or an unpushed container.
 
 ## B. Pause for handoff (planned)
 On the owner's `Pause for handoff`:
-1. Stop dispatching. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each reviewer to send what it has for the current round, marked `partial`.
+1. Stop dispatching. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each verifier to send what it has for the current round, marked `partial`.
 2. Write into the state document, per in-flight ticket: branch, last sha, round number, open findings (verbatim), what the next step is and who owns it.
 3. Check: every sha in the document exists on GitHub. A missing one is not paused yet.
 4. Reply to the owner with the one line they paste in the new place: `Resume: <feature branch link>`. Then stop. Threads end.
@@ -28,13 +28,13 @@ On `Resume: <feature branch link>`:
 2. Read the Linear state document, the tickets, the open PRs and their comments, and every ticket branch's head on GitHub.
 3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the cap does not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
-5. Restart threads: for each in-flight ticket a fresh builder and a fresh reviewer, with the same briefs plus `Resume at round N, sha S, open findings: ...`. The new reviewer re-verifies every open finding at the sha before reviewing anything new.
+5. Restart threads: for each in-flight ticket a fresh builder and a fresh verifier, with the same briefs plus `Resume at round N, sha S, open findings: ...`. The new verifier re-verifies every open finding at the sha before reviewing anything new.
 6. Write `Active coordinator: <this platform>, since <time>` at the top of the state document.
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
 ## E. Codex and ChatGPT
-- Codex reads `codex/AGENTS.md` (generated from this repo at each tag). It has no threads: the coordinator runs each role as its own clean pass (a separate `codex exec` or cloud task per role), and a reviewer pass gets only the ticket, the branch and the diff. Builder and reviewer passes still run in separate cloud tasks.
-- ChatGPT: one chat is the coordinator with `codex/AGENTS.md` as project instructions. Everything that needs a shell goes to Codex cloud tasks: builder and reviewer work, dispatch lines, the Gate 1 fold check and the Gate 6 pinned merge. The chat decides and records. Linear through its connector is required there too.
+- Codex reads `codex/AGENTS.md` (generated from this repo at each tag). It has no threads: the coordinator runs each role as its own clean pass (a separate `codex exec` or cloud task per role), and a verifier pass gets only the ticket, the branch and the diff. Builder and verifier passes still run in separate cloud tasks.
+- ChatGPT: one chat is the coordinator with `codex/AGENTS.md` as project instructions. Everything that needs a shell goes to Codex cloud tasks: builder and verifier work, dispatch lines, the Gate 1 fold check and the Gate 6 pinned merge. The chat decides and records. Linear through its connector is required there too.
 - Same Linear document, same branches, same summary format, same merge rule: a run can go Claude, then Codex, then Claude again.
 
 ## F. Changing vendor and data
