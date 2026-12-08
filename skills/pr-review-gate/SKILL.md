@@ -1,6 +1,6 @@
 ---
 name: "pr-review-gate"
-description: "The verifier's 10-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR."
+description: "The verifier's 11-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR."
 ---
 
 # PR review gate
@@ -8,7 +8,7 @@ description: "The verifier's 10-point gate for one ticket, round by round, on a 
 The verifier thread runs this, never the thread that wrote the code. One verifier stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
 
 ## 0. First
-Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
+Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `skills/codebase-mode` (and `.engine/CONTRACT.md` in greenfield), `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
 
 ## 1. Each round
 1. `git fetch` and check out the exact sha you were sent.
@@ -43,6 +43,7 @@ Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
  8. New data shapes ship with synthetic seed data to test and demo them.
  9. Deployment plumbing. New env vars, secret references, config keys, workflows: anything that breaks a deploy because it is not wired up.
 10. Scope. Outside the fence without a row in the ticket's shared-changes file is red. Extra surface inside the fence is amber only if it is itself a risk. Shared contract: re-run the blast-radius search (skills/blast-radius); a consumer missing or unproven is red. A changed user feature with no feature map update is amber.
+11. Codebase mode (skills/codebase-mode). Brownfield: for every hunk in an existing file, could the ticket be done without it? Yes is red (unneeded-existing-edit), with the hunk and the way the ticket works without it. Logic copied from existing code instead of called is red (forked-existing-logic), with both excerpts. Check the Existing files touched table against the diff. Greenfield: the contract's dependency checks pass, every new durable value has one writer and a Writers row, no feature branch in a shared root, no exception outside CONTRACT.md.
 ```
 
 Project profiles (`skills/project-profiles`) add their own points for games, mobile, libraries, pipelines and AI features. Points 5 to 9 are the web and service defaults.

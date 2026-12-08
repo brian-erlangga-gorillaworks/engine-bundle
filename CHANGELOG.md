@@ -2,6 +2,18 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.4.0] - unreleased
+
+Greenfield or brownfield: one switch for how the engine treats code that already exists.
+
+- `codebase.mode: greenfield | brownfield` (`skills/codebase-mode`). Engine setup picks it: a kickoff `Mode:` line wins, `Adopt` is brownfield, a repo with no app code yet is greenfield. A missing key means brownfield.
+- **Greenfield**, the agent design contract (after Lauren Tan): the conventional path needs fewer decisions than a shortcut (an example and a generator per kind of thing); forbidden dependencies fail CI, each proved by a planted import; every durable value has one writer; features live in their own folders and plug in at registration points; exceptions are narrow, listed with the owner's yes, and reviewed as architecture changes (human lane). Ticket 0 writes `.engine/CONTRACT.md` (template `templates/engine/CONTRACT.md`) and its checks.
+- **Brownfield**, add, don't edit: new logic in new files; existing files touched only at the hooks the scope fence lists, or at a bug's cause; no refactor, rename or reformat; existing logic called, never copied. New red kinds `unneeded-existing-edit` and `forked-existing-logic`. The Checklist note and the PR summary list every existing file touched and why. No architecture tests, folder moves or new repo-wide rules; `correct` checks cover new code only.
+- `codebase.greenfield_paths`: new folders in a brownfield repo that follow the greenfield contract.
+- The verifier's gate gains point 11 (codebase mode); the summary's machine block gains `codebase: { mode, existing_files_touched, contract_exception }`; a contract exception always goes to the human lane.
+
+Upgrading: nothing to do for an existing repo; it stays brownfield. To build a repo to the contract, set `codebase.mode: greenfield` by PR and let the planner add a contract ticket first.
+
 ## [v1.3.0] - unreleased
 
 Better mockups, and the same checks on mockups and on the built screens.

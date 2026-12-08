@@ -22,12 +22,13 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
   - **Tests:** what proves it (unit, integration, Playwright path for UI);
   - **Verify:** `V0` (with the reason), `V1`, `V2` or `V3` (`skills/verify-ticket`). V2 and V3 list their properties as plain sentences. V3 (only when `verify.formal` is not `off`) names the one-sentence question the formal check answers; under `propose` it is marked "V3 proposed" for the plan gate;
   - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);
-  - **Scope fence:** the exact files or folders it may touch;
+  - **Scope fence:** the exact files or folders it may touch. Brownfield: the new files to create, and each existing file as `hook: <file>, <what>`; greenfield: the feature folder and its registration point (`skills/codebase-mode`);
   - blockers as real blocked-by links;
   - `ui` label when it changes a screen; `high-risk` label when it touches `review.high_risk_areas`;
   - "port from <commit>: <files>" when code is reused;
   - an `Agent notes` collapsible section at the end for implementation detail.
-- **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). In a repo with no app yet, ticket 0 also builds the walking skeleton the harness drives (`skills/verify-harness` step 0). It blocks every behaviour ticket.
+- **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). In a repo with no app yet, ticket 0 also builds the walking skeleton the harness drives (`skills/verify-harness` step 0). It blocks every behaviour ticket. In greenfield (`codebase.mode`, or a folder in `codebase.greenfield_paths`) ticket 0 also writes `.engine/CONTRACT.md` and sets up what it promises: one finished example of each kind of thing, a generator or template for each, the forbidden-dependency checks in `ci.commands.static` (each proved by a planted import), and the first Writers rows (`skills/codebase-mode`). In brownfield ticket 0 adds no architecture rules, folder moves or formatting to existing code.
+- **Brownfield:** no refactor tickets. A feature that cannot be added without restructuring existing code goes to the owner as a plan-gate question with your recommendation. Greenfield: a shared-root change or contract exception is its own ticket, `Architect: yes`.
 - **`needs owner` tickets** for anything only a person can do or decide: real data, accounts, tokens for private package feeds in the cloud environment, external services, legal copy. Synthetic data is the default for everything else.
 - **Cross-repo work:** one ticket per repo, linked, the contract ticket first.
 - Check for duplicates before creating anything.
@@ -41,6 +42,7 @@ Add an `Engine` section (keep what the owner wrote above it): the feature branch
 5. Tests come with every behaviour. Missing tests block.
 5b. Every behaviour is proved by driving the running app, by the builder and again by the verifier. Bugs are reproduced before they are fixed, and fixed at the cause.
 6. No real data anywhere.
+7. The codebase mode (greenfield or brownfield) and what it means for this repo, in one line (`skills/codebase-mode`).
 
 ## 4. Order
 Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now).

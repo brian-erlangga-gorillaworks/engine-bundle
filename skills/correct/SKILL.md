@@ -31,7 +31,7 @@ This replaces the old flow where every repeat became a prose lesson. Prose lesso
 3. **Pick the rung.** The lowest number that can catch it. Write why each lower rung cannot, in one line each.
 4. **Build the check.**
 5. **Prove it bites.** Check out the commit that had the mistake (or apply the bad change to a scratch branch) and show the new check fails on it. Then show it passes on the current head. A check that never failed on a real past mistake is not accepted.
-6. **Fix what it finds.** If the new check fails on today's code elsewhere, those are real bugs: fix them in this ticket if small, otherwise ticket them and add the check with a narrow, dated allow-list that names those tickets.
+6. **Fix what it finds.** In brownfield (`codebase.mode`, `skills/codebase-mode`) the check covers new code only (new files, or changed lines) unless the owner says otherwise, so legacy code is not swept into the ticket. Otherwise, if the new check fails on today's code elsewhere, those are real bugs: fix them in this ticket if small, otherwise ticket them and add the check with a narrow, dated allow-list that names those tickets.
 7. **Record it** in the rule table in `.engine/RULES.md` (below).
 
 ## The rule table (`.engine/RULES.md`, section Checks)

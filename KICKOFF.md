@@ -16,6 +16,7 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 - **Linear**: an existing project, empty or not. The engine never creates another.
 - **GitHub**: a link to the feature branch (`https://github.com/<org>/<repo>/tree/<branch>`). Create the branch first, from main. More than one repo: one `GitHub:` line each.
 - **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
+- **Mode** (optional): add `Mode: greenfield` or `Mode: brownfield` on its own line. Without it the engine picks: greenfield for a repo with no app code yet, brownfield for one with code (and for `Adopt`). Greenfield sets up and enforces a design contract from day one; brownfield adds new code beside the old and never refactors what the ticket does not need (`skills/codebase-mode`).
 - **The last line** is your standing yes. It covers exactly what it says, and only this feature branch. Leave it out and every push and merge waits for you. Change the words to give less (for example drop the merge part: you then merge each PR yourself).
 
 ## A project already under way (adopt)

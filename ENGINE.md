@@ -42,7 +42,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 ## 4. The run, end to end
 
 1. **Kickoff** (`KICKOFF.md`): the owner's one message names the spec, the Linear project, the feature branch, and grants the standing yes.
-2. **Bootstrap** (`skills/engine-setup`): connector check, read-only workflow check, `run.yaml`, `DECISIONS.md`, the Linear state document, the board, the engine note in project memory. The coordinator replies once with three links.
+2. **Bootstrap** (`skills/engine-setup`): connector check, read-only workflow check, the codebase mode (`skills/codebase-mode`: greenfield or brownfield), `run.yaml`, `DECISIONS.md`, the Linear state document, the board, the engine note in project memory. The coordinator replies once with three links.
 3. **Plan** (`skills/idea-to-linear`, `skills/ticket-fold`): the planner cuts and folds. A project already under way is adopted instead (`skills/adopt-project`): nothing re-cut, one adoption gate.
 4. **Design** (`skills/design-step`): mockups for UI tickets.
 5. **Plan gate** (`flow.plan_gate`): the owner approves tickets and mockups once.
@@ -62,12 +62,12 @@ Every role also reads this file and `PRINCIPLES.md` first (section 6); the last 
 |---|---|---|---|
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |
-| builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
-| verifier | `roles/verifier.md` | pr-review-gate, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
+| builder | `roles/builder.md` | builder-ticket, codebase-mode, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
+| verifier | `roles/verifier.md` | pr-review-gate, codebase-mode, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
 | formal-verifier | `roles/formal-verifier.md` | formal-check | its brief, the ticket, the code files the model covers |
-| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md` |
+| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/CONTRACT.md` (greenfield) |
 | qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | its brief, `ci.commands`, `.engine/verify/SKILL.md`, `.engine/feature-map/` |
 | specialist | `.engine/roles/<name>.md` | as its page says | its brief |
 

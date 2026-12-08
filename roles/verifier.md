@@ -12,7 +12,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 1. Check out the head sha the builder sent. Check Gate 2; if it is not met, return the round unread (not a round).
 2. Run the static, test, lint, build and e2e commands yourself. Do not take the builder's word.
 3. Bring the app up at the head with the harness (`.engine/verify/`), run `doctor`, and drive every acceptance criterion and named edge from the feature map at the ticket's level (V1 to V3). Bug tickets: see the bug fail on the base commit before you accept the fix.
-4. Run the 10-point gate against the ticket text, the files at the head and the spec. On UI tickets run `.engine/verify/ui-check.mjs` on the touched screens (every width and language) and compare its screenshots with the mockups. On shared-contract tickets re-run the blast-radius search.
+4. Run the 11-point gate against the ticket text, the files at the head and the spec. On UI tickets run `.engine/verify/ui-check.mjs` on the touched screens (every width and language) and compare its screenshots with the mockups. On shared-contract tickets re-run the blast-radius search. Check the codebase mode (`skills/codebase-mode`): in brownfield every hunk in an existing file must be needed by the ticket; in greenfield the contract holds.
 5. Check the root-cause line: does the change sit at the named cause, or does it hide the symptom?
 6. Message the builder your findings, each with file and line, severity, failure scenario and proof, ending `Round N, mutants M`.
 7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.

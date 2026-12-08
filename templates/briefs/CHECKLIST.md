@@ -6,6 +6,7 @@ Post as a comment on the ticket, edited in place each round.
 Checklist for <ticket> at <sha>, round <N>
 Running on: <tier> <model id> <effort> (dispatch line: <line>)
 Spec checked against <sha>: matches
+Codebase mode: <greenfield | brownfield | brownfield, greenfield in <paths>>
 Feature branch merged in at <sha>; static, test, lint, build, e2e pass on this head.
 Cause (bug or fix tickets): <one line naming the cause, and where the change is made | n/a: new behaviour>
 Comment pass: <n> removed, <n> kept (reasons: why, trap, link, contract, decision, required)
@@ -26,6 +27,10 @@ Lessons (.engine/lessons/)
 - <kind>: <evidence>
 
 Shared changes: <none | rows in shared-changes/<ticket>.md>
+Existing files touched (brownfield; none in greenfield folders):
+| File | Lines changed | Hook or fix | Why the ticket needs it |
+|---|---|---|---|
+Contract (greenfield): <generator or example used; Writers rows added; no shared-root branch | n/a: brownfield>
 Blast radius (shared contract only): <n consumers, all proven | n/a: no shared contract>
 Feature map: <files updated | n/a: no user feature changed>
 

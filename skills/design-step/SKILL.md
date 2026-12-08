@@ -15,6 +15,8 @@ From the spec and the tickets in this flow, write down: who the user is, what th
 
 Read `craft.md` (beside this file): the quality floor for every product. Then the product's direction file (`design.direction`, usually `.engine/design/DESIGN.md`): its users, look, words, accepted exceptions and learned rules. It wins over `craft.md` except on accessibility.
 
+In brownfield (`codebase.mode`), new screens match the existing screens and existing screens are not restyled.
+
 Look: `design.brand` (colours, type, a link to the design system); if empty, read the product repo's styles and existing screens and match them. A new product with no styles: pick a small, plain palette, write it into the design note, and the plan gate approves it. A direction file that is missing or still holds its template hints: fill what you can read from the repo and the spec, mark the rest as your proposal, and the plan gate approves it.
 
 ## 2. Make

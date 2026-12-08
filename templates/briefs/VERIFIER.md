@@ -10,6 +10,7 @@ Repo: <repo>   Ticket branch: <name from flow.ticket_branch; default feature--id
 Spec section: <link or quote>
 UI ticket: <yes, prototype v<n> on the ticket | no>
 Verify level: <V0 (reason) | V1 | V2 | V3>   Shared contract: <yes | no>
+Codebase mode: <greenfield | brownfield>   (skills/codebase-mode)
 High-risk: <yes: area | no>   Round cap: <review.round_cap>   Merge rule: <review.merge_when>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your builder: <builder thread or session>. Wait for `Ready for round N at <sha>` (or `Shape for round 0 at <sha>` on an `Architect: yes` ticket: see `roles/verifier.md`).
