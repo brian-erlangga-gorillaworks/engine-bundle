@@ -53,6 +53,8 @@ Highest first:
 4. The team's `RULES.md`, then `config.yaml`.
 5. This repo.
 
+The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
 
 ### 3. Safety floor (no overlay can loosen it; any overlay may tighten it)

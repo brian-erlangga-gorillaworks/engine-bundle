@@ -10,7 +10,7 @@ It works in any Claude project, and carries on in another Claude account, Codex 
 - The **Linear** and **GitHub** connectors turned on. Linear is required everywhere.
 - An empty or existing Linear project, and a feature branch cut from main.
 
-That is all. Nothing to paste, nothing to install in your product repo by hand.
+That is all. Nothing to paste, nothing to install in your product repo by hand. An existing Claude project's instructions are left as they are, and Codex works too: [KICKOFF.md](KICKOFF.md) has both.
 
 ## Start a run (5 minutes)
 
