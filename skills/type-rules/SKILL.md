@@ -5,7 +5,7 @@ description: "Type rules for TypeScript and C# that let a strict compiler catch 
 
 # Type rules
 
-A strict compiler checks every line on every build for free. These rules move bugs from review into the compiler. Builders follow them in new and changed code; verifiers treat a breach in new code as amber, and red where it touches money, identity or permissions. Existing code is not rewritten for them outside its ticket's fence.
+A strict compiler checks every line on every build for free. These rules move bugs from review into the compiler. Builders follow them in new and changed code (in brownfield, `codebase.mode`, new code only: a changed line in an existing file keeps that file's types); verifiers treat a breach in new code as amber, and red where it touches money, identity or permissions. Existing code is not rewritten for them outside its ticket's fence.
 
 ## Settings
 - **New repo:** turned on repo-wide by the first ticket after ticket 0 (ticket 0 stays the walking skeleton, `skills/verify-harness`), before any feature code exists to break.

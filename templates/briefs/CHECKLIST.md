@@ -28,7 +28,7 @@ Lessons (.engine/lessons/)
 
 Shared changes: <none | rows in shared-changes/<ticket>.md>
 Existing files touched (brownfield; none in greenfield folders):
-| File | Lines changed | Hook or fix | Why the ticket needs it |
+| File | Lines changed | Kind (hook, change, fix) | Why the ticket needs it |
 |---|---|---|---|
 Contract (greenfield): <generator or example used; Writers rows added; no shared-root branch | n/a: brownfield>
 Blast radius (shared contract only): <n consumers, all proven | n/a: no shared contract>

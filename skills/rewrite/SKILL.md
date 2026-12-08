@@ -8,7 +8,7 @@ description: "Opt-in playbook for moving a fragile or AI-improvised codebase int
 Code written fast, by people or agents, spreads its own workarounds: agents copy whatever is there. Sometimes the cheapest way forward is to move it, step by step, into a shape with strict types, clear boundaries and checks that stop the old patterns coming back. This playbook does that without a big-bang rewrite. The owner starts it; the planner cuts it like any spec.
 
 ## 0. Decide
-Write one page for the plan gate: what hurts today (with evidence: findings by kind, QA tickets, time per ticket), the target shape (types, boundaries, the checks that will hold it), what stays out of scope, and the order. The owner approves or not.
+Write one page for the plan gate: what hurts today (with evidence: findings by kind, QA tickets, time per ticket), the target shape (types, boundaries, the checks that will hold it), what stays out of scope, and the order. The owner approves or not. In a brownfield repo (`codebase.mode`) that yes is the mode change for the rewrite's area: its folders go into `codebase.greenfield_paths` (or the run's `overrides`), so the waves may change existing code inside their fence (`skills/codebase-mode`).
 
 ## 1. Pin today's behaviour (before moving anything)
 - **Characterization tests:** tests that record what the code does now, right or wrong, through its public surface. A wrong behaviour is pinned too, with a comment-free test name that says so (`pays_overtime_daily_today`), and a ticket to fix it separately. Never fix and move in the same step.

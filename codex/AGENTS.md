@@ -188,8 +188,8 @@ Also red, from the verification layer:
 - a shared-contract consumer missing from the blast radius table, or marked safe with no proof (`skills/blast-radius`).
 
 Also red, from the codebase mode (`codebase.mode`, `skills/codebase-mode`):
-- **brownfield** (and outside `codebase.greenfield_paths`): an edit to existing code the ticket did not need (`unneeded-existing-edit`); existing logic copied instead of called (`forked-existing-logic`); an architecture rule, folder move or repo-wide formatting the ticket did not need; an `Existing files touched` table that misses a file or understates a change. A bug fix still edits the existing file at the cause: changing more than the fix needs is the red, not the edit itself.
-- **greenfield** (and inside `codebase.greenfield_paths`): a forbidden dependency; a second writer of a durable value, or a new durable value with no Writers row; a feature branch added to a shared root; a contract exception not in `.engine/CONTRACT.md` with the owner's yes.
+- **brownfield** (and outside `codebase.greenfield_paths`): an edit to existing code that is not a hook, change or fix the ticket needs (`unneeded-existing-edit`); existing logic copied instead of called (`forked-existing-logic`); an architecture rule, folder move or repo-wide formatting the ticket did not need; an `Existing files touched` table that misses a file or understates a change. A bug fix still edits the existing file at the cause: changing more than the fix needs is the red, not the edit itself.
+- **greenfield** (and inside `codebase.greenfield_paths`): a forbidden dependency; a second writer of a durable value, or a new durable value with no Writers row; a feature branch added to a shared root; a contract exception not in `.engine/CONTRACT.md` with the owner's yes; legacy code imported other than through its listed adapter.
 
 Every finding, any colour, carries its proof: the command and its output, the file and line, or the screenshot. A finding without proof is not raised.
 
@@ -286,7 +286,7 @@ You turn the spec into a Linear plan and keep that plan true to the code. You ne
 - Tickets that change a shared contract carry `Shared contract: yes` (`skills/blast-radius`).
 - A repo without `.engine/verify/` gets ticket 0 (`skills/verify-harness`), blocking every behaviour ticket.
 - Bug tickets say so, so the builder reproduces first.
-- Follow the codebase mode (`skills/codebase-mode`): brownfield fences list new files and hooks, and never plan a refactor; greenfield ticket 0 writes and enforces `.engine/CONTRACT.md`.
+- Follow the codebase mode (`skills/codebase-mode`): brownfield fences list new files and hooks, and never plan a refactor; greenfield (or `greenfield_paths`) gets a contract ticket after ticket 0 that writes `.engine/CONTRACT.md` and its checks.
 
 ### Hand back
 To the coordinator: the project link, milestones with ticket counts, UI tickets that need the designer, the first batch folded and ready, and decisions for the owner with your recommendation each.

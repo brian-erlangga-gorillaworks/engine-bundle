@@ -10,7 +10,7 @@ Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ti
 Scope fence: <files and folders from the ticket>
 UI ticket: <yes, prototype v<n> on the ticket | no>
 High-risk: <yes: area | no>
-Codebase mode: <greenfield: follow .engine/CONTRACT.md | brownfield: add, don't edit; hooks: <files>>   (skills/codebase-mode)
+Codebase mode: <greenfield: follow .engine/CONTRACT.md | brownfield: add, don't edit; hook/change/fix: <files>>   Greenfield paths: <list | none>   (skills/codebase-mode)
 Verify level: <V0 (reason) | V1 | V2 | V3>   Shared contract: <yes: run skills/blast-radius | no>   Bug ticket: <yes: reproduce first | no>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your verifier: <verifier thread or session>. Message it directly: `Ready for round N at <sha>`.

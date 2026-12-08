@@ -39,7 +39,7 @@ findings: { red: <n>, amber: <n>, amber_fixed: <n>, amber_followup: <n> }
 kinds: [<kind-slug>, ...]
 lines_non_test: <n>
 shared_contract: <true|false>
-codebase: { mode: <greenfield | brownfield>, existing_files_touched: <n>, contract_exception: <true|false> }
+codebase: { mode: <greenfield | brownfield>, existing_files_touched: <n>, contract_changed: <true|false> }
 blast_radius: { consumers: <n>, proven: <n>, tickets: [<ids>] }
 verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<link to the verifier's verify comment on the ticket>", properties: <n violations | n/a>, formal: <pass | n/a> }
 root_cause: "<the Cause line | n/a>"
