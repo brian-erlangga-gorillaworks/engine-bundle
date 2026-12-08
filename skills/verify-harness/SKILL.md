@@ -22,7 +22,7 @@ A verifier who has both can check any ticket in minutes without asking anyone ho
 The nine steps need something to drive. In a new repo ticket 0 also builds a **walking skeleton**: the app's start command, a health route that serves the build's revision, one screen with the app's name as its marker, and one tiny round trip (a form that saves one value and shows it back, and a read-only API route that returns it). Steps 4 to 6 run against that round trip, and it becomes the first feature map file. The first real feature ticket replaces it. Keep it under 150 lines; it is scaffolding, not a feature.
 
 ### 1. Copy the templates
-From the engine: `templates/engine/verify/verify-app.mjs`, `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
+From the engine: `templates/engine/verify/verify-app.mjs`, `ui-check.mjs` (UI products), `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
 
 Rules for the config:
 - Placeholders: `{run}` (the run id), `{port}` (a free port the CLI picks at `up`), `{head}` (the commit checked out at `up`). Use `{port}` for every port and `{run}` for every database name or data folder, so parallel runs never share state.
@@ -50,7 +50,7 @@ Several runs in one checkout: pass `--run <id>` to every command (or set `VERIFY
 Fail closed: if a capability cannot be done, the adapter exits non-zero with the reason. It never falls back to a shared server, a production URL, or skipping the step.
 
 ### 2b. The browser
-The CLI needs Playwright (`@playwright/test` or `playwright` as a pinned dev dependency) and a Chromium it can launch, in the builder's container and in every verifier's: `npx playwright install chromium` (on Linux containers add `--with-deps` if system libraries are missing). Where the network blocks the download, point `browserPath` in `verify.config.json` at a Chromium already in the image; if there is none, stop with a `needs owner` line naming the missing browser. Put the install step in the Launch section.
+The CLI needs Playwright (`@playwright/test` or `playwright` as a pinned dev dependency; `ui-check.mjs` also needs `axe-core`, pinned) and a Chromium it can launch, in the builder's container and in every verifier's: `npx playwright install chromium` (on Linux containers add `--with-deps` if system libraries are missing). Where the network blocks the download, point `browserPath` in `verify.config.json` at a Chromium already in the image; if there is none, stop with a `needs owner` line naming the missing browser. Put the install step in the Launch section.
 
 ### 3. The nine-step setup check
 Ticket 0 is done when all nine pass in the builder's container and again in the verifier's. Each step's output goes in the Checklist note.

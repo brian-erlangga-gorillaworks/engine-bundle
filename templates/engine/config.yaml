@@ -95,10 +95,16 @@ flow:
 design:
   mockups: true
   brand: ""                   # colours, fonts, design-system link; empty = read from the repo
+  direction: .engine/design/DESIGN.md   # this product's users, look, words and learned design rules (templates/engine/design/)
+  critique: true              # the designer scores its own mockups and fixes the top problems before hand-back (skills/design-step/craft.md)
+  worst_case: true            # every screen with data is also drawn with realistic worst-case data
 
 ui:
   viewports: [1440, 390]
-  checks: [keyboard, focus, contrast]
+  checks: [keyboard, focus, contrast, axe, reflow]   # every UI ticket proves these; ui-check.mjs proves all five in one run, any red blocks
+  detector: impeccable        # impeccable | off: a generic-look detector (Apache-2.0), run with tracking off; findings are amber, never red
+  detector_version: 4.13.2    # pinned; raise by PR to this file
+  ignore: []                  # ui-check rule ids this product accepts, each with its reason in DESIGN.md
 
 ci:
   commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones

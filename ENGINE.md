@@ -63,7 +63,7 @@ Every role also reads this file and `PRINCIPLES.md` first (section 6); the last 
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
 | planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
-| designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
+| designer | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |
 | builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | verifier | `roles/verifier.md` | pr-review-gate, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | formal-verifier | `roles/formal-verifier.md` | formal-check | its brief, the ticket, the code files the model covers |

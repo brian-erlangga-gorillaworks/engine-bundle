@@ -25,7 +25,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.
 - **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it is a follow-up ticket listed in the summary. It never blocks and never earns a round on its own.
 - **Blue, a nit.** Not raised.
 - **`review.merge_when: no-red-no-amber`** (a team's tighter setting): treat every amber as red. It must be fixed, it earns a round, and `No red open` means no red and no amber open.
-- UI: a visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission) or a broken keyboard path is red.
+- UI: run `.engine/verify/ui-check.mjs` yourself on every screen the ticket touches, at each `ui.viewports` width and in every language, with the `ui.ignore` list. Any ui-check red is red, with its JSON line as the proof; detector findings are amber. A visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission, worst case) or a broken keyboard path is red.
 
 ## 3. The gate
 
