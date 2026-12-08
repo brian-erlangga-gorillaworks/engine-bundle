@@ -39,7 +39,7 @@ Count sampled tickets with at least one violation of the area graded.
 | B | at most 25 percent |
 | B- | at most 40 percent |
 | C or below | more than 40 percent |
-Caps: an unnamed shared-code change, a Done ticket that is not merged, or (only where the project changes an existing product) unproven parity on the paths the feature does not own caps anti-drift at B-. A greenfield project has no parity to prove; grade its shared-code and scope-fence checks instead. A gate violation repeated on 3 tickets caps process at B-.
+Caps: an unnamed shared-code change, a Done ticket that is not merged, or (only where the project changes an existing product) unproven parity on the paths the feature does not own caps anti-drift at B-. A project with no existing product (whatever its `codebase.mode`) has no parity to prove; grade its shared-code and scope-fence checks instead. A gate violation repeated on 3 tickets caps process at B-.
 
 ## Closing the checkpoint
 Both the process and the anti-drift grades are `review.audit_pass_grade` (default B+) or better: the checkpoint closes; the coordinator posts the verdict on the checkpoint ticket and sends it to the owner with the planner's summary. Below B+: the gaps become tickets, the planner folds them, they are queued before dispatch goes past the checkpoint, and the checkpoint stays open. The audit is repeated on the same sample plus the new tickets once they merge.

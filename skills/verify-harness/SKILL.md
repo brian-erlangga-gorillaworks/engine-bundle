@@ -19,7 +19,7 @@ A verifier who has both can check any ticket in minutes without asking anyone ho
 ## Create (ticket 0)
 
 ### 0. A repo with no app yet (greenfield)
-The nine steps need something to drive. In a new repo ticket 0 also builds a **walking skeleton**: the app's start command, a health route that serves the build's revision, one screen with the app's name as its marker, and one tiny round trip (a form that saves one value and shows it back, and a read-only API route that returns it). Steps 4 to 6 run against that round trip, and it becomes the first feature map file. The first real feature ticket replaces it. Keep it under 150 lines; it is scaffolding, not a feature.
+The nine steps need something to drive. In a new repo ticket 0 also builds a **walking skeleton**: the app's start command, a health route that serves the build's revision, one screen with the app's name as its marker, and one tiny round trip (a form that saves one value and shows it back, and a read-only API route that returns it). Steps 4 to 6 run against that round trip, and it becomes the first feature map file. The first real feature ticket replaces it; in greenfield the contract ticket's example feature replaces it and stays as the pattern to copy (`skills/codebase-mode`). Keep it under 150 lines; it is scaffolding, not a feature.
 
 ### 1. Copy the templates
 From the engine: `templates/engine/verify/verify-app.mjs`, `ui-check.mjs` (UI products), `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.

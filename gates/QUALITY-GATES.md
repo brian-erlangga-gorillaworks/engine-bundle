@@ -26,6 +26,10 @@ Also red, from the verification layer:
 - a broken formal property, or a V3 ticket with no planted-bug run (`skills/formal-check`);
 - a shared-contract consumer missing from the blast radius table, or marked safe with no proof (`skills/blast-radius`).
 
+Also red, from the codebase mode (`codebase.mode`, `skills/codebase-mode`):
+- **brownfield** (and outside `codebase.greenfield_paths`; existing code is code at `codebase_base` in `run.yaml`, plus main merge-ins): a hunk in existing code outside the `hook:`, `change:` and `fix:` items the fence names, or larger than they need (`unneeded-existing-edit`); existing logic copied instead of called (`forked-existing-logic`); an architecture rule, folder move or repo-wide formatting the ticket did not need; an `Existing files touched` table that misses a file or understates a change. A bug fix still edits the existing file at the cause: changing more than the fix needs is the red, not the edit itself.
+- **greenfield** (and inside `codebase.greenfield_paths`): a forbidden dependency; a second writer of a durable value, or a new durable value with no Writers row; a feature branch added to a shared root; a contract exception not in `.engine/CONTRACT.md` with the owner's yes; legacy code imported other than through its listed adapter; a file added to the Legacy baseline outside its area's contract ticket.
+
 Every finding, any colour, carries its proof: the command and its output, the file and line, or the screenshot. A finding without proof is not raised.
 
 **Root-cause rule** (`verify.root_cause`, can be tightened, never turned off): a fix names the cause in one line in the Checklist note (`Cause: ...`) and changes the code at the cause. A guard, retry, catch, sleep or special case that makes the symptom go away while the cause stays is a workaround. A workaround is allowed only when the cause is outside the repo or outside the ticket's fence; then it names the cause, links the ticket that fixes it, and carries a test that fails when the cause is gone (so the workaround is removed in time).

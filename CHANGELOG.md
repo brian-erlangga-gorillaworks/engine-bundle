@@ -2,6 +2,19 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.4.0] - unreleased
+
+Greenfield or brownfield: one switch for how the engine treats code that already exists.
+
+- `codebase.mode: greenfield | brownfield` (`skills/codebase-mode`). Engine setup picks it: a kickoff `Mode:` line wins, `Adopt` is brownfield, a repo with no app code yet is greenfield. A missing key means brownfield.
+- **Greenfield**, the agent design contract (after Lauren Tan): the conventional path needs fewer decisions than a shortcut (an example and a generator per kind of thing); forbidden dependencies fail CI, each proved by a planted import; every durable value has one writer; features live in their own folders and plug in at registration points; exceptions are narrow, listed with the owner's yes, and reviewed as architecture changes (human lane). A contract ticket right after ticket 0 writes `.engine/CONTRACT.md` (template `templates/engine/CONTRACT.md`) and its checks, inside a command the repo's CI already runs.
+- **Brownfield**, add, don't edit: new logic in new files; existing files touched only at the `hook:`, `change:` or `fix:` lines the scope fence lists; no refactor, rename or reformat; existing logic called, never copied. New red kinds `unneeded-existing-edit` and `forked-existing-logic`. The Checklist note and the PR summary list every existing file touched and why. No architecture tests, folder moves or new repo-wide rules; `correct` checks cover new code only.
+- `codebase_base` in `run.yaml`: the sha that defines brownfield "existing code" (the run's start, or adoption); code the run itself added is new code for later tickets.
+- `codebase.greenfield_paths`: new folders in a brownfield repo that follow the greenfield contract, reaching legacy code only through listed adapters. An owner-approved `rewrite` adds its area here.
+- The verifier's gate gains point 11 (codebase mode); the summary's machine block gains `codebase: { mode, existing_files_touched, contract_changed }`; a contract change or exception always goes to the human lane. Brownfield findings on PRs built before adoption go to the adoption gate, not to a builder.
+
+Upgrading: nothing to do for an existing repo; it stays brownfield. To build a repo to the contract, set `codebase.mode: greenfield` by PR and let the planner add a contract ticket first.
+
 ## [v1.3.0] - unreleased
 
 Better mockups, and the same checks on mockups and on the built screens.

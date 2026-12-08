@@ -1,6 +1,6 @@
 ---
 name: "pr-review-gate"
-description: "The verifier's 10-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR."
+description: "The verifier's 11-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR."
 ---
 
 # PR review gate
@@ -8,7 +8,7 @@ description: "The verifier's 10-point gate for one ticket, round by round, on a 
 The verifier thread runs this, never the thread that wrote the code. One verifier stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
 
 ## 0. First
-Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
+Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `skills/codebase-mode` (and `.engine/CONTRACT.md` in greenfield or when `codebase.greenfield_paths` is set), `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
 
 ## 1. Each round
 1. `git fetch` and check out the exact sha you were sent.
@@ -43,6 +43,7 @@ Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
  8. New data shapes ship with synthetic seed data to test and demo them.
  9. Deployment plumbing. New env vars, secret references, config keys, workflows: anything that breaks a deploy because it is not wired up.
 10. Scope. Outside the fence without a row in the ticket's shared-changes file is red. Extra surface inside the fence is amber only if it is itself a risk. Shared contract: re-run the blast-radius search (skills/blast-radius); a consumer missing or unproven is red. A changed user feature with no feature map update is amber.
+11. Codebase mode (skills/codebase-mode). Brownfield: for every hunk in an existing file, could the ticket be done without it? Every hunk must be a hook, change or fix the fence names. Yes is red (unneeded-existing-edit), with the hunk and the way the ticket works without it. Logic copied from existing code instead of called is red (forked-existing-logic), with both excerpts. Check the Existing files touched table against the diff. Greenfield (or inside codebase.greenfield_paths): the contract's dependency checks pass, legacy code is reached only through its listed adapter, every new durable value has one writer and a Writers row, no feature branch in a shared root, no exception outside CONTRACT.md.
 ```
 
 Project profiles (`skills/project-profiles`) add their own points for games, mobile, libraries, pipelines and AI features. Points 5 to 9 are the web and service defaults.
@@ -50,7 +51,7 @@ Project profiles (`skills/project-profiles`) add their own points for games, mob
 ## 4. Clean, and the summary
 When no red is open at the current sha:
 1. Message the builder `No red open at <sha>`.
-2. Write the summary with `templates/briefs/REVIEW-SUMMARY.md`: every round's findings verbatim, which were fixed at which sha, the amber follow-ups, your verify block in the Verification section, and the machine block filled in (leave `triage` and `ci_run` for the coordinator). Take `models.builder` from the Checklist note's `Running on` line, give your own, and set `dispatch_match` by comparing both with the dispatch lines in your brief. Send it to the builder for the PR.
+2. Write the summary with `templates/briefs/REVIEW-SUMMARY.md`: every round's findings verbatim, which were fixed at which sha, the amber follow-ups, your verify block in the Verification section, and the machine block filled in (leave `triage` and `ci_run` for the coordinator). Take `models.builder` from the Checklist note's `Running on` line, give your own, and set `dispatch_match` by comparing both with the dispatch lines in your brief. Set `codebase.contract_changed` to true when the diff touches a rule section of `.engine/CONTRACT.md` (anything but appended Writers rows or Layout rows of an existing kind), a dependency-check config, or an allow-list it names; removing files from the Legacy baseline, and nothing else, leaves it false (`skills/codebase-mode`). Send it to the builder for the PR.
 
 At `review.round_cap` with a red still open: message the builder and the coordinator `Round cap reached, red open` with the findings. No summary, no PR.
 

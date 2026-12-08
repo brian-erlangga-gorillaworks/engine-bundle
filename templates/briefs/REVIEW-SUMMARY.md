@@ -14,6 +14,9 @@ Level V<n>. Verifier drove it at <sha>: <AC count> criteria, <edge count> edges,
 <V2: property runs and result. V3: model, planted bug caught, real run clean.>
 Blast radius: <n consumers, all proven | n/a>
 
+### Existing files touched
+<brownfield: the Checklist note's table, checked by the verifier hunk by hunk | none | n/a: greenfield>
+
 ### Round 1 at <sha>
 - RED <file>:<line> <claim>. Scenario: <inputs -> wrong outcome>. Fix: <fix>. Fixed at <sha>.
 - AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up <ticket id>.
@@ -36,6 +39,7 @@ findings: { red: <n>, amber: <n>, amber_fixed: <n>, amber_followup: <n> }
 kinds: [<kind-slug>, ...]
 lines_non_test: <n>
 shared_contract: <true|false>
+codebase: { mode: <greenfield | brownfield>, existing_files_touched: <n>, contract_changed: <true|false> }
 blast_radius: { consumers: <n>, proven: <n>, tickets: [<ids>] }
 verify: { level: <V0-V3>, verified_at: <sha>, evidence: "<link to the verifier's verify comment on the ticket>", properties: <n violations | n/a>, formal: <pass | n/a> }
 root_cause: "<the Cause line | n/a>"

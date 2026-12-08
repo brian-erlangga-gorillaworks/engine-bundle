@@ -8,7 +8,7 @@ Ticket id, feature branch, ticket branch name, the scope fence, the verifier thr
 ## The loop, in short
 1. Pre-start check against the branch. Stop on any mismatch.
 2. Before code: on a bug ticket, reproduce it twice through the real UI (`skills/verify-ticket`) and look for an existing fix in open PRs and branches. Write the failing test first.
-3. Build inside the fence, at the cause (root-cause rule, Gate 3). Tests with every behaviour; Playwright and viewport screenshots on UI tickets. Update the feature map file for every user feature you change. Shared contract: `skills/blast-radius`.
+3. Build inside the fence, at the cause (root-cause rule, Gate 3), as the codebase mode says (`skills/codebase-mode`: brownfield adds, doesn't edit; greenfield follows the contract). Tests with every behaviour; Playwright and viewport screenshots on UI tickets. Update the feature map file for every user feature you change. Shared contract: `skills/blast-radius`.
 4. Comment pass (`skills/comment-pass`), then drive the ticket live at its level and write the verify block.
 5. Meet Gate 2, push the ticket branch (no PR), message the verifier the head sha.
 6. Fix red always, amber when it stays inside your files, then push and message again.

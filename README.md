@@ -47,6 +47,13 @@ You get one reply with three links: **the Linear project, the live board, the fe
 
 The coordinator never sends you progress; the board shows it. Messages to you are batched: decisions, blockers, finished results, each with a recommendation.
 
+## Greenfield or brownfield
+
+One setting, `codebase.mode`, decides how the engine treats code that already exists (`skills/codebase-mode`). Setup picks it (greenfield for a repo with no app yet, brownfield otherwise and for `Adopt`); a `Mode:` line in the kickoff overrides it.
+
+- **Greenfield:** a contract ticket right after ticket 0 writes a design contract (`.engine/CONTRACT.md`) and makes it cheap to follow and hard to break: an example and a generator for each kind of thing, forbidden dependencies that fail a check CI already runs, one writer per stored value, features in their own folders plugged in at registration points, and exceptions only with your yes. Verifiers enforce it.
+- **Brownfield:** add, don't edit. New logic goes in new files; existing files change only where the ticket needs a hook, changes behaviour that lives there, or fixes a bug's cause; no refactors, renames or reformatting; existing logic is called, never copied. Any edit the ticket did not need is a red finding, and every PR lists the existing files it touched and why. `codebase.greenfield_paths` lets new folders in an old repo follow the greenfield contract.
+
 ## The review loop, and why CI runs once
 
 Every ticket gets **a builder thread and a verifier thread, each in its own cloud machine**. They never share a machine, and the verifier never sees the builder's reasoning.
@@ -147,6 +154,8 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 
 | Setting | Default | |
 |---|---|---|
+| `codebase.mode` | set at kickoff | `greenfield`: a design contract scaffolded on day one and enforced by verifiers. `brownfield`: add, don't edit; an edit to existing code the ticket did not need is red (`skills/codebase-mode`) |
+| `codebase.greenfield_paths` | [] | Brownfield repos: new folders that follow the greenfield contract |
 | `review.round_cap` | 3 | |
 | `review.merge_when` | `no-red` | `no-red-no-amber` to make amber block too |
 | `review.human_review.*` | see above | Which PRs wait for you |
