@@ -1,6 +1,6 @@
 # Design contract
 
-Greenfield only (`codebase.mode: greenfield`, or the folders in `codebase.greenfield_paths`). Written by the contract ticket (right after ticket 0), changed only by a contract ticket (`Architect: yes`, human lane). Rules: `skills/codebase-mode` in the engine repo. Every verifier and the auditor read this file.
+Greenfield only (`codebase.mode: greenfield`, or the folders in `codebase.greenfield_paths`). Written by the contract ticket (right after ticket 0). Rule sections (Layout kinds, Shared roots, Registration points, Legacy adapters, Forbidden dependencies, Exceptions) change only through a contract ticket (`Architect: yes`, human lane). Any feature ticket may append Writers rows, and Layout rows of an existing kind; removing a file from the Legacy baseline is also ordinary work. Rules: `skills/codebase-mode` in the engine repo. Every verifier and the auditor read this file.
 
 ## Layout
 <!-- Where each kind of thing lives, the finished example of each, and the generator or template to copy. -->
@@ -8,6 +8,12 @@ Greenfield only (`codebase.mode: greenfield`, or the folders in `codebase.greenf
 | Kind | Lives in | Example | Make a new one with |
 |---|---|---|---|
 | <!-- feature --> | <!-- src/features/<name>/ --> | <!-- src/features/example/ --> | <!-- npm run new:feature <name> --> |
+
+## Shared roots
+<!-- Files every feature depends on. A feature never branches on itself in one; bug fixes at their cause are ordinary work. -->
+
+| File | What it holds |
+|---|---|
 
 ## Registration points
 <!-- The only places a feature plugs into shared roots. A feature adds a line here; it never branches shared code. -->
@@ -40,3 +46,4 @@ Wishes (no check yet):
 
 | Rule | Files (exact) | Why | Owner's yes (date) | Kept from spreading by |
 |---|---|---|---|---|
+| <!-- Legacy baseline (greenfield over existing code only) --> | <!-- allow-list file --> | <!-- code that predates the contract; only shrinks --> | | <!-- the check fails on any file added to the list --> |

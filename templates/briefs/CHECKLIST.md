@@ -27,7 +27,7 @@ Lessons (.engine/lessons/)
 - <kind>: <evidence>
 
 Shared changes: <none | rows in shared-changes/<ticket>.md>
-Existing files touched (brownfield; none in greenfield folders):
+Existing files touched (brownfield: files on the feature branch's base when the run started; none in greenfield folders):
 | File | Lines changed | Kind (hook, change, fix) | Why the ticket needs it |
 |---|---|---|---|
 Contract (greenfield): <generator or example used; Writers rows added; no shared-root branch | n/a: brownfield>

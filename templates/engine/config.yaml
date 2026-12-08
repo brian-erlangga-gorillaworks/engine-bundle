@@ -46,11 +46,11 @@ models:
 codebase:
   # How builders treat code that already exists (skills/codebase-mode). engine-setup sets it:
   # a kickoff "Mode:" line wins, Adopt is brownfield, a repo with no app code yet is greenfield.
-  # greenfield: ticket 0 writes the design contract and its checks; verifiers enforce it.
+  # greenfield: a contract ticket right after ticket 0 writes the design contract and its checks; verifiers enforce it.
   # brownfield: add, don't edit; an edit to existing code the ticket did not need is red.
   mode: brownfield            # greenfield | brownfield (a missing key means brownfield)
   contract: .engine/CONTRACT.md   # greenfield: the design contract (templates/engine/CONTRACT.md)
-  greenfield_paths: []        # brownfield only: new folders that follow the contract, for example [src/features/]
+  greenfield_paths: []        # brownfield only: new folders, or a rewrite's area, that follow the contract, for example [src/features/]
 
 review:
   round_cap: 3
