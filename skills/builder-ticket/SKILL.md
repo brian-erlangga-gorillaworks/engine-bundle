@@ -11,7 +11,7 @@ You build one ticket as one PR of about 400 non-test lines, in your own cloud co
 Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `roles/builder.md`, `gates/QUALITY-GATES.md` and every file in `.engine/lessons/`.
 
 ## 1. Pre-start check (before any code)
-1. Fetch the feature branch and note its head sha. Create the ticket branch from it.
+1. Fetch the feature branch and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
 2. Open every file, route, table and contract the ticket names. Check each exists and looks as the ticket says. Check each blocker is merged, not only marked Done.
 3. Check the ticket carries a Folded line that is not stale, or an `Adopted` line (Gate 1).
 4. Anything differs: **stop**. Comment `Spec mismatch: <the ticket says> / <the code says> / <what you would change>` and tell the coordinator. Do not work around it or widen the scope.

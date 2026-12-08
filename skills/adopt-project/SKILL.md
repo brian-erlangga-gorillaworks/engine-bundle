@@ -30,7 +30,7 @@ Follow pagination to the end on every list.
 | **Checkpoint** | A re-plan or audit ticket | Labelled `checkpoint` (old labels stay). |
 
 Ticket text is not rewritten during adoption. Tickets in the Open PR and Started lanes get one line instead of a fold, which counts as their Folded line for Gate 1:
-`Adopted <date>: lane <Open PR | Started>, built before adoption at <sha>.`
+`Adopted <date>: lane <Open PR | Started>, built before adoption at <sha>, size <N> lines measured from the PR diff or branch.`
 After the gate, only tickets in the Ready lane are folded, which may rewrite their text as `skills/ticket-fold` says.
 
 ## 3. Map, don't replace
