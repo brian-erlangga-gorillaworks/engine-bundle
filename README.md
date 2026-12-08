@@ -38,7 +38,7 @@ You get one reply with three links: **the Linear project, the live board, the fe
 |---|---|---|
 | Setup: connectors, workflows (read only), run files, board | bootstrap | Only if something is missing |
 | Plan: milestones, tickets of about 400 lines with scope fences and tests, a checkpoint per milestone | planner | |
-| Design: clickable HTML prototypes and screenshots for every UI screen, on the tickets | designer | |
+| Design: clickable HTML prototypes for every UI screen, in every state and language and with worst-case data, checked for accessibility and keyboard use, self-critiqued, with screenshots on the tickets | designer | |
 | **Plan gate**: tickets, prototypes and up to 3 questions, in one message | coordinator | **One yes** (or changes) |
 | Build and review every ticket, in parallel where files don't overlap | builder + verifier | |
 | Triage each PR: auto merge, or human review | coordinator | Only PRs in the human lane |
@@ -101,7 +101,7 @@ Only the coordinator merges: squash, pinned to the exact commit the verifier cle
 ## Testing
 
 - Tests come with every behaviour. Missing tests are a blocker.
-- UI tickets: a Playwright test of the main path, screenshots at 1440 and 390 px, keyboard path, visible focus, contrast. The screenshots go next to the prototype on the ticket ("Prototype vs actual").
+- UI tickets: a Playwright test of the main path, and one `ui-check.mjs` run per touched screen at 1440 and 390 px in every language: axe-core accessibility (WCAG 2.2 AA), no sideways scroll, every control reached by keyboard with visible focus. Any red blocks. Its screenshots go next to the prototype on the ticket ("Prototype vs actual"). The designer runs the same check on the mockups, so a mockup that fails it never reaches the plan gate.
 - If the repo has no test setup or verify harness, the first ticket adds them.
 - Every behaviour ticket is driven live by the builder and again by the verifier (see Verification).
 - At every checkpoint: the full suite and every e2e test on the feature branch, every feature in the map driven end to end, property runs on the touched screens, every formal model rerun, every screen in every language at each width, compared with the approved prototypes. Failures become tickets.
@@ -131,6 +131,7 @@ In the cloud by default: each thread's own Claude container, or Codex cloud task
   config.yaml                 settings (defaults: templates/engine/config.yaml)
   RULES.md                    team rules on top of the engine
   roles/                      project-specific roles
+  design/DESIGN.md            this product's users, look, words and learned design rules
   lessons/                    one file per lesson learned from reviews
   runs/<feature-slug>/        one run, on its feature branch only
     run.yaml                  spec, Linear, branches, engine version, overrides
@@ -152,7 +153,10 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `flow.plan_gate` | true | Your one approval before builds |
 | `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
 | `design.mockups` | true | Prototypes before UI builds |
+| `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
+| `design.critique`, `design.worst_case` | true | The designer scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |
+| `ui.detector` | `impeccable` | Generic-look detector on mockups (amber only); `off` to skip |
 | `product.languages` | [en] | Every screen checked in each |
 | `budget.cap` | 0 | No paid API runs without your yes |
 | `verify.runtime` | true | Drive every behaviour ticket live |
@@ -187,4 +191,4 @@ examples/notes-app/  a small made-up run to try it
 examples/feature-map/ a filled-in feature map file
 ```
 
-**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs` (needs Playwright).
+**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it).

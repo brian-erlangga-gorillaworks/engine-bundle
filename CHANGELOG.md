@@ -2,6 +2,20 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.3.0] - unreleased
+
+Better mockups, and the same checks on mockups and on the built screens.
+
+- `skills/design-step/craft.md`: the quality floor for task screens (tables, forms, queues, settings), the states every screen shows, a worst-case data catalog (long names, the longest label in every language, counts of 0, 1 and thousands, money and dates per locale), a list of generic AI-look habits to refuse, and a scored self-critique on Nielsen's ten heuristics with at most two fix passes. Ideas rewritten from Impeccable (Apache-2.0) and Emil Kowalski's `break-ui` and `learn-taste` (MIT); credited in the file.
+- `templates/engine/verify/ui-check.mjs`: one command per page that runs axe-core (WCAG 2.2 A and AA), a sideways-scroll check at each width, a keyboard walk (every visible control reached, focus visible at each stop) and, optionally, the pinned Impeccable detector with tracking off (amber only); it takes the screenshots in the same render. JSON lines, exit 1 on any red. Designers run it on prototypes, builders, verifiers and QA on the running app; any red is a red finding (Gate 9).
+- Prototypes open every state and language from the URL (`?lang=..&state=..`), including a `worst` state.
+- Product direction lives in the team overlay: `.engine/design/DESIGN.md` (users, surfaces, look, words, accepted exceptions, learned rules), filled by engine setup and approved at the first plan gate.
+- Owner design corrections become learned rules or checks, never invented ones (`skills/design-step`, Learn from corrections).
+- New settings: `design.direction`, `design.critique`, `design.worst_case`, `ui.detector`, `ui.detector_version`, `ui.ignore`; `ui.checks` adds `axe` and `reflow`.
+- Agents clicking through a page prefer a command-line browser (`playwright-cli`, `verify-app browser`) to a browser MCP server, for context size.
+- Worker naming: every worker thread, chat or task title starts with the run tag (`feature.tag` in `run.yaml`), as `[<tag>] <Role> <ticket>`, and the state document gains a Workers table with links. Codex cloud tasks cannot join or be moved into a desktop project; KICKOFF and HANDOFF say how to find them.
+- Not adopted: the Taste skill (built for marketing websites) and the full Impeccable install (tracking on by default; its hooks download a binary and run outside approval).
+
 ## [v1.2.0] - unreleased
 
 The technique pack. Skills load only when a ticket needs them.

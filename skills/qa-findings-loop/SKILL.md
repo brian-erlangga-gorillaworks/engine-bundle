@@ -10,7 +10,7 @@ CI proves each PR. This proves the product works for the user once the pieces ar
 ## A. Checkpoint regression (every milestone, automatic)
 The coordinator starts a QA thread (`roles/qa-regression.md`, dispatched with `scripts/engine-dispatch.sh`: fast tier, medium by default) on the feature branch head when a milestone's last ticket merges.
 1. In your own cloud container: run every `ci.commands` entry, the full test suite and every e2e test.
-2. UI: Playwright through each acceptance state on the milestone's `ui` tickets, at each `ui.viewports` width, every language in `product.languages`, keyboard only, plus the `ui.checks`. Synthetic data only.
+2. UI: Playwright through each acceptance state on the milestone's `ui` tickets, at each `ui.viewports` width, every language in `product.languages`, keyboard only, plus the `ui.checks` (`.engine/verify/ui-check.mjs` on every touched screen; each red is a red ticket). Synthetic data only.
 3. Drive the whole feature map with the harness (`.engine/feature-map/`), every recipe, with evidence; re-run the harness check (`skills/verify-harness` section Maintain); run the property runs (section Properties) and every formal model (`skills/formal-check`).
 4. Compare each screen with the approved prototype on its ticket (Prototype vs actual). A visible difference is amber; a missing state or broken path is red.
 5. Each failure: one Linear ticket in the milestone with steps, expected, actual, the failing test or screenshot, and severity (red or amber). Group duplicates. Never fix in place.

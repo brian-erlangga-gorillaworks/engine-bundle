@@ -24,8 +24,8 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 - **Failing test first** for every bug and every new rule: write it, see it fail for the right reason, then make it pass.
 - **Fix the cause** (root-cause rule, Gate 3). Write the `Cause:` line. A workaround only when the cause is outside the repo or the fence, with its ticket and a test that fails when the cause is gone.
 - Reuse and port existing code before writing new code (`skills/port-ticket` for moves).
-- **Tests with every behaviour.** Unit tests for logic; integration tests for API and data changes; on UI tickets a Playwright test for the main path and screenshots at each `ui.viewports` width (default 1440 and 390), plus the `ui.checks` (keyboard path, visible focus, contrast). Missing tests are red.
-- UI tickets: build to the approved mockup on the ticket. Put your screenshots in the ticket's `Prototype vs actual` section, actual side.
+- **Tests with every behaviour.** Unit tests for logic; integration tests for API and data changes; on UI tickets a Playwright test for the main path and screenshots at each `ui.viewports` width (default 1440 and 390), plus the `ui.checks`, proved by one `.engine/verify/ui-check.mjs` run (missing or out of date: bring it in first, `skills/verify-harness` section Maintain) with `--shots` on every touched screen, width and language (no red before you hand a round over). Missing tests are red.
+- UI tickets: build to the approved mockup on the ticket. Put your screenshots (from that ui-check run) in the ticket's `Prototype vs actual` section, actual side. Build the prototype's `worst` state too: the same worst-case values go in a test fixture, never real data.
 - Synthetic data only. No real customer or personal data in code, tests, logs, URLs, fixtures, commit messages or PR text.
 - **Shared contract** (the ticket says so, or you find one): `skills/blast-radius`, table in your shared-changes file.
 - **Feature map:** update `.engine/feature-map/` for every user feature you change or add, in the same PR.

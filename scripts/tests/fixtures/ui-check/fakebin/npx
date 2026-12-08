@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for npx in tests: prints what UI_CHECK_FAKE_DETECTOR names and counts its runs.
+echo run >> "$UI_CHECK_FAKE_COUNT"
+cat "$UI_CHECK_FAKE_DETECTOR"
+exit "${UI_CHECK_FAKE_EXIT:-2}"

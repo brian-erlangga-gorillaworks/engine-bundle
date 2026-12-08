@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timesheets to approve</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; margin: 0; }
+  main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; min-width: 40rem; }
+  th, td { text-align: left; padding: .5rem; border-bottom: 1px solid #ccc; }
+  a, button { color: #0b4f9c; }
+  button { font: inherit; padding: .5rem 1rem; border: 1px solid #0b4f9c; background: #fff; border-radius: 4px; }
+  :focus-visible { outline: 3px solid #0b4f9c; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Timesheets to approve</h1>
+  <p><a href="#help">How approval works</a></p>
+  <div class="scroll" role="region" aria-label="Timesheets" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Worker</th><th scope="col">Week</th><th scope="col">Hours</th></tr></thead>
+      <tbody><tr><td>Sample Worker</td><td>Week 1</td><td>37.5</td></tr></tbody>
+    </table>
+  </div>
+  <button type="button">Approve all</button>
+  <h2 id="help">Help</h2>
+  <p>Approved timesheets go to payroll.</p>
+</main>
+</body>
+</html>

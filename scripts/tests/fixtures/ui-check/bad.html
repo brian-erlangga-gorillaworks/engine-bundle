@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Broken page</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; }
+  .faint { color: #bbb; background: #fff; }
+  .wide { width: 900px; }
+  button { outline: none; border: 1px solid #333; background: #fff; color: #000; }
+  button:focus { outline: none; }
+</style>
+</head>
+<body>
+  <p class="faint">Hard to read text</p>
+  <div class="wide">This row is too wide for a phone.</div>
+  <button type="button">No focus ring</button>
+  <div onclick="void 0" role="button" style="padding:.5rem;border:1px solid #333">Mouse only</div>
+  <input type="text">
+  <input type="text" aria-label="Focus trap" onkeydown="if (event.key === 'Tab') event.preventDefault()">
+  <a href="#after">After the trap</a>
+</body>
+</html>

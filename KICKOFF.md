@@ -52,6 +52,8 @@ Nothing to change. The engine never touches the project's instructions: it saves
    GitHub: <feature branch link>
    Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
    ```
+Codex places cloud tasks outside any Codex desktop project and does not let you move them in. The coordinator titles every worker `[<run tag>] <Role> <ticket>` and lists it with a link in the state document's Workers table, so search for the tag or open the table to find them.
+
 For a project already under way, start the task with `Adopt this project into engine-bundle from ~/engine-bundle.` instead of the first line. Nothing is copied into your repo's own `AGENTS.md`; it keeps applying. `codex/AGENTS.md` ships in this repo and is regenerated on every tag.
 
 ## What you get back
