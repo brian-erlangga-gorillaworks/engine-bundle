@@ -171,7 +171,7 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 - No behaviour ticket starts until the repo's harness passes its nine-step check (ticket 0 itself is exempt: it is V1 against that check) (`skills/verify-harness`, ticket 0). A blocked harness blocks every behaviour ticket it affects.
 - A ticket that changes a user feature updates that feature's file in `.engine/feature-map/` in the same PR.
 - V2 tickets (when `verify.property_ui` is true): the property run on the touched screens has 0 violations. V3 tickets: the formal check and its planted-bug run are in the verify block.
-- When `verify.verifiers` is `swarm`, high-risk tickets get three verifiers on different models; a red from any one stands until the builder fixes it or the other two disprove it with evidence.
+- When `verify.verifiers` is `swarm`, high-risk tickets get up to three verifiers on different model ids (`skills/review-loop-runner`); a red from any one stands until the builder fixes it or the other two disprove it with evidence.
 - The summary's machine block carries `verify:` with the level, the verified sha and the link to the verify comment on the ticket.
 
 ### Gate 10. Correct the repo (coordinator triggers, auditor grades)
@@ -300,7 +300,7 @@ A behaviour claim stands only on evidence you produced from the running app at t
 - Blue, a nit: not raised.
 
 ### Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)
-Three verifiers on different models, each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and all three models in the machine block's `models.verifier` (a list).
+Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated).
 
 ### Summary
 When no red is open, write the summary in the `templates/briefs/REVIEW-SUMMARY.md` format, every round's findings verbatim, your verify block in the Verification section, and hand it to the builder for the PR.

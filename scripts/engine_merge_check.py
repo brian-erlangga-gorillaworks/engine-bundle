@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read a PR and print one typed merge verdict for the coordinator (Gate 6).
 
-  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login]
+  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]
 
 The engine summary is read only from the PR body and from comments by the PR's author (all
 engine threads post as one account) or by a login named with --trust, so an outside comment
@@ -15,6 +15,11 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   13 changes-requested a reviewer's latest review requests changes
   14 failing-checks   a check run or status failed on the head
   15 pending-checks   checks still running, or GitHub has not computed mergeability yet
+  16 behind           branch protection requires the PR to be up to date with its base
+  17 blocked          branch protection blocks the merge for another reason (a required review)
+
+--no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
+that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
   2 error             bad input or the API could not be read
 Reads only. Uses `gh api` (REST), so it works wherever gh is signed in.
 """
@@ -27,7 +32,7 @@ import sys
 from typing import Any, Callable
 
 EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
-        "changes-requested": 13, "failing-checks": 14, "pending-checks": 15}
+        "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17}
 GOOD = {"success", "neutral", "skipped"}
 
 Fetch = Callable[[str], Any]
@@ -63,7 +68,8 @@ def verified_at(texts: list[str]) -> str | None:
     return found
 
 
-def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset()) -> dict:
+def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset(),
+           no_ci: bool = False) -> dict:
     reviewed = reviewed.lower()
     pr = fetch(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"].lower()
@@ -101,21 +107,27 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     if pending or pr.get("mergeable") is None:
         why = "running: " + ", ".join(sorted(pending)) if pending else "GitHub is still computing mergeability"
         return {**base, "verdict": "pending-checks", "reason": why}
-    if not runs and not status.get("statuses"):
+    if not runs and not status.get("statuses") and not no_ci:
         return {**base, "verdict": "pending-checks", "reason": "no checks have reported on this head yet"}
+    if pr.get("mergeable_state") == "behind":
+        return {**base, "verdict": "behind", "reason": "protection requires the branch to be up to date: merge the feature branch in (Gate 6)"}
+    if pr.get("mergeable_state") == "blocked":
+        return {**base, "verdict": "blocked", "reason": "branch protection blocks the merge (for example a required review)"}
     return {**base, "verdict": "ready", "reason": f"{len(runs)} check runs green, verified at the head"}
 
 
 def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     trusted: frozenset[str] = frozenset()
+    no_ci = "--no-ci" in argv
+    argv = [a for a in argv if a != "--no-ci"]
     if len(argv) == 5 and argv[3] == "--trust":
         trusted = frozenset(x for x in argv[4].split(",") if x)
         argv = argv[:3]
     if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
-        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login]", file=sys.stderr)
+        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]", file=sys.stderr)
         return 2
     try:
-        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted)
+        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci)
     except (RuntimeError, KeyError, ValueError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc)}))
         return 2

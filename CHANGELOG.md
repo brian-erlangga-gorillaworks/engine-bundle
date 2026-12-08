@@ -22,6 +22,11 @@ The verification layer: proof from the running app before anyone reads a PR.
 - **Default models per role** ship in `templates/engine/config.yaml` for Claude and Codex: Opus 5.5 / `gpt-6.2-astra` for coordinator, planner and auditor; Opus 5.5 / `gpt-6.1-sol` for builders and verifiers; Fable 5.2 for the designer only; Sonnet 5.5 / `gpt-6.1-sol` for QA and small low-risk builds; Haiku 5.5 / `gpt-6-luna` for clerical work. Builders no longer escalate on high-risk tickets. With `models.platforms: [claude, codex]`, verifiers run on the other family from the builder. The dispatch line now names the platform.
 - **Adopt reuses existing mockups**: the inventory finds mockups on tickets, in Linear and in the repo; no designer starts before the adoption gate's yes, and design runs only for UI tickets with none. Normal runs skip tickets that already have a mockup too.
 
+### Upgrading a repo set up on v1.0
+- `models.roles.reviewer` in `.engine/config.yaml` or `run.yaml` is read as `verifier`; rename it when convenient.
+- v1.0 overlays copied the whole default config, so they keep v1.0's routing: `builder.high_risk_tier: strongest` (builders escalate on high-risk tickets) and the verifier's `red-found` trigger. To follow v1.1, delete those two entries by a normal PR. Delete the `models.tiers` block too (an empty id there overrides the new default with nothing), unless you want to keep the ids setup chose.
+- Add `.engine/verify/` with ticket 0 (`skills/verify-harness`) before the next behaviour ticket.
+
 ## [v1.0.0] - unreleased
 
 First generic release.

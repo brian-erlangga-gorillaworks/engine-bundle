@@ -8,7 +8,7 @@ description: "QA at each checkpoint (full suite, e2e, viewports, languages and m
 CI proves each PR. This proves the product works for the user once the pieces are together.
 
 ## A. Checkpoint regression (every milestone, automatic)
-The coordinator starts a QA thread (`roles/qa-regression.md`, coding tier, medium) on the feature branch head when a milestone's last ticket merges.
+The coordinator starts a QA thread (`roles/qa-regression.md`, dispatched with `scripts/engine-dispatch.sh`: fast tier, medium by default) on the feature branch head when a milestone's last ticket merges.
 1. In your own cloud container: run every `ci.commands` entry, the full test suite and every e2e test.
 2. UI: Playwright through each acceptance state on the milestone's `ui` tickets, at each `ui.viewports` width, every language in `product.languages`, keyboard only, plus the `ui.checks`. Synthetic data only.
 3. Drive the whole feature map with the harness (`.engine/feature-map/`), every recipe, with evidence; re-run the harness check (`skills/verify-harness` section Maintain); run the property runs (section Properties) and every formal model (`skills/formal-check`).

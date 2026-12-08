@@ -8,7 +8,7 @@ description: "Independent checkpoint audit: a fresh read-only auditor grades pro
 A checkpoint is not done because the planner says so. A fresh auditor checks, and the owner reads the auditor's verdict beside the planner's summary.
 
 ## Who and when
-- **Who:** a fresh session, read-only, that has not planned, built or reviewed any ticket in the milestone. The coordinator starts it after the planner's re-plan is posted, and chooses model and effort (default: strongest tier at medium; high when the milestone touches `review.high_risk_areas`).
+- **Who:** a fresh session, read-only, that has not planned, built or reviewed any ticket in the milestone. The coordinator starts it after the planner's re-plan is posted, and chooses model and effort (dispatched with `scripts/engine-dispatch.sh`: strongest tier, high effort by default).
 - **Tools it needs:** read access to the tracker, the repo and CI. It writes nothing but its report. No merges, no ticket edits, no comments on PRs.
 - **Order matters:** it writes its grades first, then reads the planner's summary and compares.
 

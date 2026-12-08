@@ -49,6 +49,9 @@ Several runs in one checkout: pass `--run <id>` to every command (or set `VERIFY
 
 Fail closed: if a capability cannot be done, the adapter exits non-zero with the reason. It never falls back to a shared server, a production URL, or skipping the step.
 
+### 2b. The browser
+The CLI needs Playwright (`@playwright/test` or `playwright` as a pinned dev dependency) and a Chromium it can launch, in the builder's container and in every verifier's: `npx playwright install chromium` (on Linux containers add `--with-deps` if system libraries are missing). Where the network blocks the download, point `browserPath` in `verify.config.json` at a Chromium already in the image; if there is none, stop with a `needs owner` line naming the missing browser. Put the install step in the Launch section.
+
 ### 3. The nine-step setup check
 Ticket 0 is done when all nine pass in the builder's container and again in the verifier's. Each step's output goes in the Checklist note.
 
@@ -67,7 +70,7 @@ Ticket 0 is done when all nine pass in the builder's container and again in the 
 
 ```
 # Verify <app>
-## Launch      the one up command, what "ready" looks like, how long it takes
+## Launch      install steps (dependencies; `npx playwright install chromium`), the one up command, what "ready" looks like, how long it takes
 ## Doctor      the doctor command and what each field must say
 ## Drive       how to reach each role and state; the locator habits that work in this app
 ## Evidence    what to capture for UI, API and background work; where it lands

@@ -105,6 +105,20 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(pr={"mergeable": None}))[1]["verdict"], "pending-checks")
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
 
+    def test_behind_and_blocked(self) -> None:
+        self.assertEqual(run(fake(pr={"mergeable_state": "behind"}))[0], 16)
+        self.assertEqual(run(fake(pr={"mergeable_state": "blocked"}))[1]["verdict"], "blocked")
+
+    def test_no_ci_repo_needs_the_flag(self) -> None:
+        self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mc.main(["o/r", "7", SHA, "--no-ci"], fake(runs=[]))
+        self.assertEqual((code, json.loads(out.getvalue())["verdict"]), (0, "ready"))
+        running = [{"name": "test", "status": "in_progress", "conclusion": None}]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(mc.main(["o/r", "7", SHA, "--no-ci"], fake(runs=running)), 15)
+
     def test_bad_input(self) -> None:
         self.assertEqual(mc.main(["repo", "7", SHA], fake()), 2)
         self.assertEqual(mc.main(["o/r", "x", SHA], fake()), 2)

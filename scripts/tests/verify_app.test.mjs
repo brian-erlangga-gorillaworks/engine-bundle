@@ -173,6 +173,24 @@ test("a crashed browser session is replaced cleanly, and down leaves nothing run
   }
 });
 
+test("a start command that backgrounds the server and exits still counts as up", (t) => {
+  const dir = path.join(work, "bg");
+  fs.mkdirSync(dir, { recursive: true });
+  const cfg = JSON.parse(fs.readFileSync(path.join(work, "verify.config.json"), "utf8"));
+  cfg.start = [{ name: "app", cmd: `${cfg.start[0].cmd} > /dev/null 2>&1 &` }];
+  fs.writeFileSync(path.join(dir, "verify.config.json"), JSON.stringify(cfg));
+  const bg = (...args) => cliEnv({ VERIFY_APP_CONFIG: path.join(dir, "verify.config.json") }, ...args);
+  t.after(() => bg("down"));
+  assert.equal(bg("up", "--run", "bg").code, 0);
+  const doc = bg("doctor");
+  assert.equal(doc.code, 0, JSON.stringify(doc.json));
+  assert.equal(bg("trace", "start").code, 0);
+  assert.equal(bg("trace", "start").code, 1, "a second trace start is a failure");
+  const down = bg("down");
+  assert.equal(down.code, 0, JSON.stringify(down.json));
+  assert.deepEqual(down.json.stopped.sort(), ["app", "browser"]);
+});
+
 test("run ids that could escape their folder are refused", () => {
   for (const id of ["../x", ".", "..", "-x", "a/b"]) {
     assert.equal(cli("up", "--run", id).code, 2, id);

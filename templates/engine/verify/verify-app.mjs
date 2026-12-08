@@ -258,18 +258,10 @@ async function up(flags) {
     await sleep(500);
     health = await checkHealth(cfg);
   }
-  if (!health.ok) {
-    processes.forEach((p) => killGroup(p.pid));
-    fs.rmSync(SESSION_PATH, { force: true });
-    return out({ ok: false, step: "up", error: "app never became healthy", health, logs: path.join(artifacts, "logs") }, 1);
-  }
+  if (!health.ok) return abandon(session, { step: "up", error: "app never became healthy", health, logs: path.join(artifacts, "logs") });
   if (cfg.seed) {
     const seeded = runShell(cfg.seed, process.cwd(), env);
-    if (seeded.code !== 0) {
-      processes.forEach((p) => killGroup(p.pid));
-      fs.rmSync(SESSION_PATH, { force: true });
-      return out({ ok: false, step: "seed", error: seeded.stderr }, 1);
-    }
+    if (seeded.code !== 0) return abandon(session, { step: "seed", error: seeded.stderr });
   }
 
   const token = randomBytes(16).toString("hex");
@@ -281,18 +273,36 @@ async function up(flags) {
   const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
   const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
   daemon.unref();
+  session.daemon = { pid: daemon.pid, port: 0, token, portFile };
   const browserDeadline = Date.now() + 30000;
-  while (!fs.existsSync(portFile) && Date.now() < browserDeadline && alive(daemon.pid)) await sleep(100);
-  if (!fs.existsSync(portFile)) {
-    for (const p of processes) await stopGroup(p.pid);
-    await stopGroup(daemon.pid);
-    fs.rmSync(SESSION_PATH, { force: true });
-    return out({ ok: false, step: "browser", error: "browser session did not start", logs: path.join(artifacts, "logs", "browser.log") }, 1);
+  let daemonPort = 0;
+  while (!daemonPort && Date.now() < browserDeadline && alive(daemon.pid)) {
+    if (fs.existsSync(portFile)) daemonPort = Number(fs.readFileSync(portFile, "utf8")) || 0;
+    if (!daemonPort) await sleep(100);
   }
-  session.daemon = { pid: daemon.pid, port: Number(fs.readFileSync(portFile, "utf8")), token, portFile };
+  if (!daemonPort) {
+    return abandon(session, { step: "browser", error: "browser session did not start; if logs/browser.log says the browser is missing, run npx playwright install chromium", logs: path.join(artifacts, "logs", "browser.log") });
+  }
+  session.daemon.port = daemonPort;
   fs.writeFileSync(SESSION_PATH, JSON.stringify(session, null, 2));
   const opened = await callDaemon(session, "goto", { url: cfg.baseUrl });
   return out({ ok: opened.ok, runId, url: cfg.baseUrl, revision: health.revision, artifacts, processes: processes.map((p) => p.name), page: opened }, opened.ok ? 0 : 1);
+}
+
+// A failed up: stop everything it started, remove its run data, and keep the session file only
+// if something refused to stop, so down can try again.
+async function abandon(session, failure) {
+  const left = [];
+  if (session.daemon && !(await stopGroup(session.daemon.pid))) left.push("browser");
+  for (const p of session.processes) if (!(await stopGroup(p.pid))) left.push(p.name);
+  for (const target of session.cleanup || []) {
+    if (target !== path.resolve(process.cwd()) && path.basename(target).includes(session.runId)) fs.rmSync(target, { recursive: true, force: true });
+  }
+  if (session.daemon?.portFile) fs.rmSync(session.daemon.portFile, { force: true });
+  const file = sessionPath(session.runId);
+  if (left.length) fs.writeFileSync(file, JSON.stringify(session, null, 2));
+  else fs.rmSync(file, { force: true });
+  return out({ ok: false, ...failure, ...(left.length ? { left, note: `run verify-app down --run ${session.runId}` } : {}) }, 1);
 }
 
 function loadSession(flags) {
@@ -316,7 +326,7 @@ async function doctor(flags) {
   const session = loadSession(flags);
   if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const cfg = loadConfig(sessionCtx(session));
-  const processes = session.processes.map((p) => ({ name: p.name, alive: alive(p.pid) }));
+  const processes = session.processes.map((p) => ({ name: p.name, alive: groupAlive(p.pid) }));
   const health = await checkHealth(cfg);
   const browser = session.daemon && alive(session.daemon.pid) ? await callDaemon(session, "identify", { app: cfg.app, marker: cfg.marker || null }) : { ok: false, error: "browser session is gone" };
   const expectedRevision = cfg.health.expectRevision || null;
@@ -390,7 +400,10 @@ async function trace(positional, flags) {
   const session = loadSession(flags);
   if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const which = positional[0];
-  if (which === "start") return out(await callDaemon(session, "traceStart", {}), 0);
+  if (which === "start") {
+    const result = await callDaemon(session, "traceStart", {});
+    return out(result, result.ok ? 0 : 1);
+  }
   if (which === "stop") {
     if (!flags.path) throw new UsageError("trace stop needs --path");
     const result = await callDaemon(session, "traceStop", { path: path.resolve(flags.path) });
@@ -407,7 +420,8 @@ async function reset(flags) {
   const res = runShell(cfg.reset, process.cwd(), runEnv(cfg));
   if (res.code !== 0) return out({ ok: false, step: "reset", error: res.stderr }, 1);
   const page = session.daemon ? await callDaemon(session, "fresh", { url: cfg.baseUrl }) : null;
-  return out({ ok: true, reset: true, page }, 0);
+  const ok = !page || page.ok !== false;
+  return out({ ok, reset: true, page }, ok ? 0 : 1);
 }
 
 async function down(flags) {
@@ -444,7 +458,7 @@ async function daemonMain(flags) {
   const { chromium } = loadPlaywright();
   const cfg = loadConfig({ runId: String(flags.run), port: flags.port ? Number(flags.port) : null, head: flags.head || null });
   const viewport = cfg.viewport || { width: 1440, height: 900 };
-  const browserInstance = await chromium.launch({ headless: cfg.headless !== false });
+  const browserInstance = await chromium.launch({ headless: cfg.headless !== false, ...(cfg.browserPath ? { executablePath: cfg.browserPath } : {}) });
   // The HTTP server would keep this process alive after a SIGTERM: close the browser and exit.
   const quit = () => {
     setTimeout(() => process.exit(0), 2000).unref();
@@ -639,7 +653,9 @@ async function daemonMain(flags) {
     });
   });
   server.listen(0, "127.0.0.1", () => {
-    fs.writeFileSync(flags["port-file"], String(server.address().port));
+    const tmp = `${flags["port-file"]}.tmp`;   // write then rename, so up never reads a half-written file
+    fs.writeFileSync(tmp, String(server.address().port));
+    fs.renameSync(tmp, flags["port-file"]);
   });
 }
 
