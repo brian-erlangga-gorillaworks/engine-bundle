@@ -19,11 +19,11 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run; mo
 | coordinator | strongest | Opus 5.5 | `gpt-6.2-astra` | medium |
 | planner | strongest | Opus 5.5 | `gpt-6.2-astra` | high |
 | designer | design | Fable 5.2 | `gpt-6.2-astra` | high |
-| builder | coding | Opus 5.5 | `gpt-6.1-sol` | high; on a low-risk ticket of 150 lines or fewer, the fast tier (Sonnet 5.5 or Sol) at medium |
-| verifier | coding | Opus 5.5 | `gpt-6.1-sol` | medium; high on high-risk or over 400 lines; on the other platform when both are listed |
+| builder | coding | Opus 5.5 | `gpt-6.2-sol` | high; on a low-risk ticket of 150 lines or fewer, the fast tier (Sonnet 5.5 or Sol) at medium |
+| verifier | coding | Opus 5.5 | `gpt-6.2-sol` | medium; high on high-risk or over 400 lines; on the other platform when both are listed |
 | formal-verifier | strongest | Opus 5.5 | `gpt-6.2-astra` | high (V3 tickets only) |
 | auditor | strongest | Opus 5.5 | `gpt-6.2-astra` | high |
-| qa-regression | fast | Sonnet 5.5 | `gpt-6.1-sol` | medium |
+| qa-regression | fast | Sonnet 5.5 | `gpt-6.2-sol` | medium |
 | clerical (ticket edits, merges-in, state writes) | small | Haiku 5.5 | `gpt-6-luna` | low |
 
 Why it is split this way:

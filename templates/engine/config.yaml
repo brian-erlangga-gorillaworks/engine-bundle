@@ -18,8 +18,8 @@ models:
       design: claude-fable-5-2       # the designer only
     codex:
       strongest: gpt-6.2-astra
-      coding: gpt-6.1-sol
-      fast: gpt-6.1-sol
+      coding: gpt-6.2-sol
+      fast: gpt-6.2-sol
       small: gpt-6-luna
       design: gpt-6.2-astra
   # Platforms this team can start threads on. With both listed, roles marked cross_family

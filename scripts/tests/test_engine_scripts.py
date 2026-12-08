@@ -77,7 +77,7 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(cfg["review"]["round_cap"], 1)
         self.assertEqual(cfg["review"]["merge_when"], "no-red")  # default kept
         self.assertEqual(cfg["models"]["tiers"]["claude"]["coding"], "model-code")
-        self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "gpt-6.1-sol")  # default kept
+        self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "gpt-6.2-sol")  # default kept
 
 
 class DispatchTest(unittest.TestCase):
@@ -128,7 +128,7 @@ class DispatchTest(unittest.TestCase):
         with open(self.team, "w", encoding="utf-8") as fh:
             fh.write(TEAM.replace("\nreview:", "\n  platforms: [claude, codex]\nreview:"))
         _, cross, _ = self.run_dispatch("T-2", "verifier")
-        self.assertIn("T-2 verifier platform=codex tier=coding model=gpt-6.1-sol effort=medium", cross)
+        self.assertIn("T-2 verifier platform=codex tier=coding model=gpt-6.2-sol effort=medium", cross)
         self.assertIn("cross-family -> codex", cross)
         _, back, _ = self.run_dispatch("T-2", "verifier", "--platform", "codex")
         self.assertIn("platform=claude tier=coding model=model-code", back)
