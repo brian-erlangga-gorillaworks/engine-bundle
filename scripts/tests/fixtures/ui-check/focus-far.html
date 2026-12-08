@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><title>Focus drawn far from the control</title><style>
+body{font:16px sans-serif;margin:40px}
+.card{position:relative;padding:32px;border:1px solid #ccc;border-radius:8px;max-width:400px}
+.card a{color:#036;text-decoration:none}
+.card a::after{content:"";position:absolute;inset:0}
+.card a:focus{outline:none}
+.card a:focus-visible::after{outline:3px solid #036;outline-offset:2px;border-radius:8px}
+
+
+.search{display:flex;gap:8px;padding:14px 16px;border:1px solid #888;border-radius:24px;max-width:500px}
+.search input{border:none;outline:none;flex:1;font:inherit}
+.search:focus-within{box-shadow:0 0 0 3px #036}
+</style></head><body><main><h1>Cards</h1><div class="card"><h2><a href="#a">Annual report</a></h2><p>Read the long version of the annual report and more text here.</p></div><form role="search"><div class="search"><label for="q" style="position:absolute;left:-9999px">Search</label><input id="q" type="search"><button type="submit" style="border:none;background:#036;color:#fff;border-radius:12px;padding:4px 12px">Go</button></div></form></main></body></html>

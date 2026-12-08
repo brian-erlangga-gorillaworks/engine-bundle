@@ -164,10 +164,12 @@ async function checkReflow(page, width) {
   return [];
 }
 
-// Walks the page with Tab. At each stop it photographs the control and the space around it
-// focused and blurred: if the two pictures are identical, nobody can see where focus is
-// (this catches rings drawn on a wrapper or a pseudo-element, and ignores style changes that
-// draw nothing). Each visible control must be reached. The walk ends when focus comes back to
+// Walks the page with Tab. At each stop it photographs the window with the control focused
+// and blurred: if the two pictures are identical, nobody can see where focus is. Comparing the
+// whole window counts rings drawn on a wrapper, a card or a pseudo-element, and ignores style
+// changes that draw nothing. Two blurred pictures are taken first; if they differ, something
+// on the page moves by itself and that stop is left to a person. Each visible control must be
+// reached. The walk ends when focus comes back to
 // an element it has already met or leaves the page.
 async function checkKeyboard(page, maxTabsOption) {
   const controls = await page.evaluate(() => {
@@ -205,6 +207,10 @@ async function checkKeyboard(page, maxTabsOption) {
     const root = modal || document.body;
     root.insertBefore(start, root.firstChild);
     start.focus({ preventScroll: true });
+    // Smooth scrolling would move the page between the pictures.
+    const still = document.createElement("style");
+    still.textContent = "html, body, * { scroll-behavior: auto !important; }";
+    document.head.appendChild(still);
     return n;
   });
   // Enough presses to visit every control twice over (shadow roots and frames add stops).
@@ -217,7 +223,6 @@ async function checkKeyboard(page, maxTabsOption) {
   const reachedGroups = new Set();
   const opaqueSeen = new Set();
   const viewport = page.viewportSize();
-  const PAD = 8;
   let presses = 0;
   for (; presses < maxTabs; presses++) {
     await page.keyboard.press("Tab");
@@ -236,7 +241,7 @@ async function checkKeyboard(page, maxTabsOption) {
         break;
       }
       if (!el || el === document.body || el === document.documentElement) return null;
-      el.scrollIntoView({ block: "center", inline: "nearest" });
+      el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       // Frames shift the element's box: add each frame's offset, measured after the scroll.
       let ox = 0;
       let oy = 0;
@@ -278,22 +283,22 @@ async function checkKeyboard(page, maxTabsOption) {
     if (stop.id !== null) reached.add(stop.id);
     if (stop.group) reachedGroups.add(stop.group);
 
-    const x = Math.max(0, Math.floor(stop.rect.x - PAD));
-    const y = Math.max(0, Math.floor(stop.rect.y - PAD));
-    const right = Math.min(viewport.width, Math.ceil(stop.rect.x + stop.rect.width + PAD));
-    const bottom = Math.min(viewport.height, Math.ceil(stop.rect.y + stop.rect.height + PAD));
-    if (right - x < 2 || bottom - y < 2) {
+    const r = stop.rect;
+    if (r.x + r.width <= 0 || r.y + r.height <= 0 || r.x >= viewport.width || r.y >= viewport.height) {
       amber.push({ check: "focus", rule: "focus-off-screen", what: `focus on ${stop.tag} "${stop.name}" lands outside the window, where nobody can see it` });
       continue;
     }
-    const clip = { x, y, width: right - x, height: bottom - y };
-    const shoot = () => page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const shoot = () => page.screenshot({ animations: "disabled", caret: "hide" });
     const focused = await shoot();
     await page.evaluate(() => window.__uiCheckCurrent.blur());
     const blurred = await shoot();
+    await page.waitForTimeout(150);
+    const blurredAgain = await shoot();
     await page.evaluate(() => window.__uiCheckCurrent.focus({ preventScroll: true }));
-    if (focused.equals(blurred)) {
-      red.push({ check: "focus", rule: "focus-visible", what: `no visible focus on ${stop.tag} "${stop.name}": the control and the space around it look the same focused and not focused (WCAG 2.4.7)` });
+    if (!blurred.equals(blurredAgain)) {
+      amber.push({ check: "focus", rule: "focus-unstable", what: `could not judge focus on ${stop.tag} "${stop.name}": the page changes by itself (a timer, video or animation); check it by hand` });
+    } else if (focused.equals(blurred)) {
+      red.push({ check: "focus", rule: "focus-visible", what: `no visible focus on ${stop.tag} "${stop.name}": the window looks the same with it focused and not focused (WCAG 2.4.7)` });
     }
   }
   const stoppedEarly = presses >= maxTabs;
@@ -347,7 +352,8 @@ async function main() {
   }
   if (opts.help) {
     const src = fs.readFileSync(new URL(import.meta.url), "utf8").split("\n");
-    console.log(src.slice(1, 28).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    const end = src.findIndex((l, i) => i > 0 && !l.startsWith("//"));
+    console.log(src.slice(1, end).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(0);
   }
 

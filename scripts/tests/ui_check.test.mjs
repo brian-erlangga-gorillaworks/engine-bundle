@@ -163,3 +163,25 @@ test("detector findings are amber, run once per file, and a bad output never sto
   assert.equal(r.code, 0, JSON.stringify(r.lines));
   assert.deepEqual(rules(r.rows[0], "amber"), ["did-not-run"]);
 });
+
+test("focus drawn far from the control counts: a whole-card link, a search box ringed by its wrapper", () => {
+  const r = run(path.join(FIX, "focus-far.html"), "--widths", "1440,390");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+});
+
+test("smooth scrolling does not hide missing focus", () => {
+  const r = run(path.join(FIX, "smooth-scroll.html"), "--widths", "1440");
+  assert.equal(r.code, 1);
+  assert.equal(r.rows[0].red.filter((f) => f.rule === "focus-visible").length, 4);
+});
+
+test("a page that changes by itself is left to a person, never passed", () => {
+  const r = run(path.join(FIX, "moving.html"), "--widths", "1440");
+  assert.ok(rules(r.rows[0], "amber").includes("focus-unstable"), JSON.stringify(r.rows[0]));
+});
+
+test("--help shows the exit codes", () => {
+  const res = spawnSync(process.execPath, [CLI, "--help"], { encoding: "utf8" });
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /3 when it cannot run/);
+});
