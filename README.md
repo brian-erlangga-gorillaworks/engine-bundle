@@ -28,6 +28,8 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 
 The last line is your standing yes, and it covers only this feature branch. Details and other commands: [KICKOFF.md](KICKOFF.md).
 
+**Project already under way?** Start the message with `Adopt this project into engine-bundle ...` instead. The engine imports your tickets, milestones, rules and open PRs as they are, leaves finished and running work alone, and asks for one yes on what it found before anything builds.
+
 You get one reply with three links: **the Linear project, the live board, the feature branch**. The next message you get is the plan gate.
 
 ## What happens, and when you are needed

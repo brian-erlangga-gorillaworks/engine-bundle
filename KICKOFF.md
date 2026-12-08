@@ -18,6 +18,20 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 - **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
 - **The last line** is your standing yes. It covers exactly what it says, and only this feature branch. Leave it out and every push and merge waits for you. Change the words to give less (for example drop the merge part: you then merge each PR yourself).
 
+## A project already under way (adopt)
+
+For a project that already has a Linear plan, merged work and open PRs. Nothing is re-planned and nothing finished or running is touched. Start the message with `Adopt` instead of `Run`:
+
+```
+Adopt this project into engine-bundle (<engine repo URL>) at v1.0.0.
+Spec: <link to the spec, or "the Linear project description">
+Linear: <Linear project link>
+GitHub: <feature branch link>
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+```
+
+You get the same three links, then one **adoption gate** message: tickets sorted into done, open PR, started, ready and waiting; any drift; every place your project's rules differ from the engine's and what it will do; the first tickets and PRs it will pick up. Nothing builds until you say yes. Procedure: `skills/adopt-project`.
+
 ## In an existing Claude project
 
 Nothing to change. The engine never touches the project's instructions: it saves a one-page note named `Engine` to project memory, and your instructions keep applying. Attach this engine repo next to your product repo, check the Linear and GitHub connectors, cut the feature branch, and send the message above. Your repo's own `CLAUDE.md` or `AGENTS.md` keeps governing how code is written (`ENGINE.md` section 2).

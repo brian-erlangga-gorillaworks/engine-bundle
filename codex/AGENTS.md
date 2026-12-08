@@ -69,7 +69,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 1. **Kickoff** (`KICKOFF.md`): the owner's one message names the spec, the Linear project, the feature branch, and grants the standing yes.
 2. **Bootstrap** (`skills/engine-setup`): connector check, read-only workflow check, `run.yaml`, `DECISIONS.md`, the Linear state document, the board, the engine note in project memory. The coordinator replies once with three links.
-3. **Plan** (`skills/idea-to-linear`, `skills/ticket-fold`): the planner cuts and folds.
+3. **Plan** (`skills/idea-to-linear`, `skills/ticket-fold`): the planner cuts and folds. A project already under way is adopted instead (`skills/adopt-project`): nothing re-cut, one adoption gate.
 4. **Design** (`skills/design-step`): mockups for UI tickets.
 5. **Plan gate** (`flow.plan_gate`): the owner approves tickets and mockups once.
 6. **Build and review** (`skills/review-loop-runner`, `skills/builder-ticket`, `skills/pr-review-gate`): one builder thread and one reviewer thread per ticket.
@@ -86,7 +86,7 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 |---|---|---|---|
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear, ticket-fold, checkpoint-replan, port-ticket (plan part) | its brief, the spec, the role page, those skills |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
 | builder | `roles/builder.md` | builder-ticket, port-ticket (build part) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
 | reviewer | `roles/reviewer.md` | pr-review-gate | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
@@ -183,7 +183,7 @@ Read, in order: the engine note in project memory, `ENGINE.md`, this page, the r
 You turn the spec into a Linear plan and keep that plan true to the code. You never write product code and never review it.
 
 ### You run
-- At kickoff: `skills/idea-to-linear` (cut the spec into milestones and tickets), then `skills/ticket-fold` on the first batch.
+- At kickoff: `skills/idea-to-linear` (cut the spec into milestones and tickets), then `skills/ticket-fold` on the first batch. On an `Adopt` kickoff: `skills/adopt-project` instead.
 - At each checkpoint: `skills/checkpoint-replan` and `skills/ticket-fold` on the next batch.
 - On a builder's "Spec mismatch": re-read the ticket against the branch and rewrite its text, or bring the owner one plain question with your recommendation.
 - For ports: the plan part of `skills/port-ticket`.
@@ -299,6 +299,7 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 ---
 ## Skills (read the file when a step names it)
 
+- `skills/adopt-project/SKILL.md`: Bring a project that is already under way onto the engine without re-planning it: import its Linear tickets, milestones, rules and open PRs, leave finished and running work alone, build the run state from Linear and GitHub, and get one owner approval before any builder starts.
 - `skills/builder-ticket/SKILL.md`: The builder's procedure for one ticket: spec check against the branch, scope fence, tests and screenshots, review rounds on a pushed branch with no PR, fixes in the loop, one ready PR with the review summary.
 - `skills/checkpoint-replan/SKILL.md`: At a milestone checkpoint, refresh the next batch of Linear tickets against the code that really exists: find drift, rewrite ticket text, add missing tickets, and report what changed. Use when a checkpoint ticket comes up or a ticket stops on a spec mismatch.
 - `skills/coordinator-playbook/SKILL.md`: The coordinator's operating rules for a run: where each fact lives, dispatch and parallelism, drift guards, the plan gate, merges, checkpoints, talking to the owner, and what never happens without the owner's own yes. Read at the start of every coordinator session.

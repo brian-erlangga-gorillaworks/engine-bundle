@@ -20,7 +20,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 
 ## 2. The run
 1. **Bootstrap**: start `skills/engine-setup`. Reply to the owner once with three links.
-2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch.
+2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step covers only unbuilt UI tickets with no approved mockup.
 3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`). Up to `flow.max_parallel_threads`.
 4. **Plan gate**: when `flow.plan_gate` is true, send the owner one message: the Linear project link, milestone and ticket counts, the mockups, decisions with your recommendation each. Ask for one yes. While waiting, nothing builds. Changes they ask for go back to the planner or designer, then one more gate message.
 5. **Build**: run `skills/review-loop-runner` for every ready ticket.
@@ -29,6 +29,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 8. **Close the run** as the last step before the feature reaches main: after the last checkpoint when there are no release stages, otherwise after the release stages and before the owner merges the landing PR. Then: copy `run.yaml`, `DECISIONS.md` and the `shared-changes/` files into a `Closed run` section of the Linear state document, delete `.engine/runs/<feature-slug>/` in one commit `engine: close run <feature-slug>` on the feature branch, and tell the owner the branch is ready for their PR to main. Team files in `.engine/` stay.
 
 ## 3. Dispatch
+- **One coordinator per run.** Two coordinators on one feature branch (for example a Claude project and a Codex session at once) will double-dispatch and fight over merges. To move between them use `Pause for handoff` and `Resume:` (`skills/engine-handoff`). If the owner insists on two at once, split tickets between them in the state document's `In flight` table (a `Coordinator` value per ticket) and only the coordinator that owns a ticket may dispatch or merge it.
 - Order from Linear. Start every ready ticket that shares no files with a running one; contract-changing tickets (API shape, shared types, schemas) one after another. Respect `flow.max_parallel_threads` (a builder and its reviewer are two).
 - Every thread: a brief from `templates/briefs/` and a dispatch line from `scripts/engine-dispatch.sh`. Start the thread on that model and effort where the platform lets you; otherwise the brief's first line tells the thread to switch. Write the line into the state document.
 - Briefs carry the ticket, not the plan.

@@ -8,6 +8,8 @@ description: "The bootstrap thread for one run: from the owner's kickoff (spec, 
 The coordinator starts this thread once per run, from the owner's kickoff message (`KICKOFF.md`), on the coordinator's own model at medium effort and without a dispatch line: tiers are not mapped to model ids until this thread maps them (step 4). It asks the owner nothing it can find out; it asks at most one batched question for what it cannot.
 
 ## 1. Read the kickoff
+A kickoff that starts with `Adopt` is an adoption: do every step below, but never cut, rewrite or relabel tickets here, and hand back to the coordinator with "adopt" so it starts the planner on `skills/adopt-project` instead of `skills/idea-to-linear`.
+
 Extract: the spec (link or text), the Linear project link, the feature branch link (repo and branch), any extra repos, and the standing-permission sentence. Missing spec, Linear or branch: stop and tell the coordinator the one thing missing. Missing permission sentence: continue, but push nothing. Prepare the commits of steps 4 and 5 in your container and add "push the engine run files to the feature branch" to the one batched question; every later push, PR and merge also waits for the owner's yes (note it in `DECISIONS.md`).
 
 ## 2. Connector check

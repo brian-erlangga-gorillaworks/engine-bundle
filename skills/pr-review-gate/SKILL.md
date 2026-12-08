@@ -17,6 +17,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/revie
 4. Run the gate below against the files at that sha, the ticket and the spec.
 5. Message the builder the findings, most severe first, then `Round N, mutants M`. Message the coordinator `<ticket> round N: R red, A amber`.
 6. From round 2: recheck every earlier finding at the new sha and say which are fixed.
+7. Then park: end your turn and wait to be woken by the builder's next message. Never poll the branch or CI while you wait.
 
 ## 2. Severity (core default; `review.merge_when` in the overlay may tighten it)
 - **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3.
