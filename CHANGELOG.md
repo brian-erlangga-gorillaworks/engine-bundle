@@ -19,6 +19,6 @@ First generic release.
 - Team overlay in `.engine/` (shared settings, rules, roles, one file per lesson) and per-run files on the feature branch only, so several developers can run features in one repo.
 - Adopt a project already under way: import tickets, milestones, rules and open PRs without re-planning, one adoption gate.
 - Reviewers park while waiting and are woken by the builder's next push, never polling; fixes every branch needs are merged in at each builder's next push.
-- One coordinator per run.
+- One active coordinator at a time, recorded in the state document; switch with Pause and Resume.
 - Live board page reading Linear through the viewer's connector.
 - `scripts/scrub-check.sh` keeps project-specific details out of the engine.

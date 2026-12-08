@@ -2,6 +2,7 @@
 
 Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Under 30 lines of tables. No data, secrets or personal details.
 
+**Active coordinator:** <claude | codex | chatgpt>, since <time>
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
 **Phase:** <plan | design | plan gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>

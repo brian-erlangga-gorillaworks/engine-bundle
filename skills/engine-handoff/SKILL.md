@@ -29,7 +29,8 @@ On `Resume: <feature branch link>`:
 3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the cap does not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
 5. Restart threads: for each in-flight ticket a fresh builder and a fresh reviewer, with the same briefs plus `Resume at round N, sha S, open findings: ...`. The new reviewer re-verifies every open finding at the sha before reviewing anything new.
-6. Reply to the owner once: one line per in-flight ticket, and anything lost.
+6. Write `Active coordinator: <this platform>, since <time>` at the top of the state document.
+7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
 ## E. Codex and ChatGPT
 - Codex reads `codex/AGENTS.md` (generated from this repo at each tag). It has no threads: the coordinator runs each role as its own clean pass (a separate `codex exec` or cloud task per role), and a reviewer pass gets only the ticket, the branch and the diff. Builder and reviewer passes still run in separate cloud tasks.
