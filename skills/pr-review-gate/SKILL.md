@@ -8,7 +8,7 @@ description: "The verifier's 10-point gate for one ticket, round by round, on a 
 The verifier thread runs this, never the thread that wrote the code. One verifier stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
 
 ## 0. First
-Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
+Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
 
 ## 1. Each round
 1. `git fetch` and check out the exact sha you were sent.
@@ -32,6 +32,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/verif
 ```
 Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
 
+ 0. Principles. When a finding rests on one of the 24 in PRINCIPLES.md, name it (for example "violates fix root causes"): it makes the finding checkable and teaches the builder the rule.
  1. Findings with proof. Each: file and line, severity, one-sentence claim, a concrete failure scenario (inputs -> wrong outcome), the code excerpt that proves it, and a concrete fix. No fix you can propose means it is not a finding.
  2. Verify against the real file at this sha, not the diff hunk alone. No speculation. "No red open" is a valid and expected result.
  3. The builder's claims. Commit messages, the Checklist note and the builder's verify block against the code and against what you saw driving it. A claim the code or the running app does not support is red. The Cause line: is the change at the cause, or does it hide the symptom (root-cause rule)?

@@ -26,8 +26,9 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
    - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
 3. **Anti-drift grade.** Over the same sample and the whole next batch: ticket text against the code; flag-off or shared-path parity still proven (existing products only); no shared-code change a ticket does not name; no rulings stacked under a ticket; nothing marked Done that is not merged; scope fence held in the diff; the planner's summary against what it finds.
 4. **Sample the auto lane** (`verify.sampling`): pick merged auto-lane PRs (at least two; one per day of the milestone under `daily`) and ask the coordinator to start one fresh verifier per sample, in its own container, that drives it at the feature branch head with the harness and changes nothing (the same as the owner's `Verify:` command). You stay read-only; you grade its verify blocks. A defect the verifiers should have caught caps process at B and is reported as a lane miss.
-5. **Trust:** recommend `trust.level` to the owner (`roles/auditor.md`): `proven` only after two passing checkpoints with no lane miss and no red reaching the feature branch; back to `new` after a lane miss.
-6. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
+5. **Mine the threads.** Read the transcripts of the milestone's builder and verifier threads (or their Checklist notes and findings where transcripts are not kept) for repeated corrections: the same instruction given twice, the same mistake found and fixed twice, a step skipped and redone. List each pattern with two examples. Patterns go to the coordinator as candidate classes for `skills/correct`; the owner sees them grouped, not one by one.
+6. **Trust:** recommend `trust.level` to the owner (`roles/auditor.md`): `proven` only after two passing checkpoints with no lane miss and no red reaching the feature branch; back to `new` after a lane miss.
+7. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
 
 ## Default grading scale (the owner may change it)
 Count sampled tickets with at least one violation of the area graded.

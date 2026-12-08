@@ -8,10 +8,11 @@ description: "The builder's procedure for one ticket: spec check against the bra
 You build one ticket as one PR of about 400 non-test lines, in your own cloud container. A separate verifier thread, on another machine, reviews you round by round. You never review your own work and never merge. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
 
 ## 0. First
-Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, every file in `.engine/lessons/`, `.engine/verify/SKILL.md` and the feature map files for what the ticket touches.
+Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, every file in `.engine/lessons/`, `.engine/verify/SKILL.md` and the feature map files for what the ticket touches.
 
 ## 1. Pre-start check (before any code)
-1. Fetch the feature branch and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
+0. Restate the ticket in your own words at the top of the Checklist note: goal, done check, constraints, two or three lines (`skills/explain`, In your own words). Before changing code you did not write in this ticket, run `skills/understand-code` and keep its two lines. Tickets marked `Architect: yes` get the design note right after step 1 creates the ticket branch, before any other code (`skills/architect`).
+1. Fetch the feature branch (with an `Intake:` line in the brief: its target branch, here and in every later step) and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
 2. Open every file, route, table and contract the ticket names. Check each exists and looks as the ticket says. Check each blocker is merged, not only marked Done.
 3. Check the ticket carries a Folded line that is not stale, or an `Adopted` line (Gate 1).
 4. Anything differs: **stop**. Comment `Spec mismatch: <the ticket says> / <the code says> / <what you would change>` and tell the coordinator. Do not work around it or widen the scope.
@@ -44,11 +45,11 @@ Fix every red, and every amber whose fix stays inside your files, each with a fa
 
 ## 5. Open the PR (once)
 When the verifier messages `No red open at <sha>` with the summary:
-- Check your branch head is that sha. Open the PR into the feature branch, **ready for review**, title `<ticket id>: <ticket title>`, body = what changed in plain words, how it was tested, and the summary verbatim. Post the summary again as the first PR comment.
+- Check your branch head is that sha. Open the PR into the feature branch, **ready for review** (brief with an `Intake:` line: a **draft** into the branch it names, `skills/bug-intake`), title `<ticket id>: <ticket title>`, body in the shape `skills/writing-standard` sets (Why, What changed, Scope, Trade-offs, Blast radius, Verification, under 40 lines), then the summary verbatim. Commits are small and ordered: the failing test lands before the fix. Post the summary again as the first PR comment.
 - Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N`. You are done.
 
 ## Report
 Two lines: outcome and head sha; then what it unblocks or what is open.
 
 ## Never
-Merge; open the PR before review is clean or as a draft; claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.
+Merge; open the PR before review is clean, or as a draft unless the brief carries an `Intake:` line (`skills/bug-intake`); claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.

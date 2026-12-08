@@ -12,6 +12,7 @@ This replaces the old flow where every repeat became a prose lesson. Prose lesso
 ## Trigger
 - The coordinator counts finding kinds after each merge (`skills/findings-log`). A kind seen on **2 tickets** is a mistake class. It goes to `correct`.
 - The owner can also send one directly: `Correct: <what went wrong>`.
+- The auditor's thread mining at each checkpoint (`skills/independent-audit`) hands over patterns; findings below 2 wait in the state document's `Kinds seen` table and are looked at together at the checkpoint, so the big picture comes before the fixes.
 - Gate 10 makes it binding: a class at 2 with no check and no written reason is a process violation the auditor counts.
 
 ## The ladder (stop at the first rung that works)

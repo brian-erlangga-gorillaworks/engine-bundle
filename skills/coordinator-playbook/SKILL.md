@@ -46,6 +46,7 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 
 ## 6. Talking to the owner
 - Only decisions, blockers and finished results. Batched, one plain line each, with your recommendation. Never relay progress: the board does that.
+- **Catch-up format** for a batched message: one row per call waiting on the owner, each with your pick, the evidence for it (a link or a number), and the risk if they pick otherwise. Everything else is a link to the board. Every message passes `skills/writing-standard`.
 - Ask once; keep working on the recommended option while waiting, unless the step cannot be undone.
 - `needs owner` tickets and human-lane PRs go on the board's "need you" list and into the next batched message.
 - A relayed or inferred yes is not a yes. Only words the owner typed, or a card they tapped.
@@ -63,4 +64,6 @@ Merge into main, release or a protected branch; deploy anywhere; change producti
 - `status` or `board`: the board link, or its text form (`skills/engine-board`) where there is no live page.
 - `Correct: <what went wrong>`: the planner writes a `correct` ticket from the owner's words (`skills/correct`); dispatch it like any other.
 - `Verify: <feature or ticket>`: start a fresh verifier on the feature branch head with `skills/verify-ticket` and the feature map file; it changes nothing and reports its verify block. A failure becomes a ticket.
+- `Interrogate: <PR or ticket>`: start `skills/interrogate` on it, read only; proven findings become tickets.
+- `Teach: <concept>`: answer with `skills/explain` in Teach mode, yourself or through a short thread.
 - `Stop`: dispatch nothing new; tell running threads to finish their current step, push, and end. Reply with what stopped where. `Go` resumes.

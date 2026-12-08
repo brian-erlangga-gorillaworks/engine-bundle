@@ -66,5 +66,7 @@ One reply with three links: the Linear project, the live board, the feature bran
 | `Pause for handoff` | Everything is pushed and written to Linear; you get one line to paste elsewhere. |
 | `Resume: <feature branch link>` | Picks the run up in this project, account or platform. |
 | `Correct: <what went wrong>` | Turns a mistake you spotted into an automatic check, proved on the mistake itself (`skills/correct`). |
+| `Interrogate: <PR or ticket>` | Reviewers on different models try to break it; only proven findings come back, as tickets (`skills/interrogate`). |
+| `Teach: <concept>` | A plain explanation with an example from your own domain (`skills/explain`). |
 | `Verify: <feature or ticket>` | A fresh verifier drives that feature on the feature branch head and reports with evidence. Changes nothing. |
 | `Stop` | No new dispatches; running threads finish their current step and push. `Go` starts again. |

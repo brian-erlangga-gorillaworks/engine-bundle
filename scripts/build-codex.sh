@@ -36,7 +36,7 @@ merge rule. A run can move between Claude, Codex and ChatGPT at any time (see HA
   the engine checkout and follow it.
 
 HEAD
-  for f in ENGINE.md gates/QUALITY-GATES.md roles/coordinator.md roles/planner.md roles/designer.md \
+  for f in ENGINE.md PRINCIPLES.md gates/QUALITY-GATES.md roles/coordinator.md roles/planner.md roles/designer.md \
            roles/builder.md roles/verifier.md roles/formal-verifier.md roles/auditor.md roles/qa-regression.md roles/specialist.md; do
     printf '\n---\n<!-- source: %s -->\n\n' "$f"
     # Demote headings one level so this file keeps a single H1.

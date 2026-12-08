@@ -13,7 +13,9 @@ High-risk: <yes: area | no>
 Verify level: <V0 (reason) | V1 | V2 | V3>   Shared contract: <yes: run skills/blast-radius | no>   Bug ticket: <yes: reproduce first | no>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your verifier: <verifier thread or session>. Message it directly: `Ready for round N at <sha>`.
+<Architect only: settle the shape first and send `Shape for round 0 at <sha>` (skills/architect)>
+<Intake only: Intake: draft PR into <target_branch> (skills/bug-intake)>
 <Resume only: Resume at round N, sha S. Open findings: ...>
 
-Rules that bite: push the ticket branch at each round, but open no PR until the verifier says `No red open at <sha>`; then open it ready (not draft) with the summary. Never merge. No real data. Work in your own cloud container.
+Rules that bite: push the ticket branch at each round, but open no PR until the verifier says `No red open at <sha>`; then open it ready (not draft) with the summary; with an `Intake:` line, open it as a draft into that branch instead, and it is never marked ready by you. Never merge. No real data. Work in your own cloud container.
 Report to the coordinator in two lines.

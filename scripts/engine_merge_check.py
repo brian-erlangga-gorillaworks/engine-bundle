@@ -16,7 +16,7 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   14 failing-checks   a check run or status failed on the head
   15 pending-checks   checks still running, or GitHub has not computed mergeability yet
   16 behind           branch protection requires the PR to be up to date with its base
-  17 blocked          branch protection blocks the merge for another reason (a required review)
+  17 blocked          the PR is a draft, or branch protection blocks the merge for another reason (a required review)
 
 --no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
 that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
@@ -74,6 +74,8 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     pr = fetch(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"].lower()
     base = {"pr": number, "head": head, "reviewed": reviewed}
+    if pr.get("draft"):
+        return {**base, "verdict": "blocked", "reason": "the PR is a draft; drafts are never merged by the engine"}
     if not head.startswith(reviewed) and not reviewed.startswith(head):
         return {**base, "verdict": "head-moved", "reason": "the PR head is not the sha the verifier cleared"}
 

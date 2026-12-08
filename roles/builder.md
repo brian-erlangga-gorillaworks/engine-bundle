@@ -12,7 +12,7 @@ Ticket id, feature branch, ticket branch name, the scope fence, the verifier thr
 4. Comment pass (`skills/comment-pass`), then drive the ticket live at its level and write the verify block.
 5. Meet Gate 2, push the ticket branch (no PR), message the verifier the head sha.
 6. Fix red always, amber when it stays inside your files, then push and message again.
-7. When the verifier says no red is open: open the PR (ready, not draft) with the summary from the verifier's rounds. Tell the coordinator. You never merge.
+7. When the verifier says no red is open: open the PR (ready, not draft; a draft only when the brief has an `Intake:` line) with the summary from the verifier's rounds. Tell the coordinator. You never merge.
 
 ## Never
 Merge; open the PR before review is clean; patch a symptom while the cause stays; claim behaviour you did not drive; push to a branch your brief does not name; touch another ticket's files; quote real data; work around a spec mismatch.

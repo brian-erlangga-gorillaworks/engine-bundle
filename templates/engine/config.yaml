@@ -26,6 +26,10 @@ models:
   # (the verifier) run on the other platform from the builder: a different model family
   # catches more than the same model at a higher effort.
   platforms: [claude]                # [claude, codex] when you run both
+  # One switch that moves every effort together: lean lowers each by one step (never below
+  # low, and never for a verifier or formal verifier that is high-risk or was raised),
+  # max raises each by one step. Not the spend cap: that is the top-level budget section.
+  effort_level: normal               # lean | normal | max
   # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
   roles:
     coordinator:   { tier: strongest, effort: medium }
@@ -72,6 +76,14 @@ trust:
   # have a track record. proven: review.human_review as set. Only the owner raises it, on the
   # auditor's recommendation (skills/independent-audit).
   level: new                  # new | proven
+
+intake:
+  # Opt-in outer loop (skills/bug-intake): triage bug reports, reproduce, draft PRs only.
+  enabled: false
+  sources: []                 # connector-named sources, for example a chat channel or a Linear view
+  target_branch: ""           # where draft PRs point; never main unless the owner names it
+  marker: "[engine-triage]"
+  max_open_drafts: 3
 
 flow:
   plan_gate: true             # owner approves tickets and mockups once before builds

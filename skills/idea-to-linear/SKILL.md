@@ -16,7 +16,9 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
 - **Milestones:** 3 to 6 vertical slices, each something a user can see or test. Each milestone ends in a `checkpoint` ticket (no code; labelled `checkpoint`; closed by the coordinator when QA, re-plan and the audit pass). It is blocked by every ticket in its milestone and blocks the first tickets of the next.
 - **Tickets:** one ticket is one PR in one repo of about 400 non-test lines (over 600 is split). Each has:
   - a plain-language goal and the user it serves;
-  - acceptance criteria a verifier can check;
+  - acceptance criteria a verifier can check, and a **done check**: a command, test or drive that passes or fails ("work on it for a day" is not one);
+  - **Proof boxes:** `[ ] unit` `[ ] live` (the harness drive, always for behaviour), and `[ ] perf` where speed matters, each naming the number or behaviour wanted. Tests alone never tick live;
+  - `Architect: yes` when it crosses a module boundary, adds a core type or changes a shared contract (`skills/architect`); a real design fork goes to `skills/arena` before the plan gate;
   - **Tests:** what proves it (unit, integration, Playwright path for UI);
   - **Verify:** `V0` (with the reason), `V1`, `V2` or `V3` (`skills/verify-ticket`). V2 and V3 list their properties as plain sentences. V3 (only when `verify.formal` is not `off`) names the one-sentence question the formal check answers; under `propose` it is marked "V3 proposed" for the plan gate;
   - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);

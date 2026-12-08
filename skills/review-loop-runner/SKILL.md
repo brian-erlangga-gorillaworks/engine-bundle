@@ -19,6 +19,7 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 6. Set the ticket In Progress with the dispatch lines as a comment.
 
 ## 2. Rounds (no PR, no CI)
+0. On an `Architect: yes` ticket, first: the builder commits the shape (types or interfaces, no bodies) and messages `Shape for round 0 at <sha>`; the verifier answers `holds` or the one thing that breaks it (`skills/architect`). Not a review round, not counted against the cap.
 1. The builder meets Gate 2, pushes the ticket branch and messages the verifier: `Ready for round N at <sha>`. A plain branch push with no PR open runs no CI unless a workflow triggers on every branch push (engine-setup warns about that at kickoff; it never edits workflows).
 2. The verifier checks out that sha in its own container, runs `ci.commands` itself, runs the review and messages the builder its findings, ending `Round N, mutants M`. It also sends the coordinator one line: `<ticket> round N: R red, A amber`.
 3. The builder fixes every red, and every amber that stays inside the ticket's files, each with a failing-then-passing test, pushes, and messages the new sha.
@@ -34,7 +35,7 @@ Dispatch can put the verifier on the other platform from the builder. Threads on
 
 ## 3. One PR
 When the verifier says `No red open at <sha>` and hands over the summary (`templates/briefs/REVIEW-SUMMARY.md`):
-- The builder opens the PR **ready for review, not draft**, into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. This is the PR's one CI run.
+- The builder opens the PR **ready for review, not draft** (the one exception: a brief with an `Intake:` line opens a draft into its `target_branch`, `skills/bug-intake`), into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. This is the PR's one CI run.
 - The builder sets the ticket In Review and messages the coordinator the PR link. The builder and verifier threads end.
 
 ## 3b. When the feature branch gains something every branch needs
