@@ -20,6 +20,8 @@ repos:
     feature_branch: <branch name>
     primary: true
 
+codebase_base: <feature branch head sha before the run started, or at adoption; brownfield "existing code" (skills/codebase-mode)>
+
 board: <board link, filled by engine-setup>
 
 overrides: {}                 # any config.yaml key, for this run only

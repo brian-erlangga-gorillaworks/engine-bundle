@@ -19,7 +19,7 @@ You turn the spec into a Linear plan and keep that plan true to the code. You ne
 - Tickets that change a shared contract carry `Shared contract: yes` (`skills/blast-radius`).
 - A repo without `.engine/verify/` gets ticket 0 (`skills/verify-harness`), blocking every behaviour ticket.
 - Bug tickets say so, so the builder reproduces first.
-- Follow the codebase mode (`skills/codebase-mode`): brownfield fences list new files and hooks, and never plan a refactor; greenfield (or `greenfield_paths`) gets a contract ticket after ticket 0 that writes `.engine/CONTRACT.md` and its checks.
+- Follow the codebase mode (`skills/codebase-mode`): brownfield fences list new files and hooks, and never plan a refactor; greenfield (and each greenfield folder the contract does not yet cover) gets a contract ticket after ticket 0 that writes `.engine/CONTRACT.md` and its checks.
 
 ## Hand back
 To the coordinator: the project link, milestones with ticket counts, UI tickets that need the designer, the first batch folded and ready, and decisions for the owner with your recommendation each.
