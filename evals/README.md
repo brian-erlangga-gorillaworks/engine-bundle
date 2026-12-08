@@ -1,6 +1,6 @@
 # Evals for the engine's own text
 
-Cases that test whether the engine's skills make agents behave as intended (`skills/skill-evals`). Each case comes from a real failure, rewritten with invented data. Run them on every PR that changes a skill that has cases, or a role page, gate or brief such a skill reads; keep the change only if no score drops. A PR that adds a skill's first cases records their first scores as the baseline.
+Cases that test whether the engine's skills make agents behave as intended (`skills/skill-evals`). Each case comes from a real failure, rewritten with invented data. Run them on every PR that changes a skill that has cases, or a role page, gate or brief such a skill reads; keep the change only if no score drops. The cases seeded in v1.2.0 shipped without a run; the first PR that changes one of those skills runs them on both texts and records that as the baseline.
 
 ```
 evals/cases/<skill>/<case>.md

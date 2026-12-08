@@ -56,11 +56,13 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
 
+Every role also reads this file and `PRINCIPLES.md` first (section 6); the last column is what it loads beyond those two.
+
 | Role | Page | Skills it runs | Loads (and nothing else) |
 |---|---|---|---|
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan), prose-prune and skill-evals (on `.engine/` text at checkpoints) | its brief, the spec, the role page, those skills |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
 | builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | verifier | `roles/verifier.md` | pr-review-gate, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
@@ -68,6 +70,8 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 | auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md` |
 | qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | its brief, `ci.commands`, `.engine/verify/SKILL.md`, `.engine/feature-map/` |
 | specialist | `.engine/roles/<name>.md` | as its page says | its brief |
+
+Engine-maintenance skills run in this repo only, never in a product run: `skill-evals`, `prose-prune`.
 
 ## 6. Thread rules (every thread)
 

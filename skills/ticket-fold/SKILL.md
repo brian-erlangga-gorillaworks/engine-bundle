@@ -18,7 +18,7 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
 6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
 7. **Verify fields.** The `Verify:` level is still right for what the ticket now does (V0 has a reason; V3 has its question). `Shared contract`, `Bug` and `Architect` (yes when it crosses a module boundary, adds a type other modules use, changes a shared contract, or its files cannot be named with confidence: `skills/architect`) are set. The feature map files it touches are named.
-8. **Dispatch fields.** Builder and verifier effort (from `scripts/engine-dispatch.sh`: verifier effort rises on high-risk tickets and over 400 lines) and any owner-hands steps.
+8. **Dispatch fields.** Builder and verifier effort (from `scripts/engine-dispatch.sh`: verifier effort rises on high-risk tickets and over 400 lines, and `models.effort_level: lean` never undoes that) and any owner-hands steps.
 9. **Write the line, on the ticket:**
    `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
 

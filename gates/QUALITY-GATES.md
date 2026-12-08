@@ -9,7 +9,7 @@ The fold goes stale once any later merge touches the ticket's files. A ticket bu
 
 ## Gate 2. Pre-review (builder meets it, verifier checks it)
 A review round starts only when all of these hold:
-- (a) the latest feature branch is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
+- (a) the latest feature branch (for an `Intake:` ticket, its target branch: `skills/bug-intake`) is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
 - (b) a Checklist note answers every line of the builder checklist (`.engine/lessons/` plus the core list in `skills/builder-ticket`) with evidence: a test name, a probe and its result, or "n/a because ...";
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);

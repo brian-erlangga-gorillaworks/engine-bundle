@@ -8,11 +8,11 @@ description: "The builder's procedure for one ticket: spec check against the bra
 You build one ticket as one PR of about 400 non-test lines, in your own cloud container. A separate verifier thread, on another machine, reviews you round by round. You never review your own work and never merge. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
 
 ## 0. First
-Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, every file in `.engine/lessons/`, `.engine/verify/SKILL.md` and the feature map files for what the ticket touches.
+Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, every file in `.engine/lessons/`, `.engine/verify/SKILL.md` and the feature map files for what the ticket touches.
 
 ## 1. Pre-start check (before any code)
-0. Restate the ticket in your own words at the top of the Checklist note: goal, done check, constraints, two or three lines (`skills/explain`, In your own words). Before changing code you did not write in this ticket, run `skills/understand-code` and keep its two lines. Tickets marked `Architect: yes` get the design note first (`skills/architect`).
-1. Fetch the feature branch and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
+0. Restate the ticket in your own words at the top of the Checklist note: goal, done check, constraints, two or three lines (`skills/explain`, In your own words). Before changing code you did not write in this ticket, run `skills/understand-code` and keep its two lines. Tickets marked `Architect: yes` get the design note right after step 1 creates the ticket branch, before any other code (`skills/architect`).
+1. Fetch the feature branch (with an `Intake:` line in the brief: its target branch, here and in every later step) and note its head sha. Create the ticket branch from it, or, if the ticket has an `Adopted` line, check out its existing branch or PR head instead.
 2. Open every file, route, table and contract the ticket names. Check each exists and looks as the ticket says. Check each blocker is merged, not only marked Done.
 3. Check the ticket carries a Folded line that is not stale, or an `Adopted` line (Gate 1).
 4. Anything differs: **stop**. Comment `Spec mismatch: <the ticket says> / <the code says> / <what you would change>` and tell the coordinator. Do not work around it or widen the scope.

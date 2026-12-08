@@ -27,8 +27,9 @@ models:
   # catches more than the same model at a higher effort.
   platforms: [claude]                # [claude, codex] when you run both
   # One switch that moves every effort together: lean lowers each by one step (never below
-  # low, and never for a verifier on a high-risk ticket), max raises each by one step.
-  budget: normal                     # lean | normal | max
+  # low, and never for a verifier or formal verifier that is high-risk or was raised),
+  # max raises each by one step. Not the spend cap: that is the top-level budget section.
+  effort_level: normal               # lean | normal | max
   # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
   roles:
     coordinator:   { tier: strongest, effort: medium }

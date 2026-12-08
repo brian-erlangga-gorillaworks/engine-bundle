@@ -135,12 +135,12 @@ class DispatchTest(unittest.TestCase):
         _, builder, _ = self.run_dispatch("T-2", "builder")
         self.assertIn("platform=claude", builder)
 
-    def test_budget_moves_every_effort_but_keeps_high_risk_verifiers(self) -> None:
+    def test_effort_level_moves_every_effort_but_keeps_raised_verifiers(self) -> None:
         with open(self.team, "w", encoding="utf-8") as fh:
-            fh.write(TEAM.replace("\nreview:", "\n  budget: lean\nreview:"))
+            fh.write(TEAM.replace("\nreview:", "\n  effort_level: lean\nreview:"))
         _, builder, _ = self.run_dispatch("T-6", "builder")
         self.assertIn("effort=medium", builder)
-        self.assertIn("budget lean -> medium", builder)
+        self.assertIn("effort level lean -> medium", builder)
         _, clerical, _ = self.run_dispatch("T-6", "clerical")
         self.assertIn("effort=low", clerical)  # never below low
         _, risky, _ = self.run_dispatch("T-6", "verifier", "--risk", "high")
@@ -149,12 +149,17 @@ class DispatchTest(unittest.TestCase):
         _, formal, _ = self.run_dispatch("T-6", "formal-verifier", "--risk", "high")
         self.assertIn("effort=high", formal)
         self.assertIn("kept: high-risk formal-verifier", formal)
+        _, big, _ = self.run_dispatch("T-6", "verifier", "--lines", "401")
+        self.assertIn("effort=high", big)
+        self.assertIn("kept: raised verifier", big)
+        _, plain, _ = self.run_dispatch("T-6", "verifier")
+        self.assertIn("effort=low", plain)
         with open(self.team, "w", encoding="utf-8") as fh:
-            fh.write(TEAM.replace("\nreview:", "\n  budget: max\nreview:"))
+            fh.write(TEAM.replace("\nreview:", "\n  effort_level: max\nreview:"))
         _, planner, _ = self.run_dispatch("T-6", "planner")
         self.assertIn("effort=xhigh", planner)
         with open(self.team, "w", encoding="utf-8") as fh:
-            fh.write(TEAM.replace("\nreview:", "\n  budget: cheap\nreview:"))
+            fh.write(TEAM.replace("\nreview:", "\n  effort_level: cheap\nreview:"))
         self.assertEqual(self.run_dispatch("T-6", "planner")[0], 2)
 
     def test_old_reviewer_name_dispatches_verifier(self) -> None:

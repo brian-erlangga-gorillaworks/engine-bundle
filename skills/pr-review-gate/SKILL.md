@@ -8,7 +8,7 @@ description: "The verifier's 10-point gate for one ticket, round by round, on a 
 The verifier thread runs this, never the thread that wrote the code. One verifier stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
 
 ## 0. First
-Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
+Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
 
 ## 1. Each round
 1. `git fetch` and check out the exact sha you were sent.

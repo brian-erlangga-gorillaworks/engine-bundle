@@ -13,7 +13,7 @@ The technique pack. Skills load only when a ticket needs them.
 - Tickets carry a runnable done check and proof boxes (unit, live, perf) and an `Architect` flag; builders restate the goal first and read unfamiliar code with `understand-code`; PR bodies follow the writing standard.
 - Checkpoints add a gardening pass; the auditor mines thread transcripts for repeated corrections.
 - Coordinator catch-up format; owner commands `Interrogate:` and `Teach:`.
-- `models.budget: lean | normal | max` moves every effort together (never lowers a high-risk verifier or formal verifier).
+- `models.effort_level: lean | normal | max` moves every effort together (never lowers a verifier or formal verifier that is high-risk or was raised (over 400 lines, red found)).
 - A step a platform cannot do is skipped with one line, never silently replaced (`ENGINE.md` section 7).
 - Comments cannot vouch for code: a why or trap comment names a test that proves it or a link to the ruling, else it is deleted; the verifier judges the code, not the comment (`skills/comment-pass`, Gate 3 comment rule, verifier brief).
 - `evals/` with the first cases, each from a real failure.

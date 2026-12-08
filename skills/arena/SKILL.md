@@ -13,7 +13,7 @@ Arguing about two designs costs more than building both small. Use the arena whe
 3. **Two or three entries,** each a separate thread in its own container, each given the same brief verbatim and nothing about the others. Different models where `models.platforms` allows (`skills/cost-usage-guard`). Each entry is a throwaway branch `arena/<ticket>/<n>`; time-boxed; synthetic data.
 4. **Compare** in one table: entry, each check's result, size, what it got right that the others did not.
 5. **Graft.** Pick one, and name any part of another worth taking. The judge is a fresh thread that did not build any entry, and when possible on another model family.
-6. **Record** the choice and the table on the ticket and in `DECISIONS.md` if it changes the plan. Arena branches never merge. They are not ticket branches, so deleting them needs the owner's yes (`ENGINE.md` section 3): the coordinator lists them in `HELD.md` as one item, "delete arena branches for <ticket>", after the choice.
+6. **Record** the choice and the table on the ticket and in `DECISIONS.md` if it changes the plan. Arena branches never merge. They are not ticket branches, so deleting them needs the owner's yes (`ENGINE.md` section 3): the coordinator lists them in the state document's **Waiting on the owner** table (`templates/briefs/STATE.md`), which feeds the board's "need you" list and the next batched message, as one item, "delete arena branches for <ticket>", after the choice.
 
 ## When not to
 A fork a test can settle in minutes, a style preference, or anything inside a single function.

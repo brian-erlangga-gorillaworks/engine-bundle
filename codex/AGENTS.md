@@ -82,11 +82,13 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
 
+Every role also reads this file and `PRINCIPLES.md` first (section 6); the last column is what it loads beyond those two.
+
 | Role | Page | Skills it runs | Loads (and nothing else) |
 |---|---|---|---|
 | coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in) | this file, its role page, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan), prose-prune and skill-evals (on `.engine/` text at checkpoints) | its brief, the spec, the role page, those skills |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
 | builder | `roles/builder.md` | builder-ticket, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
 | verifier | `roles/verifier.md` | pr-review-gate, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches |
@@ -94,6 +96,8 @@ The coordinator picks the model and effort for every thread with `scripts/engine
 | auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md` |
 | qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | its brief, `ci.commands`, `.engine/verify/SKILL.md`, `.engine/feature-map/` |
 | specialist | `.engine/roles/<name>.md` | as its page says | its brief |
+
+Engine-maintenance skills run in this repo only, never in a product run: `skill-evals`, `prose-prune`.
 
 ### 6. Thread rules (every thread)
 
@@ -166,7 +170,7 @@ The fold goes stale once any later merge touches the ticket's files. A ticket bu
 
 ### Gate 2. Pre-review (builder meets it, verifier checks it)
 A review round starts only when all of these hold:
-- (a) the latest feature branch is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
+- (a) the latest feature branch (for an `Intake:` ticket, its target branch: `skills/bug-intake`) is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
 - (b) a Checklist note answers every line of the builder checklist (`.engine/lessons/` plus the core list in `skills/builder-ticket`) with evidence: a test name, a probe and its result, or "n/a because ...";
 - (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
@@ -457,7 +461,7 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 - `skills/pr-review-gate/SKILL.md`: The verifier's 10-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR.
 - `skills/production-cutover/SKILL.md`: Run the production release with the owner's approvals: landing merges, deploy order, flag-on for a pilot group, watch window, then a post-launch check and wrap-up. Use after release-readiness is signed off.
 - `skills/project-profiles/SKILL.md`: Per-project-type profiles for the build engine: web or SaaS app, AI or data pipeline, Roblox game, Unity game, mobile app, CLI or library, and a fallback for anything else. Gives stack defaults, test and eval approach, CI, specialist agents, owner-hands steps and release path. Use when planning a project or setting up its agents.
-- `skills/prose-prune/SKILL.md`: Cut agent-facing text that does not change behaviour: for each paragraph of a skill or role page, test whether removing it changes what agents do (with skills/skill-evals), and remove what does not. Run on the engine at each release and on a team's .engine/ text at checkpoints.
+- `skills/prose-prune/SKILL.md`: Cut agent-facing text that does not change behaviour: for each paragraph of a skill or role page, test whether removing it changes what agents do (with skills/skill-evals), and remove what does not. Runs in the engine repo at each release, not in product runs.
 - `skills/qa-findings-loop/SKILL.md`: QA at each checkpoint (full suite, e2e, viewports, languages and mockup comparison on the feature branch, in the cloud) and on staging before release: every failure becomes a ticket, fixed through the normal loop, until clean and the owner signs off.
 - `skills/release-readiness/SKILL.md`: Get from a finished feature branch to a ready-to-ship release: landing PRs into the main branch, migrations, config and secrets checklist, rollback plan, monitoring and alerts, docs, release notes. Use after QA sign-off and before the production cutover.
 - `skills/review-loop-runner/SKILL.md`: Run one ticket from dispatch to merge: a builder thread and a verifier thread on separate machines, review rounds on a pushed ticket branch with no PR, one PR when clean, triage, and the coordinator's pinned merge.

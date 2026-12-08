@@ -15,14 +15,14 @@ With `target_branch` empty, intake does triage, reproduction and the existing-fi
 ## Who runs it
 - **Turning it on:** the owner sets `intake.enabled` and names `target_branch` in their own words; the coordinator quotes that in `DECISIONS.md`. Intake PRs point outside the run's feature branch, so the kickoff's standing yes does not cover them.
 - **When:** each time the coordinator wakes (an owner message, a thread report, or a reminder it set), never in a polling loop. For steady coverage the owner can ask for a scheduled reminder; "around the clock" means as often as those wakes come.
-- **Triage and the existing-fix check:** the coordinator, reading only.
-- **Reproduce:** a verifier thread dispatched like any other (`scripts/engine-dispatch.sh <ticket> verifier`), in its own container.
-- **Draft PR:** a builder and a verifier dispatched as for any ticket.
+- **Triage (section 1):** the coordinator. It reads the report, writes the verdict and creates or updates the Linear ticket; it never drives the app or reviews code.
+- **Reproduce and verify an existing fix (sections 2 and 3):** a verifier thread dispatched like any other (`scripts/engine-dispatch.sh <ticket> verifier`), in its own container. The coordinator only searches for the existing fix and hands it over.
+- **Draft PR (section 4):** the planner folds the ticket; the coordinator dispatches a builder and a verifier as for any ticket.
 
 ## 1. Triage (one verdict per report)
 For each new report in a source, once (the marker on the reply means "already triaged"; never triage twice):
-- **Verdict**, one of: `bug, will reproduce` / `not a bug: <why, in the reporter's words>` / `duplicate of <ticket>` / `needs info: <the one question>` / `feature request: sent to planning`.
-- Record the verdict with the marker. In the project's own Linear triage view it is a comment on the issue. In any other source (a chat channel, a support inbox) a reply leaves the project, so it is drafted with the verdict and the ticket link and held in `HELD.md` until the owner says yes to that reply (`ENGINE.md` section 3: per action; config and the kickoff never grant it). The coordinator numbers pending replies in its next batched message so the owner can answer them in one line ("send 1, 3"). Plain words, no internal codes.
+- **Verdict**, one of: `bug, will reproduce` / `not a bug: <why, in plain words; never quote the report>` / `duplicate of <ticket>` / `needs info: <the one question>` / `feature request: sent to planning`.
+- Record the verdict with the marker. In the project's own Linear triage view it is a comment on the issue. In any other source (a chat channel, a support inbox) a reply leaves the project, so it is drafted with the verdict and the ticket link and held in the state document's **Waiting on the owner** table (`templates/briefs/STATE.md`), which feeds the board's "need you" list and the next batched message, until the owner says yes to that reply (`ENGINE.md` section 3: per action; config and the kickoff never grant it). The coordinator numbers pending replies in its next batched message so the owner can answer them in one line ("send 1, 3"). Plain words, no internal codes.
 - `bug` creates or updates one Linear ticket labelled `bug` with the report summarised. Never copy customer data, names, figures or screenshots of real records; describe them ("an approved timesheet with overtime").
 
 ## 2. Reproduce (only `bug` verdicts)
@@ -31,12 +31,12 @@ Follow `skills/verify-ticket` steps 2 and 3 on the target branch head, with synt
 - Reproduces: label `reproduced`.
 
 ## 3. Existing fix?
-Search open PRs, branches and recent merges for a change touching the cause. If one exists, verify it (baseline twice, patched twice) and comment the result on that PR and the ticket. Never write a competing patch.
+Search open PRs, branches and recent merges for a change touching the cause. If one exists, the verifier thread verifies it (baseline twice, patched twice) and comment the result on that PR and the ticket. Never write a competing patch.
 
 ## 4. Draft PR (small, reproduced, no existing fix)
 Only when the fix is inside one ticket's size and outside `review.high_risk_areas`:
-- The planner folds the ticket first (`skills/ticket-fold`), and its brief carries `Intake: draft PR into <target_branch>`.
-- A builder and a verifier run the normal loop (`skills/review-loop-runner`) against `target_branch`.
+- The planner folds the ticket first (`skills/ticket-fold`), and the coordinator's builder and verifier briefs carry `Intake: draft PR into <target_branch>`.
+- A builder and a verifier run the normal loop (`skills/review-loop-runner`) with `target_branch` in place of the feature branch everywhere: the ticket branch is cut from `target_branch`, Gate 2 (a) merges `target_branch` in, and the draft points at it. Nothing from the run's feature branch enters an intake branch.
 - The PR is opened as a **draft**, with before (failing repro) and after (passing drive) evidence. This is the one exception to "ready, not draft" in `skills/review-loop-runner` and `skills/builder-ticket`, and it applies only to briefs that carry the `Intake:` line. The engine never marks it ready or merges it; `scripts/engine_merge_check.py` answers `blocked` for any draft. A person takes it from there.
 - At most `max_open_drafts` at a time.
 

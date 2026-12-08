@@ -90,7 +90,7 @@ Skills that load only when a ticket needs them, so they cost little per run:
 - **Type rules** (`type-rules`): strict TypeScript and C# settings and the rules that let the compiler catch what review would.
 - **Engine quality:** `skill-evals` tests every change to the engine's own text blind across models, with cases in `evals/`; `prose-prune` cuts text that does not change behaviour.
 - **Bug intake** (`bug-intake`, off by default): triage bug reports where users post them, reproduce twice, verify any existing fix, open draft PRs only.
-- **Budget level** (`models.budget: lean | normal | max`) moves every effort together.
+- **Effort level** (`models.effort_level: lean | normal | max`) moves every effort together.
 
 ## Triage and merging
 
@@ -160,7 +160,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `verify.property_ui` | true | UI property runs on V2 tickets and at checkpoints; `false` turns V2 into V1 |
 | `verify.verifiers` | 1 | `swarm`: three verifiers on high-risk tickets |
 | `trust.level` | `new` | `proven` widens the auto lane; only you change it |
-| `models.budget` | `normal` | `lean` or `max` moves every effort one step; never lowers a high-risk verifier or formal verifier |
+| `models.effort_level` | `normal` | `lean` or `max` moves every effort one step; never lowers a verifier or formal verifier that is high-risk or was raised (over 400 lines, red found) |
 | `intake.enabled` | false | Bug intake: triage, reproduce, draft PRs only (`skills/bug-intake`) |
 
 ## What the engine never does without your own yes

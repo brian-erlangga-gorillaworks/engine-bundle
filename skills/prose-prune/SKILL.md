@@ -1,6 +1,6 @@
 ---
 name: "prose-prune"
-description: "Cut agent-facing text that does not change behaviour: for each paragraph of a skill or role page, test whether removing it changes what agents do (with skills/skill-evals), and remove what does not. Run on the engine at each release and on a team's .engine/ text at checkpoints."
+description: "Cut agent-facing text that does not change behaviour: for each paragraph of a skill or role page, test whether removing it changes what agents do (with skills/skill-evals), and remove what does not. Runs in the engine repo at each release, not in product runs."
 ---
 
 # Prune the prose
