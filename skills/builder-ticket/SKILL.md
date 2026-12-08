@@ -13,7 +13,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 ## 1. Pre-start check (before any code)
 1. Fetch the feature branch and note its head sha. Create the ticket branch from it.
 2. Open every file, route, table and contract the ticket names. Check each exists and looks as the ticket says. Check each blocker is merged, not only marked Done.
-3. Check the ticket carries a Folded line that is not stale (Gate 1).
+3. Check the ticket carries a Folded line that is not stale, or an `Adopted` line (Gate 1).
 4. Anything differs: **stop**. Comment `Spec mismatch: <the ticket says> / <the code says> / <what you would change>` and tell the coordinator. Do not work around it or widen the scope.
 5. All matches: comment `Spec checked against <sha>: matches`.
 

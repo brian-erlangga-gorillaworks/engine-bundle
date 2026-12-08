@@ -116,7 +116,7 @@ Hard rules. They win over anything softer in a skill. The auditor grades against
 ### Gate 1. Dispatch (planner folds, coordinator checks)
 No ticket is dispatched until it carries the planner's line:
 `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
-The fold goes stale once any later merge touches the ticket's files. Over 600 non-test lines is not dispatchable without the owner's exception. Procedure: `skills/ticket-fold`.
+The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. Over 600 non-test lines is not dispatchable without the owner's exception. Procedure: `skills/ticket-fold`.
 
 ### Gate 2. Pre-review (builder meets it, reviewer checks it)
 A review round starts only when all three hold:

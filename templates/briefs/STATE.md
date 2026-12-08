@@ -4,7 +4,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 
 **Active coordinator:** <claude | codex | chatgpt>, since <time>
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
-**Phase:** <plan | design | plan gate | build | checkpoint <milestone> | release>
+**Phase:** <plan | adopt | design | plan gate | adoption gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## In flight

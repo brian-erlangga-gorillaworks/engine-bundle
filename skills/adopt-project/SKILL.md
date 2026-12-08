@@ -29,7 +29,9 @@ Follow pagination to the end on every list.
 | **Waiting** | Blocked, on hold, or labelled for the owner | Stays as is; owner items show under Need you. |
 | **Checkpoint** | A re-plan or audit ticket | Labelled `checkpoint` (old labels stay). |
 
-Ticket text is not rewritten during adoption. After the gate, only tickets in the Ready lane are folded, which may rewrite their text as `skills/ticket-fold` says.
+Ticket text is not rewritten during adoption. Tickets in the Open PR and Started lanes get one line instead of a fold, which counts as their Folded line for Gate 1:
+`Adopted <date>: lane <Open PR | Started>, built before adoption at <sha>.`
+After the gate, only tickets in the Ready lane are folded, which may rewrite their text as `skills/ticket-fold` says.
 
 ## 3. Map, don't replace
 - **Labels:** add the engine's labels (`needs owner`, `checkpoint`, `ui`, `high-risk`) next to the project's own equivalents. Never remove a label.
@@ -41,15 +43,16 @@ Ticket text is not rewritten during adoption. After the gate, only tickets in th
 An open PR already has CI, so the engine reviews it where it is: one reviewer thread at the PR head using `skills/pr-review-gate`, findings sent to a builder thread, fixes pushed to the PR (each push runs CI; say so in the gate). The summary comment and triage then work as for any engine PR. An open PR whose last review was clean under the project's own rules may skip straight to triage if the owner says so in the gate.
 
 ## 5. Build the run state
-Write the Linear document `Engine state: <feature-slug>` from what step 2 found: In flight (Open PR and Started lanes, with sha and round 0), Waiting on the owner, and a `Adopted` section with the lane counts and the date. Write `run.yaml` and `DECISIONS.md` (with the kickoff's permission sentence) on the feature branch as `engine-setup` does. Older engine files in the repo stay where they are; list them in the gate with a recommendation (keep as history, or remove in one commit after the owner says yes).
+Update the `Engine state: <feature-slug>` document that `engine-setup` created, from what step 2 found: In flight (Open PR and Started lanes, with sha and round 0), Waiting on the owner, and an `Adopted` section with the lane counts and the date. Leave `run.yaml` and `DECISIONS.md` as setup wrote them, adding only the `overrides` from step 3 (one commit on the feature branch). Older engine files in the repo stay where they are; list them in the gate with a recommendation (keep as history, or remove in one commit after the owner says yes).
 
 ## 6. The adoption gate (one message, one yes)
-To the coordinator, who sends it to the owner as one message:
+When `design.mockups` is on, the design step (`skills/design-step`) runs first for Ready and Waiting UI tickets that have no approved mockup, so the gate can carry them. Then, to the coordinator, who sends it to the owner as one message:
 1. Counts per lane, and percent done.
 2. Drift: Done-not-merged tickets, branches with no ticket, PRs with no ticket.
 3. Rule differences (step 3), each with what the engine will do.
 4. The first dispatch: which open PRs get reviewed and which Ready tickets start, in order, with dispatch lines.
-5. Up to 3 questions, each with a recommendation.
+5. The mockups for unbuilt UI tickets, if any.
+6. Up to 3 questions, each with a recommendation.
 
 No builder or reviewer starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more.
 

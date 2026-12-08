@@ -11,7 +11,7 @@ The coordinator runs this for every ticket. It decides the two threads, carries 
 From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (default 3), `review.merge_when` (default `no-red`), `review.high_risk_areas`, `review.human_review`, `ci.commands`, `flow.max_parallel_threads`. From Linear: the folded ticket (Gate 1).
 
 ## 1. Dispatch
-1. Check Gate 1 (Folded line, not stale). Check `flow.max_parallel_threads`: a builder and its reviewer count as two.
+1. Check Gate 1 (Folded line, not stale; an `Adopted` line counts). Check `flow.max_parallel_threads`: a builder and its reviewer count as two.
 2. Run `scripts/engine-dispatch.sh <ticket> builder --run .engine/runs/<feature-slug>/run.yaml` and the same for `reviewer`, with `--risk high` on high-risk tickets and `--lines <folded size>`. Paste each line into the thread's brief and into the Linear state document.
 3. Start the **reviewer thread first** (it waits), then the builder thread, each in its own cloud container, each with its brief from `templates/briefs/`. Each brief names the other thread so they can message each other directly. Ticket branch name: from `flow.ticket_branch` (default `{feature}--{ticket}`).
 4. Set the ticket In Progress with the two dispatch lines as a comment.
@@ -20,7 +20,7 @@ From `run.yaml` and `config.yaml`: the feature branch, `review.round_cap` (defau
 1. The builder meets Gate 2, pushes the ticket branch and messages the reviewer: `Ready for round N at <sha>`. A plain branch push with no PR open runs no CI unless a workflow triggers on every branch push (engine-setup warns about that at kickoff; it never edits workflows).
 2. The reviewer checks out that sha in its own container, runs `ci.commands` itself, runs the review and messages the builder its findings, ending `Round N, mutants M`. It also sends the coordinator one line: `<ticket> round N: R red, A amber`.
 3. The builder fixes every red, and every amber that stays inside the ticket's files, each with a failing-then-passing test, pushes, and messages the new sha.
-   **Waiting costs nothing.** Between rounds the reviewer parks: it ends its turn and is woken by the builder's `Ready for round N at <sha>` message. It never polls a branch or CI. Once a PR is open, the builder alone watches its CI; the reviewer is woken only for a new pushed head.
+   **Waiting costs nothing.** Between rounds the reviewer parks: it ends its turn and is woken by the builder's `Ready for round N at <sha>` message. It never polls a branch or CI. Once the PR is open both threads end; the coordinator watches the PR's CI.
 4. Only a red earns another round. An amber outside the ticket's files becomes a follow-up ticket, listed in the summary. Blues are not raised. Under `review.merge_when: no-red-no-amber` every amber counts as red (`skills/pr-review-gate`).
 5. At `round_cap` with a red still open: stop. No PR. Label the ticket `needs owner`, comment the open findings on it, and put one decision in the next batched message to the owner, with your recommendation: one more round, re-plan or split (the planner), or cancel. The branch stays as it is until they answer.
 
@@ -30,7 +30,7 @@ When the reviewer says `No red open at <sha>` and hands over the summary (`templ
 - The builder sets the ticket In Review and messages the coordinator the PR link. The builder and reviewer threads end.
 
 ## 3b. When the feature branch gains something every branch needs
-A fix that all open work depends on (a CI speed-up, a test-runner fix, a shared contract) merges into the feature branch through its own ticket. The coordinator then tells every running builder once: merge the feature branch in **at your next push**. No push just for that, unless a PR is open and blocked on the old behaviour (for example its CI keeps timing out), in which case that builder merges it in and pushes now. Workflow files are never edited by a builder (`skills/engine-setup`).
+A fix that all open work depends on (a CI speed-up, a test-runner fix, a shared contract) merges into the feature branch through its own ticket. The coordinator then tells every running builder once: merge the feature branch in **at your next push**. No push just for that. An open PR that is blocked on the old behaviour (for example its CI keeps timing out) goes through the merge-in path in section 5: a short clerical builder merges the feature branch in, a short reviewer confirms the PR's own diff is unchanged and names the new head. Workflow files are never edited by a builder (`skills/engine-setup`).
 
 ## 4. Triage (coordinator)
 Read the summary's machine block. The PR goes to the **human lane** if any `review.human_review` trigger is on and matches:
