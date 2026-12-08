@@ -7,6 +7,10 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Phase:** <plan | adopt | design | plan gate | adoption gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
+## Workers
+| Title | Role | Ticket | Platform | Link | State |
+|---|---|---|---|---|---|
+
 ## In flight
 | Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |
 |---|---|---|---|---|---|---|---|

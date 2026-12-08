@@ -75,3 +75,30 @@ test("bad input exits 2 with a reason", () => {
     assert.ok(r.summary.error);
   }
 });
+
+test("standard controls pass: radio group, disabled fieldset, shadow DOM, same-origin frame, open modal", () => {
+  const r = run(path.join(FIX, "widgets.html"), path.join(FIX, "dialog.html"), "--widths", "1440");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+  for (const row of r.rows) assert.deepEqual(row.red, [], `${row.target}: ${JSON.stringify(row.red)}`);
+});
+
+test("the keyboard walk goes inside shadow roots and same-origin frames", () => {
+  const r = run(path.join(FIX, "widgets-no-focus.html"), "--widths", "1440");
+  assert.equal(r.code, 1);
+  const names = r.rows[0].red.filter((f) => f.rule === "focus-visible").map((f) => f.what.match(/"([^"]+)"/)[1]);
+  assert.deepEqual(names, ["Inside one", "Inside two", "Help one", "Help two"]);
+  assert.ok(!rules(r.rows[0], "red").includes("not-reachable"));
+});
+
+test("two targets with the same file name keep both screenshots", () => {
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), "ui-check-shots-"));
+  const r = run(path.join(FIX, "good.html"), path.join(FIX, "same-name", "good.html"), "--widths", "390", "--shots", shots);
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+  assert.deepEqual(fs.readdirSync(shots).sort(), ["good.html-2-390.png", "good.html-390.png"]);
+});
+
+test("--ignore followed by a target is refused, so no screen is skipped silently", () => {
+  const r = run("--ignore", path.join(FIX, "good.html"), path.join(FIX, "bad.html"));
+  assert.equal(r.code, 2);
+  assert.match(r.summary.error, /looks like a target/);
+});

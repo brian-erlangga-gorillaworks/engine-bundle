@@ -10,7 +10,7 @@ Spec sections: <links or quotes>
 Brand: <design.brand, or "read from the repo styles">
 Direction: <design.direction> (users, look, words, accepted exceptions, learned rules)
 Critique: <design.critique>. Worst case: <design.worst_case>.
-Checks: `templates/engine/verify/ui-check.mjs --detector <ui.detector> --detector-version <ui.detector_version> --ignore <ui.ignore>`
+Checks: `templates/engine/verify/ui-check.mjs <screens> --widths <ui.viewports, comma separated> --shots <folder> --detector <ui.detector> --detector-version <ui.detector_version>`, plus `--ignore <ui.ignore, comma separated>` only when that list is not empty
 Viewports: <ui.viewports>. Languages: <product.languages>.
 Work in your own cloud container. Synthetic data only.
 

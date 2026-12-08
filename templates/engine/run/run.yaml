@@ -8,6 +8,7 @@ engine:
 
 feature:
   slug: <feature-slug>
+  tag: <short tag>            # starts every worker thread, chat and task title: "[<tag>] Builder DEMO-12"
   spec: <link to the spec, or "inline" with the text in spec.md beside this file>
 
 linear:

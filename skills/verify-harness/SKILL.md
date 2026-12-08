@@ -85,7 +85,9 @@ Add Bombadil as a pinned dev dependency and a first `.engine/verify/properties.t
 One file per user feature the spec or the app already has, in the shape `templates/engine/feature-map/feature.md` sets. Start with the features the first batch of tickets touches; every later ticket adds or updates its own (builder checklist).
 
 ## Maintain
-Run it whenever a ticket touches start-up, seed, sign-in or routing, and at each checkpoint. Re-run the nine steps. Then write one of three verdicts on the ticket or the QA report:
+Run it whenever a ticket touches start-up, seed, sign-in or routing, and at each checkpoint. Re-run the nine steps.
+
+UI products: `.engine/verify/ui-check.mjs` must match `templates/engine/verify/ui-check.mjs` at the run's engine version (a harness built under an older engine has none). The first UI ticket of a run, and QA at each checkpoint, compare the two; if it is missing or differs, copy it in, add `axe-core` as a pinned dev dependency, and prove it with one run on a screen the app already has (exit 0 or 1 with JSON lines, never 3). That is the **Changed** verdict below. Then write one of three verdicts on the ticket or the QA report:
 
 - **Clean:** all nine pass; nothing changed.
 - **Changed:** the harness or a map file was updated in this ticket; list the files.

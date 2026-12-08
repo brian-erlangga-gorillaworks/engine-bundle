@@ -13,6 +13,7 @@ Better mockups, and the same checks on mockups and on the built screens.
 - Owner design corrections become learned rules or checks, never invented ones (`skills/design-step`, Learn from corrections).
 - New settings: `design.direction`, `design.critique`, `design.worst_case`, `ui.detector`, `ui.detector_version`, `ui.ignore`; `ui.checks` adds `axe` and `reflow`.
 - Agents clicking through a page prefer a command-line browser (`playwright-cli`, `verify-app browser`) to a browser MCP server, for context size.
+- Worker naming: every worker thread, chat or task title starts with the run tag (`feature.tag` in `run.yaml`), as `[<tag>] <Role> <ticket>`, and the state document gains a Workers table with links. Codex cloud tasks cannot join or be moved into a desktop project; KICKOFF and HANDOFF say how to find them.
 - Not adopted: the Taste skill (built for marketing websites) and the full Impeccable install (tracking on by default; its hooks download a binary and run outside approval).
 
 ## [v1.2.0] - unreleased

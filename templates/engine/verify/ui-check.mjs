@@ -51,6 +51,9 @@ function parseArgs(argv) {
       const key = arg.slice(2);
       const next = argv[i + 1];
       if (next === undefined || next.startsWith("--")) throw new UsageError(`--${key} needs a value`);
+      if (key === "ignore" && (/\.html?([?#]|$)/i.test(next) || /^https?:\/\//i.test(next))) {
+        throw new UsageError(`--ignore ${next}: that looks like a target; leave --ignore out when there is nothing to ignore`);
+      }
       flags[key] = next;
       i++;
     } else targets.push(arg);
@@ -161,18 +164,36 @@ async function checkKeyboard(page, maxTabs) {
       return s.visibility !== "hidden" && s.display !== "none" && r.width > 0 && r.height > 0;
     };
     const sel = "a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex], [contenteditable=''], [contenteditable=true]";
+    // An open modal dialog makes everything outside it inert without an inert attribute.
+    const modal = document.querySelector("dialog:modal");
+    const forms = new Map();
     for (const el of document.querySelectorAll(sel)) {
       const ti = el.getAttribute("tabindex");
-      if (el.disabled || (ti !== null && Number(ti) < 0) || el.closest("[inert]") || el.closest("[aria-hidden=true]") || !visible(el)) continue;
+      if (el.matches(":disabled") || (ti !== null && Number(ti) < 0) || el.closest("[inert]") || el.closest("[aria-hidden=true]") || !visible(el)) continue;
+      if (modal && !modal.contains(el)) continue;
       el.setAttribute("data-ui-check-id", String(n++));
+      // Tab stops on one radio per group; the arrow keys move inside it.
+      if (el.matches("input[type=radio][name]")) {
+        const form = el.form || document;
+        if (!forms.has(form)) forms.set(form, forms.size);
+        el.setAttribute("data-ui-check-group", `${forms.get(form)}:${el.name}`);
+      }
     }
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    // Start the walk at the top of the page, or of the open modal: a focusable marker that is
+    // not in the Tab order, so the first Tab lands on the first control.
+    const start = document.createElement("span");
+    start.setAttribute("tabindex", "-1");
+    start.setAttribute("data-ui-check-start", "");
+    start.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;outline:none";
+    const root = modal || document.body;
+    root.insertBefore(start, root.firstChild);
+    start.focus({ preventScroll: true });
   });
 
   const look = (el) => {
     const pick = (node) => {
       if (!node) return "";
-      const s = getComputedStyle(node);
+      const s = (node.ownerDocument.defaultView || window).getComputedStyle(node);
       return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor, s.color, s.textDecorationLine].join("|");
     };
     return pick(el) + "||" + pick(el.parentElement);
@@ -182,12 +203,26 @@ async function checkKeyboard(page, maxTabs) {
   const amber = [];
   const reached = new Set();
   const seen = new Set();
+  const reachedGroups = new Set();
+  const opaqueSeen = new Set();
   let presses = 0;
   let stoppedEarly = false;
   for (; presses < maxTabs; presses++) {
     await page.keyboard.press("Tab");
     const stop = await page.evaluate((lookSrc) => {
-      const el = document.activeElement;
+      // Follow focus into open shadow roots and same-origin frames.
+      let el = document.activeElement;
+      for (;;) {
+        if (el && el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+        if (el && (el.tagName === "IFRAME" || el.tagName === "FRAME")) {
+          let inner = null;
+          try { inner = el.contentDocument; } catch { inner = null; }
+          if (!inner) return { opaque: true, tag: el.tagName.toLowerCase(), name: el.getAttribute("title") || el.getAttribute("src") || "" };
+          const next = inner.activeElement;
+          if (next && next !== inner.body && next !== inner.documentElement) { el = next; continue; }
+        }
+        break;
+      }
       if (!el || el === document.body || el === document.documentElement) return null;
       // eslint-disable-next-line no-new-func
       const lookFn = new Function("el", `return (${lookSrc})(el)`);
@@ -196,30 +231,47 @@ async function checkKeyboard(page, maxTabs) {
       const blurred = lookFn(el);
       el.focus({ preventScroll: true });
       const id = el.getAttribute("data-ui-check-id");
+      const group = el.getAttribute("data-ui-check-group");
+      // Every stop gets its own walk key, so two controls with the same name never look like a loop.
+      if (!el.hasAttribute("data-ui-check-walk")) {
+        window.__uiCheckWalk = (window.__uiCheckWalk || 0) + 1;
+        el.setAttribute("data-ui-check-walk", String(window.__uiCheckWalk));
+      }
       const name = (el.getAttribute("aria-label") || el.textContent || el.getAttribute("name") || el.tagName).trim().replace(/\s+/g, " ").slice(0, 60);
-      const key = id ?? `${el.tagName}:${name}`;
-      return { key, id, name, tag: el.tagName.toLowerCase(), changes: focused !== blurred };
+      return { key: el.getAttribute("data-ui-check-walk"), id, group, name, tag: el.tagName.toLowerCase(), changes: focused !== blurred };
     }, look.toString());
     // Focus left the page (past the last control), or the page has nothing to focus.
     if (!stop) { if (seen.size > 0 || presses >= 2) break; continue; }
+    if (stop.opaque) {
+      // A cross-origin frame: focus is inside it and cannot be followed. Keep pressing Tab.
+      const key = `opaque:${stop.name}`;
+      if (!opaqueSeen.has(key)) {
+        opaqueSeen.add(key);
+        amber.push({ check: "keyboard", rule: "frame-not-walked", what: `could not walk inside ${stop.tag} "${stop.name}" (another origin); check its keyboard path by hand` });
+      }
+      continue;
+    }
     if (seen.has(stop.key)) break;
     seen.add(stop.key);
     if (stop.id !== null) reached.add(stop.id);
+    if (stop.group) reachedGroups.add(stop.group);
     if (!stop.changes) {
       red.push({ check: "focus", rule: "focus-visible", what: `no visible focus on ${stop.tag} "${stop.name}": nothing about it or its container changes when it takes focus (WCAG 2.4.7)` });
     }
   }
   if (presses >= maxTabs) stoppedEarly = true;
 
-  const missed = await page.evaluate((ids) => {
+  const missed = await page.evaluate(([ids, groups]) => {
     const out = [];
     for (const el of document.querySelectorAll("[data-ui-check-id]")) {
+      const group = el.getAttribute("data-ui-check-group");
+      if (group && groups.includes(group)) continue;
       if (!ids.includes(el.getAttribute("data-ui-check-id"))) {
         out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || el.getAttribute("name") || "").trim().replace(/\s+/g, " ").slice(0, 60)}"`);
       }
     }
     return out;
-  }, [...reached]);
+  }, [[...reached], [...reachedGroups]]);
   if (stoppedEarly) {
     amber.push({ check: "keyboard", rule: "walk-stopped", what: `stopped after ${maxTabs} Tab presses; raise --max-tabs to walk the whole page` });
   } else if (missed.length) {
@@ -274,6 +326,14 @@ async function main() {
 
   let redTotal = 0;
   let amberTotal = 0;
+  // Two targets with the same file name (two index.html files) get -2, -3 so no picture is lost.
+  const shotNames = new Map();
+  for (const target of opts.targets) {
+    const base = slug(target.name);
+    const count = (shotNames.get(base) ?? 0) + 1;
+    shotNames.set(base, count);
+    target.shotBase = count === 1 ? base : `${base}-${count}`;
+  }
   try {
     for (const target of opts.targets) {
       const detectorFindings = opts.detector === "impeccable" ? runDetector(target, opts.detectorVersion, opts.ignore) : [];
@@ -286,7 +346,7 @@ async function main() {
           if (response && !response.ok()) throw new Error(`HTTP ${response.status()}`);
           await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
           if (opts.shots) {
-            row.shot = path.join(opts.shots, `${slug(target.name)}-${width}.png`);
+            row.shot = path.join(opts.shots, `${target.shotBase}-${width}.png`);
             await page.screenshot({ path: row.shot, fullPage: true });
           }
           const axe = await runAxe(page, deps.axeSource, opts.ignore);
