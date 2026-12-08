@@ -17,7 +17,7 @@ Write the question first, in one plain sentence. Then pick:
 | "Whatever order these steps happen in, and whatever fails or retries, is X always true?" | **TLA+** with the TLC model checker (default) | Built for interleavings, retries, crashes; checks every order up to the bound |
 | "Can the user always get out of every screen, and does every action lead where the spec says?" | **Statechart** (the designer draws it at the plan gate; tests are generated from it) | The UI flow is a state machine; dead ends and unreachable states show up on the chart |
 | "For any input of this shape, does the rule hold?" (rounding, tax brackets, parsing) | **Property-based tests** (fast-check, FsCheck, Hypothesis) | Random inputs plus shrinking find the smallest failing case |
-| "Is this rule proved correct for every input, not only the ones a generator found?" | **A machine-checked proof** (Lean 4 by default), only when `verify.formal_proofs` is `propose` and the owner approved it for this ticket (section 6) | The strongest promise there is, and the most expensive. Property tests answer almost every such question well enough |
+| "Is this rule proved correct for every input, not only the ones a generator found?" | **A machine-checked proof** (Lean 4 by default), only when `verify.formal_proofs` is `propose` and the owner approved it for this ticket (section 8) | The strongest promise there is, and the most expensive. Property tests answer almost every such question well enough |
 
 ## 2. Write the model (formal-verifier role)
 - Model only what the question needs: the states, the actions, the invariant. A good first model is one page.

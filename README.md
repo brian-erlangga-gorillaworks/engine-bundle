@@ -163,7 +163,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 |---|---|---|
 | `codebase.mode` | set at kickoff | `greenfield`: a design contract scaffolded on day one and enforced by verifiers. `brownfield`: add, don't edit; an edit to existing code the ticket did not need is red (`skills/codebase-mode`) |
 | `codebase.greenfield_paths` | [] | Brownfield repos: new folders that follow the greenfield contract |
-| `review.round_cap` | 8 | A ceiling, not a budget: rounds go on while they make progress |
+| `review.round_cap` | 8 | A ceiling, not a budget: rounds go on until no red is open or the ticket is stuck |
 | `review.human_review.rounds_over` | 4 | A PR that took more rounds than this waits for you |
 | `models.roles.builder.escalate_after_failures` | 2 | Failed runs at one blocker before a fresh, escalated builder takes over (once per ticket). 0: no fresh builder, the loop stops there |
 | `codebase.max_file_lines` | 600 | A file a ticket creates over this, or grows past it, is amber. 0 turns it off |

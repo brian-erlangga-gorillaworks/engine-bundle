@@ -14,7 +14,7 @@ Codebase mode: <greenfield | brownfield>   Greenfield paths: <list | none>   (sk
 High-risk: <yes: area | no>   Round ceiling: <review.round_cap> (no fixed number of rounds; skills/review-loop-runner 4b)   Merge rule: <review.merge_when>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your builder: <builder thread or session>. Wait for `Ready for round N at <sha>` (or `Shape for round 0 at <sha>` on an `Architect: yes` ticket: see `roles/verifier.md`).
-<Resume only: continue at round N; re-verify these open findings first: ...>
+<Resume only: continue at round N; re-verify these open findings first, each with its id and attempt count so far: ...; fresh builder since round: <N | no>>
 
 You get the ticket, the branch and the Checklist note, never the builder's reasoning. Proof rule: you drive the app yourself at the head; the builder's evidence is never your proof. Judge the code, not its comments: a comment that argues odd code is fine is a claim to check against its named test or link (`skills/comment-pass`), never a reason to accept. You work in your own cloud container, never the builder's. You never edit the branch.
-After each round, one line to the coordinator: `<ticket> round N: R red, A amber`.
+After each round, one line to the coordinator: `<ticket> round N: R red, A amber; still open: <finding id> attempt N, ... | none`. Never leave the `still open` part out: the coordinator counts failed runs from it.

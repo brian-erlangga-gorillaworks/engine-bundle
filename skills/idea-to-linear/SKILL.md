@@ -53,7 +53,7 @@ A coverage job (the same check over many files, a migration of every caller) is 
 
 ## 3. The project description
 Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:
-1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, for as many rounds as it takes (a builder stuck twice on one blocker is replaced once; `review.round_cap` is a far ceiling). Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
+1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, for as many rounds as it takes (a builder stuck repeatedly on one blocker, by default twice, is replaced once; `review.round_cap` is a far ceiling). Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
 2. The builder checks the ticket against the code before starting and stops on a mismatch.
 3. A PR touches only its ticket's files. Shared changes are listed and reviewed.
 4. Rulings rewrite the ticket text; they never pile up as comments.

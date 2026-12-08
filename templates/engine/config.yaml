@@ -31,8 +31,8 @@ models:
   # max raises each by one step. Not the spend cap: that is the top-level budget section.
   effort_level: normal               # lean | normal | max
   # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
-  # escalate_after_failures: after that many failed runs of the same brief (a fix attempt that left the
-  # same red open, or a thread ended for a stall), the builder is replaced by a fresh one on escalate_tier
+  # escalate_after_failures: when one count on a ticket reaches it (fix attempts that left the
+  # same red open, or builder threads ended for a stall; never added together), the builder is replaced by a fresh one on escalate_tier
   # and one effort step up (dispatch --failed N; skills/review-loop-runner 4c). 0 turns it off.
   # Risk alone never moves a builder up.
   roles:
@@ -60,7 +60,7 @@ codebase:
   folder_notes: true          # short NOTES.md per folder, only for rules no check can express; false: none are written or required (skills/codebase-mode, Folder notes)
 
 review:
-  round_cap: 8                # a ceiling against threads that never converge, not a budget: rounds go on while each fixes the last one's reds (skills/review-loop-runner 4b)
+  round_cap: 8                # a ceiling against threads that never converge, not a budget: rounds go on until no red is open or the ticket is stuck (skills/review-loop-runner 4b, 4c)
   merge_when: no-red          # no-red | no-red-no-amber (tighter)
   high_risk_areas: [money, auth, permissions, personal data, accuracy figures, migrations, production config]
   human_review:               # any match sends the PR to the owner instead of auto-merge

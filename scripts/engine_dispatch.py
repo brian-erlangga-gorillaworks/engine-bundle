@@ -9,9 +9,10 @@ Output:  <ticket> <role> platform=<platform> tier=<tier> model=<id> effort=<effo
 
 --platform is the platform the run's builders use. A role marked cross_family (the verifier)
 moves to the other platform when models.platforms lists both and that platform maps the tier.
---failed is how many runs of this same brief have already failed (a fix round that left the
-same red open, or a thread that was ended for a stall). At the role's
-escalate_after_failures the fresh thread moves to escalate_tier and one effort step up.
+--failed is the count that reached the threshold on this ticket: fix attempts that left one
+red open, or builder threads ended for a stall (skills/review-loop-runner 4c; counts are never
+added together). At the role's escalate_after_failures the fresh thread moves to escalate_tier
+and one effort step up.
 Risk alone never moves a builder to a bigger model; only failed runs do.
 Exit 0 on success; 2 on bad input; 3 when the tier has no model id configured
 (the line is still printed, with model=unset, so the coordinator sees what to fix).
