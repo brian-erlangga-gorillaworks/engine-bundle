@@ -25,7 +25,7 @@ Targets come from the spec. If none exist, assume conservative numbers, record t
 7. **Do it cheaper.** A better algorithm, index or data structure, last, because it costs the most.
 
 ## Find the cause with a trace, not a guess
-- **Baseline trace first,** before any change: a CPU profile or trace of the slow task (browser: a DevTools performance trace through the harness's `trace start/stop`, or a Chrome DevTools Protocol session; .NET: `dotnet-trace` or `dotnet-counters`; Node: `--cpu-prof`), plus a heap snapshot when memory is the question.
+- **Baseline trace first,** before any change: a CPU profile or trace of the slow task (browser: a DevTools performance trace from a Chrome DevTools Protocol session (`Tracing.start` or the `Profiler` domain). The harness's `trace start/stop` is a Playwright replay trace (screenshots, DOM snapshots, network), useful for seeing what happened but carrying no CPU profile; .NET: `dotnet-trace` or `dotnet-counters`; Node: `--cpu-prof`), plus a heap snapshot when memory is the question.
 - **Query, don't eyeball.** Large traces go into a table you can query (export to JSON or CSV and load it into SQLite or DuckDB): top functions by self time, by call count, longest tasks. Paste the query and its top rows as evidence.
 
 ## Hill-climb

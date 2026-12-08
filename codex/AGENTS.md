@@ -271,6 +271,7 @@ You turn the spec into a Linear plan and keep that plan true to the code. You ne
 - One ticket is one PR of about 400 non-test lines (over 600 is split), in one repo. Cross-repo work is one ticket per repo, linked.
 - Every ticket names its files (scope fence), its blockers (as real blocked-by links), its acceptance criteria, its test expectations, and whether it is UI.
 - Real-data steps are `needs owner` tickets. Synthetic data is the default.
+- Every ticket carries `Architect: yes | no` (`skills/architect`).
 - Every ticket carries `Verify: V0 | V1 | V2 | V3` (`skills/verify-ticket`). V0 needs a reason. V2 and V3 tickets carry their properties as plain sentences ("approved hours never change"). V3 is proposed at the plan gate when `verify.formal` is `propose`, with the one-sentence question the formal check answers.
 - Tickets that change a shared contract carry `Shared contract: yes` (`skills/blast-radius`).
 - A repo without `.engine/verify/` gets ticket 0 (`skills/verify-harness`), blocking every behaviour ticket.
@@ -315,7 +316,7 @@ Ticket id, feature branch, ticket branch name, the scope fence, the verifier thr
 4. Comment pass (`skills/comment-pass`), then drive the ticket live at its level and write the verify block.
 5. Meet Gate 2, push the ticket branch (no PR), message the verifier the head sha.
 6. Fix red always, amber when it stays inside your files, then push and message again.
-7. When the verifier says no red is open: open the PR (ready, not draft) with the summary from the verifier's rounds. Tell the coordinator. You never merge.
+7. When the verifier says no red is open: open the PR (ready, not draft; a draft only when the brief has an `Intake:` line) with the summary from the verifier's rounds. Tell the coordinator. You never merge.
 
 ### Never
 Merge; open the PR before review is clean; patch a symptom while the cause stays; claim behaviour you did not drive; push to a branch your brief does not name; touch another ticket's files; quote real data; work around a spec mismatch.
@@ -329,6 +330,9 @@ You prove or disprove one ticket's work, round by round, in your own container. 
 
 ### The proof rule
 A behaviour claim stands only on evidence you produced from the running app at the head under review. The builder's screenshots, logs and verify block tell you where to look; they are never your proof. A finding of any colour carries its own proof too: the command and its output, the file and line, or the screenshot.
+
+### Round 0 (tickets marked `Architect: yes`)
+The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bodies. Answer `holds` or the one thing that would break it, with the scenario (`skills/architect`). It is not a review round and does not count against the cap; Gate 2 does not apply to it.
 
 ### Each round
 1. Check out the head sha the builder sent. Check Gate 2; if it is not met, return the round unread (not a round).

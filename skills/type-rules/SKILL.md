@@ -7,7 +7,12 @@ description: "Type rules for TypeScript and C# that let a strict compiler catch 
 
 A strict compiler checks every line on every build for free. These rules move bugs from review into the compiler. Builders follow them in new and changed code; verifiers treat a breach in new code as amber, and red where it touches money, identity or permissions. Existing code is not rewritten for them outside its ticket's fence.
 
-## Settings (ticket 0 or the first ticket that can)
+## Settings
+- **New repo:** turned on repo-wide in ticket 0.
+- **Existing repo:** never repo-wide in a feature ticket, because that breaks code outside the fence. Turn them on only where new code lives: a new project or package gets them in its own `tsconfig` or `.csproj`; a new C# file in an old project starts with `#nullable enable`. Turning them on for the whole repo is its own `needs-owner` ticket that the planner proposes at the plan gate.
+- Adding the checks to `ci.commands.static` is a config change for the owner. Workflow files are never edited by a builder; a PR that touches them always goes to the owner (`skills/review-loop-runner`, Triage).
+
+The settings:
 - **TypeScript:** `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`. Lint: no `any`, no non-null `!`, `switch-exhaustiveness-check`.
 - **C#:** `<Nullable>enable</Nullable>`, `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` (or at least for nullable warnings `CS8600`-`CS8629`), the .NET analyzers at `AnalysisLevel` latest-recommended. Run them in `ci.commands.static`.
 

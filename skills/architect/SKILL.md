@@ -26,7 +26,7 @@ Principles used: <names from PRINCIPLES.md and the decision each changed>
 Write it as code where possible: a types file or interface with no bodies, committed first on the ticket branch.
 
 ## Check it
-- Send it to the verifier as round 0 (no code yet). The verifier answers: holds, or the one thing that would break it, with the scenario. This is not a review round and does not count against the cap.
+- Send it to the verifier as `Shape for round 0 at <sha>` (no code yet). The verifier answers: holds, or the one thing that would break it, with the scenario. This is not a review round and does not count against the cap.
 - A real fork (two shapes both defensible) goes to `skills/arena` instead of being argued.
 
 ## Then

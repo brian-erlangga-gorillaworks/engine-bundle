@@ -109,6 +109,11 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(pr={"mergeable_state": "behind"}))[0], 16)
         self.assertEqual(run(fake(pr={"mergeable_state": "blocked"}))[1]["verdict"], "blocked")
 
+    def test_draft_is_never_ready(self) -> None:
+        code, res = run(fake(pr={"draft": True}))
+        self.assertEqual((code, res["verdict"]), (17, "blocked"))
+        self.assertIn("draft", res["reason"])
+
     def test_no_ci_repo_needs_the_flag(self) -> None:
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
         out = io.StringIO()

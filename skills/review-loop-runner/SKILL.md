@@ -34,7 +34,7 @@ Dispatch can put the verifier on the other platform from the builder. Threads on
 
 ## 3. One PR
 When the verifier says `No red open at <sha>` and hands over the summary (`templates/briefs/REVIEW-SUMMARY.md`):
-- The builder opens the PR **ready for review, not draft**, into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. This is the PR's one CI run.
+- The builder opens the PR **ready for review, not draft** (the one exception: a brief with an `Intake:` line opens a draft, `skills/bug-intake`), into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. This is the PR's one CI run.
 - The builder sets the ticket In Review and messages the coordinator the PR link. The builder and verifier threads end.
 
 ## 3b. When the feature branch gains something every branch needs

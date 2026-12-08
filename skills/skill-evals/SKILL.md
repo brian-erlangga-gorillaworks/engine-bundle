@@ -20,9 +20,9 @@ skill: <skill or role page under test>
 ## Bad
 - <a known failure, for example: claims done from a green build without driving the app>
 ```
-Every case comes from a real failure (a finding kind, an auditor note, a correction the owner made), written with invented data. Keep 3 to 10 per skill; add one whenever a change is made to fix a failure.
+Every case comes from a real failure (a finding kind, an auditor note, a correction the owner made), written with invented data. Aim for 3 to 10 per skill, grown from real failures: add one whenever a change is made to fix a failure. A skill with no cases yet is listed as such in `evals/README.md`; it gains its first case from its first failure, never from an invented one.
 
-## Run it (on every PR that changes engine text)
+## Run it (on every PR that changes a skill that has cases)
 1. For each affected skill, run every case twice: with the text on main and with the PR's text. Run on at least two models from `models.tiers` (for example the coding tiers of both platforms).
 2. Each run is a fresh thread given only the situation and the skill text. Save the transcript.
 3. **Blind judge:** a fresh thread on a different model family from the runs gets the case's Good and Bad lists and the transcripts with labels removed and order shuffled. It scores each Good met and each Bad avoided, with the quote that shows it.

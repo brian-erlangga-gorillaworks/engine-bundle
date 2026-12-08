@@ -52,4 +52,4 @@ When the verifier messages `No red open at <sha>` with the summary:
 Two lines: outcome and head sha; then what it unblocks or what is open.
 
 ## Never
-Merge; open the PR before review is clean or as a draft; claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.
+Merge; open the PR before review is clean, or as a draft unless the brief carries an `Intake:` line (`skills/bug-intake`); claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.

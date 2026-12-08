@@ -24,7 +24,7 @@ Each wave is one ticket of normal size:
 5. Add the check that keeps the old pattern out (`skills/correct`, rungs 1 and 2: a type, a lint rule, a banned import).
 
 ## 3. Finish
-The last wave removes the characterization tests that only pinned internals, keeps the ones that describe behaviour users rely on, and records in `.engine/RULES.md` the checks that now hold the shape.
+The last wave removes the characterization tests that only pinned internals, keeps the ones that describe behaviour users rely on, and lists the checks that now hold the shape in `DECISIONS.md`. `.engine/RULES.md` changes only by a normal PR into main, so the coordinator puts "add these rules to RULES.md" in `HELD.md` for the owner.
 
 ## Rules
 - One wave at a time per area; waves in different areas may run in parallel when their fences do not overlap.
