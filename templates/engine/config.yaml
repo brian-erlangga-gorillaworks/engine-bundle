@@ -1,0 +1,78 @@
+# .engine/config.yaml: team defaults for every run in this repo.
+# Copied from engine-bundle templates/engine/config.yaml by engine-setup.
+# A missing key means the engine default shown here. A run can override any key
+# in .engine/runs/<feature-slug>/run.yaml under `overrides:`.
+# Safety-floor rules (ENGINE.md section 3) cannot be loosened here.
+
+models:
+  # Map each tier to a real model id per platform. The engine never hard-codes ids.
+  tiers:
+    claude:
+      strongest: ""   # your strongest model
+      coding: ""      # your main coding model
+      small: ""       # a fast, cheap model
+      design: ""      # the model you trust most for visual design
+    codex:
+      strongest: ""
+      coding: ""
+      small: ""
+      design: ""
+  # Base tier and effort per role, and when they rise. Read by scripts/engine-dispatch.sh.
+  roles:
+    coordinator:   { tier: strongest, effort: medium }
+    planner:       { tier: strongest, effort: high }
+    designer:      { tier: design,    effort: high }
+    builder:       { tier: coding,    effort: high,   high_risk_tier: strongest }
+    reviewer:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400, red-found] }
+    auditor:       { tier: strongest, effort: medium, raise_effort_to: high, raise_when: [high-risk] }
+    qa-regression: { tier: coding,    effort: medium }
+    clerical:      { tier: small,     effort: low }
+    specialist:    { tier: coding,    effort: medium }   # default for project roles; add models.roles.<name> to change one
+
+review:
+  round_cap: 3
+  merge_when: no-red          # no-red | no-red-no-amber (tighter)
+  high_risk_areas: [money, auth, permissions, personal data, accuracy figures, migrations, production config]
+  human_review:               # any match sends the PR to the owner instead of auto-merge
+    high_risk: true
+    red_found_in_loop: false
+    lines_over: 600
+    shared_contract: true
+    rounds_at_cap: true
+  mutation_tests: high-risk-only   # high-risk-only | always | never
+  audit_pass_grade: B+
+
+flow:
+  plan_gate: true             # owner approves tickets and mockups once before builds
+  max_parallel_threads: 4     # a builder and its reviewer count as two
+  stall_minutes: 45
+  run_on_device: false        # true only if builds must run on a developer machine
+  ticket_branch: "{feature}--{ticket}"
+
+design:
+  mockups: true
+  brand: ""                   # colours, fonts, design-system link; empty = read from the repo
+
+ui:
+  viewports: [1440, 390]
+  checks: [keyboard, focus, contrast]
+
+ci:
+  commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
+    test: ""
+    lint: ""
+    build: ""
+    e2e: ""
+
+budget:
+  currency: USD
+  cap: 0                      # 0 = no paid API runs without the owner's yes
+  per_run_ask: 0
+
+product:
+  profile: ""                 # skills/project-profiles
+  users: ""                   # who uses it, in one line
+  languages: [en]
+
+data:
+  rules: []                   # extra data rules, one plain line each

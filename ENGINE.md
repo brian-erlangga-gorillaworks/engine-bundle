@@ -1,0 +1,81 @@
+# ENGINE.md
+
+The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, reviewer, auditor, QA, specialist) reads this file first, then only what its role's load list names.
+
+## 1. Where things live
+
+| Thing | Home |
+|---|---|
+| The engine (this repo) | Pinned tag, read-only. Teams never commit here. |
+| Team defaults | `<product repo>/.engine/config.yaml`, `RULES.md`, `roles/`, `lessons/` (changed only by normal PRs) |
+| One run (one feature) | `<product repo>/.engine/runs/<feature-slug>/run.yaml` and `DECISIONS.md`, on that feature branch only |
+| Live state of a run | The Linear project document named `Engine state: <feature-slug>` (template: `templates/briefs/STATE.md`) |
+| Plan, order, ticket text, status | Linear. Linear is required on every platform. |
+| Work in progress | The ticket branch, pushed at each review-round boundary, no PR open |
+| Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
+| The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
+
+If two sources disagree: Linear and the repo win over chat, memory and the state document. The spec wins over everything about product behaviour.
+
+## 2. Precedence
+
+Highest first:
+
+1. The owner's own words (a message they typed, or a card they tapped).
+2. The run's `DECISIONS.md`.
+3. The run's `run.yaml`.
+4. The team's `RULES.md`, then `config.yaml`.
+5. This repo.
+
+The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+
+Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
+
+## 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
+
+- The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
+- No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
+- Builder and reviewer are always separate threads on separate machines. A reviewer never edits the branch. A builder never reviews its own work.
+- Only the coordinator merges. Threads never merge.
+- A relayed or inferred yes is not a yes. The standing yes for a run is the owner's kickoff message, quoted in `DECISIONS.md`.
+
+## 4. The run, end to end
+
+1. **Kickoff** (`KICKOFF.md`): the owner's one message names the spec, the Linear project, the feature branch, and grants the standing yes.
+2. **Bootstrap** (`skills/engine-setup`): connector check, read-only workflow check, `run.yaml`, `DECISIONS.md`, the Linear state document, the board, the engine note in project memory. The coordinator replies once with three links.
+3. **Plan** (`skills/idea-to-linear`, `skills/ticket-fold`): the planner cuts and folds. A project already under way is adopted instead (`skills/adopt-project`): nothing re-cut, one adoption gate.
+4. **Design** (`skills/design-step`): mockups for UI tickets.
+5. **Plan gate** (`flow.plan_gate`): the owner approves tickets and mockups once.
+6. **Build and review** (`skills/review-loop-runner`, `skills/builder-ticket`, `skills/pr-review-gate`): one builder thread and one reviewer thread per ticket.
+7. **Triage and merge** (`skills/review-loop-runner` section Triage): the coordinator merges the auto lane; the human lane waits for the owner.
+8. **Checkpoint** per milestone (`skills/qa-findings-loop`, `skills/checkpoint-replan`, `skills/independent-audit`).
+9. **Release stages** when the spec reaches them: `security-privacy-review`, `performance-check`, `eval-regression-runner`, `release-readiness`, `production-cutover`.
+10. **Handoff** any time (`skills/engine-handoff`, `HANDOFF.md`).
+
+## 5. Which role, which skill, which model
+
+The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
+
+| Role | Page | Skills it runs | Loads (and nothing else) |
+|---|---|---|---|
+| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff | this file, its role page, run.yaml, DECISIONS.md, the state document |
+| bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, ticket-fold, checkpoint-replan, port-ticket (plan part) | its brief, the spec, the role page, those skills |
+| designer | `roles/designer.md` | design-step | its brief, the spec section, the role page |
+| builder | `roles/builder.md` | builder-ticket, port-ticket (build part) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
+| reviewer | `roles/reviewer.md` | pr-review-gate | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/lessons/` |
+| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md` |
+| qa-regression | `roles/qa-regression.md` | qa-findings-loop | its brief, `ci.commands` |
+| specialist | `.engine/roles/<name>.md` | as its page says | its brief |
+
+## 6. Thread rules (every thread)
+
+- First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read this file and your load list.
+- Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it.
+- Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
+- Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.
+- Never: merge, deploy, push to a branch your brief does not name, touch another ticket's files, quote real data.
+
+## 7. Codex and ChatGPT
+
+The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), reviewer passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.

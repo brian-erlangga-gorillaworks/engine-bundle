@@ -1,0 +1,35 @@
+---
+name: "ticket-fold"
+description: "The dispatch gate: fold a ticket before dispatch by merging stacked rulings into its text, measuring size from source, re-reading its premise against later merges, and writing the Folded line."
+---
+
+# Ticket fold (Quality gate 1)
+
+The planner folds; the coordinator checks the line before dispatch. A fold takes minutes and prevents the builder finding the mismatch after a day's work.
+
+## Fold a ticket
+1. **Reference.** Fetch the target branch and note its head sha. Note the commit the ticket was raised at.
+2. **One text, no stack.** Read the ticket and its comments. Every ruling, add-on and "also" is merged into the ticket text itself. Check none is dropped. Leave one comment: "Re-planned <date>: why". Contradictory lines go to the owner as one plain question with your recommendation.
+3. **Premise check.** Run `git log <raised-at>..HEAD -- <files the ticket names>` and read each merge. If a merge already built, fixed or reversed the ticket's Why, stop: re-plan or cancel it.
+4. **Size, measured.**
+   - New code: estimate from the files named, checked against a prototype diff or the closest existing file.
+   - A port: count the real lines from the source (`git show <pin>:<path> | wc -l` per file) and split on that number, never on a guess. A byte-faithful file whose tests import across it may stay whole by the owner's exception.
+   - About 400 non-test lines is the target; over 600 is split. List generated files, fixtures, translations and pure moves separately.
+5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
+6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
+7. **Dispatch fields.** Builder and reviewer effort (from `scripts/engine-dispatch.sh`: reviewer effort rises on high-risk tickets and over 400 lines) and any owner-hands steps.
+8. **Write the line, on the ticket:**
+   `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+
+## Greenfield
+- Premise check is "n/a because no merges exist". Size is an estimate labelled as one; a no-code ticket writes "no code".
+- Fold only the first batch at plan time; other tickets carry `Not folded yet: fold at <checkpoint id>`.
+
+## Coordinator check before dispatch
+- The line exists and no merge since its date touched the ticket's files (`git log <folded-at>..HEAD -- <files>` is empty). Otherwise re-fold.
+- Size N is measured. Over 600: not dispatchable without the owner's exception.
+- No stacked rulings under the ticket.
+- No line, no dispatch: tell the planner in one line and start another ready ticket.
+
+## At a checkpoint
+Fold every ticket in the next batch in the same pass. A fold is stale as soon as a merge touches its files.

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine board</title>
+<!--
+  Engine board: reads one Linear project live through the viewer's Linear connector.
+  engine-setup fills the config block below and publishes this page once per run.
+  It shows ids, titles, states, labels and milestones only: never ticket bodies or comments.
+  Open with ?demo=1 to see it with made-up data.
+-->
+<script id="board-config" type="application/json">
+{
+  "project": "",
+  "title": "",
+  "featureBranch": "",
+  "stallMinutes": 45
+}
+</script>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #5a6170; --line: #e2e5ea;
+    --accent: #2f5bd3; --accent-soft: #e6edfc; --good: #1d7a4a; --good-soft: #e3f3ea;
+    --warn: #8a5a00; --warn-soft: #fbf0d9; --bad: #b42318; --bad-soft: #fdecea;
+    --radius: 12px; --focus: 0 0 0 3px #2f5bd3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318; --panel: #1a1d24; --ink: #eef0f4; --muted: #a3aab8; --line: #2c313b;
+      --accent: #8fb0ff; --accent-soft: #23304d; --good: #6fd19c; --good-soft: #17301f;
+      --warn: #f1c46a; --warn-soft: #3a2f16; --bad: #ff8f84; --bad-soft: #3d1c1a; --focus: 0 0 0 3px #8fb0ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  a:focus-visible, button:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 6px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .fresh { color: var(--muted); font-size: .875rem; }
+  .fresh button { font: inherit; color: var(--accent); background: none; border: 0; padding: 0 4px; cursor: pointer; text-decoration: underline; }
+  .notice { margin: 16px 0 0; padding: 12px 16px; border-radius: var(--radius); background: var(--warn-soft); color: var(--ink); border: 1px solid var(--line); }
+  .notice.bad { background: var(--bad-soft); }
+  .stats { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap: 12px; margin: 20px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .stat .k { color: var(--muted); font-size: .8125rem; }
+  .stat .v { font-size: 1.75rem; font-weight: 650; line-height: 1.2; }
+  .stat.need .v { color: var(--bad); }
+  .bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > span { display: block; height: 100%; background: var(--good); border-radius: 99px; }
+  .grid { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  section h2 { font-size: 1rem; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .count { font-size: .8125rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+  .need-sec { border-color: var(--bad); }
+  .need-sec .count { background: var(--bad-soft); color: var(--bad); }
+  ul.list { list-style: none; margin: 0; padding: 0; }
+  ul.list li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  ul.list li:first-child { border-top: 0; }
+  .id { font: 600 .8125rem ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); min-width: 4.5em; }
+  .title { flex: 1 1 14em; min-width: 0; }
+  .tag { font-size: .75rem; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+  .tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .tag.good { background: var(--good-soft); color: var(--good); }
+  .empty { color: var(--muted); margin: 0; }
+  .ms { padding: 8px 0; border-top: 1px solid var(--line); }
+  .ms:first-of-type { border-top: 0; }
+  .ms .row { display: flex; justify-content: space-between; gap: 8px; }
+  .ms .row span:last-child { color: var(--muted); font-size: .875rem; white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 860px) {
+    .stats { grid-template-columns: 1fr 1fr; }
+    .stats .stat:first-child { grid-column: 1 / -1; }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Engine board</h1>
+    <div class="fresh" aria-live="polite"><span id="fresh">Loading from Linear…</span><button id="refresh" type="button" hidden>Refresh</button></div>
+  </header>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <div class="stats" aria-label="Summary">
+    <div class="stat"><div class="k">Done</div><div class="v" id="pct">–</div>
+      <div class="bar" role="progressbar" aria-label="Tickets done" aria-valuemin="0" aria-valuemax="100" id="pctbar" aria-valuenow="0"><span id="pctfill" style="width:0"></span></div></div>
+    <div class="stat need"><div class="k">Need you</div><div class="v" id="needN">–</div></div>
+    <div class="stat"><div class="k">Moving</div><div class="v" id="movingN">–</div></div>
+    <div class="stat"><div class="k">Finished, 24h</div><div class="v" id="fin24">–</div></div>
+    <div class="stat"><div class="k">New, 24h</div><div class="v" id="new24">–</div></div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <section class="need-sec" aria-labelledby="h-need"><h2 id="h-need">Need you <span class="count" id="needC">0</span></h2><ul class="list" id="need"></ul></section>
+      <section aria-labelledby="h-moving"><h2 id="h-moving">Moving <span class="count" id="movingC">0</span></h2><ul class="list" id="moving"></ul></section>
+      <section aria-labelledby="h-done"><h2 id="h-done">Just finished</h2><ul class="list" id="done"></ul></section>
+    </div>
+    <div>
+      <section aria-labelledby="h-cp"><h2 id="h-cp">Checkpoints</h2><ul class="list" id="checkpoints"></ul></section>
+      <section aria-labelledby="h-ms"><h2 id="h-ms">Milestones</h2><div id="milestones"></div></section>
+      <section aria-labelledby="h-links"><h2 id="h-links">Links</h2><ul class="list" id="links"></ul></section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const SERVER = "Linear";
+  const FIELDS = ["id", "title", "status", "statusType", "labels", "projectMilestone",
+                  "createdAt", "updatedAt", "completedAt", "url"];
+  const POLL_MS = 60000;
+  const cfg = JSON.parse(document.getElementById("board-config").textContent);
+  const demo = new URLSearchParams(location.search).has("demo");
+  const $ = (id) => document.getElementById(id);
+  const lower = (s) => String(s || "").toLowerCase();
+  const hasLabel = (i, name) => (i.labels || []).some((l) => lower(typeof l === "string" ? l : l && l.name) === name);
+  const safeUrl = (u) => (typeof u === "string" && u.startsWith("https://")) ? u : null;
+  const ago = (iso) => {
+    const t = Date.parse(iso); if (!t) return "";
+    const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (m < 60) return m + " min ago";
+    const h = Math.round(m / 60); if (h < 48) return h + " h ago";
+    return Math.round(h / 24) + " days ago";
+  };
+
+  let rounds = new Map();   // ticket id -> round text, from the Engine state document
+  let lastIssues = null;
+
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function issueRow(i, tags) {
+    const li = el("li");
+    li.append(el("span", "id", i.id));
+    const t = el("span", "title");
+    const url = safeUrl(i.url);
+    if (url) { const a = el("a", null, i.title); a.href = url; a.target = "_blank"; a.rel = "noopener"; t.append(a); }
+    else t.textContent = i.title;
+    li.append(t);
+    for (const [text, kind] of tags) li.append(el("span", "tag" + (kind ? " " + kind : ""), text));
+    return li;
+  }
+  function fill(id, rows, emptyText) {
+    const ul = $(id); ul.replaceChildren();
+    if (!rows.length) { ul.append(el("li", "empty", emptyText)); return; }
+    ul.append(...rows);
+  }
+  function notice(text, bad) {
+    const n = $("notice");
+    if (!text) { n.hidden = true; return; }
+    n.hidden = false; n.textContent = text; n.classList.toggle("bad", !!bad);
+  }
+
+  function render(issues) {
+    lastIssues = issues;
+    const now = Date.now(), day = 864e5;
+    const live = issues.filter((i) => i.statusType !== "canceled");
+    const done = live.filter((i) => i.statusType === "completed");
+    const pct = live.length ? Math.round((done.length / live.length) * 100) : 0;
+    $("pct").textContent = pct + "%";
+    $("pctfill").style.width = pct + "%";
+    $("pctbar").setAttribute("aria-valuenow", String(pct));
+    $("fin24").textContent = done.filter((i) => now - Date.parse(i.completedAt) < day).length;
+    $("new24").textContent = live.filter((i) => now - Date.parse(i.createdAt) < day).length;
+
+    const open = live.filter((i) => i.statusType !== "completed");
+    const need = open.filter((i) => hasLabel(i, "needs owner") || hasLabel(i, "needs-human-review"));
+    $("needN").textContent = need.length; $("needC").textContent = need.length;
+    fill("need", need.map((i) => issueRow(i, [[hasLabel(i, "needs-human-review") ? "PR to review" : "Decision or step", "bad"]])),
+      "Nothing needs you right now.");
+
+    const stallMs = (Number(cfg.stallMinutes) || 45) * 60000;
+    const moving = open.filter((i) => i.statusType === "started" && !hasLabel(i, "checkpoint"));
+    $("movingN").textContent = moving.length; $("movingC").textContent = moving.length;
+    fill("moving", moving.map((i) => {
+      const tags = [[i.status, null]];
+      if (rounds.has(i.id)) tags.push(["Round " + rounds.get(i.id), null]);
+      if (now - Date.parse(i.updatedAt) > stallMs) tags.push(["No update " + ago(i.updatedAt), "warn"]);
+      return issueRow(i, tags);
+    }), "Nothing is being built right now.");
+
+    const recent = done.filter((i) => i.completedAt).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, 5);
+    fill("done", recent.map((i) => issueRow(i, [[ago(i.completedAt), "good"]])), "Nothing finished yet.");
+
+    const cps = live.filter((i) => hasLabel(i, "checkpoint"));
+    fill("checkpoints", cps.map((i) => issueRow(i, [[i.statusType === "completed" ? "Closed" : (i.statusType === "started" ? "Running" : "Open"),
+      i.statusType === "completed" ? "good" : null]])), "No checkpoints planned yet.");
+
+    const ms = new Map();
+    for (const i of live) {
+      const name = (i.projectMilestone && i.projectMilestone.name) || "No milestone";
+      const m = ms.get(name) || { total: 0, done: 0 }; m.total++; if (i.statusType === "completed") m.done++; ms.set(name, m);
+    }
+    const box = $("milestones"); box.replaceChildren();
+    if (!ms.size) box.append(el("p", "empty", "No tickets yet. The planner is still cutting them."));
+    for (const [name, m] of ms) {
+      const d = el("div", "ms"), row = el("div", "row");
+      row.append(el("span", null, name), el("span", null, m.done + " of " + m.total));
+      const bar = el("div", "bar"), f = el("span"); f.style.width = Math.round((m.done / m.total) * 100) + "%"; bar.append(f);
+      bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", name);
+      bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", String(m.total)); bar.setAttribute("aria-valuenow", String(m.done));
+      d.append(row, bar); box.append(d);
+    }
+  }
+
+  function renderLinks() {
+    const rows = [];
+    const add = (label, url) => { const u = safeUrl(url); if (!u) return; const li = el("li"); const a = el("a", null, label); a.href = u; a.target = "_blank"; a.rel = "noopener"; li.append(a); rows.push(li); };
+    add("Feature branch on GitHub", cfg.featureBranch);
+    fill("links", rows, "No links configured.");
+  }
+
+  function parseRounds(markdown) {
+    const map = new Map(); let roundCol = -1;
+    for (const line of String(markdown || "").split("\n")) {
+      if (!line.trim().startsWith("|")) { roundCol = -1; continue; }
+      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+      const idx = cells.findIndex((c) => lower(c) === "round");
+      if (idx >= 0) { roundCol = idx; continue; }
+      if (roundCol >= 0 && cells[0] && !/^-+$/.test(cells[0]) && cells[roundCol]) map.set(cells[0], cells[roundCol]);
+    }
+    return map;
+  }
+
+  function showFresh(result) {
+    const at = result && result.cache ? result.cache.storedAt : Date.now();
+    $("fresh").textContent = "Updated " + new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " · refreshes every minute";
+    $("refresh").hidden = false;
+  }
+
+  const payloadOf = (r) => { let p = r && r.payload; if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = null; } } return p || {}; };
+
+  function handleError(err, retract) {
+    const code = err && err.code;
+    const msgs = {
+      needs_reauth: "Linear needs reconnecting: claude.ai Settings, Connectors, Linear, Reconnect.",
+      server_not_connected: "Add Linear in claude.ai Settings, Connectors, to see this board.",
+      selection_required: "You have more than one Linear connector. Choose one when Claude asks, then refresh.",
+      not_in_manifest: "This board is not allowed to read Linear for you. Allow it from the page's connector settings.",
+      blocked_by_policy: "Reading Linear from this page is not available for your account.",
+      approval_required: "This board needs your approval to read Linear. Use Refresh to approve.",
+      held_export: (err && err.message) || "Connectors can't run on this copy of the board.",
+      response_too_large: "This project is too large to load in one go. Ask the coordinator for the text board.",
+    };
+    if (retract && ["needs_reauth", "server_not_connected", "blocked_by_policy", "approval_required", "not_in_manifest"].includes(code)) {
+      lastIssues = null; render([]);
+    }
+    notice(msgs[code] || ("Couldn't reach Linear just now" + (lastIssues ? "; showing the last data we had." : ".")), !lastIssues);
+  }
+
+  async function loadRest(mcp, cursor, acc) {
+    while (cursor) {
+      const r = await mcp.callTool(SERVER, "list_issues", { project: cfg.project, limit: 250, fields: FIELDS, cursor });
+      const p = payloadOf(r); acc.push(...(p.issues || [])); cursor = p.hasNextPage ? p.cursor : null;
+    }
+    return acc;
+  }
+
+  async function start() {
+    $("title").textContent = cfg.title || "Engine board";
+    renderLinks();
+    if (demo || !cfg.project) {
+      if (!demo) notice("This board has no Linear project set yet. engine-setup fills it in. Showing made-up data.", false);
+      render(DEMO()); rounds = new Map([["DEMO-7", "2"], ["DEMO-8", "1"]]); render(lastIssues);
+      $("fresh").textContent = "Made-up data";
+      return;
+    }
+    const mcp = await window.claude?.use?.("mcp");
+    if (!mcp) { notice("Open this board in Claude, with Linear connected, to see the live project.", true); $("fresh").textContent = "Not connected"; return; }
+
+    const input = { project: cfg.project, limit: 250, fields: FIELDS };
+    mcp.watchTool(SERVER, "list_issues", input, async (ev) => {
+      if (ev.type === "error") { handleError(ev.error, true); return; }
+      notice(null);
+      const p = payloadOf(ev.result);
+      let issues = p.issues || [];
+      if (p.hasNextPage && p.cursor) {
+        try { issues = await loadRest(mcp, p.cursor, issues.slice()); }
+        catch (e) { notice("Showing the first 250 tickets; the rest didn't load.", false); }
+      }
+      render(issues); showFresh(ev.result);
+    }, { refetchInterval: POLL_MS });
+
+    mcp.watchTool(SERVER, "list_documents", { projectId: cfg.project, query: "Engine state", fields: ["title", "content"], limit: 5 }, (ev) => {
+      if (ev.type === "error") return;   // rounds are optional; the board works without them
+      const docs = payloadOf(ev.result).documents || [];
+      const doc = docs.find((d) => String(d.title || "").startsWith("Engine state"));
+      rounds = parseRounds(doc && doc.content);
+      if (lastIssues) render(lastIssues);
+    }, { refetchInterval: POLL_MS });
+
+    $("refresh").addEventListener("click", async () => {
+      try {
+        const r = await mcp.callTool(SERVER, "list_issues", input, { cache: { refresh: true } });
+        const p = payloadOf(r); notice(null);
+        render(p.hasNextPage ? await loadRest(mcp, p.cursor, (p.issues || []).slice()) : (p.issues || [])); showFresh(r);
+      } catch (e) { handleError(e, true); }
+    });
+  }
+
+  function DEMO() {
+    const h = (n) => new Date(Date.now() - n * 36e5).toISOString();
+    const M1 = { name: "Write and keep notes" }, M2 = { name: "Find notes fast" };
+    const t = (id, title, statusType, status, ms, labels, created, updated, completed) =>
+      ({ id, title, statusType, status, projectMilestone: ms, labels, createdAt: h(created), updatedAt: h(updated), completedAt: completed == null ? null : h(completed), url: null });
+    return [
+      t("DEMO-1", "Set up tests, lint and Playwright", "completed", "Done", M1, [], 40, 30, 30),
+      t("DEMO-2", "Create, edit and delete a note", "completed", "Done", M1, ["ui"], 40, 20, 20),
+      t("DEMO-3", "Notes list with empty state", "completed", "Done", M1, ["ui"], 40, 6, 6),
+      t("DEMO-4", "Autosave while typing", "completed", "Done", M1, [], 40, 3, 3),
+      t("DEMO-5", "Checkpoint: write and keep notes", "completed", "Done", M1, ["checkpoint"], 40, 2, 2),
+      t("DEMO-6", "Choose where notes are stored", "unstarted", "Todo", M2, ["needs owner"], 30, 30, null),
+      t("DEMO-7", "Search notes by words in title or body", "started", "In Progress", M2, ["ui"], 20, 0.3, null),
+      t("DEMO-8", "Tag notes and filter by tag", "started", "In Progress", M2, ["ui"], 20, 2, null),
+      t("DEMO-9", "Delete a note you own only", "started", "In Review", M2, ["needs-human-review", "high-risk"], 20, 1, null),
+      t("DEMO-10", "Keyboard shortcuts for new note and search", "unstarted", "Todo", M2, ["ui"], 10, 10, null),
+      t("DEMO-11", "Checkpoint: find notes fast", "unstarted", "Todo", M2, ["checkpoint"], 10, 10, null),
+    ];
+  }
+
+  start().catch((e) => notice("The board couldn't start: " + (e && e.message ? e.message : "unknown error"), true));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+---
+name: "idea-to-linear"
+description: "The planner's cut: turn a spec into a ready-to-build Linear project with milestones as checkpoints, PR-sized tickets with scope fences and tests, real blockers, UI and needs-owner labels, and the engine's standing rules in the description."
+---
+
+# Idea to Linear
+
+The planner runs this at kickoff, on the strongest tier at high effort. Input: the spec from `run.yaml` and the Linear project from the kickoff (it exists; never create another). Linear is required.
+
+## 1. Understand before ticketing
+- Read the whole spec. It wins over chat.
+- Read the feature branch: what exists, what can be reused, the stack, the commands. Note existing code worth porting.
+- Questions only when the answer changes the plan (who the users are, a hard rule, a repo). At most 3, each with your recommendation; they go into the plan gate message, and you plan on your recommendation meanwhile.
+
+## 2. Structure
+- **Milestones:** 3 to 6 vertical slices, each something a user can see or test. Each milestone ends in a `checkpoint` ticket (no code; labelled `checkpoint`; closed by the coordinator when QA, re-plan and the audit pass). It is blocked by every ticket in its milestone and blocks the first tickets of the next.
+- **Tickets:** one ticket is one PR in one repo of about 400 non-test lines (over 600 is split). Each has:
+  - a plain-language goal and the user it serves;
+  - acceptance criteria a reviewer can check;
+  - **Tests:** what proves it (unit, integration, Playwright path for UI);
+  - **Scope fence:** the exact files or folders it may touch;
+  - blockers as real blocked-by links;
+  - `ui` label when it changes a screen; `high-risk` label when it touches `review.high_risk_areas`;
+  - "port from <commit>: <files>" when code is reused;
+  - an `Agent notes` collapsible section at the end for implementation detail.
+- **Ticket 0** when the repo has no test runner, lint, or e2e setup: set them up and fill `ci.commands` in `.engine/config.yaml`. It blocks everything.
+- **`needs owner` tickets** for anything only a person can do or decide: real data, accounts, tokens for private package feeds in the cloud environment, external services, legal copy. Synthetic data is the default for everything else.
+- **Cross-repo work:** one ticket per repo, linked, the contract ticket first.
+- Check for duplicates before creating anything.
+
+## 3. The project description
+Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:
+1. Each ticket is built by one builder and reviewed by a separate reviewer on another machine, up to `review.round_cap` rounds. Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
+2. The builder checks the ticket against the code before starting and stops on a mismatch.
+3. A PR touches only its ticket's files. Shared changes are listed and reviewed.
+4. Rulings rewrite the ticket text; they never pile up as comments.
+5. Tests come with every behaviour. Missing tests block.
+6. No real data anywhere.
+
+## 4. Order
+Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now).
+
+## 5. Hand back
+To the coordinator: the project link; milestones with ticket counts; UI tickets grouped by screen or flow for the designer; the first batch folded; `needs owner` tickets; questions with recommendations. Do not copy the plan anywhere else.

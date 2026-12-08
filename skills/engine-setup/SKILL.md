@@ -1,0 +1,51 @@
+---
+name: "engine-setup"
+description: "The bootstrap thread for one run: from the owner's kickoff (spec, Linear project, feature branch), check connectors and workflows, write run.yaml and DECISIONS.md, create the Linear state document and board, save the engine note, and hand three links to the coordinator."
+---
+
+# Engine setup (bootstrap)
+
+The coordinator starts this thread once per run, from the owner's kickoff message (`KICKOFF.md`), on the coordinator's own model at medium effort and without a dispatch line: tiers are not mapped to model ids until this thread maps them (step 4). It asks the owner nothing it can find out; it asks at most one batched question for what it cannot.
+
+## 1. Read the kickoff
+A kickoff that starts with `Adopt` is an adoption: do every step below, but never cut, rewrite or relabel tickets here, and hand back to the coordinator with "adopt" so it starts the planner on `skills/adopt-project` instead of `skills/idea-to-linear`.
+
+Extract: the spec (link or text), the Linear project link, the feature branch link (repo and branch), any extra repos, and the standing-permission sentence. Missing spec, Linear or branch: stop and tell the coordinator the one thing missing. Missing permission sentence: continue, but push nothing. Prepare the commits of steps 4 and 5 in your container and add "push the engine run files to the feature branch" to the one batched question; every later push, PR and merge also waits for the owner's yes (note it in `DECISIONS.md`).
+
+## 2. Connector check
+- Linear: read the project. Required on every platform; if it fails, stop with the exact reconnect step.
+- GitHub: read the repo, the feature branch head, and whether this session can push to it. A repo the session cannot reach must be attached to the project first; say which.
+- Optional: the design tool, the docs tool. Note what is missing; do not block on it.
+
+## 3. Read the repo (read-only)
+- `README`, `CLAUDE.md` or `AGENTS.md`, contributing docs, the stack, the test, lint, build and e2e commands, the styles (for `design.brand`).
+- `.github/workflows/*`: for each workflow note its triggers. If a `push` trigger has no branch filter, or its filter matches the ticket branch pattern (`flow.ticket_branch`, default `{feature}--{ticket}`), every review round will start CI. **Never edit a workflow.** Write a warning for the coordinator to pass on once: which file, which trigger, and the one-line change the repo owner could make (for the default pattern `branches-ignore: ['**--*']`, or limiting `push` to main). The run goes on either way.
+- Pick the project profile (`skills/project-profiles`) and say which.
+
+## 4. The team overlay
+If main has no `.engine/`, first look for another run that already added one: search open PRs and remote branches for a commit `engine: add team overlay`. If found, copy its `.engine/` files byte for byte (same commit content, so the two features never conflict) and tell the coordinator which branch it came from. Otherwise copy `templates/engine/` into it, except the `run/` folder (`config.yaml`, `RULES.md`, `lessons/README.md`, `roles/README.md`) with `ci.commands`, `product.languages`, `design.brand` and `ui.viewports` filled from what you read. Fill `models.tiers` for the platform you run on with the model ids it offers (strongest, main coding, fastest, and the one preferred for visual design) and run `scripts/engine-dispatch.sh` once per role to prove every tier resolves; name the ids in the hand back so the owner can change them. This goes onto the feature branch as its own small commit (`engine: add team overlay`), and reaches main when the feature does, like any other file. Add specialist roles only when the spec or repo clearly needs them (`roles/specialist.md` template), one line each on why. Each runs on the `specialist` routing entry unless you add `models.roles.<name>` for it; dispatch it as `engine-dispatch.sh <ticket> <name>` when that entry exists, otherwise as `specialist`.
+
+## 5. The run files (feature branch only)
+Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yaml`): engine version (the tag you are running), spec, Linear project, repos and branches, overrides. Write `DECISIONS.md` (from `templates/engine/run/DECISIONS.md`) with the owner's kickoff permission sentence quoted word for word and dated, and the `shared-changes/` folder with its README (from `templates/engine/run/shared-changes/`). Commit them as `engine: start run <feature-slug>` and push to the feature branch (covered by the kickoff's "commit engine run files" words; without them, see step 1). A push to a feature branch may start CI once; that is the only CI run the engine itself causes.
+
+## 6. Linear
+- Create the project document `Engine state: <feature-slug>` from `templates/briefs/STATE.md`, with `Active coordinator` set to the platform this run started on.
+- Create labels if missing: `needs owner`, `needs-human-review`, `proof-owed`, `ui`, `high-risk`, `follow-up`, `checkpoint`.
+- Put the feature branch link and the board link in the project description, under a heading `Engine`.
+
+## 7. Board
+Publish `board/index.html` once as a page that reads this Linear project live (`skills/engine-board`). Note its link.
+
+## 8. Engine note (Claude projects)
+Save one page to project memory, titled `Engine`: the engine repo and tag, where `run.yaml` lives, the Linear project, the state document, the board, the kickoff permission in the owner's words, and: "Every session: read `ENGINE.md` at the tag, then your role page." On platforms without memory, the coordinator reads the same from `run.yaml`.
+
+## 9. Hand back
+To the coordinator, in this order:
+1. The three links: Linear project, board, feature branch.
+2. Only if needed, one line each: a connector to connect, a repo to attach, a token a cloud container will need (as a `needs owner` ticket), the workflow warning.
+3. The profile, the commands found, the specialists added.
+
+The coordinator replies to the owner once with the three links and those lines, then starts the planner.
+
+## Never
+Edit workflows, branch protection or repo settings; push anywhere but the feature branch; write secrets anywhere; copy real data from the repo into Linear or memory.

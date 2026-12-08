@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Load and merge engine config: engine defaults < .engine/config.yaml < run.yaml overrides.
+
+Uses PyYAML when installed; otherwise a small loader for the YAML subset the engine
+templates use (nested block maps, inline {..} maps, inline [..] lists, scalars, comments).
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from typing import Any
+
+try:  # pragma: no cover - depends on the environment
+    import yaml  # type: ignore
+
+    def load_yaml(text: str) -> Any:
+        return yaml.safe_load(text) or {}
+except ImportError:  # pragma: no cover
+    yaml = None
+
+    def load_yaml(text: str) -> Any:
+        return _SubsetLoader(text).load()
+
+
+def _strip_comment(line: str) -> str:
+    out, quote = [], None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            break
+        out.append(ch)
+    return "".join(out).rstrip()
+
+
+def _scalar(tok: str) -> Any:
+    tok = tok.strip()
+    if tok == "" or tok in ("~", "null"):
+        return None if tok else ""
+    if (tok[0] == tok[-1]) and tok[0] in "\"'" and len(tok) >= 2:
+        return tok[1:-1]
+    if tok in ("true", "false"):
+        return tok == "true"
+    if re.fullmatch(r"-?\d+", tok):
+        return int(tok)
+    if re.fullmatch(r"-?\d+\.\d+", tok):
+        return float(tok)
+    if tok.startswith("{") or tok.startswith("["):
+        return _inline(tok)
+    return tok
+
+
+def _split_top(body: str) -> list[str]:
+    parts, depth, cur, quote = [], 0, [], None
+    for ch in body:
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur))
+    return parts
+
+
+def _inline(tok: str) -> Any:
+    tok = tok.strip()
+    body = tok[1:-1]
+    if tok.startswith("["):
+        return [_scalar(p) for p in _split_top(body)]
+    result = {}
+    for part in _split_top(body):
+        key, _, val = part.partition(":")
+        result[key.strip()] = _scalar(val)
+    return result
+
+
+class _SubsetLoader:
+    def __init__(self, text: str) -> None:
+        self.lines = []
+        for raw in text.splitlines():
+            line = _strip_comment(raw)
+            if line.strip():
+                self.lines.append((len(line) - len(line.lstrip(" ")), line.strip()))
+        self.i = 0
+
+    def load(self) -> Any:
+        return self._block(0) if self.lines else {}
+
+    def _block(self, indent: int) -> Any:
+        if self.lines[self.i][1].startswith("- "):
+            items = []
+            while self.i < len(self.lines) and self.lines[self.i][0] == indent and self.lines[self.i][1].startswith("- "):
+                item = self.lines[self.i][1][2:].strip()
+                if re.match(r"^[^\s\"'{\[][^:]*:(\s|$)", item):
+                    # A list of maps: re-read "- key: val" as a map whose keys sit two columns in.
+                    self.lines[self.i] = (indent + 2, item)
+                    items.append(self._block(indent + 2))
+                else:
+                    items.append(_scalar(item))
+                    self.i += 1
+            return items
+        result: dict[str, Any] = {}
+        while self.i < len(self.lines):
+            ind, text = self.lines[self.i]
+            if ind < indent:
+                break
+            if ind > indent:
+                raise ValueError(f"unexpected indent at: {text}")
+            key, _, val = text.partition(":")
+            self.i += 1
+            if val.strip():
+                result[key.strip()] = _scalar(val)
+            elif self.i < len(self.lines) and self.lines[self.i][0] > ind:
+                result[key.strip()] = self._block(self.lines[self.i][0])
+            else:
+                result[key.strip()] = None
+        return result
+
+
+def merge(base: Any, over: Any) -> Any:
+    if isinstance(base, dict) and isinstance(over, dict):
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = merge(base.get(k), v) if k in base else v
+        return out
+    return base if over is None else over
+
+
+def read(path: str) -> Any:
+    with open(path, encoding="utf-8") as fh:
+        return load_yaml(fh.read())
+
+
+def engine_root() -> str:
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def load_merged(team_config: str | None, run_file: str | None) -> dict:
+    cfg = read(os.path.join(engine_root(), "templates", "engine", "config.yaml"))
+    if team_config and os.path.exists(team_config):
+        cfg = merge(cfg, read(team_config))
+    if run_file and os.path.exists(run_file):
+        run = read(run_file) or {}
+        cfg = merge(cfg, run.get("overrides") or {})
+    return cfg
+
+
+if __name__ == "__main__":
+    import json
+
+    print(json.dumps(load_merged(*(sys.argv[1:3] + [None, None])[:2]), indent=2))

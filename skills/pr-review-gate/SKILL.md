@@ -1,0 +1,56 @@
+---
+name: "pr-review-gate"
+description: "The reviewer's 10-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR."
+---
+
+# PR review gate
+
+The reviewer thread runs this, never the thread that wrote the code. One reviewer stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
+
+## 0. First
+Confirm model and effort from your dispatch line. Read `ENGINE.md`, `roles/reviewer.md`, `gates/QUALITY-GATES.md`, `.engine/lessons/`, the ticket and the spec section it cites. You do not get the builder's reasoning, only the ticket, the branch and the Checklist note. Keep it that way.
+
+## 1. Each round
+1. `git fetch` and check out the exact sha you were sent.
+2. Gate 2: feature branch merged in, Checklist note present and complete, commit messages match the code. If not, reply `Returned unread: <what is missing>`. That is not a round.
+3. Run every `ci.commands` entry yourself. A failing command is red.
+4. Run the gate below against the files at that sha, the ticket and the spec.
+5. Message the builder the findings, most severe first, then `Round N, mutants M`. Message the coordinator `<ticket> round N: R red, A amber`.
+6. From round 2: recheck every earlier finding at the new sha and say which are fixed.
+7. Then park: end your turn and wait to be woken by the builder's next message. Never poll the branch or CI while you wait.
+
+## 2. Severity (core default; `review.merge_when` in the overlay may tighten it)
+- **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3.
+- **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it is a follow-up ticket listed in the summary. It never blocks and never earns a round on its own.
+- **Blue, a nit.** Not raised.
+- **`review.merge_when: no-red-no-amber`** (a team's tighter setting): treat every amber as red. It must be fixed, it earns a round, and `No red open` means no red and no amber open.
+- UI: a visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission) or a broken keyboard path is red.
+
+## 3. The gate
+
+```
+Review <ticket id> at <sha> on <ticket branch>, against the ticket and the spec.
+
+ 1. Findings with proof. Each: file and line, severity, one-sentence claim, a concrete failure scenario (inputs -> wrong outcome), the code excerpt that proves it, and a concrete fix. No fix you can propose means it is not a finding.
+ 2. Verify against the real file at this sha, not the diff hunk alone. No speculation. "No red open" is a valid and expected result.
+ 3. The builder's claims. Commit messages and the Checklist note against the code. A claim the code does not support is red.
+ 4. Tests. Every behaviour has a test. Tests that assert the wrong thing, tautological tests that mock the thing under test, and any test weakened, skipped or deleted are red. UI tickets: a Playwright path and screenshots at each ui.viewports width.
+ 5. Security and authorization. Missing or wrong checks, one account reaching another's data, secrets in the repo, unvalidated input reaching a query or the page, personal data exposed or logged.
+ 6. New fields against the spec. Each new field at UI, API or data level: specified, out of scope, or a good decision never synced back. The spec wins. A mismatch is red.
+ 7. New fields against authorization. The same fields, second pass: nothing private exposed at the API level.
+ 8. New data shapes ship with synthetic seed data to test and demo them.
+ 9. Deployment plumbing. New env vars, secret references, config keys, workflows: anything that breaks a deploy because it is not wired up.
+10. Scope. Outside the fence without a row in the ticket's shared-changes file is red. Extra surface inside the fence is amber only if it is itself a risk.
+```
+
+Project profiles (`skills/project-profiles`) add their own points for games, mobile, libraries, pipelines and AI features. Points 5 to 9 are the web and service defaults.
+
+## 4. Clean, and the summary
+When no red is open at the current sha:
+1. Message the builder `No red open at <sha>`.
+2. Write the summary with `templates/briefs/REVIEW-SUMMARY.md`: every round's findings verbatim, which were fixed at which sha, the amber follow-ups, and the machine block filled in (leave `triage` and `ci_run` for the coordinator). Take `models.builder` from the Checklist note's `Running on` line, give your own, and set `dispatch_match` by comparing both with the dispatch lines in your brief. Send it to the builder for the PR.
+
+At `review.round_cap` with a red still open: message the builder and the coordinator `Round cap reached, red open` with the findings. No summary, no PR.
+
+## Never
+Edit the branch; review your own code; take the builder's word for a test result; raise a nit; reveal or quote real data.

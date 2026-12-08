@@ -1,0 +1,24 @@
+# .engine/runs/<feature-slug>/run.yaml: one run, one feature.
+# Lives only on the feature branch. Removed before the feature merges to main
+# (skills/release-readiness step 8b).
+
+engine:
+  repo: <engine-bundle repo URL>
+  version: v1.0.0             # the tag (or, before a release, the branch) every thread checks out
+
+feature:
+  slug: <feature-slug>
+  spec: <link to the spec, or "inline" with the text in spec.md beside this file>
+
+linear:
+  project: <Linear project URL>
+  state_document: "Engine state: <feature-slug>"
+
+repos:
+  - url: <repo URL>
+    feature_branch: <branch name>
+    primary: true
+
+board: <board link, filled by engine-setup>
+
+overrides: {}                 # any config.yaml key, for this run only

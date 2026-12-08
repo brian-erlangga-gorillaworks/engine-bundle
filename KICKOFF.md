@@ -1,0 +1,68 @@
+# Kickoff
+
+The one message that starts a run. Send it as your first message in a Claude project that has this engine repo and your product repo attached, and the Linear and GitHub connectors on.
+
+## The message
+
+```
+Run engine-bundle (<engine repo URL>) at v1.0.0.
+Spec: <link to the spec, or paste it below this block>
+Linear: <Linear project link>
+GitHub: <feature branch link>
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+```
+
+- **Spec**: a doc link, a Linear document, a file in the repo, or plain text pasted under the block. One line is enough to start ("a note-taking app"); the planner asks up to three questions in the plan gate and plans on its own recommendations meanwhile.
+- **Linear**: an existing project, empty or not. The engine never creates another.
+- **GitHub**: a link to the feature branch (`https://github.com/<org>/<repo>/tree/<branch>`). Create the branch first, from main. More than one repo: one `GitHub:` line each.
+- **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
+- **The last line** is your standing yes. It covers exactly what it says, and only this feature branch. Leave it out and every push and merge waits for you. Change the words to give less (for example drop the merge part: you then merge each PR yourself).
+
+## A project already under way (adopt)
+
+For a project that already has a Linear plan, merged work and open PRs. Nothing is re-planned and nothing finished or running is touched. Start the message with `Adopt` instead of `Run`:
+
+```
+Adopt this project into engine-bundle (<engine repo URL>) at v1.0.0.
+Spec: <link to the spec, or "the Linear project description">
+Linear: <Linear project link>
+GitHub: <feature branch link>
+Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+```
+
+You get the same three links, then one **adoption gate** message: tickets sorted into done, open PR, started, ready and waiting; any drift; every place your project's rules differ from the engine's and what it will do; the first tickets and PRs it will pick up. Nothing builds until you say yes. Procedure: `skills/adopt-project`.
+
+## In an existing Claude project
+
+Nothing to change. The engine never touches the project's instructions: it saves a one-page note named `Engine` to project memory, and your instructions keep applying. Attach this engine repo next to your product repo, check the Linear and GitHub connectors, cut the feature branch, and send the message above. Your repo's own `CLAUDE.md` or `AGENTS.md` keeps governing how code is written (`ENGINE.md` section 2).
+
+## In Codex
+
+1. In the Codex cloud environment for your product repo, add this line to the setup script, so every task has the engine at the same version:
+   ```
+   git clone --depth 1 --branch v1.0.0 <engine repo URL> "$HOME/engine-bundle"
+   ```
+   (Before the first tag, use `--branch main`.)
+2. Give Codex access to Linear (its Linear integration or the Linear MCP server). Linear is required here too.
+3. Start a task on the product repo with:
+   ```
+   Run engine-bundle from ~/engine-bundle. Read ~/engine-bundle/codex/AGENTS.md first and follow it.
+   Spec: <link or text>
+   Linear: <Linear project link>
+   GitHub: <feature branch link>
+   Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
+   ```
+For a project already under way, start the task with `Adopt this project into engine-bundle from ~/engine-bundle.` instead of the first line. Nothing is copied into your repo's own `AGENTS.md`; it keeps applying. `codex/AGENTS.md` ships in this repo and is regenerated on every tag.
+
+## What you get back
+
+One reply with three links: the Linear project, the live board, the feature branch. Plus one line each for anything you must do first (a connector, a repo to attach, a token for a private package feed). Then the planner starts. The next message you get is the plan gate.
+
+## Other commands
+
+| Say | What happens |
+|---|---|
+| `status` or `board` | The board link, or the board as text where there is no live page. |
+| `Pause for handoff` | Everything is pushed and written to Linear; you get one line to paste elsewhere. |
+| `Resume: <feature branch link>` | Picks the run up in this project, account or platform. |
+| `Stop` | No new dispatches; running threads finish their current step and push. `Go` starts again. |
