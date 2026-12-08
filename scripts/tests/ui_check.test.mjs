@@ -3,8 +3,9 @@
 // Needs Playwright with a Chromium it can launch, and axe-core resolvable from the current
 // folder (npm i axe-core). The detector is not run here: it downloads a package.
 import { test } from "node:test";
+import http from "node:http";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,11 +16,13 @@ const ROOT = path.resolve(HERE, "..", "..");
 const CLI = path.join(ROOT, "templates", "engine", "verify", "ui-check.mjs");
 const FIX = path.join(HERE, "fixtures", "ui-check");
 
-function run(...args) {
-  const res = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", timeout: 120000 });
+function runEnv(env, ...args) {
+  const res = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", timeout: 120000, env: { ...process.env, ...env } });
   const lines = res.stdout.trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
   return { code: res.status, lines, summary: lines.at(-1), rows: lines.slice(0, -1) };
 }
+
+const run = (...args) => runEnv({}, ...args);
 
 const rules = (row, colour) => row[colour].map((f) => f.rule);
 
@@ -101,4 +104,62 @@ test("--ignore followed by a target is refused, so no screen is skipped silently
   const r = run("--ignore", path.join(FIX, "good.html"), path.join(FIX, "bad.html"));
   assert.equal(r.code, 2);
   assert.match(r.summary.error, /looks like a target/);
+});
+
+test("focus drawn on a pseudo-element or a wrapper counts; links in a closed disclosure are not required", () => {
+  const r = run(path.join(FIX, "focus-styles.html"), "--widths", "1440,390");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+});
+
+test("a style change that draws nothing is not visible focus", () => {
+  const r = run(path.join(FIX, "fake-focus.html"), "--widths", "1440");
+  assert.equal(r.code, 1);
+  assert.deepEqual(rules(r.rows[0], "red"), ["focus-visible"]);
+});
+
+test("a page served with a strict Content-Security-Policy is still checked", async () => {
+  const body = fs.readFileSync(path.join(FIX, "good.html"));
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'self'; script-src 'self'" });
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const res = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [CLI, url, "--widths", "1440"], { stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      child.stdout.on("data", (d) => { out += d; });
+      child.on("close", (code) => resolve({ code, out }));
+    });
+    assert.equal(res.code, 0, res.out);
+  } finally {
+    server.close();
+  }
+});
+
+test("detector findings are amber, run once per file, and a bad output never stops the run", () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "ui-check-detector-"));
+  const count = path.join(work, "count");
+  const output = path.join(work, "out.json");
+  const env = { PATH: `${path.join(FIX, "fakebin")}${path.delimiter}${process.env.PATH}`, UI_CHECK_FAKE_COUNT: count, UI_CHECK_FAKE_DETECTOR: output };
+  const good = path.join(FIX, "good.html");
+
+  fs.writeFileSync(output, JSON.stringify([{ antipattern: "overused-font", name: "Overused font", snippet: "Primary font: inter", category: "slop" }]));
+  let r = runEnv(env, `${good}?state=a`, `${good}?state=b`, "--widths", "390", "--detector", "impeccable");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+  assert.deepEqual(r.rows.map((row) => rules(row, "amber")), [["overused-font"], []]);
+  assert.equal(fs.readFileSync(count, "utf8").trim().split("\n").length, 1);
+
+  r = runEnv(env, good, "--widths", "390", "--detector", "impeccable", "--ignore", "overused-font");
+  assert.deepEqual(rules(r.rows[0], "amber"), []);
+
+  fs.writeFileSync(output, JSON.stringify({ findings: [] }));
+  r = runEnv(env, good, "--widths", "390", "--detector", "impeccable");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+  assert.deepEqual(rules(r.rows[0], "amber"), ["did-not-run"]);
+
+  r = runEnv({ ...env, UI_CHECK_FAKE_EXIT: "1" }, good, "--widths", "390", "--detector", "impeccable");
+  assert.equal(r.code, 0, JSON.stringify(r.lines));
+  assert.deepEqual(rules(r.rows[0], "amber"), ["did-not-run"]);
 });

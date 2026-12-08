@@ -12,7 +12,8 @@
 //
 //   ui-check <target ...> [options]
 //     target                  a local .html file or an http(s) URL; add ?lang=..&state=..
-//                             to reach one language and one state of a prototype
+//                             to reach one language and one state of a prototype; quote
+//                             such a target in the shell ("screen.html?lang=fr&state=empty")
 //     --widths 1440,390       viewport widths in CSS px (default: 1440,390)
 //     --shots DIR             write a full-page PNG per target and width into DIR
 //     --detector impeccable   also run the impeccable detector (Apache-2.0) once per target;
@@ -20,17 +21,21 @@
 //     --detector-version V    pin the detector version (default 4.13.2)
 //     --ignore a,b            rule ids to leave out (axe ids or detector ids), each a
 //                             decision recorded in the design note or .engine/RULES.md
-//     --max-tabs N            stop the keyboard walk after N presses (default 150)
+//     --max-tabs N            stop the keyboard walk after N presses (default: twice the
+//                             number of controls on the page, plus 20)
+//     --browser-path P        the Chromium to launch (default: Playwright's own, or
+//                             browserPath in verify.config.json beside this file)
 //
 // Prints one JSON object per target and width, then a summary line. Exit 0 when no red,
 // 1 when any red, 2 on bad input, 3 when it cannot run (Playwright or axe-core missing,
-// browser will not start). Needs Playwright and axe-core (MPL 2.0) installed where it runs:
-// `npm i -D @playwright/test axe-core`. Never point it at production or real data.
+// browser will not start). Needs Playwright and axe-core (MPL 2.0) resolvable from the folder
+// it is run in: `npm i -D @playwright/test axe-core` there. Never point it at production or
+// real data.
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const DEFAULT_WIDTHS = [1440, 390];
 const DEFAULT_DETECTOR_VERSION = "4.13.2";
@@ -62,7 +67,7 @@ function parseArgs(argv) {
 }
 
 function parseOptions({ targets, flags }) {
-  const known = new Set(["help", "widths", "shots", "detector", "detector-version", "ignore", "max-tabs"]);
+  const known = new Set(["help", "widths", "shots", "detector", "detector-version", "ignore", "max-tabs", "browser-path"]);
   for (const key of Object.keys(flags)) if (!known.has(key)) throw new UsageError(`unknown option --${key}`);
   if (flags.help) return { help: true };
   if (targets.length === 0) throw new UsageError("give at least one target: a .html file or an http(s) URL");
@@ -75,8 +80,14 @@ function parseOptions({ targets, flags }) {
   if (!["off", "impeccable"].includes(detector)) throw new UsageError("--detector is impeccable or off");
   const detectorVersion = flags["detector-version"] ?? DEFAULT_DETECTOR_VERSION;
   if (!/^\d+\.\d+\.\d+$/.test(detectorVersion)) throw new UsageError("--detector-version must be an exact version such as 4.13.2");
-  const maxTabs = flags["max-tabs"] ? Number(flags["max-tabs"]) : 150;
-  if (!Number.isInteger(maxTabs) || maxTabs < 1) throw new UsageError("--max-tabs must be a whole number above 0");
+  const maxTabs = flags["max-tabs"] ? Number(flags["max-tabs"]) : null;
+  if (maxTabs !== null && (!Number.isInteger(maxTabs) || maxTabs < 1)) throw new UsageError("--max-tabs must be a whole number above 0");
+  let browserPath = flags["browser-path"] ?? null;
+  if (!browserPath) {
+    const config = path.join(path.dirname(fileURLToPath(import.meta.url)), "verify.config.json");
+    try { browserPath = JSON.parse(fs.readFileSync(config, "utf8")).browserPath || null; } catch { browserPath = null; }
+  }
+  if (browserPath && !fs.existsSync(browserPath)) throw new UsageError(`no browser at ${browserPath}`);
   const ignore = new Set((flags.ignore ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
   return {
@@ -87,6 +98,7 @@ function parseOptions({ targets, flags }) {
     detectorVersion,
     ignore,
     maxTabs,
+    browserPath,
   };
 }
 
@@ -107,10 +119,10 @@ function loadDeps() {
   for (const name of ["playwright", "@playwright/test"]) {
     try { playwright = req(name); break; } catch { /* try the next one */ }
   }
-  if (!playwright) throw new CannotRun("playwright is not installed: npm i -D @playwright/test");
+  if (!playwright) throw new CannotRun(`playwright is not installed in ${process.cwd()}: run npm i -D @playwright/test there, or run ui-check from the folder that has it`);
   let axeSource;
   try { axeSource = fs.readFileSync(req.resolve("axe-core/axe.min.js"), "utf8"); }
-  catch { throw new CannotRun("axe-core is not installed: npm i -D axe-core"); }
+  catch { throw new CannotRun(`axe-core is not installed in ${process.cwd()}: run npm i -D axe-core there, or run ui-check from the folder that has it`); }
   return { playwright, axeSource };
 }
 
@@ -152,16 +164,21 @@ async function checkReflow(page, width) {
   return [];
 }
 
-// Walks the page with Tab. Each stop must change how the element (or its parent, for
-// :focus-within styles) looks; each visible control must be reached. The walk ends when
-// focus comes back to an element it has already met or leaves the page.
-async function checkKeyboard(page, maxTabs) {
-  await page.evaluate(() => {
+// Walks the page with Tab. At each stop it photographs the control and the space around it
+// focused and blurred: if the two pictures are identical, nobody can see where focus is
+// (this catches rings drawn on a wrapper or a pseudo-element, and ignores style changes that
+// draw nothing). Each visible control must be reached. The walk ends when focus comes back to
+// an element it has already met or leaves the page.
+async function checkKeyboard(page, maxTabsOption) {
+  const controls = await page.evaluate(() => {
     let n = 0;
     const visible = (el) => {
-      const s = getComputedStyle(el);
       const r = el.getBoundingClientRect();
-      return s.visibility !== "hidden" && s.display !== "none" && r.width > 0 && r.height > 0;
+      if (r.width === 0 || r.height === 0) return false;
+      // checkVisibility sees closed <details>, content-visibility and hidden ancestors.
+      if (typeof el.checkVisibility === "function") return el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true, opacityProperty: false });
+      const s = getComputedStyle(el);
+      return s.visibility !== "hidden" && s.display !== "none";
     };
     const sel = "a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex], [contenteditable=''], [contenteditable=true]";
     // An open modal dialog makes everything outside it inert without an inert attribute.
@@ -188,16 +205,10 @@ async function checkKeyboard(page, maxTabs) {
     const root = modal || document.body;
     root.insertBefore(start, root.firstChild);
     start.focus({ preventScroll: true });
+    return n;
   });
-
-  const look = (el) => {
-    const pick = (node) => {
-      if (!node) return "";
-      const s = (node.ownerDocument.defaultView || window).getComputedStyle(node);
-      return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.boxShadow, s.borderColor, s.backgroundColor, s.color, s.textDecorationLine].join("|");
-    };
-    return pick(el) + "||" + pick(el.parentElement);
-  };
+  // Enough presses to visit every control twice over (shadow roots and frames add stops).
+  const maxTabs = maxTabsOption ?? Math.max(50, 2 * controls + 20);
 
   const red = [];
   const amber = [];
@@ -205,12 +216,13 @@ async function checkKeyboard(page, maxTabs) {
   const seen = new Set();
   const reachedGroups = new Set();
   const opaqueSeen = new Set();
+  const viewport = page.viewportSize();
+  const PAD = 8;
   let presses = 0;
-  let stoppedEarly = false;
   for (; presses < maxTabs; presses++) {
     await page.keyboard.press("Tab");
-    const stop = await page.evaluate((lookSrc) => {
-      // Follow focus into open shadow roots and same-origin frames.
+    const stop = await page.evaluate(() => {
+      // Follow focus into open shadow roots and same-origin frames, adding each frame's offset.
       let el = document.activeElement;
       for (;;) {
         if (el && el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
@@ -224,22 +236,32 @@ async function checkKeyboard(page, maxTabs) {
         break;
       }
       if (!el || el === document.body || el === document.documentElement) return null;
-      // eslint-disable-next-line no-new-func
-      const lookFn = new Function("el", `return (${lookSrc})(el)`);
-      const focused = lookFn(el);
-      el.blur();
-      const blurred = lookFn(el);
-      el.focus({ preventScroll: true });
-      const id = el.getAttribute("data-ui-check-id");
-      const group = el.getAttribute("data-ui-check-group");
+      el.scrollIntoView({ block: "center", inline: "nearest" });
+      // Frames shift the element's box: add each frame's offset, measured after the scroll.
+      let ox = 0;
+      let oy = 0;
+      for (let w = el.ownerDocument.defaultView; w && w.frameElement; w = w.parent) {
+        const fr = w.frameElement.getBoundingClientRect();
+        ox += fr.left + w.frameElement.clientLeft;
+        oy += fr.top + w.frameElement.clientTop;
+      }
+      const r = el.getBoundingClientRect();
+      window.__uiCheckCurrent = el;
       // Every stop gets its own walk key, so two controls with the same name never look like a loop.
       if (!el.hasAttribute("data-ui-check-walk")) {
         window.__uiCheckWalk = (window.__uiCheckWalk || 0) + 1;
         el.setAttribute("data-ui-check-walk", String(window.__uiCheckWalk));
       }
       const name = (el.getAttribute("aria-label") || el.textContent || el.getAttribute("name") || el.tagName).trim().replace(/\s+/g, " ").slice(0, 60);
-      return { key: el.getAttribute("data-ui-check-walk"), id, group, name, tag: el.tagName.toLowerCase(), changes: focused !== blurred };
-    }, look.toString());
+      return {
+        key: el.getAttribute("data-ui-check-walk"),
+        id: el.getAttribute("data-ui-check-id"),
+        group: el.getAttribute("data-ui-check-group"),
+        name,
+        tag: el.tagName.toLowerCase(),
+        rect: { x: r.left + ox, y: r.top + oy, width: r.width, height: r.height },
+      };
+    });
     // Focus left the page (past the last control), or the page has nothing to focus.
     if (!stop) { if (seen.size > 0 || presses >= 2) break; continue; }
     if (stop.opaque) {
@@ -255,11 +277,26 @@ async function checkKeyboard(page, maxTabs) {
     seen.add(stop.key);
     if (stop.id !== null) reached.add(stop.id);
     if (stop.group) reachedGroups.add(stop.group);
-    if (!stop.changes) {
-      red.push({ check: "focus", rule: "focus-visible", what: `no visible focus on ${stop.tag} "${stop.name}": nothing about it or its container changes when it takes focus (WCAG 2.4.7)` });
+
+    const x = Math.max(0, Math.floor(stop.rect.x - PAD));
+    const y = Math.max(0, Math.floor(stop.rect.y - PAD));
+    const right = Math.min(viewport.width, Math.ceil(stop.rect.x + stop.rect.width + PAD));
+    const bottom = Math.min(viewport.height, Math.ceil(stop.rect.y + stop.rect.height + PAD));
+    if (right - x < 2 || bottom - y < 2) {
+      amber.push({ check: "focus", rule: "focus-off-screen", what: `focus on ${stop.tag} "${stop.name}" lands outside the window, where nobody can see it` });
+      continue;
+    }
+    const clip = { x, y, width: right - x, height: bottom - y };
+    const shoot = () => page.screenshot({ clip, animations: "disabled", caret: "hide" });
+    const focused = await shoot();
+    await page.evaluate(() => window.__uiCheckCurrent.blur());
+    const blurred = await shoot();
+    await page.evaluate(() => window.__uiCheckCurrent.focus({ preventScroll: true }));
+    if (focused.equals(blurred)) {
+      red.push({ check: "focus", rule: "focus-visible", what: `no visible focus on ${stop.tag} "${stop.name}": the control and the space around it look the same focused and not focused (WCAG 2.4.7)` });
     }
   }
-  if (presses >= maxTabs) stoppedEarly = true;
+  const stoppedEarly = presses >= maxTabs;
 
   const missed = await page.evaluate(([ids, groups]) => {
     const out = [];
@@ -273,7 +310,7 @@ async function checkKeyboard(page, maxTabs) {
     return out;
   }, [[...reached], [...reachedGroups]]);
   if (stoppedEarly) {
-    amber.push({ check: "keyboard", rule: "walk-stopped", what: `stopped after ${maxTabs} Tab presses; raise --max-tabs to walk the whole page` });
+    amber.push({ check: "keyboard", rule: "walk-stopped", what: `stopped after ${maxTabs} Tab presses with ${missed.length} control(s) not yet reached; re-run with a higher --max-tabs` });
   } else if (missed.length) {
     red.push({ check: "keyboard", rule: "not-reachable", what: `${missed.length} visible control(s) the Tab key never reaches (WCAG 2.1.1)`, where: missed.slice(0, 5) });
   }
@@ -283,18 +320,20 @@ async function checkKeyboard(page, maxTabs) {
 function runDetector(target, version, ignore) {
   const res = spawnSync("npx", ["--yes", `impeccable@${version}`, "detect", "--json", target.detectorTarget], {
     encoding: "utf8",
-    timeout: 170000,
+    timeout: 120000,
     env: { ...process.env, DO_NOT_TRACK: "1", IMPECCABLE_TELEMETRY: "off" },
   });
   // Exit 0 = clean, 2 = findings, anything else = the scan did not run.
   if (res.status !== 0 && res.status !== 2) {
     return [{ check: "detector", rule: "did-not-run", what: `impeccable@${version} did not run (exit ${res.status ?? "timeout"}); no detector result for this target` }];
   }
-  let findings = [];
-  try { findings = JSON.parse(res.stdout || "[]"); } catch {
-    return [{ check: "detector", rule: "did-not-run", what: "impeccable output was not JSON; no detector result for this target" }];
+  let findings;
+  try { findings = JSON.parse(res.stdout || "[]"); } catch { findings = null; }
+  if (!Array.isArray(findings)) {
+    return [{ check: "detector", rule: "did-not-run", what: `impeccable@${version} output was not the expected list; no detector result for this target` }];
   }
   return findings
+    .filter((f) => f && typeof f === "object")
     .filter((f) => !ignore.has(f.antipattern))
     .map((f) => ({ check: "detector", rule: f.antipattern, what: `${f.name}: ${f.snippet ?? f.description}`, kind: f.category }));
 }
@@ -318,7 +357,7 @@ async function main() {
 
   if (opts.shots) fs.mkdirSync(opts.shots, { recursive: true });
   let browser;
-  try { browser = await deps.playwright.chromium.launch(); }
+  try { browser = await deps.playwright.chromium.launch(opts.browserPath ? { executablePath: opts.browserPath } : {}); }
   catch (e) {
     console.log(JSON.stringify({ ok: false, error: `browser did not start: ${e.message.split("\n")[0]}; run npx playwright install chromium` }));
     process.exit(3);
@@ -335,10 +374,17 @@ async function main() {
     target.shotBase = count === 1 ? base : `${base}-${count}`;
   }
   try {
+    // The detector reads a file or URL, not one state of it: run it once per distinct source.
+    const detectorRuns = new Map();
     for (const target of opts.targets) {
-      const detectorFindings = opts.detector === "impeccable" ? runDetector(target, opts.detectorVersion, opts.ignore) : [];
+      let detectorFindings = [];
+      if (opts.detector === "impeccable" && !detectorRuns.has(target.detectorTarget)) {
+        detectorFindings = runDetector(target, opts.detectorVersion, opts.ignore);
+        detectorRuns.set(target.detectorTarget, true);
+      }
       for (const width of opts.widths) {
-        const context = await browser.newContext({ viewport: { width, height: VIEW_HEIGHT }, reducedMotion: "reduce" });
+        // bypassCSP: the checks inject axe-core into the page, which a strict policy would block.
+        const context = await browser.newContext({ viewport: { width, height: VIEW_HEIGHT }, reducedMotion: "reduce", bypassCSP: true });
         const page = await context.newPage();
         const row = { target: target.label, width, red: [], amber: [] };
         try {
