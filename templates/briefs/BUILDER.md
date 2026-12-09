@@ -16,6 +16,7 @@ Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`
 Your verifier: <verifier thread or session>. Message it directly: `Ready for round N at <sha>`.
 <Architect only: settle the shape first and send `Shape for round 0 at <sha>` (skills/architect)>
 <Intake only: Intake: draft PR into <target_branch> (skills/bug-intake)>
+<Adopted PR only: Adopted PR <link>. Push fixes to it; once the verifier hands over the summary and you post it, mark the PR ready if it is a draft (skills/adopt-project section 4).>
 <Resume only: Resume at round N, sha S. Open findings: ...>
 <Fresh start only: Fresh start at round N, sha S. Open findings: <the verifier's last report, verbatim | none yet>. You replace a builder that reached the failed-run threshold on this ticket. Check out the existing ticket branch at sha S; do not create it. First write down the assumption its attempts shared and test it (skills/review-loop-runner 4c).>
 

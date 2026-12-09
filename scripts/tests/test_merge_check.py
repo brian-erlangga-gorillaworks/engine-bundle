@@ -319,6 +319,20 @@ class MergeCheckTest(unittest.TestCase):
         comments = [{"body": filled, "user": {"login": "engine-bot"}}]
         self.assertEqual(run(fake(pr={"body": body}, comments=comments))[1]["verdict"], "ready")
 
+    def test_boolean_spellings(self) -> None:
+        for old, new in (("fresh_start: false", "fresh_start: no"), ("high_risk: false", "high_risk: off"),
+                         ("high_risk: false", "high_risk: n"), ("shared_contract: false", "shared_contract: no")):
+            body = SUMMARY.replace(old, new)
+            self.assertEqual(run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]["verdict"], "ready", new)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.yaml")
+            for value, code in (("enabled", 2), ("1", 2), ("off", 0)):
+                with open(cfg, "w") as fh:
+                    fh.write(f"trust:\n  level: proven\nreview:\n  human_review:\n    always: {value}\n    red_found_in_loop: off\n")
+                body = SUMMARY.replace("red: 0", "red: 1")
+                got, _ = self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))
+                self.assertEqual(got, code, value)
+
     def test_bad_input(self) -> None:
         self.assertEqual(M(["repo", "7", SHA], fake()), 2)
         self.assertEqual(M(["o/r", "x", SHA], fake()), 2)

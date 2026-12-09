@@ -130,7 +130,7 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
     findings = data.get("findings")
     if "findings" not in gaps and not (isinstance(findings, dict) and _num(findings.get("red")) is not None):
         gaps.append("findings.red")
-    if "fresh_start" not in gaps and not isinstance(data.get("fresh_start"), bool):
+    if "fresh_start" not in gaps and _bool(data.get("fresh_start")) is None:
         gaps.append("fresh_start")
     triage = str(data.get("triage") or "").strip()
     if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):
@@ -149,28 +149,39 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
     return gaps, data
 
 
+def _switch(hr: dict, key: str, default: bool) -> bool:
+    """A review.human_review on/off key; a value that is not clearly on or off is a config error."""
+    value = hr.get(key)
+    if value is None:
+        return default
+    flag = _bool(value)
+    if flag is None:
+        raise ValueError(f"review.human_review.{key} is {value!r}: write true or false")
+    return flag
+
+
 def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
     """The human-lane triggers that fire, per skills/review-loop-runner section 4."""
     hr = (cfg.get("review") or {}).get("human_review") or {}
     trust = str((cfg.get("trust") or {}).get("level") or "new").strip().lower()
     fired = []
-    if _bool(hr.get("always")):
+    if _switch(hr, "always", False):
         fired.append("always (review.human_review.always)")
     risk = data.get("high_risk")
-    if hr.get("high_risk", True) and risk not in (None, False) and str(risk).strip().lower() not in ("false", "no", "none", ""):
+    if _switch(hr, "high_risk", True) and _bool(risk) is not False and str(risk).strip().lower() not in ("none", ""):
         fired.append(f"high_risk ({risk})")
     lines, limit = _num(data.get("lines_non_test")), _num(hr.get("lines_over"))
     if trust == "new":
         limit = 300 if limit in (None, 0) else min(limit, 300)
     if limit and lines is not None and lines > limit:
         fired.append(f"lines_over ({lines:g} > {limit:g})")
-    if hr.get("shared_contract", True) and _bool(data.get("shared_contract")):
+    if _switch(hr, "shared_contract", True) and _bool(data.get("shared_contract")):
         fired.append("shared_contract")
     rounds, over = _num(data.get("rounds")), _num(hr.get("rounds_over"))
     if over and rounds is not None and rounds > over:
         fired.append(f"rounds_over ({rounds:g} > {over:g})")
     red = _num((data.get("findings") or {}).get("red"))
-    if (hr.get("red_found_in_loop") or trust == "new") and red:
+    if (_switch(hr, "red_found_in_loop", False) or trust == "new") and red:
         fired.append(f"red_found_in_loop ({red:g})")
     if _bool(data.get("fresh_start")):
         fired.append("fresh_start")
