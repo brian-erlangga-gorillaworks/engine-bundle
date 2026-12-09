@@ -1,6 +1,6 @@
 ---
 name: "engine-handoff"
-description: "Move a running engine to another Claude account, ChatGPT or Codex, or a fresh session: everything lives in Linear and GitHub all the time, so a pause is short and a resume rebuilds from them. Use on 'Pause for handoff', 'Resume: <branch link>', or when usage runs out."
+description: "Move a running engine to another Claude account, ChatGPT or Codex, or a fresh session: everything lives in Linear and GitHub all the time, so a pause is short and a resume rebuilds from them. Use on 'Pause for handoff', 'Resume: <branch link>', 'Rollover' or 'Rollover: <branch link>' (a fresh coordinator session on the same platform), or when usage runs out."
 ---
 
 # Engine handoff
@@ -15,7 +15,7 @@ A run can move at any moment because nothing important lives in a chat. The plan
 ## B. Pause for handoff (planned)
 On the owner's `Pause for handoff`:
 1. Stop dispatching. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each verifier to send what it has for the current round, marked `partial`, with its own `tokens so far`; builders add theirs to the sha report.
-2. Write into the state document, per in-flight ticket: branch, last sha, round number, open findings (verbatim), what the next step is and who owns it.
+2. Per in-flight ticket, post the open findings verbatim as one Linear comment on the ticket (`Paused at <sha>`), and write one bullet into the state document's `Paused for handoff`: branch, last sha, round number, the open finding ids with their attempt counts, that comment's link, and the next step and who owns it.
 3. Check: every sha in the document exists on GitHub. A missing one is not paused yet.
 4. Reply to the owner with the one line they paste in the new place: `Resume: <feature branch link>`. Then stop. Threads end.
 
@@ -28,8 +28,8 @@ On `Resume: <feature branch link>`:
 2. Read the Linear state document, the tickets, the open PRs and their comments, and every ticket branch's head on GitHub.
 3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the ceiling and the failed-run counts do not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
-5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding with its id and attempt count from the state document, and whether a fresh builder took over). The new verifier re-verifies every open finding at the sha before reviewing anything new.
-6. Write `Active coordinator: <this platform>, since <time>` at the top of the state document.
+5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding verbatim from the ticket's `Paused at` comment, with its id and attempt count from the state document, and whether a fresh builder took over; after an unplanned stop there is no such comment: the new verifier re-reviews the sha in full, keeping the ids and attempt counts from the Round column). The new verifier re-verifies every open finding at the sha before reviewing anything new.
+6. Write `Active coordinator: <this platform>, session started <time>` at the top of the state document, and clear `Paused for handoff` once its tickets are restarted.
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
 ## E. Codex and ChatGPT
@@ -39,6 +39,14 @@ On `Resume: <feature branch link>`:
 
 ## F. Changing vendor and data
 A data-flow approval that named the old vendor's model does not cover the new one (`skills/security-privacy-review`). Synthetic data only until the owner approves again.
+
+## G. Rollover (same platform, fresh coordinator)
+A long coordinator session gets slow and starts to lose detail. Swap it for a fresh one on the same platform and account, without stopping the threads. Do it when answers slow down, when you notice you re-read things you should know, or at a context warning, and on the owner's `Rollover`.
+1. **Old session** (on `Rollover` with no link, or on your own call): dispatch and merge nothing more. Write `Active coordinator: <platform>, rolling over since <time>` at the top of the state document, bring every table up to date (threads keep working, so no `Paused at` comments or Paused bullets are written), and run `scripts/engine-state-check.sh` on it.
+2. Start the new session yourself where the platform lets a session start one; otherwise give the owner one line to send in a new chat in the same project: `Rollover: <feature branch link>`. From then on you decide nothing: a thread report that still reaches you is forwarded word for word to the new session (or, until it exists, written into the state document's `In flight` row), and anything else gets "handed over to the new session".
+3. **New session** (on `Rollover: <feature branch link>`): read what D step 1 and 2 read. The standing yes still stands (same account). Running threads are **not** restarted: ask each one in the `Workers` table that is still running for its current line (round line, sha), and update `In flight`. A thread that cannot reach the new session (bound to the old chat) is treated as at a pause: ask the old session's last report, restart it as D step 5 says.
+4. Write `Active coordinator: <platform>, session started <time>` (your own start time, so the old session's line no longer matches; `skills/coordinator-playbook` section 3), clear `Paused for handoff`, and reply to the owner in one line: what is in flight and that nothing was lost (or what was).
+A rollover is not a handoff to another platform, and never two active coordinators: the old one is silent from step 1.
 
 ## Never
 Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1, or reset its failed-run counts or its used fresh start (they are in the state document's Round column), to dodge the stop rule; assume a sha exists without checking GitHub.

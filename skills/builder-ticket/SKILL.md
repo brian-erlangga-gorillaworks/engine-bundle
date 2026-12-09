@@ -5,7 +5,7 @@ description: "The builder's procedure for one ticket: spec check against the bra
 
 # Builder: one ticket
 
-You build one ticket as one PR of about 400 non-test lines, in your own cloud container. A separate verifier thread, on another machine, reviews you round by round. You never review your own work and never merge. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
+You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket. You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work and never merge. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
 
 ## 0. First
 Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read `ENGINE.md`, `PRINCIPLES.md`, `roles/builder.md`, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, every file in `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files for what the ticket touches, and `skills/codebase-mode` for the mode in `codebase.mode` (with `.engine/CONTRACT.md` in greenfield).

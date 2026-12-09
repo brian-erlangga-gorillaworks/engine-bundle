@@ -8,6 +8,10 @@ Out of usage, switching accounts, or moving to ChatGPT or Codex: the run moves w
 2. Wait for the reply. It ends with one line: `Resume: <feature branch link>`. Everything in flight is pushed and written into the Linear state document.
 3. Go to the new place (below) and send that line.
 
+## Same platform, fresh coordinator
+
+A coordinator chat that has run for a long time gets slow and starts to forget. Send `Rollover` (or the coordinator does it itself): it brings the Linear state document up to date and either starts a fresh coordinator or gives you one line, `Rollover: <feature branch link>`, to send in a new chat in the same project. Threads keep running; your standing yes still stands.
+
 ## Unplanned (usage ran out mid-step)
 
 Nothing to do in the old place. In the new place send `Resume: <feature branch link>`. Work since each thread's last push is redone from the last round boundary; the coordinator tells you which tickets that hit.
@@ -24,7 +28,7 @@ Nothing to do in the old place. In the new place send `Resume: <feature branch l
 2. Copy `codex/AGENTS.md` from the engine at the run's version into the session, or point Codex at it.
 3. Send `Resume: <feature branch link>` and re-send the permission line when asked.
 4. Each role runs as its own cloud task. Builder and verifier tasks are always separate.
-5. Cloud tasks do not appear in a Codex desktop project and cannot be moved into one. Each is titled `[<run tag>] <Role> <ticket>` and listed in the state document's Workers table; the new coordinator reuses those tasks rather than starting duplicates.
+5. Cloud tasks do not appear in a Codex desktop project and cannot be moved into one. Each is titled `[<run tag>] <Role> <ticket>` and listed in the state document's Workers table (after triage, in the ticket's `Engine threads` comment). On Resume the coordinator starts new tasks for in-flight tickets (`skills/engine-handoff` section D step 5) and never gives a task a second ticket.
 
 ## ChatGPT
 

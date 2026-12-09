@@ -37,7 +37,7 @@ No real file goes to a model or outside service until the data-flow note exists 
 1. Pin the baseline: commit SHA, date, scores per item. Keep it in one file.
 2. Run the set on the candidate. Diff against the baseline per item.
 3. Any item that went from right to wrong or from held to ready-but-wrong blocks the change.
-4. Record the run (commit, counts, changed items, cost) as a comment on the ticket. Put the headline number in the Linear state document, in place, not appended.
+4. Record the run (commit, counts, changed items, cost) as a comment on the ticket. Put the headline numbers in the state document's `Evals` table, one row per set, in place, not appended.
 
 ## Cost
 Paid runs follow `cost-usage-guard`. Report cost after each paid run.

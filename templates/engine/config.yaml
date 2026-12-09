@@ -69,6 +69,8 @@ review:
     lines_over: 600
     shared_contract: true
     rounds_over: 4            # a ticket that took more rounds than this (0 turns the trigger off)
+    always: false             # true: every PR goes to the owner (a repo rule such as "the owner merges every PR")
+    paths: [".github/*", ".gitlab-ci.yml", ".circleci/*", "azure-pipelines*", "Jenkinsfile", "*Dockerfile*", "*docker-compose*", "infra/*", "deploy/*", "*.tf", "*.bicep", "helm/*", "k8s/*"]   # a PR changing (or renaming away) any of these is always human (CI, infrastructure, deploy config); a team's list adds to these
   mutation_tests: high-risk-only   # high-risk-only | always | never
   audit_pass_grade: B+
 
@@ -107,6 +109,7 @@ flow:
   plan_gate: true             # owner approves tickets and mockups once before builds
   max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
+  state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
   run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
   ticket_branch: "{feature}--{ticket}"
 

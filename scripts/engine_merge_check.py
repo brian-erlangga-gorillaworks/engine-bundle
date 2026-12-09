@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Read a PR and print one typed merge verdict for the coordinator (Gate 6).
 
-  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]
+  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run .engine/runs/<slug>/run.yaml
+                        [--config <team config.yaml>] [--trust login,login] [--no-ci]
+                        [--owner-yes <link to the owner's own yes for this PR>]
+
+--run is required: the run's overrides can tighten triage (review.human_review.always). The team
+config is read from .engine/config.yaml beside the run's folder (two levels above run.yaml's
+folder) unless --config names it; a missing one is a usage error, never a silent default.
 
 The engine summary is read only from the PR body and from comments by the PR's author (all
 engine threads post as one account) or by a login named with --trust, so an outside comment
@@ -17,6 +23,22 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   15 pending-checks   checks still running, or GitHub has not computed mergeability yet
   16 behind           branch protection requires the PR to be up to date with its base
   17 blocked          the PR is a draft, or branch protection blocks the merge for another reason (a required review)
+  18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
+                     (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`;
+                     on an auto triage also lines_non_test, shared_contract, high_risk and
+                     codebase.contract_changed, which the triage recheck reads)
+  19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
+  20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files
+
+Triage is rechecked from the summary against review.human_review in the merged config (engine
+defaults < team config < run overrides): always,
+high_risk, lines_over, shared_contract, rounds_over, red_found_in_loop (trust.level new, read
+from the config and never from the summary, widens lines_over and red_found_in_loop as
+skills/review-loop-runner section 4 says), and the always-human ones: fresh_start, a contract
+change, and any changed file (or a rename's old path) matching review.human_review.paths (CI,
+infrastructure, deploy). A team's paths add to the engine's defaults; they never remove one.
+
+--owner-yes must be a link (http or https) to the owner's own message or card for this PR.
 
 --no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
 that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
@@ -25,15 +47,22 @@ Reads only. Uses `gh api` (REST), so it works wherever gh is signed in.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
 from typing import Any, Callable
 
 EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
-        "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17}
+        "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17,
+        "incomplete-summary": 18, "human-lane": 19, "triage-mismatch": 20}
 GOOD = {"success", "neutral", "skipped"}
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged  # noqa: E402
+from engine_report import blocks, merge_blocks, parse_block, _num, _placeholder  # noqa: E402
 
 Fetch = Callable[[str], Any]
 
@@ -68,8 +97,106 @@ def verified_at(texts: list[str]) -> str | None:
     return found
 
 
+def _bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    return {"true": True, "yes": True, "on": True, "y": True,
+            "false": False, "no": False, "off": False, "n": False}.get(text)
+
+
+def _filled(value: Any) -> bool:
+    return value is not None and not _placeholder(value) and str(value).strip().lower() not in ("", "unknown")
+
+
+def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], dict]:
+    """Keys the merge depends on that are missing or unreadable in the merged summary, and the summary."""
+    parsed = []
+    for block in blocks(texts):
+        try:
+            parsed.append(parse_block(block))
+        except ValueError:
+            continue
+    if not parsed:
+        return ["the whole summary"], {}
+    data, bad = merge_blocks(parsed)
+    gaps = [k for k in bad if k in ("ticket", "rounds", "findings", "fresh_start", "triage")]
+    present = lambda key: key in data and not _placeholder(data[key]) and str(data[key]).strip() not in ("", "unknown")  # noqa: E731
+    for key in ("ticket", "rounds", "fresh_start", "triage"):
+        if key not in gaps and not present(key):
+            gaps.append(key)
+    if "rounds" not in gaps and _num(data.get("rounds")) is None:
+        gaps.append("rounds")
+    findings = data.get("findings")
+    if "findings" not in gaps and not (isinstance(findings, dict) and _num(findings.get("red")) is not None):
+        gaps.append("findings.red")
+    if "fresh_start" not in gaps and _bool(data.get("fresh_start")) is None:
+        gaps.append("fresh_start")
+    triage = str(data.get("triage") or "").strip()
+    if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):
+        gaps.append("triage")
+    if triage.lower() == "auto":
+        # The triage recheck reads these; an unreadable one would silently never fire.
+        if _num(data.get("lines_non_test")) is None:
+            gaps.append("lines_non_test")
+        if _bool(data.get("shared_contract")) is None:
+            gaps.append("shared_contract")
+        if not _filled(data.get("high_risk")):
+            gaps.append("high_risk (false or the area)")
+        codebase = data.get("codebase")
+        if not (isinstance(codebase, dict) and _bool(codebase.get("contract_changed")) is not None):
+            gaps.append("codebase.contract_changed")
+    return gaps, data
+
+
+def _switch(hr: dict, key: str, default: bool) -> bool:
+    """A review.human_review on/off key; a value that is not clearly on or off is a config error."""
+    value = hr.get(key)
+    if value is None:
+        return default
+    flag = _bool(value)
+    if flag is None:
+        raise ValueError(f"review.human_review.{key} is {value!r}: write true or false")
+    return flag
+
+
+def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
+    """The human-lane triggers that fire, per skills/review-loop-runner section 4."""
+    hr = (cfg.get("review") or {}).get("human_review") or {}
+    trust = str((cfg.get("trust") or {}).get("level") or "new").strip().lower()
+    fired = []
+    if _switch(hr, "always", False):
+        fired.append("always (review.human_review.always)")
+    risk = data.get("high_risk")
+    if _switch(hr, "high_risk", True) and _bool(risk) is not False and str(risk).strip().lower() not in ("none", ""):
+        fired.append(f"high_risk ({risk})")
+    lines, limit = _num(data.get("lines_non_test")), _num(hr.get("lines_over"))
+    if trust == "new":
+        limit = 300 if limit in (None, 0) else min(limit, 300)
+    if limit and lines is not None and lines > limit:
+        fired.append(f"lines_over ({lines:g} > {limit:g})")
+    if _switch(hr, "shared_contract", True) and _bool(data.get("shared_contract")):
+        fired.append("shared_contract")
+    rounds, over = _num(data.get("rounds")), _num(hr.get("rounds_over"))
+    if over and rounds is not None and rounds > over:
+        fired.append(f"rounds_over ({rounds:g} > {over:g})")
+    red = _num((data.get("findings") or {}).get("red"))
+    if (_switch(hr, "red_found_in_loop", False) or trust == "new") and red:
+        fired.append(f"red_found_in_loop ({red:g})")
+    if _bool(data.get("fresh_start")):
+        fired.append("fresh_start")
+    if _bool((data.get("codebase") or {}).get("contract_changed")):
+        fired.append("contract_changed")
+    defaults = ((load_merged(None, None).get("review") or {}).get("human_review") or {}).get("paths") or []
+    patterns = list(defaults) + [p for p in (hr.get("paths") or []) if p not in defaults]
+    touched = [f for f in files if f and any(fnmatch.fnmatch(f, p) for p in patterns)]
+    if touched:
+        fired.append("paths (" + ", ".join(touched[:3]) + ")")
+    return fired
+
+
 def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset(),
-           no_ci: bool = False) -> dict:
+           no_ci: bool = False, owner_yes: str | None = None, cfg: dict | None = None) -> dict:
     reviewed = reviewed.lower()
     pr = fetch(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"].lower()
@@ -83,9 +210,24 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     allowed = set(trusted) | ({author} if author else set())
     comments = [c for c in pages(fetch, f"repos/{repo}/issues/{number}/comments")
                 if (c.get("user") or {}).get("login") in allowed]
-    sha = verified_at([pr.get("body") or ""] + [c.get("body") or "" for c in comments])
+    texts = [pr.get("body") or ""] + [c.get("body") or "" for c in comments]
+    sha = verified_at(texts)
     if not sha or not (head.startswith(sha) or sha.startswith(head)):
         return {**base, "verdict": "not-verified", "reason": f"engine summary verified_at is {sha or 'missing'}"}
+    cfg = cfg if cfg is not None else load_merged(None, None)
+    gaps, data = summary_gaps(texts, cfg)
+    if gaps:
+        return {**base, "verdict": "incomplete-summary",
+                "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
+    triage = str(data["triage"]).strip()
+    if triage.lower() == "auto":
+        files = [name for f in pages(fetch, f"repos/{repo}/pulls/{number}/files")
+                 for name in (f.get("filename", ""), f.get("previous_filename", ""))]
+        fired = human_triggers(data, cfg, files)
+        if fired:
+            return {**base, "verdict": "triage-mismatch",
+                    "reason": "triage says auto but these send it to the human lane: " + ", ".join(fired)
+                    + f"; set `triage: \"human: {fired[0].split(' (')[0]}\"` in the last machine block, label it needs-human-review, and ask the owner"}
 
     if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
         return {**base, "verdict": "conflicts", "reason": "GitHub reports a merge conflict"}
@@ -115,22 +257,59 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
         return {**base, "verdict": "behind", "reason": "protection requires the branch to be up to date: merge the feature branch in (Gate 6)"}
     if pr.get("mergeable_state") == "blocked":
         return {**base, "verdict": "blocked", "reason": "branch protection blocks the merge (for example a required review)"}
-    return {**base, "verdict": "ready", "reason": f"{len(runs)} check runs green, verified at the head"}
+    if triage.lower().startswith("human") and not owner_yes:
+        return {**base, "verdict": "human-lane",
+                "reason": f"triage is `{triage}`: merge only with --owner-yes <link to the owner's own yes for this PR>"}
+    ready = {**base, "verdict": "ready", "reason": f"{len(runs)} check runs green, verified at the head"}
+    return {**ready, "owner_yes": owner_yes} if owner_yes else ready
 
 
 def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     trusted: frozenset[str] = frozenset()
+    owner_yes: str | None = None
     no_ci = "--no-ci" in argv
     argv = [a for a in argv if a != "--no-ci"]
-    if len(argv) == 5 and argv[3] == "--trust":
-        trusted = frozenset(x for x in argv[4].split(",") if x)
-        argv = argv[:3]
+    paths: dict[str, str | None] = {"--run": None, "--config": None}
+    for flag in paths:
+        if flag in argv:
+            i = argv.index(flag)
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                argv = []
+                break
+            paths[flag] = argv[i + 1]
+            argv = argv[:i] + argv[i + 2:]
+            if not os.path.isfile(paths[flag] or ""):
+                print(f"engine-merge-check: {flag} {paths[flag]}: no such file", file=sys.stderr)
+                return 2
+    if "--owner-yes" in argv:
+        i = argv.index("--owner-yes")
+        owner_yes = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else ""
+        argv = argv[:i] + argv[i + 2:]
+        if not re.fullmatch(r"https?://\S+", owner_yes):
+            argv = []      # a yes is a link to the owner's own words, never a bare word
+    if "--trust" in argv:
+        i = argv.index("--trust")
+        if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+            argv = []
+        else:
+            trusted = frozenset(x for x in argv[i + 1].split(",") if x)
+            argv = argv[:i] + argv[i + 2:]
     if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
-        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]", file=sys.stderr)
+        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run <run.yaml> [--trust login,login] [--no-ci] "
+              "[--owner-yes <link>] [--config <config.yaml>]", file=sys.stderr)
         return 2
+    if not paths["--run"]:
+        print("engine-merge-check: --run <run.yaml> is required (its overrides can tighten triage)", file=sys.stderr)
+        return 2
+    if not paths["--config"]:
+        paths["--config"] = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(paths["--run"])))), "config.yaml")
+        if not os.path.isfile(paths["--config"]):
+            print(f"engine-merge-check: no team config at {paths['--config']}; pass --config", file=sys.stderr)
+            return 2
     try:
-        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci)
-    except (RuntimeError, KeyError, ValueError) as exc:
+        cfg = load_merged(paths["--config"], paths["--run"])
+        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg)
+    except (RuntimeError, KeyError, ValueError, OSError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc)}))
         return 2
     print(json.dumps(result))

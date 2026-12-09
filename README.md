@@ -84,7 +84,7 @@ Reading a diff tells you what the code says. Driving the app tells you what it d
 - **The proof rule.** The builder drives it and writes a verify block. The verifier drives it again in its own machine; the builder's evidence is never the verifier's proof. Bugs are reproduced twice before they are fixed, and fixed at the cause.
 - **Correct the repo.** A kind of mistake seen on two tickets becomes an automatic check (a type, a lint rule, a test, a verify step), proved to fail on the old mistake (`skills/correct`). Prose lessons are the last resort.
 - **Blast radius.** A change to a shared contract (an API shape, a column, an event) lists every consumer and proves each still works.
-- **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. That figure is still an estimate; `scripts/engine-report.sh` measures it on a run. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
+- **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. That figure is still an estimate: the first scored live run predates token recording (`examples/notes-app/RESULTS.md`); `scripts/engine-report.sh` measures it on any run on v1.6 or later. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
 
 ## The technique pack
 
@@ -111,7 +111,7 @@ Skills that load only when a ticket needs them, so they cost little per run:
 
 Each PR goes to the **auto lane** unless a trigger sends it to **you**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, more than 4 rounds or a fresh builder, or any change to CI or deploy files. While a repo is new to the engine (`trust.level: new`), any red found in the loop and anything over 300 lines also come to you; the auditor recommends `proven` once the verifiers have earned it, and samples merged auto-lane PRs to keep checking. Human-lane PRs get the `needs-human-review` label and show under "Need you" on the board.
 
-Only the coordinator merges: squash, pinned to the exact commit the verifier cleared and drove, with green checks (`scripts/engine-merge-check.sh` prints one typed verdict), into the feature branch only. **Main is always yours.** When the last checkpoint closes, the coordinator removes the run files from the feature branch and tells you it is ready for your PR to main.
+Only the coordinator merges: squash, pinned to the exact commit the verifier cleared and drove, with green checks and a complete summary whose triage the script rechecks (`scripts/engine-merge-check.sh` prints one typed verdict; a stub summary, a human-lane PR without your yes, or an auto triage that a trigger contradicts never merges), into the feature branch only. **Main is always yours.** When the last checkpoint closes, the coordinator removes the run files from the feature branch and tells you it is ready for your PR to main.
 
 ## Testing
 
@@ -207,7 +207,7 @@ templates/briefs/    what each thread is given; summary and state formats
 templates/engine/    the .engine/ overlay copied into your repo
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, merge check, run report, file-size check, worktree audit, scrub check, Codex build, tests
+scripts/             dispatch lines, merge check, state-document check, run report, file-size check, worktree audit, scrub check, Codex build, tests
 PRINCIPLES.md        the 24 shared rules every thread reads
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it

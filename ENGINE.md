@@ -27,7 +27,9 @@ Highest first:
 4. The team's `RULES.md`, then `config.yaml`.
 5. This repo.
 
-The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below.
+
+**How work moves is the engine's, during a run.** On the mechanics (PR state: ready, never draft; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what) the engine's rules win over the repo's instructions, the Linear project description and any Claude or Codex project instructions: the kickoff chose the engine for this run, and two workflows at once is how PRs end up as drafts with several CI runs each. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
 
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
 
@@ -35,7 +37,8 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 - The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
 - No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
-- Builder and verifier are always separate threads on separate machines. A verifier never edits the branch. A builder never reviews its own work.
+- Builder and verifier are always separate threads on separate machines. A verifier never edits the branch. A builder never reviews its own work. Where the harness can run threads on one device only (a desktop app with no cloud tasks), each verifier runs as a separate OS user, or in a VM or container, with its own clone and no push access to the ticket branch; the bootstrap records which in `DECISIONS.md` (`Single device: verifier runs as <how>`). If neither is possible, that is a `needs owner` decision before the first dispatch, never a silent same-user run.
+- One builder or verifier thread serves one ticket. A new ticket gets a new builder and a new verifier.
 - Only the coordinator merges. Threads never merge.
 - A relayed or inferred yes is not a yes. The standing yes for a run is the owner's kickoff message, quoted in `DECISIONS.md`.
 
@@ -85,4 +88,4 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 
 The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), verifier passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.
 
-**A step a platform cannot do** (a tool, a connector, a browser, a subagent type that does not exist there): skip that one step with one line in the state document and the report (`Skipped <step> on <platform>: <why>; <what covers it instead or who must do it>`), and go on. Never invent an equivalent silently; never stop the run for it unless the step is a gate.
+**A step a platform cannot do** (a tool, a connector, a browser, a subagent type that does not exist there): skip that one step with a row in the state document's `Skipped steps` table and one line in the report (`Skipped <step> on <platform>: <why>; <what covers it instead or who must do it>`), and go on. Never invent an equivalent silently; never stop the run for it unless the step is a gate.
