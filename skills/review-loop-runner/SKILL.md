@@ -60,7 +60,8 @@ Read the summary's machine block. The PR goes to the **human lane** if any `revi
 - `red_found_in_loop`: any red was found in any round (off by default);
 - `trust.level: new` (the default for a repo new to the engine) widens the lane: `red_found_in_loop` counts as on and `lines_over` as 300, until the owner sets `proven` on the auditor's recommendation;
 - a V3 ticket whose formal check needed a change to the invariant during the loop;
-- the PR touches CI workflows, infrastructure or deploy config (always human);
+- the PR touches CI workflows, infrastructure or deploy config (`review.human_review.paths`; always human);
+- `always`: every PR (a repo or owner rule such as "the owner merges every PR", kept as a `run.yaml` override);
 - the PR adds or changes a design contract exception, or changes a greenfield contract rule (the summary's `codebase.contract_changed: true`; always human, `skills/codebase-mode`).
 Otherwise the **auto lane**. Write the lane and the trigger into the summary's `triage` line by editing the summary comment, and fill the run fields in the same edit (`templates/briefs/REVIEW-SUMMARY.md`).
 

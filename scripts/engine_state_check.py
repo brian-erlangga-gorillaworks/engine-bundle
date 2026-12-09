@@ -10,15 +10,17 @@ run is over by then.
 
 Checks, one line each, every line naming its fix:
 
-  too-big          over --max-chars, else flow.state_max_chars, else 12000 characters
+  too-big          over --max-chars, else flow.state_max_chars, else 12000 characters, not
+                   counting the template's own guidance lines
   missing          a header line or section of templates/briefs/STATE.md is gone
   narrative        prose outside the template: a section the template does not have, or a
                    line in a section that is not a table row, a heading or the template's own
                    guidance (only `Paused for handoff` and `Adopted` hold free lines)
   long-cell        a table cell over 200 characters: a story told inside a table
   private          an email address, a local machine path, a money amount, an id-number
-                   shape, or a term from --deny (one per line, case-insensitive; keep that
-                   file outside every repo)
+                   shape, a person mention (`@Name`, a Linear profile link), or a term from
+                   --deny (one per line, case-insensitive; write it fresh from the Linear
+                   project's members and keep it outside every repo)
 
 The last line is always a summary:
 
@@ -46,6 +48,7 @@ PRIVATE = (
     ("a local machine path", re.compile(r"(?<![\w/])[A-Za-z]:[\\/]|(?<![\w.])/(?:Users|home)/[\w.-]+|\\\\[\w.-]+\\")),
     ("a money amount", re.compile(r"[$€£]\s?\d|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|CAD|EUR|GBP)\b")),
     ("an id-number shape", re.compile(r"\b\d{3}[- ]\d{3}[- ]\d{3}\b|\b\d{3}-\d{2}-\d{4}\b")),
+    ("a person mention", re.compile(r"(?<![\w/@.])@[A-Z][\w.-]+|linear\.app/[^/\s]+/profiles/")),
 )
 
 
@@ -66,7 +69,8 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
     text = re.split(r"^##\s+Closed run\b", text, maxsplit=1, flags=re.M | re.I)[0]
     sections, guidance = template_lines()
     out: list[str] = []
-    size = len(text)
+    size = sum(len(line) + 1 for line in text.splitlines()
+               if not (line.strip() and norm(line)[:60] in guidance and not line.lstrip().startswith(("|", "#"))))
     if size > max_chars:
         out.append(f"too-big: {size} characters, limit {max_chars}. Fix: delete the rows of merged tickets "
                    "(their numbers are in the PR summaries) and move history to Linear comments")
@@ -110,7 +114,8 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
         if norm(stripped)[:60] in guidance:
             continue
         out.append(f"narrative: line {no}: prose under `{current or 'the header'}`. "
-                   "Fix: make it a table row, move a ruling to DECISIONS.md, or move history to a Linear comment")
+                   "Fix: make it a table row, move a ruling to DECISIONS.md, or move history to a Linear comment; "
+                   "if it is guidance from an older template, replace it with templates/briefs/STATE.md's")
 
     for no, line in enumerate(text.splitlines(), 1):
         for label, pattern in PRIVATE:

@@ -15,7 +15,9 @@ import engine_merge_check as mc  # noqa: E402
 SHA = "a" * 40
 OTHER = "b" * 40
 SUMMARY = (f"## Review summary\n<!-- engine-summary\nticket: T-1\nrounds: 1\nfindings: {{ red: 0, amber: 1 }}\n"
-           f"fresh_start: false\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
+           f"lines_non_test: 120\nshared_contract: false\nhigh_risk: false\n"
+           f"codebase: {{ mode: brownfield, existing_files_touched: 2, contract_changed: false }}\n"
+           f"fresh_start: false\ntrust: new\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
 
 
 def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=None):
@@ -170,35 +172,82 @@ class MergeCheckTest(unittest.TestCase):
     def test_triage_auto_is_rechecked(self) -> None:
         cases = (("fresh_start: false", "fresh_start: true", "fresh_start"),
                  ("red: 0", "red: 2", "red_found_in_loop"),
-                 ("rounds: 1", "rounds: 1\nlines_non_test: 450", "lines_over"),
+                 ("lines_non_test: 120", "lines_non_test: 450", "lines_over"),
                  ("rounds: 1", "rounds: 6", "rounds_over"),
-                 ("rounds: 1", "rounds: 1\nhigh_risk: money", "high_risk"),
-                 ("rounds: 1", "rounds: 1\nshared_contract: true", "shared_contract"),
-                 ("rounds: 1", "rounds: 1\ncodebase: { mode: greenfield, contract_changed: true }", "contract_changed"))
+                 ("high_risk: false", "high_risk: money", "high_risk"),
+                 ("shared_contract: false", "shared_contract: true", "shared_contract"),
+                 ("contract_changed: false", "contract_changed: true", "contract_changed"))
         for old, new, trigger in cases:
             body = SUMMARY.replace(old, new)
             code, res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))
             self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"), new)
             self.assertIn(trigger, res["reason"])
-        code, res = run(fake(files=["src/a.ts", ".github/workflows/ci.yml"]))
-        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
-        self.assertIn("ci.yml", res["reason"])
+        for path in (".github/workflows/ci.yml", "Dockerfile", "deploy/prod.yaml", "infra/main.tf", ".gitlab-ci.yml"):
+            code, res = run(fake(files=["src/a.ts", path]))
+            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"), path)
+            self.assertIn(path, res["reason"])
 
-    def test_triage_recheck_follows_config_and_trust(self) -> None:
+    def _main(self, args, fetch):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mc.main(args, fetch)
+        return code, (json.loads(out.getvalue()) if out.getvalue().strip() else {})
+
+    def test_trust_comes_from_config_not_summary(self) -> None:
         import tempfile
-        body = SUMMARY.replace("rounds: 1", "rounds: 1\nlines_non_test: 450\ntrust: proven").replace("red: 0", "red: 2")
+        lied = SUMMARY.replace("trust: new", "trust: proven").replace("lines_non_test: 120", "lines_non_test: 450")
+        code, res = run(fake(comments=[{"body": lied, "user": {"login": "engine-bot"}}]))
+        self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"))
+        self.assertIn("trust", res["reason"])
+        body = SUMMARY.replace("trust: new", "trust: proven").replace("lines_non_test: 120", "lines_non_test: 450").replace("red: 0", "red: 2")
         comments = [{"body": body, "user": {"login": "engine-bot"}}]
-        self.assertEqual(run(fake(comments=comments))[1]["verdict"], "ready")   # proven: 600 lines, reds allowed
         with tempfile.TemporaryDirectory() as tmp:
             cfg = os.path.join(tmp, "config.yaml")
             with open(cfg, "w") as fh:
-                fh.write("review:\n  human_review:\n    lines_over: 400\n")
-            out = io.StringIO()
-            with redirect_stdout(out):
-                code = mc.main(["o/r", "7", SHA, "--config", cfg], fake(comments=comments))
-            self.assertEqual((code, json.loads(out.getvalue())["verdict"]), (20, "triage-mismatch"))
+                fh.write("trust:\n  level: proven\n")
+            self.assertEqual(self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=comments))[1]["verdict"], "ready")
+            run_file = os.path.join(tmp, "run.yaml")
+            with open(run_file, "w") as fh:
+                fh.write("overrides:\n  review:\n    human_review:\n      lines_over: 400\n")
+            code, res = self._main(["o/r", "7", SHA, "--config", cfg, "--run", run_file], fake(comments=comments))
+            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+            self.assertIn("400", res["reason"])
+            with open(run_file, "w") as fh:
+                fh.write("overrides:\n  review:\n    human_review:\n      always: true\n")
+            code, res = self._main(["o/r", "7", SHA, "--config", cfg, "--run", run_file], fake(comments=comments))
+            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+            self.assertIn("always", res["reason"])
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(mc.main(["o/r", "7", SHA, "--run", os.path.join(tmp, "missing.yaml")], fake()), 2)
+
+    def test_auto_triage_needs_the_fields_it_is_checked_on(self) -> None:
+        for old, new, key in (("lines_non_test: 120", "lines_non_test: <n>", "lines_non_test"),
+                              ("lines_non_test: 120", "lines_non_test: unknown", "lines_non_test"),
+                              ("shared_contract: false", "shared_contract: <true|false>", "shared_contract"),
+                              ("shared_contract: false", "shared_contract: yes", "shared_contract"),
+                              ("high_risk: false", "high_risk: <false | area>", "high_risk"),
+                              ("contract_changed: false", "contract_changed: <true|false>", "codebase.contract_changed"),
+                              ("lines_non_test: 120\n", "", "lines_non_test")):
+            body = SUMMARY.replace(old, new)
+            code, res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))
+            self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"), new)
+            self.assertIn(key, res["reason"])
+
+    def test_flags_in_any_order(self) -> None:
+        human = SUMMARY.replace("triage: auto", "triage: human: auth")
+        outsider = [{"body": human, "user": {"login": "engine-bot"}}]
+        fetch = fake(pr={"user": {"login": "a-person"}}, comments=outsider)
+        code, res = self._main(["--trust", "engine-bot", "o/r", "7", SHA, "--owner-yes", "https://x/yes", "--no-ci"], fetch)
+        self.assertEqual((code, res["verdict"]), (0, "ready"))
+        code, res = self._main(["o/r", "--owner-yes", "https://x/yes", "7", "--trust", "engine-bot", SHA], fetch)
+        self.assertEqual(code, 0)
+
+    def test_owner_yes_must_be_a_link(self) -> None:
+        human = SUMMARY.replace("triage: auto", "triage: human: auth")
+        comments = [{"body": human, "user": {"login": "engine-bot"}}]
+        with redirect_stdout(io.StringIO()):
+            for word in ("yes", "standing", "www.example.test"):
+                self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes", word], fake(comments=comments)), 2, word)
 
     def test_human_triage_is_never_loosened(self) -> None:
         body = SUMMARY.replace("triage: auto", "triage: human: asked by the owner")

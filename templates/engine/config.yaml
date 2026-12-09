@@ -69,6 +69,8 @@ review:
     lines_over: 600
     shared_contract: true
     rounds_over: 4            # a ticket that took more rounds than this (0 turns the trigger off)
+    always: false             # true: every PR goes to the owner (a repo rule such as "the owner merges every PR")
+    paths: [".github/workflows/*", ".gitlab-ci.yml", ".circleci/*", "azure-pipelines*", "Jenkinsfile", "*Dockerfile*", "*docker-compose*", "infra/*", "deploy/*", "*.tf", "*.bicep", "helm/*", "k8s/*"]   # a PR changing any of these is always human (CI, infrastructure, deploy config)
   mutation_tests: high-risk-only   # high-risk-only | always | never
   audit_pass_grade: B+
 

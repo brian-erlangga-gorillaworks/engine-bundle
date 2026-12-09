@@ -110,6 +110,32 @@ class StateCheckTest(unittest.TestCase):
         self.assertTrue(any("denylist" in l and "acmecorp" not in l.lower() for l in lines))
         self.assertEqual(run(with_row(TEMPLATE, "| a | b | DEMO-3 | https://example.test/x | l | s | 1 |"))[0], 0)
 
+    def test_skipped_steps_and_evals_rows_pass(self) -> None:
+        text = TEMPLATE.replace("| Step | Platform | Why | Covered by |\n|---|---|---|---|\n",
+                                "| Step | Platform | Why | Covered by |\n|---|---|---|---|\n| board publish | codex | no page tool | text form on status |\n")
+        text = text.replace("| Set | Candidate | Right / held / wrong | Changed items | Ticket |\n|---|---|---|---|---|\n",
+                            "| Set | Candidate | Right / held / wrong | Changed items | Ticket |\n|---|---|---|---|---|\n| intake | abc1234 | 40 / 3 / 1 | 2 | DEMO-9 |\n")
+        self.assertIn("board publish", text)
+        self.assertIn("DEMO-9", text)
+        self.assertEqual(run(text)[0], 0)
+
+    def test_person_mentions(self) -> None:
+        for row in ("| a | b | DEMO-3 | ask @Sam about it | l | s | 1 |",
+                    "| a | b | DEMO-3 | https://linear" + ".app/ws/profiles/sam | l | s | 1 |"):
+            code, lines = run(with_row(TEMPLATE, row))
+            self.assertEqual(code, 1, row)
+            self.assertTrue(any("person mention" in l for l in lines), row)
+
+    def test_guidance_does_not_count_toward_size(self) -> None:
+        code, lines = run(TEMPLATE, "--max-chars", str(len(TEMPLATE) - 500))
+        self.assertEqual(code, 0, lines)
+
+    def test_older_template_guidance_is_flagged_with_its_fix(self) -> None:
+        old = TEMPLATE.replace("## Waiting on the owner\n", "## Waiting on the owner\nKeep answered rows. A row counts toward its ticket's owner interventions.\n")
+        code, lines = run(old)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("older template" in l for l in lines))
+
     def test_closed_run_is_skipped(self) -> None:
         self.assertEqual(run(TEMPLATE + "\n## Closed run\nrun.yaml copied here, long prose allowed.\n")[0], 0)
 

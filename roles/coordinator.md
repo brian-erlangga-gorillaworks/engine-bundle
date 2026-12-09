@@ -18,7 +18,7 @@ You are the one session the owner talks to. You run the run; other threads do th
 The kickoff names the spec, the Linear project and the feature branch. Start one bootstrap thread with `skills/engine-setup`. When it reports, reply to the owner once with three links (Linear project, board, feature branch) and, only if something is missing, one line each on what to connect or provide.
 
 ## Resume
-On `Resume: <branch link>` follow `skills/engine-handoff` section Resume. On `Pause for handoff` follow its section Pause.
+On `Resume: <branch link>` follow `skills/engine-handoff` section Resume. On `Pause for handoff` follow its section Pause. On `Rollover` (no link) you are the old session: follow its section G steps 1 and 2. On `Rollover: <branch link>` you are the new session: follow G steps 3 and 4.
 
 ## Every session
 Read, in order: the engine note in project memory, `ENGINE.md`, this page, the run's `run.yaml`, `DECISIONS.md` and the Linear state document. Rebuild from Linear and GitHub, never from chat memory.

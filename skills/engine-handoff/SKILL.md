@@ -1,6 +1,6 @@
 ---
 name: "engine-handoff"
-description: "Move a running engine to another Claude account, ChatGPT or Codex, or a fresh session: everything lives in Linear and GitHub all the time, so a pause is short and a resume rebuilds from them. Use on 'Pause for handoff', 'Resume: <branch link>', or when usage runs out."
+description: "Move a running engine to another Claude account, ChatGPT or Codex, or a fresh session: everything lives in Linear and GitHub all the time, so a pause is short and a resume rebuilds from them. Use on 'Pause for handoff', 'Resume: <branch link>', 'Rollover' or 'Rollover: <branch link>' (a fresh coordinator session on the same platform), or when usage runs out."
 ---
 
 # Engine handoff
@@ -29,7 +29,7 @@ On `Resume: <feature branch link>`:
 3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the ceiling and the failed-run counts do not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
 5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding with its id and attempt count from the state document, and whether a fresh builder took over). The new verifier re-verifies every open finding at the sha before reviewing anything new.
-6. Write `Active coordinator: <this platform>, since <time>` at the top of the state document.
+6. Write `Active coordinator: <this platform>, session started <time>` at the top of the state document.
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
 ## E. Codex and ChatGPT
@@ -42,10 +42,10 @@ A data-flow approval that named the old vendor's model does not cover the new on
 
 ## G. Rollover (same platform, fresh coordinator)
 A long coordinator session gets slow and starts to lose detail. Swap it for a fresh one on the same platform and account, without stopping the threads. Do it when answers slow down, when you notice you re-read things you should know, or at a context warning, and on the owner's `Rollover`.
-1. **Old session:** dispatch and merge nothing more. Write `Active coordinator: <platform>, rolling over since <time>` at the top of the state document, bring every table up to date (step 2 of B, but threads keep working), and run `scripts/engine-state-check.sh` on it.
-2. Start the new session yourself where the platform lets a session start one; otherwise give the owner one line to send in a new chat in the same project: `Rollover: <feature branch link>`. Then answer nothing but "handed over to the new session" and stop.
-3. **New session:** read what D step 1 and 2 read. The standing yes still stands (same account). Running threads are **not** restarted: ask each one in the `Workers` table that is still running for its current line (round line, sha), and update `In flight`. A thread that cannot reach the new session (bound to the old chat) is treated as at a pause: ask the old session's last report, restart it as D step 5 says.
-4. Write `Active coordinator: <platform>, since <time> (rollover)` and reply to the owner in one line: what is in flight and that nothing was lost (or what was).
+1. **Old session** (on `Rollover` with no link, or on your own call): dispatch and merge nothing more. Write `Active coordinator: <platform>, rolling over since <time>` at the top of the state document, bring every table up to date (step 2 of B, but threads keep working), and run `scripts/engine-state-check.sh` on it.
+2. Start the new session yourself where the platform lets a session start one; otherwise give the owner one line to send in a new chat in the same project: `Rollover: <feature branch link>`. From then on you decide nothing: a thread report that still reaches you is forwarded word for word to the new session (or, until it exists, written into the state document's `In flight` row), and anything else gets "handed over to the new session".
+3. **New session** (on `Rollover: <feature branch link>`): read what D step 1 and 2 read. The standing yes still stands (same account). Running threads are **not** restarted: ask each one in the `Workers` table that is still running for its current line (round line, sha), and update `In flight`. A thread that cannot reach the new session (bound to the old chat) is treated as at a pause: ask the old session's last report, restart it as D step 5 says.
+4. Write `Active coordinator: <platform>, session started <time>` (your own start time, so the old session's line no longer matches; `skills/coordinator-playbook` section 3) and reply to the owner in one line: what is in flight and that nothing was lost (or what was).
 A rollover is not a handoff to another platform, and never two active coordinators: the old one is silent from step 1.
 
 ## Never

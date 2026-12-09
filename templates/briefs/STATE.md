@@ -2,13 +2,14 @@
 
 Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Tables only: no prose, no extra sections; rulings go to `DECISIONS.md`, history to Linear comments. Under `flow.state_max_chars` (12000). When a ticket merges, delete its rows here: its numbers are in the PR summary. No data, secrets or personal details: no names of people, machine paths or figures. `scripts/engine-state-check.sh` checks all of this before every merge.
 
-**Active coordinator:** <claude | codex | chatgpt>, since <time>
+**Active coordinator:** <claude | codex | chatgpt>, session started <time>
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
 **Phase:** <plan | adopt | design | plan gate | adoption gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## Workers
-Tokens: the count on the thread's end line (`skills/coordinator-playbook` section 7); `unknown` until then, and for good if the thread ends without one. Never an earlier count from a Checklist note or a round line. A row stays when its thread ends. One row per thread or task started, never reused (`skills/coordinator-playbook` section 7).
+After triage, move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.
+Tokens: the count on the thread's end line (`skills/coordinator-playbook` section 7); `unknown` until then, and for good if the thread ends without one. Never an earlier count from a Checklist note or a round line. A row stays when its thread ends, until triage moves it. One row per thread or task started, never reused (`skills/coordinator-playbook` section 7).
 
 | Title | Role | Ticket | Platform | Link | State | Tokens |
 |---|---|---|---|---|---|---|
@@ -30,6 +31,18 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 Keep answered rows until the ticket merges. The `Answered` cell holds the date and where the ruling is recorded (`DECISIONS.md`, Rulings, <date>), never the ruling itself. A row counts toward its ticket's `owner_interventions` only when the ticket waited on it before it was cleared for merge (a decision, a `needs owner`, a ruling); leave the Ticket cell empty for housekeeping yeses, such as deleting arena branches. Rows with an `Answered` value no longer feed the board's need-you list or the batched message.
 
 | Ticket | What | Since | Recommendation | Answered |
+|---|---|---|---|---|
+
+## Skipped steps
+A step this platform cannot do (`ENGINE.md` section 7).
+
+| Step | Platform | Why | Covered by |
+|---|---|---|---|
+
+## Evals
+The latest eval run per set, in place (`skills/eval-regression-runner`); the full record is a comment on its ticket.
+
+| Set | Candidate | Right / held / wrong | Changed items | Ticket |
 |---|---|---|---|---|
 
 ## Kinds seen (findings-log)
