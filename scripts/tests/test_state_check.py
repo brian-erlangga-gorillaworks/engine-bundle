@@ -136,6 +136,38 @@ class StateCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any("older template" in l for l in lines))
 
+    def test_worst_case_dispatch_line_fits(self) -> None:
+        line = ("DEMO-3 verifier platform=codex tier=coding model=gpt-6.2-sol effort=high because verifier base coding/medium; "
+                "high-risk -> strongest; 550 lines -> high; lean keeps raised verifier effort; cross-family -> codex")
+        self.assertGreater(len(line), 200)
+        text = TEMPLATE.replace("|---|---|---|---|\n\n## Model mismatches",
+                                f"|---|---|---|---|\n| DEMO-3 | verifier | {line} | 2026-03-02T10:00:00Z |\n\n## Model mismatches", 1)
+        self.assertIn(line, text)
+        self.assertEqual(run(text)[0], 0)
+
+    def test_prose_appended_to_guidance_is_caught(self) -> None:
+        anchor = "never the ruling itself."
+        self.assertIn(anchor, TEMPLATE)
+        code, lines = run(TEMPLATE.replace(anchor, anchor + " Then the owner explained at length why." * 3, 1))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(l.startswith("narrative") for l in lines))
+
+    def test_more_private_shapes(self) -> None:
+        for cell in ("555-123-4567", "(555) 123-4567", "ask @sam", "<user id=\"u1\" />", "~/code/repo",
+                     "/root/work/repo", "/mnt/c/" + "Users/x", "1200 dollars", "1.200,50 €"):
+            code, lines = run(with_row(TEMPLATE, f"| a | b | DEMO-3 | {cell} | l | s | 1 |"))
+            self.assertEqual(code, 1, cell)
+        for cell in ("@types/node", "2026-03-02T10:00:00Z", "1,234,567", "abc1234def"):
+            self.assertEqual(run(with_row(TEMPLATE, f"| a | b | DEMO-3 | {cell} | l | s | 1 |"))[0], 0, cell)
+
+    def test_linear_escaped_document_passes(self) -> None:
+        escaped = with_row(TEMPLATE, "| \\[notes\\] Builder DEMO\\-3 | builder | DEMO-3 | claude | https://example.test/t/1 | running | 1234567 |")
+        escaped = escaped.replace("`flow.state_max_chars`", "`flow.state\\_max\\_chars`")
+        self.assertEqual(run(escaped)[0], 0)
+
+    def test_paused_lines_need_a_ticket_id(self) -> None:
+        self.assertEqual(run(TEMPLATE + "\nWe stopped because usage ran out on Tuesday.\n")[0], 1)
+
     def test_closed_run_is_skipped(self) -> None:
         self.assertEqual(run(TEMPLATE + "\n## Closed run\nrun.yaml copied here, long prose allowed.\n")[0], 0)
 

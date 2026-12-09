@@ -16,7 +16,8 @@ Checks, one line each, every line naming its fix:
   narrative        prose outside the template: a section the template does not have, or a
                    line in a section that is not a table row, a heading or the template's own
                    guidance (only `Paused for handoff` and `Adopted` hold free lines)
-  long-cell        a table cell over 200 characters: a story told inside a table
+  long-cell        a table cell over 200 characters (a dispatch line, copied verbatim, may run
+                   to 400): a story told inside a table
   private          an email address, a local machine path, a money amount, an id-number
                    shape, a person mention (`@Name`, a Linear profile link), or a term from
                    --deny (one per line, case-insensitive; write it fresh from the Linear
@@ -40,15 +41,19 @@ from engine_config import engine_root, load_merged  # noqa: E402
 
 DEFAULT_MAX = 12000
 MAX_CELL = 200
+MAX_DISPATCH_CELL = 400                               # engine-dispatch.sh lines are copied verbatim
 HEADER = ("Active coordinator", "Run", "Phase", "Standing yes")
 FREE = {"paused for handoff": None, "adopted": 6}     # section -> most free lines (None: no limit)
+PAUSED_LINE = re.compile(r"^[-*]\s+\S+-\d+\b")          # paused: one bullet per ticket, led by its id
 EXTRA = {"adopted"}                                   # sections the template does not carry but the engine writes
 PRIVATE = (
     ("an email address", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
-    ("a local machine path", re.compile(r"(?<![\w/])[A-Za-z]:[\\/]|(?<![\w.])/(?:Users|home)/[\w.-]+|\\\\[\w.-]+\\")),
-    ("a money amount", re.compile(r"[$€£]\s?\d|\b\d[\d,]*(?:\.\d+)?\s?(?:USD|CAD|EUR|GBP)\b")),
-    ("an id-number shape", re.compile(r"\b\d{3}[- ]\d{3}[- ]\d{3}\b|\b\d{3}-\d{2}-\d{4}\b")),
-    ("a person mention", re.compile(r"(?<![\w/@.])@[A-Z][\w.-]+|linear\.app/[^/\s]+/profiles/")),
+    ("a local machine path", re.compile(r"(?<![\w/])[A-Za-z]:[\\/]|(?<![\w.])/(?:Users|home|root|mnt)/[\w.-]+"
+                                        r"|\\\\[\w.-]+\\|(?<![\w/])~/[\w.-]")),
+    ("a money amount", re.compile(r"[$€£]\s?\d|\d\s?[€£]|\b\d[\d,.]*\s?(?:USD|CAD|EUR|GBP|dollars?|euros?)\b", re.I)),
+    ("an id-number or phone shape", re.compile(r"\b\d{3}[- ]\d{3}[- ]\d{3}\b|\b\d{3}-\d{2}-\d{4}\b"
+                                              r"|\(?\b\d{3}\)?[- .]?\d{3}[-.]\d{4}\b")),
+    ("a person mention", re.compile(r"(?<![\w/@.])@[A-Za-z][\w.-]*(?![\w.-]*/)|linear\.app/[^/\s]+/profiles/|<user\s+id=", re.I)),
 )
 
 
@@ -60,7 +65,7 @@ def template_lines() -> tuple[list[str], set[str]]:
     with open(os.path.join(engine_root(), "templates", "briefs", "STATE.md"), encoding="utf-8") as fh:
         text = fh.read()
     sections = [m.group(1).strip() for m in re.finditer(r"^## (.+)$", text, re.M)]
-    guidance = {norm(line)[:60] for line in text.splitlines()
+    guidance = {norm(line) for line in text.splitlines()
                 if line.strip() and not line.startswith(("|", "#", "**", "<"))}
     return sections, guidance
 
@@ -69,8 +74,7 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
     text = re.split(r"^##\s+Closed run\b", text, maxsplit=1, flags=re.M | re.I)[0]
     sections, guidance = template_lines()
     out: list[str] = []
-    size = sum(len(line) + 1 for line in text.splitlines()
-               if not (line.strip() and norm(line)[:60] in guidance and not line.lstrip().startswith(("|", "#"))))
+    size = sum(len(line) + 1 for line in text.splitlines() if not (line.strip() and norm(line) in guidance))
     if size > max_chars:
         out.append(f"too-big: {size} characters, limit {max_chars}. Fix: delete the rows of merged tickets "
                    "(their numbers are in the PR summaries) and move history to Linear comments")
@@ -97,11 +101,18 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
         if not stripped:
             continue
         if stripped.startswith("|"):
+            limit = MAX_DISPATCH_CELL if current == "dispatch lines" else MAX_CELL
             for cell in stripped.strip("|").split("|"):
-                if len(cell.strip()) > MAX_CELL:
+                if len(cell.strip()) > (limit if " tier=" in cell else MAX_CELL):
                     out.append(f"long-cell: line {no}: a {len(cell.strip())}-character cell. "
                                "Fix: one short fact per cell; put the story in a Linear comment and link it")
                     break
+            continue
+        if norm(stripped) in guidance:
+            continue
+        if current == "paused for handoff" and not PAUSED_LINE.match(stripped):
+            out.append(f"narrative: line {no}: a paused line must be one bullet per ticket, led by its id. "
+                       "Fix: `- <ticket>: branch, sha, round, open findings, next step`; clear the section after Resume")
             continue
         if current in FREE:
             free_used += 1
@@ -111,7 +122,7 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
             continue
         if stripped.startswith("**") and any(stripped.startswith(f"**{k}:**") for k in HEADER) and not current:
             continue
-        if norm(stripped)[:60] in guidance:
+        if norm(stripped) in guidance:
             continue
         out.append(f"narrative: line {no}: prose under `{current or 'the header'}`. "
                    "Fix: make it a table row, move a ruling to DECISIONS.md, or move history to a Linear comment; "

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Read a PR and print one typed merge verdict for the coordinator (Gate 6).
 
-  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]
+  engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run .engine/runs/<slug>/run.yaml
+                        [--config <team config.yaml>] [--trust login,login] [--no-ci]
                         [--owner-yes <link to the owner's own yes for this PR>]
-                        [--run .engine/runs/<slug>/run.yaml] [--config .engine/config.yaml]
+
+--run is required: the run's overrides can tighten triage (review.human_review.always). The team
+config is read from .engine/config.yaml beside the run's folder (two levels above run.yaml's
+folder) unless --config names it; a missing one is a usage error, never a silent default.
 
 The engine summary is read only from the PR body and from comments by the PR's author (all
 engine threads post as one account) or by a login named with --trust, so an outside comment
@@ -28,11 +32,12 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files
 
 Triage is rechecked from the summary against review.human_review in the merged config (engine
-defaults < --config < --run overrides; the defaults alone when neither is given): always,
+defaults < team config < run overrides): always,
 high_risk, lines_over, shared_contract, rounds_over, red_found_in_loop (trust.level new, read
 from the config and never from the summary, widens lines_over and red_found_in_loop as
 skills/review-loop-runner section 4 says), and the always-human ones: fresh_start, a contract
-change, and any changed file matching review.human_review.paths (CI, infrastructure, deploy).
+change, and any changed file (or a rename's old path) matching review.human_review.paths (CI,
+infrastructure, deploy). A team's paths add to the engine's defaults; they never remove one.
 
 --owner-yes must be a link (http or https) to the owner's own message or card for this PR.
 
@@ -175,8 +180,9 @@ def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
         fired.append("fresh_start")
     if _bool((data.get("codebase") or {}).get("contract_changed")):
         fired.append("contract_changed")
-    patterns = hr.get("paths") or [".github/workflows/*"]
-    touched = [f for f in files if any(fnmatch.fnmatch(f, p) for p in patterns)]
+    defaults = ((load_merged(None, None).get("review") or {}).get("human_review") or {}).get("paths") or []
+    patterns = list(defaults) + [p for p in (hr.get("paths") or []) if p not in defaults]
+    touched = [f for f in files if f and any(fnmatch.fnmatch(f, p) for p in patterns)]
     if touched:
         fired.append("paths (" + ", ".join(touched[:3]) + ")")
     return fired
@@ -208,7 +214,8 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
     triage = str(data["triage"]).strip()
     if triage.lower() == "auto":
-        files = [f.get("filename", "") for f in pages(fetch, f"repos/{repo}/pulls/{number}/files")]
+        files = [name for f in pages(fetch, f"repos/{repo}/pulls/{number}/files")
+                 for name in (f.get("filename", ""), f.get("previous_filename", ""))]
         fired = human_triggers(data, cfg, files)
         if fired:
             return {**base, "verdict": "triage-mismatch",
@@ -255,7 +262,7 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     owner_yes: str | None = None
     no_ci = "--no-ci" in argv
     argv = [a for a in argv if a != "--no-ci"]
-    paths: dict[str, str | None] = {"--run": None, "--config": ".engine/config.yaml"}
+    paths: dict[str, str | None] = {"--run": None, "--config": None}
     for flag in paths:
         if flag in argv:
             i = argv.index(flag)
@@ -281,9 +288,17 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
             trusted = frozenset(x for x in argv[i + 1].split(",") if x)
             argv = argv[:i] + argv[i + 2:]
     if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
-        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci] "
-              "[--owner-yes <link>] [--run <run.yaml>] [--config <config.yaml>]", file=sys.stderr)
+        print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run <run.yaml> [--trust login,login] [--no-ci] "
+              "[--owner-yes <link>] [--config <config.yaml>]", file=sys.stderr)
         return 2
+    if not paths["--run"]:
+        print("engine-merge-check: --run <run.yaml> is required (its overrides can tighten triage)", file=sys.stderr)
+        return 2
+    if not paths["--config"]:
+        paths["--config"] = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(paths["--run"])))), "config.yaml")
+        if not os.path.isfile(paths["--config"]):
+            print(f"engine-merge-check: no team config at {paths['--config']}; pass --config", file=sys.stderr)
+            return 2
     try:
         cfg = load_merged(paths["--config"], paths["--run"])
         result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg)

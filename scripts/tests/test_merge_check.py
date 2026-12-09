@@ -11,6 +11,20 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import engine_merge_check as mc  # noqa: E402
+import tempfile  # noqa: E402
+
+_FIXTURE = tempfile.mkdtemp(prefix="merge-check-")
+os.makedirs(os.path.join(_FIXTURE, ".engine", "runs", "demo"))
+RUN = os.path.join(_FIXTURE, ".engine", "runs", "demo", "run.yaml")
+with open(RUN, "w") as _fh:
+    _fh.write("overrides: {}\n")
+with open(os.path.join(_FIXTURE, ".engine", "config.yaml"), "w") as _fh:
+    _fh.write("trust:\n  level: new\n")
+
+
+def M(args, fetch):
+    """mc.main with the fixture run file, unless the test names its own --run."""
+    return mc.main(list(args) + ([] if "--run" in args else ["--run", RUN]), fetch)
 
 SHA = "a" * 40
 OTHER = "b" * 40
@@ -44,7 +58,7 @@ def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=N
 def run(fetch, sha=SHA):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = mc.main(["o/r", "7", sha], fetch)
+        code = M(["o/r", "7", sha], fetch)
     return code, json.loads(out.getvalue())
 
 
@@ -73,7 +87,7 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(comments=outsider))[1]["verdict"], "not-verified")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = mc.main(["o/r", "7", SHA, "--trust", "someone-else"], fake(comments=outsider))
+            code = M(["o/r", "7", SHA, "--trust", "someone-else"], fake(comments=outsider))
         self.assertEqual(code, 0)
 
     def test_latest_summary_wins_after_reverify(self) -> None:
@@ -122,11 +136,11 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
         out = io.StringIO()
         with redirect_stdout(out):
-            code = mc.main(["o/r", "7", SHA, "--no-ci"], fake(runs=[]))
+            code = M(["o/r", "7", SHA, "--no-ci"], fake(runs=[]))
         self.assertEqual((code, json.loads(out.getvalue())["verdict"]), (0, "ready"))
         running = [{"name": "test", "status": "in_progress", "conclusion": None}]
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(mc.main(["o/r", "7", SHA, "--no-ci"], fake(runs=running)), 15)
+            self.assertEqual(M(["o/r", "7", SHA, "--no-ci"], fake(runs=running)), 15)
 
     def test_stub_summary_is_incomplete(self) -> None:
         stub = f"<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA} }}\n-->"
@@ -155,7 +169,7 @@ class MergeCheckTest(unittest.TestCase):
         self.assertIn("money path", res["reason"])
         out = io.StringIO()
         with redirect_stdout(out):
-            code = mc.main(["o/r", "7", SHA, "--owner-yes", "https://x/yes"], fake(comments=comments))
+            code = M(["o/r", "7", SHA, "--owner-yes", "https://x/yes"], fake(comments=comments))
         res = json.loads(out.getvalue())
         self.assertEqual((code, res["verdict"], res["owner_yes"]), (0, "ready", "https://x/yes"))
 
@@ -166,8 +180,8 @@ class MergeCheckTest(unittest.TestCase):
 
     def test_empty_owner_yes_is_usage_error(self) -> None:
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes"], fake()), 2)
-            self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes", "--no-ci"], fake()), 2)
+            self.assertEqual(M(["o/r", "7", SHA, "--owner-yes"], fake()), 2)
+            self.assertEqual(M(["o/r", "7", SHA, "--owner-yes", "--no-ci"], fake()), 2)
 
     def test_triage_auto_is_rechecked(self) -> None:
         cases = (("fresh_start: false", "fresh_start: true", "fresh_start"),
@@ -190,7 +204,7 @@ class MergeCheckTest(unittest.TestCase):
     def _main(self, args, fetch):
         out = io.StringIO()
         with redirect_stdout(out):
-            code = mc.main(args, fetch)
+            code = M(args, fetch)
         return code, (json.loads(out.getvalue()) if out.getvalue().strip() else {})
 
     def test_trust_comes_from_config_not_summary(self) -> None:
@@ -218,7 +232,7 @@ class MergeCheckTest(unittest.TestCase):
             self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
             self.assertIn("always", res["reason"])
             with redirect_stdout(io.StringIO()):
-                self.assertEqual(mc.main(["o/r", "7", SHA, "--run", os.path.join(tmp, "missing.yaml")], fake()), 2)
+                self.assertEqual(M(["o/r", "7", SHA, "--run", os.path.join(tmp, "missing.yaml")], fake()), 2)
 
     def test_auto_triage_needs_the_fields_it_is_checked_on(self) -> None:
         for old, new, key in (("lines_non_test: 120", "lines_non_test: <n>", "lines_non_test"),
@@ -247,15 +261,66 @@ class MergeCheckTest(unittest.TestCase):
         comments = [{"body": human, "user": {"login": "engine-bot"}}]
         with redirect_stdout(io.StringIO()):
             for word in ("yes", "standing", "www.example.test"):
-                self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes", word], fake(comments=comments)), 2, word)
+                self.assertEqual(M(["o/r", "7", SHA, "--owner-yes", word], fake(comments=comments)), 2, word)
 
     def test_human_triage_is_never_loosened(self) -> None:
         body = SUMMARY.replace("triage: auto", "triage: human: asked by the owner")
         self.assertEqual(run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]["verdict"], "human-lane")
 
+    def test_paths_add_to_defaults_and_renames_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.yaml")
+            with open(cfg, "w") as fh:
+                fh.write("review:\n  human_review:\n    paths: [\"ops/*\"]\n")
+            for path in ("ops/run.sh", ".github/workflows/ci.yml", "Dockerfile"):
+                code, _ = self._main(["o/r", "7", SHA, "--config", cfg], fake(files=[path]))
+                self.assertEqual(code, 20, path)
+        code, res = run(fake(files=[".github/actions/setup/action.yml"]))
+        self.assertEqual(code, 20)
+
+        def renamed(path):
+            base = fake()
+            if "pulls/7/files" in path:
+                return [{"filename": "old-ci/ci.yml", "previous_filename": ".github/workflows/ci.yml"}]
+            return base(path)
+        code, res = run(renamed)
+        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+        self.assertIn(".github/workflows/ci.yml", res["reason"])
+
+    def test_run_is_required_and_its_config_is_found(self) -> None:
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(mc.main(["o/r", "7", SHA], fake()), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = os.path.join(tmp, ".engine", "runs", "x")
+            os.makedirs(run_dir)
+            run_file = os.path.join(run_dir, "run.yaml")
+            with open(run_file, "w") as fh:
+                fh.write("overrides:\n  review:\n    human_review:\n      always: true\n")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(mc.main(["o/r", "7", SHA, "--run", run_file], fake()), 2)   # no team config beside it
+            with open(os.path.join(tmp, ".engine", "config.yaml"), "w") as fh:
+                fh.write("trust:\n  level: new\n")
+            code, res = self._main(["o/r", "7", SHA, "--run", run_file], fake())
+            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+            self.assertIn("always", res["reason"])
+
+    def test_template_summary_end_to_end(self) -> None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                               "templates", "briefs", "REVIEW-SUMMARY.md"), encoding="utf-8") as fh:
+            template = fh.read()
+        block = template[template.index("<!-- engine-summary"):template.index("-->", template.index("<!-- engine-summary")) + 3]
+        body = "## Review summary\n" + block.replace("<sha the verifier cleared>", SHA).replace("verified_at: <sha>", f"verified_at: {SHA}")
+        filled = (f"<!-- engine-summary\nticket: DEMO-1\nrounds: 2\nfindings: {{ red: 0, amber: 1, amber_fixed: 1, amber_followup: 0 }}\n"
+                  f"lines_non_test: 140\nshared_contract: false\nhigh_risk: false\n"
+                  f"codebase: {{ mode: brownfield, existing_files_touched: 1, contract_changed: false }}\n"
+                  f"fresh_start: false\ntrust: new\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
+        self.assertEqual(run(fake(pr={"body": body}, comments=[]))[1]["verdict"], "incomplete-summary")
+        comments = [{"body": filled, "user": {"login": "engine-bot"}}]
+        self.assertEqual(run(fake(pr={"body": body}, comments=comments))[1]["verdict"], "ready")
+
     def test_bad_input(self) -> None:
-        self.assertEqual(mc.main(["repo", "7", SHA], fake()), 2)
-        self.assertEqual(mc.main(["o/r", "x", SHA], fake()), 2)
+        self.assertEqual(M(["repo", "7", SHA], fake()), 2)
+        self.assertEqual(M(["o/r", "x", SHA], fake()), 2)
 
     def test_api_error_is_exit_2(self) -> None:
         def broken(path):

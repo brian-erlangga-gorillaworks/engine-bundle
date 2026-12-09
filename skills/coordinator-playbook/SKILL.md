@@ -19,7 +19,7 @@ You are the one session the owner talks to. You run the run; threads do the work
 Never copy the plan or progress into memory or chat notes. Linear and GitHub win over anything you remember.
 
 ## 2. The run
-1. **Bootstrap**: start `skills/engine-setup`. Reply to the owner once with three links.
+1. **Bootstrap**: start `skills/engine-setup`. When it reports, write your own `Active coordinator` line (platform, your session's start time) over the one it wrote, then reply to the owner once with three links.
 2. **Plan**: start the planner (`roles/planner.md`). It cuts and folds the first batch. On an `Adopt` kickoff it runs `skills/adopt-project` instead: nothing is re-cut, the plan gate becomes the adoption gate, and the design step runs only after the adoption gate's yes, only for unbuilt UI tickets with no existing mockup (existing mockups are reused).
 3. **Design**: when `design.mockups` is true, start one designer thread per screen or flow that UI tickets need (`skills/design-step`), skipping any ticket that already has a mockup. On an `Adopt` kickoff this step moves after the adoption gate. Up to `flow.max_parallel_threads`.
 4. **Plan gate**: when `flow.plan_gate` is true (the adoption gate of an `Adopt` kickoff is always sent), send the owner one message: the Linear project link, milestone and ticket counts, the mockups, decisions with your recommendation each. Ask for one yes. While waiting, nothing builds. Changes they ask for go back to the planner or designer, then one more gate message.
@@ -46,7 +46,7 @@ Never copy the plan or progress into memory or chat notes. Linear and GitHub win
 ## 5. Merges
 Only you merge, only into the run's feature branch, only by Gate 6, only under the standing yes in `DECISIONS.md`. Human-lane PRs wait for the owner's own yes per PR. The feature branch into main is never yours: that is the owner's PR.
 
-Before each merge, save the state document's markdown to a scratch file outside the repo, and beside it a denylist written fresh from Linear (the names of the project's members and the owner, one per line); run `scripts/engine-state-check.sh <file> --deny <denylist> --run .engine/runs/<feature-slug>/run.yaml`, fix every finding in the document first (it is yours), and delete both scratch files. After triage, the ticket's `Workers` and `Dispatch lines` rows move to an `Engine threads` comment on the ticket (`templates/briefs/STATE.md`). After the merge, delete its rows from `In flight`, `Model mismatches` and `Waiting on the owner`: the PR summary holds its numbers. Owner rulings go only to `DECISIONS.md`.
+Before each merge, save the state document's markdown to a scratch file outside the repo, and beside it a denylist written fresh from Linear (the full names and display names of the project's members and the owner, one per line); run `scripts/engine-state-check.sh <file> --deny <denylist> --run .engine/runs/<feature-slug>/run.yaml`, fix every finding in the document first (it is yours), and delete both scratch files. At triage, once the run fields are filled, the ticket's `Workers` and `Dispatch lines` rows move to an `Engine threads` comment on the ticket (`templates/briefs/STATE.md`). After the merge, delete its rows from `In flight`, `Model mismatches` and `Waiting on the owner`: the PR summary holds its numbers. Owner rulings go only to `DECISIONS.md`.
 
 ## 6. Talking to the owner
 - Only decisions, blockers and finished results. Batched, one plain line each, with your recommendation. Never relay progress: the board does that.

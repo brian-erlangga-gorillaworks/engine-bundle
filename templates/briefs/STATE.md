@@ -8,7 +8,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## Workers
-After triage, move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.
+At triage, fill the run fields first, then move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line, its `At` time); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.
 Tokens: the count on the thread's end line (`skills/coordinator-playbook` section 7); `unknown` until then, and for good if the thread ends without one. Never an earlier count from a Checklist note or a round line. A row stays when its thread ends, until triage moves it. One row per thread or task started, never reused (`skills/coordinator-playbook` section 7).
 
 | Title | Role | Ticket | Platform | Link | State | Tokens |
@@ -50,4 +50,4 @@ The latest eval run per set, in place (`skills/eval-regression-runner`); the ful
 |---|---|---|
 
 ## Paused for handoff
-<empty unless paused: per ticket, branch, sha, round, open findings verbatim, next step>
+Empty unless paused or rolling over. Then one bullet per in-flight ticket: `- <ticket>: branch, sha, round, open findings verbatim, next step`. Cleared once the run resumes.

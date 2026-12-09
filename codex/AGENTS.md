@@ -64,7 +64,7 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 - The owner's own yes, per action, before: a merge into main, release or any protected branch; any deploy; production config; deleting branches (other than ticket branches), repositories, Linear items, data or cloud resources (file changes committed through the run's normal flow, such as closing the run, are not deletes); spend beyond the budget line; anything sent outside the project.
 - No real customer or personal data in tickets, logs, URLs, fixtures, PR text, memory or the state document. Synthetic data by default; real-data steps are `needs owner` tickets.
 - Builder and verifier are always separate threads on separate machines. A verifier never edits the branch. A builder never reviews its own work. Where the harness can run threads on one device only (a desktop app with no cloud tasks), each verifier runs as a separate OS user, or in a VM or container, with its own clone and no push access to the ticket branch; the bootstrap records which in `DECISIONS.md` (`Single device: verifier runs as <how>`). If neither is possible, that is a `needs owner` decision before the first dispatch, never a silent same-user run.
-- One thread serves one ticket. A new ticket gets a new builder and a new verifier.
+- One builder or verifier thread serves one ticket. A new ticket gets a new builder and a new verifier.
 - Only the coordinator merges. Threads never merge.
 - A relayed or inferred yes is not a yes. The standing yes for a run is the owner's kickoff message, quoted in `DECISIONS.md`.
 
@@ -169,7 +169,7 @@ Hard rules. They win over anything softer in a skill. The auditor grades against
 ### Gate 1. Dispatch (planner folds, coordinator checks)
 No ticket is dispatched until it carries the planner's line:
 `Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
-The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: milestone <name>, lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. A ticket with no Linear milestone is not dispatched: without one its checkpoint, QA and audit never come. Over 600 non-test lines is not dispatchable without the owner's exception. One ticket is one PR: work that needs two is two tickets. Procedure: `skills/ticket-fold`.
+The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: milestone <name>, lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. A ticket with no Linear milestone is not dispatched: without one its checkpoint, QA and audit never come. `Intake:` tickets are the exception: their draft PR goes to a person, never through a checkpoint (`skills/bug-intake`), so they stay out of every milestone. Over 600 non-test lines is not dispatchable without the owner's exception. One ticket is one PR: work that needs two is two tickets. Procedure: `skills/ticket-fold`.
 
 ### Gate 2. Pre-review (builder meets it, verifier checks it)
 A review round starts only when all of these hold:
