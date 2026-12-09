@@ -59,7 +59,7 @@ For a project already under way, start the task with `Adopt this project into en
 
 ## What you get back
 
-One reply with three links: the Linear project, the live board, the feature branch. Plus one line each for anything you must do first (a connector, a repo to attach, a token for a private package feed). Then the planner starts. The next message you get is the plan gate.
+One reply with three links: the Linear project, the live board (or a note that the board comes as text on `status`, where the platform cannot publish a page), the feature branch. Plus one line each for anything you must do first (a connector, a repo to attach, a token for a private package feed). Then the planner starts. The next message you get is the plan gate.
 
 ## Other commands
 
@@ -68,6 +68,7 @@ One reply with three links: the Linear project, the live board, the feature bran
 | `status` or `board` | The board link, or the board as text where there is no live page. |
 | `Pause for handoff` | Everything is pushed and written to Linear; you get one line to paste elsewhere. |
 | `Resume: <feature branch link>` | Picks the run up in this project, account or platform. |
+| `Rollover` | Swaps a long, slow coordinator chat for a fresh one on the same platform; threads keep running. |
 | `Correct: <what went wrong>` | Turns a mistake you spotted into an automatic check, proved on the mistake itself (`skills/correct`). |
 | `Interrogate: <PR or ticket>` | Reviewers on different models try to break it; only proven findings come back, as tickets (`skills/interrogate`). |
 | `Teach: <concept>` | A plain explanation with an example from your own domain (`skills/explain`). |

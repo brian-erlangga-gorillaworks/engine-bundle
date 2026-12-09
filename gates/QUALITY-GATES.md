@@ -4,8 +4,8 @@ Hard rules. They win over anything softer in a skill. The auditor grades against
 
 ## Gate 1. Dispatch (planner folds, coordinator checks)
 No ticket is dispatched until it carries the planner's line:
-`Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
-The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. Over 600 non-test lines is not dispatchable without the owner's exception. Procedure: `skills/ticket-fold`.
+`Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: milestone <name>, lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. A ticket with no Linear milestone is not dispatched: without one its checkpoint, QA and audit never come. Over 600 non-test lines is not dispatchable without the owner's exception. One ticket is one PR: work that needs two is two tickets. Procedure: `skills/ticket-fold`.
 
 ## Gate 2. Pre-review (builder meets it, verifier checks it)
 A review round starts only when all of these hold:
@@ -45,7 +45,8 @@ After the merge, a proof comment on the ticket: merged sha, CI run link, and the
 
 ## Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).
-- Triage put the PR in the auto lane (`skills/review-loop-runner`, Triage).
+- The summary is complete (ticket, rounds, findings, fresh_start, triage) and triage put the PR in the auto lane, with no human-lane trigger contradicting it; a human-lane PR merges only on the owner's own yes for that PR (`skills/review-loop-runner`, Triage). `scripts/engine-merge-check.sh` checks all of this and must answer `ready`.
+- The state document passes `scripts/engine-state-check.sh` (size, shape, nothing private).
 - Every required check finished green on the exact head the verifier reviewed.
 - A verdict covers one head sha. After any push to the PR (a merge-in or a CI fix) the verifier confirms the PR's own diff is unchanged, drives the acceptance criteria again at the new head, and a re-verify comment with a new machine block is posted (`templates/briefs/REVIEW-SUMMARY.md`). Only then is the new head the reviewed sha.
 - The feature branch moving after the checks ran is normal (dispatch keeps parallel tickets off each other's files). If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.

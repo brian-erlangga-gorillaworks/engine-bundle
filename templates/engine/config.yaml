@@ -107,6 +107,7 @@ flow:
   plan_gate: true             # owner approves tickets and mockups once before builds
   max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
+  state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
   run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
   ticket_branch: "{feature}--{ticket}"
 

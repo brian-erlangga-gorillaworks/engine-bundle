@@ -40,5 +40,13 @@ On `Resume: <feature branch link>`:
 ## F. Changing vendor and data
 A data-flow approval that named the old vendor's model does not cover the new one (`skills/security-privacy-review`). Synthetic data only until the owner approves again.
 
+## G. Rollover (same platform, fresh coordinator)
+A long coordinator session gets slow and starts to lose detail. Swap it for a fresh one on the same platform and account, without stopping the threads. Do it when answers slow down, when you notice you re-read things you should know, or at a context warning, and on the owner's `Rollover`.
+1. **Old session:** dispatch and merge nothing more. Write `Active coordinator: <platform>, rolling over since <time>` at the top of the state document, bring every table up to date (step 2 of B, but threads keep working), and run `scripts/engine-state-check.sh` on it.
+2. Start the new session yourself where the platform lets a session start one; otherwise give the owner one line to send in a new chat in the same project: `Rollover: <feature branch link>`. Then answer nothing but "handed over to the new session" and stop.
+3. **New session:** read what D step 1 and 2 read. The standing yes still stands (same account). Running threads are **not** restarted: ask each one in the `Workers` table that is still running for its current line (round line, sha), and update `In flight`. A thread that cannot reach the new session (bound to the old chat) is treated as at a pause: ask the old session's last report, restart it as D step 5 says.
+4. Write `Active coordinator: <platform>, since <time> (rollover)` and reply to the owner in one line: what is in flight and that nothing was lost (or what was).
+A rollover is not a handoff to another platform, and never two active coordinators: the old one is silent from step 1.
+
 ## Never
 Treat a relayed yes as the owner's; copy secrets into the state document; restart a ticket from round 1, or reset its failed-run counts or its used fresh start (they are in the state document's Round column), to dodge the stop rule; assume a sha exists without checking GitHub.

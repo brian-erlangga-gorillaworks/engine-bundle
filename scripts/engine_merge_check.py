@@ -3,6 +3,7 @@
 
   engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci]
                         [--owner-yes <link to the owner's own yes for this PR>]
+                        [--run .engine/runs/<slug>/run.yaml] [--config .engine/config.yaml]
 
 The engine summary is read only from the PR body and from comments by the PR's author (all
 engine threads post as one account) or by a login named with --trust, so an outside comment
@@ -21,6 +22,13 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`)
   19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
+  20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files
+
+Triage is rechecked from the summary against review.human_review in the merged config (engine
+defaults < --config < --run overrides; the defaults alone when neither is given): high_risk,
+lines_over, shared_contract, rounds_over, red_found_in_loop (trust.level new widens the last
+two as skills/review-loop-runner section 4 says), and the always-human ones: fresh_start, a
+contract change, and any changed file under .github/workflows/.
 
 --no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
 that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
@@ -38,10 +46,11 @@ from typing import Any, Callable
 
 EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
         "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17,
-        "incomplete-summary": 18, "human-lane": 19}
+        "incomplete-summary": 18, "human-lane": 19, "triage-mismatch": 20}
 GOOD = {"success", "neutral", "skipped"}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged  # noqa: E402
 from engine_report import blocks, merge_blocks, parse_block, _num, _placeholder  # noqa: E402
 
 Fetch = Callable[[str], Any]
@@ -77,8 +86,8 @@ def verified_at(texts: list[str]) -> str | None:
     return found
 
 
-def summary_gaps(texts: list[str]) -> tuple[list[str], str]:
-    """Keys the merge depends on that are missing or unreadable in the merged summary, and the triage."""
+def summary_gaps(texts: list[str]) -> tuple[list[str], dict]:
+    """Keys the merge depends on that are missing or unreadable in the merged summary, and the summary."""
     parsed = []
     for block in blocks(texts):
         try:
@@ -86,7 +95,7 @@ def summary_gaps(texts: list[str]) -> tuple[list[str], str]:
         except ValueError:
             continue
     if not parsed:
-        return ["the whole summary"], ""
+        return ["the whole summary"], {}
     data, bad = merge_blocks(parsed)
     gaps = [k for k in bad if k in ("ticket", "rounds", "findings", "fresh_start", "triage")]
     present = lambda key: key in data and not _placeholder(data[key]) and str(data[key]).strip() not in ("", "unknown")  # noqa: E731
@@ -103,11 +112,46 @@ def summary_gaps(texts: list[str]) -> tuple[list[str], str]:
     triage = str(data.get("triage") or "").strip()
     if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):
         gaps.append("triage")
-    return gaps, triage
+    return gaps, data
+
+
+def _true(value: Any) -> bool:
+    return value is True or str(value).strip().lower() == "true"
+
+
+def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
+    """The human-lane triggers that fire, per skills/review-loop-runner section 4."""
+    hr = (cfg.get("review") or {}).get("human_review") or {}
+    trust = str(data.get("trust") or (cfg.get("trust") or {}).get("level") or "new").strip().lower()
+    fired = []
+    risk = data.get("high_risk")
+    if hr.get("high_risk", True) and risk not in (None, False) and str(risk).strip().lower() not in ("false", "no", "none", ""):
+        fired.append(f"high_risk ({risk})")
+    lines, limit = _num(data.get("lines_non_test")), _num(hr.get("lines_over"))
+    if trust == "new":
+        limit = 300 if limit in (None, 0) else min(limit, 300)
+    if limit and lines is not None and lines > limit:
+        fired.append(f"lines_over ({lines:g} > {limit:g})")
+    if hr.get("shared_contract", True) and _true(data.get("shared_contract")):
+        fired.append("shared_contract")
+    rounds, over = _num(data.get("rounds")), _num(hr.get("rounds_over"))
+    if over and rounds is not None and rounds > over:
+        fired.append(f"rounds_over ({rounds:g} > {over:g})")
+    red = _num((data.get("findings") or {}).get("red"))
+    if (hr.get("red_found_in_loop") or trust == "new") and red:
+        fired.append(f"red_found_in_loop ({red:g})")
+    if _true(data.get("fresh_start")):
+        fired.append("fresh_start")
+    if _true((data.get("codebase") or {}).get("contract_changed")):
+        fired.append("contract_changed")
+    workflows = [f for f in files if f.startswith(".github/workflows/")]
+    if workflows:
+        fired.append("ci workflow (" + ", ".join(workflows[:3]) + ")")
+    return fired
 
 
 def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset(),
-           no_ci: bool = False, owner_yes: str | None = None) -> dict:
+           no_ci: bool = False, owner_yes: str | None = None, cfg: dict | None = None) -> dict:
     reviewed = reviewed.lower()
     pr = fetch(f"repos/{repo}/pulls/{number}")
     head = pr["head"]["sha"].lower()
@@ -125,10 +169,18 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     sha = verified_at(texts)
     if not sha or not (head.startswith(sha) or sha.startswith(head)):
         return {**base, "verdict": "not-verified", "reason": f"engine summary verified_at is {sha or 'missing'}"}
-    gaps, triage = summary_gaps(texts)
+    gaps, data = summary_gaps(texts)
     if gaps:
         return {**base, "verdict": "incomplete-summary",
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
+    triage = str(data["triage"]).strip()
+    if triage.lower() == "auto":
+        files = [f.get("filename", "") for f in pages(fetch, f"repos/{repo}/pulls/{number}/files")]
+        fired = human_triggers(data, cfg if cfg is not None else load_merged(None, None), files)
+        if fired:
+            return {**base, "verdict": "triage-mismatch",
+                    "reason": "triage says auto but these send it to the human lane: " + ", ".join(fired)
+                    + f"; set `triage: \"human: {fired[0].split(' (')[0]}\"` in the last machine block, label it needs-human-review, and ask the owner"}
 
     if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
         return {**base, "verdict": "conflicts", "reason": "GitHub reports a merge conflict"}
@@ -170,6 +222,18 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     owner_yes: str | None = None
     no_ci = "--no-ci" in argv
     argv = [a for a in argv if a != "--no-ci"]
+    paths: dict[str, str | None] = {"--run": None, "--config": ".engine/config.yaml"}
+    for flag in paths:
+        if flag in argv:
+            i = argv.index(flag)
+            if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+                argv = []
+                break
+            paths[flag] = argv[i + 1]
+            argv = argv[:i] + argv[i + 2:]
+            if not os.path.isfile(paths[flag] or ""):
+                print(f"engine-merge-check: {flag} {paths[flag]}: no such file", file=sys.stderr)
+                return 2
     if "--owner-yes" in argv:
         i = argv.index("--owner-yes")
         owner_yes = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("--") else ""
@@ -181,11 +245,12 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
         argv = argv[:3]
     if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
         print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> [--trust login,login] [--no-ci] "
-              "[--owner-yes <link>]", file=sys.stderr)
+              "[--owner-yes <link>] [--run <run.yaml>] [--config <config.yaml>]", file=sys.stderr)
         return 2
     try:
-        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes)
-    except (RuntimeError, KeyError, ValueError) as exc:
+        cfg = load_merged(paths["--config"], paths["--run"])
+        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg)
+    except (RuntimeError, KeyError, ValueError, OSError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc)}))
         return 2
     print(json.dumps(result))

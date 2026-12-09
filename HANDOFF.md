@@ -8,6 +8,10 @@ Out of usage, switching accounts, or moving to ChatGPT or Codex: the run moves w
 2. Wait for the reply. It ends with one line: `Resume: <feature branch link>`. Everything in flight is pushed and written into the Linear state document.
 3. Go to the new place (below) and send that line.
 
+## Same platform, fresh coordinator
+
+A coordinator chat that has run for a long time gets slow and starts to forget. Send `Rollover` (or the coordinator does it itself): it brings the Linear state document up to date and either starts a fresh coordinator or gives you one line, `Rollover: <feature branch link>`, to send in a new chat in the same project. Threads keep running; your standing yes still stands.
+
 ## Unplanned (usage ran out mid-step)
 
 Nothing to do in the old place. In the new place send `Resume: <feature branch link>`. Work since each thread's last push is redone from the last round boundary; the coordinator tells you which tickets that hit.

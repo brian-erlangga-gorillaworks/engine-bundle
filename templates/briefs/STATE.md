@@ -1,6 +1,6 @@
 # Engine state: <feature-slug>
 
-Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Under 30 lines of tables. No data, secrets or personal details.
+Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Tables only: no prose, no extra sections; rulings go to `DECISIONS.md`, history to Linear comments. Under `flow.state_max_chars` (12000). When a ticket merges, delete its rows here: its numbers are in the PR summary. No data, secrets or personal details: no names of people, machine paths or figures. `scripts/engine-state-check.sh` checks all of this before every merge.
 
 **Active coordinator:** <claude | codex | chatgpt>, since <time>
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
@@ -27,7 +27,7 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 |---|---|---|---|
 
 ## Waiting on the owner
-Keep answered rows. A row counts toward its ticket's `owner_interventions` only when the ticket waited on it before it was cleared for merge (a decision, a `needs owner`, a ruling); leave the Ticket cell empty for housekeeping yeses, such as deleting arena branches. Rows with an `Answered` value no longer feed the board's need-you list or the batched message.
+Keep answered rows until the ticket merges. The `Answered` cell holds the date and where the ruling is recorded (`DECISIONS.md`, Rulings, <date>), never the ruling itself. A row counts toward its ticket's `owner_interventions` only when the ticket waited on it before it was cleared for merge (a decision, a `needs owner`, a ruling); leave the Ticket cell empty for housekeeping yeses, such as deleting arena branches. Rows with an `Answered` value no longer feed the board's need-you list or the batched message.
 
 | Ticket | What | Since | Recommendation | Answered |
 |---|---|---|---|---|

@@ -10,13 +10,14 @@ Used when the kickoff starts with `Adopt` (`KICKOFF.md`). The planner runs it on
 ## 0. Pick the switch point (before the kickoff)
 Adopt between batches, not mid-flight. Recommend to the owner: let the PRs that are open now land under the current setup, stop new dispatches in every coordinator already running (Claude, Codex or other), and send the `Adopt` kickoff at the next milestone or checkpoint boundary. Anything still open at that point becomes the Open PR or Started lane. After adoption one coordinator is active at a time (`skills/coordinator-playbook`); another platform takes over through `Pause for handoff` and `Resume:`, for example when usage runs out.
 
-Existing Claude project instructions that describe the old workflow are left as they are, but they compete with the engine: list each workflow instruction that differs from the engine in the gate and recommend the owner trims the project instructions to product rules after the yes.
+Existing project instructions (Claude or Codex), the repo's `CLAUDE.md` and `AGENTS.md`, and the Linear project description often describe the old workflow. They are left as they are, but during the run the engine's mechanics win over them (`ENGINE.md` section 2): the gate quotes each competing line with the rule that replaces it (step 3), and recommends the owner trims the project instructions to product rules after the yes.
 
 ## 1. Inventory (read only)
 Follow pagination to the end on every list.
-- **Linear:** the project description (its standing rules), every milestone, every ticket with its state, labels, blockers, scope or Files lines, and the last comment date. Note the project's own labels for owner decisions, external waits and checkpoints.
+- **Linear:** the project description (its standing rules), every milestone with its target date and whether its checkpoint ran, every ticket with its state, its milestone (or none), labels, blockers, scope or Files lines, and the last comment date. Note the project's own labels for owner decisions, external waits and checkpoints.
 - **GitHub:** the feature branch head; every open PR into it with its head sha, CI state and review state; every remote branch that names a ticket; merged PRs since the oldest open ticket was raised.
 - **Mockups that already exist,** for every UI ticket (and every ticket whose text or labels say it changes a screen): images, HTML or design-tool links attached to the ticket or its comments; a `Prototype`, `Mockup`, `Design` or `Prototype vs actual` section in its text; Linear project documents or milestones that hold designs; design files or prototypes in the repo (for example `design/`, `mockups/`, `prototypes/`, `*.html` prototypes, exported images, design-tool links in docs). Record, per ticket, where its mockup is, or "none found".
+- **Repo instructions:** `CLAUDE.md`, `AGENTS.md`, contributing docs, and the project instructions where readable: every line about drafts, PR timing, review venue, CI, PRs per ticket or merging, with its file and line.
 - **Repo:** any `.engine/` or older engine files already there (a state file, a decisions file, a findings log, briefs). Read them as history; never trust them over Linear and GitHub.
 
 ## 2. Sort every ticket into one lane
@@ -31,12 +32,16 @@ Follow pagination to the end on every list.
 | **Checkpoint** | A re-plan or audit ticket | Labelled `checkpoint` (old labels stay). |
 
 Ticket text is not rewritten during adoption. Tickets in the Open PR and Started lanes get one line instead of a fold, which counts as their Folded line for Gate 1:
-`Adopted <date>: lane <Open PR | Started>, built before adoption at <sha>, size <N> lines measured from the PR diff or branch.`
+`Adopted <date>: milestone <name>, lane <Open PR | Started>, built before adoption at <sha>, size <N> lines measured from the PR diff or branch.`
 After the gate, only tickets in the Ready lane are folded, which may rewrite their text as `skills/ticket-fold` says.
 
 ## 3. Map, don't replace
 - **Labels:** add the engine's labels (`needs owner`, `checkpoint`, `ui`, `high-risk`) next to the project's own equivalents. Never remove a label.
-- **Rules:** compare the project description's standing rules with the engine's defaults (severities, round ceiling, merge rule, review venue, CI, who merges). Where the project is stricter, write the stricter rule into `run.yaml` `overrides` or the team's `.engine/RULES.md`, quoting the line. Where the project is looser than the engine's safety floor, the floor wins. Every difference goes into the gate as one line: "project says X, engine will do Y".
+- **Rules:** compare the standing rules from the project description and the repo instructions (step 1) with the engine's (severities, round ceiling, merge rule, review venue, CI, PR state, PRs per ticket, who merges). Two kinds:
+  - *Mechanics* (a draft PR, a PR opened before review is clean, a second PR for a ticket, CI on every round, a different review venue): the engine's rule applies for the run. Record each in `DECISIONS.md` under `Repo rules the engine overrides`, quoting the line with its file and line number.
+  - *More care* (a stricter gate, more human review, the owner merging everything): kept. Write it into `run.yaml` `overrides` or the team's `.engine/RULES.md`, quoting the line.
+  Where the project is looser than the safety floor, the floor wins. Every difference goes into the gate as one statement, never a question: `<file>:<line> "<quote>" -> engine will <rule>`.
+- **Milestones and checkpoints:** every ticket needs a milestone before it is dispatched (Gate 1). A ticket with none is placed in the milestone its blockers and scope fit, or in a new milestone the planner proposes; the gate lists the placements as statements, applied after the yes. Every milestone not yet closed gets a checkpoint ticket (label `checkpoint`; QA regression, re-plan and audit, `skills/coordinator-playbook` section 2 step 6) unless one exists, created after the yes. A milestone whose tickets are all Done but whose checkpoint never ran gets its checkpoint first, before any new dispatch into the next one.
 - **Design step:** existing mockups are reused as they are: they become the ticket's approved prototype, and the builder and verifier compare against them. The design step runs only for Ready or Waiting UI tickets with no mockup found, and only **after** the owner's yes to the adoption gate. Never for Done, Open PR or Started tickets. No designer thread starts during adoption.
 - **Codebase mode:** as `skills/codebase-mode` section Which mode picks it (brownfield for a plain `Adopt`). Existing code is the code at adoption: set `codebase_base` in `run.yaml` to the feature branch head at adoption (step 5). The gate names the mode in one line, and any folders proposed for `codebase.greenfield_paths`.
 - **Real data:** the project's existing real-data procedure stays with the owner. Every real-data step is a `needs owner` ticket (create one only where none exists). Nothing the engine writes (state document, briefs, comments, summaries, memory) quotes real files, names, figures or excerpts; refer to items by the codes the project already uses.
@@ -51,10 +56,11 @@ Update the `Engine state: <feature-slug>` document that `engine-setup` created, 
 No design work runs before this gate. To the coordinator, who sends it to the owner as one message:
 1. Counts per lane, and percent done.
 2. Drift: Done-not-merged tickets, branches with no ticket, PRs with no ticket.
-3. Rule differences (step 3), each with what the engine will do.
-4. The first dispatch: which open PRs get reviewed and which Ready tickets start, in order, with dispatch lines.
-5. Mockups: the UI tickets whose existing mockups will be reused (with where each was found), and the UI tickets with none found, for which the design step will run after the yes (unless the owner points to mockups the inventory missed, or says to skip it).
-6. Up to 3 questions, each with a recommendation.
+3. Rule differences (step 3), each quoted with what the engine will do, as statements.
+4. Milestone placements for tickets that had none, and the checkpoints that will be added (step 3).
+5. The first dispatch: which open PRs get reviewed and which Ready tickets start, in order, with dispatch lines.
+6. Mockups: the UI tickets whose existing mockups will be reused (with where each was found), and the UI tickets with none found, for which the design step will run after the yes (unless the owner points to mockups the inventory missed, or says to skip it).
+7. At most 3 questions in the whole message, each with a recommendation. Only what has no safe default is a question; everything else is a statement the owner can overrule in their reply ("say no to any line above").
 
 No designer, builder or verifier starts until the owner's own yes to this message. Changes they ask for are made, then the gate is sent once more. After the yes: designer threads for the "none found" UI tickets first; those tickets are dispatched only once the owner approves their mockups (one short design gate message); every other ticket starts at once.
 

@@ -15,12 +15,14 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
    - New code: estimate from the files named, checked against a prototype diff or the closest existing file.
    - A port: count the real lines from the source (`git show <pin>:<path> | wc -l` per file) and split on that number, never on a guess. A byte-faithful file whose tests import across it may stay whole by the owner's exception.
    - About 400 non-test lines is the target; over 600 is split. List generated files, fixtures, translations and pure moves separately.
+   - One ticket is one PR. Work that needs two PRs (two repos, a migration before its use, a part that must land first) is two tickets with a blocker between them.
+4a. **Milestone.** The ticket sits in a Linear milestone, and that milestone has a checkpoint ticket. None: place it (the milestone its blockers and scope fit) before writing the line.
 5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
 6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
 7. **Verify fields.** The `Verify:` level is still right for what the ticket now does (V0 has a reason; V3 has its question). `Shared contract`, `Bug` and `Architect` (yes when it crosses a module boundary, adds a type other modules use, changes a shared contract, or its files cannot be named with confidence: `skills/architect`) are set. The feature map files it touches are named.
 8. **Dispatch fields.** Builder and verifier effort (from `scripts/engine-dispatch.sh`: verifier effort rises on high-risk tickets and over 400 lines, and `models.effort_level: lean` never undoes that) and any owner-hands steps.
 9. **Write the line, on the ticket:**
-   `Folded <date>: no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+   `Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
 
 ## Greenfield
 - Premise check is "n/a because no merges exist". Size is an estimate labelled as one; a no-code ticket writes "no code".
@@ -29,6 +31,7 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 
 ## Coordinator check before dispatch
 - The line exists and no merge since its date touched the ticket's files (`git log <folded-at>..HEAD -- <files>` is empty). Otherwise re-fold.
+- The ticket's Linear milestone is set and is the one the line names. None, or a different one: no dispatch until the planner fixes it.
 - Size N is measured. Over 600: not dispatchable without the owner's exception.
 - No stacked rulings under the ticket.
 - No line, no dispatch: tell the planner in one line and start another ready ticket.

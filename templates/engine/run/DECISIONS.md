@@ -7,6 +7,13 @@ One dated line per decision. Quote the owner's own words. The coordinator writes
   Covers: the engine's own setup and close-run commits on <feature branch>, pushing ticket branches, opening PRs, the coordinator merging PRs that pass triage into <feature branch> only.
   Does not cover: main, release or protected branches, deploys, production config, deletes, spend, anything outside the project.
 
+## Repo rules the engine overrides
+Workflow lines from the repo, the Linear project description or project instructions that the engine replaces during this run (`ENGINE.md` section 2).
+- <date>: <file or place>:<line> "<the line, quoted>" -> <the engine rule that applies instead>.
+
+## Single device
+- <only when every thread runs on one device: verifier runs as <separate OS user | VM | container>, own clone, no push access; recorded <date>>
+
 ## Plan gate
 - <date>, owner: "<their approval>" for tickets <ids> and mockups <versions>.
 
