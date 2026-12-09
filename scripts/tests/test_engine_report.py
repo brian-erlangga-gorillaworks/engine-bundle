@@ -254,7 +254,7 @@ class FixtureRunTest(unittest.TestCase):
         self.assertEqual([u["pr"] for u in report["not_counted"]["unreadable"]], [109])
         self.assertEqual(report["engine_versions"], ["unknown", "v1.5.0", "v1.6.0"])
         rows = {r["ticket"]: r for r in report["tickets"]}
-        self.assertEqual(rows["DEMO-10"]["missing_keys"], ["engine_version", "dispatched_at", "owner_interventions"])
+        self.assertEqual(rows["DEMO-10"]["missing_keys"], ["engine_version", "dispatched_at", "trust", "owner_interventions"])
         self.assertNotIn("findings", rows["DEMO-9"]["missing_keys"])     # unreadable, listed there instead
         self.assertEqual(rows["DEMO-8"]["unknown_fields"], ["dispatched_at", "cost.tokens"])
         self.assertEqual(rows["DEMO-1"]["missing_keys"], [])
@@ -278,7 +278,19 @@ class FixtureRunTest(unittest.TestCase):
         report = fixture_report()
         self.assertEqual(set(report["by_engine_version"]), {"unknown", "v1.5.0", "v1.6.0"})
         self.assertEqual(report["by_engine_version"]["v1.5.0"]["rounds"]["mean"], 2)
-        self.assertEqual(list(report["by_trust"]), ["unknown"])
+        self.assertEqual(list(report["by_trust"]), ["new", "unknown"])
+
+    def test_by_trust_table_renders_two_levels_apart(self) -> None:
+        prs = [{"number": n, "merged_at": None, "texts": [
+            f"<!-- engine-summary\nticket: DEMO-{n}\ntrust: {trust}\nrounds: {rounds}\ntriage: {lane}\n-->"]}
+            for n, trust, rounds, lane in ((1, "new", 3, "human: trust new"), (2, "new", 1, "auto"), (3, "proven", 1, "auto"))]
+        report = engine_report.build_report(prs)
+        self.assertEqual(report["by_trust"]["new"]["human_lane_rate"], 0.5)
+        self.assertEqual(report["by_trust"]["proven"]["human_lane_rate"], 0.0)
+        out = engine_report.render(report)
+        self.assertIn("## By trust level", out)
+        self.assertIn("| new | 2 | 2 | – | – | 50% | 0 |", out)
+        self.assertIn("| proven | 1 | 1 | – | – | 0% | 0 |", out)
 
     def test_milestone_filter_keeps_escapes_found_later(self) -> None:
         report = fixture_report("M1 Notes list")

@@ -8,8 +8,10 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## Workers
-| Title | Role | Ticket | Platform | Link | State |
-|---|---|---|---|---|---|
+Tokens: the thread's own last `Tokens so far` (Checklist note or round message), `unknown` until it reports one. A row stays when its thread ends.
+
+| Title | Role | Ticket | Platform | Link | State | Tokens |
+|---|---|---|---|---|---|---|
 
 ## In flight
 | Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |
@@ -17,7 +19,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 | <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | |
 
 ## Dispatch lines
-| Ticket | Role | Line | At (UTC, ISO-8601) |
+| Ticket | Role | Line | At (UTC, ISO-8601, from `date -u +%FT%TZ` when you dispatch) |
 |---|---|---|---|
 
 ## Model mismatches

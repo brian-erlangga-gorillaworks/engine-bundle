@@ -79,7 +79,7 @@ def pages(fetch: Fetch, path: str) -> list:
         page += 1
 
 
-RUN_KEYS = ("ticket", "engine_version", "milestone", "dispatched_at", "escaped_from", "owner_interventions",
+RUN_KEYS = ("ticket", "engine_version", "milestone", "dispatched_at", "trust", "escaped_from", "owner_interventions",
             "rounds", "findings", "fresh_start", "cost", "triage")
 
 
