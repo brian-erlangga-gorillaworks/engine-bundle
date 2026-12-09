@@ -115,7 +115,44 @@ class EscapedFromTest(unittest.TestCase):
             self.assertEqual(engine_report._ids(data.get("escaped_from")), want, raw)
 
 
+class TemplateTest(unittest.TestCase):
+    """The literal block from templates/briefs/REVIEW-SUMMARY.md, left unfilled, must count nothing."""
+
+    def template_block(self) -> str:
+        with open(os.path.join(os.path.dirname(SCRIPTS), "templates", "briefs", "REVIEW-SUMMARY.md"), encoding="utf-8") as fh:
+            return engine_report.blocks([fh.read()])[0]
+
+    def test_unfilled_template_counts_nothing(self) -> None:
+        pr = {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "texts": [f"<!-- engine-summary{self.template_block()}-->"]}
+        report = engine_report.build_report([pr])
+        row, run = report["tickets"][0], report["run"]
+        self.assertEqual(run["escaped_defects"], 0)
+        self.assertEqual((row["milestone"], row["engine_version"]), ("unknown", "unknown"))
+        self.assertEqual((run["fresh_builder_covered"], run["human_lane_covered"]), (0, 0))
+        self.assertIn("escaped_from", row["missing_keys"])
+        self.assertEqual(row["unreadable_fields"], [])
+
+    def test_template_copy_never_erases_filled_values(self) -> None:
+        filled = "<!-- engine-summary\nticket: DEMO-1\nescaped_from: []\nmilestone: M1\nfresh_start: true\n-->"
+        pr = {"number": 1, "merged_at": None, "texts": [filled, f"<!-- engine-summary{self.template_block()}-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertEqual((row["milestone"], row["fresh_start"], row["missing_keys"].count("escaped_from")), ("M1", True, 0))
+
+
 class NumbersTest(unittest.TestCase):
+    def test_other_shapes_are_listed_not_dropped(self) -> None:
+        pr = {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "texts": [
+            "<!-- engine-summary\nticket: DEMO-1\nfindings:\n  red: 2\ndispatched_at: 2026-03-02\n-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertEqual(sorted(row["unreadable_fields"]), ["dispatched_at", "findings"])
+
+    def test_rates_leave_out_unreadable_lanes(self) -> None:
+        texts = ["triage: human: high-risk", "triage: auto", "triage: auto", "triage: unknown"]
+        prs = [{"number": i, "merged_at": None, "texts": [f"<!-- engine-summary\nticket: DEMO-{i}\n{t}\n-->"]}
+               for i, t in enumerate(texts)]
+        run = engine_report.build_report(prs)["run"]
+        self.assertEqual((run["human_lane_rate"], run["human_lane_covered"]), (0.333, 3))
+
     def test_present_but_unreadable_numbers_are_listed(self) -> None:
         pr = {"number": 1, "merged_at": None, "texts": [
             "<!-- engine-summary\nticket: DEMO-1\nrounds: 3 (two reds)\nowner_interventions: unknown\n"
@@ -149,7 +186,7 @@ class FixtureRunTest(unittest.TestCase):
         self.assertEqual(run["rounds"], {"mean": 2.12, "median": 1.5, "max": 6, "covered": 8})
         self.assertEqual(run["reds"]["covered"], 7)          # DEMO-9's findings map is unreadable
         self.assertEqual(run["reds"]["total"], 6)
-        self.assertEqual(run["fresh_builder_rate"], 0.125)
+        self.assertEqual((run["fresh_builder_rate"], run["fresh_builder_covered"]), (0.143, 7))   # DEMO-9 has no fresh_start
         self.assertEqual(run["human_lane_rate"], 0.25)       # "human: high-risk" and "human: fresh_start"
         self.assertEqual(run["escaped_defects"], 2)
         self.assertEqual(run["escaped_unattributed"], 1)

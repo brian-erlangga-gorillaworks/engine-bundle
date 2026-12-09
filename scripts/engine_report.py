@@ -86,7 +86,13 @@ def blocks(texts: list[str]) -> list[str]:
 
 
 def _placeholder(value: Any) -> bool:
-    return isinstance(value, str) and value.strip().startswith("<") and value.strip().endswith(">")
+    """A value still holding template text: `<Linear milestone name>`, or a list such as
+    `[<merged ticket id, or unknown; empty when none>]`, which a comma splits in two."""
+    if isinstance(value, str):
+        return "<" in value or ">" in value
+    if isinstance(value, list):
+        return any(_placeholder(v) for v in value)
+    return False
 
 
 def _keys_ok(value: Any) -> bool:
@@ -232,10 +238,14 @@ def _ids(value: Any) -> list[str]:
     """Ticket ids from `escaped_from`. Only a list counts: `[DEMO-2]`, or `[unknown]` for an
     escape QA could not trace. A plain `unknown` means nobody filled the field, so no escape;
     so do `[]`, `none`, a quoted "[]" and any `<placeholder>`."""
-    if not isinstance(value, list):
+    if not isinstance(value, list) or _placeholder(value):
         return []
     ids = [str(i).strip() for i in value]
     return [i for i in ids if i and i.lower() not in ("none", "n/a", "[]") and not _placeholder(i)]
+
+
+def _label(value: Any) -> str:
+    return "unknown" if value in (None, "") or _placeholder(value) else str(value)
 
 
 def ticket_row(pr: dict, block: dict) -> dict:
@@ -255,16 +265,25 @@ def ticket_row(pr: dict, block: dict) -> dict:
               "dispatched_at": (block.get("dispatched_at"), _time)}
     garbled = [k for k, (v, read) in checks.items()
                if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None]
+    if dispatched is not None and dispatched.tzinfo is None:
+        garbled.append("dispatched_at")     # no time zone: wall time would be a guess
+    for key in ("findings", "cost"):         # written in another shape, such as a block map
+        if key in block and not isinstance(block[key], dict) and not _placeholder(block[key]) \
+                and str(block[key]).strip().lower() != "unknown":
+            garbled.append(key)
+    fresh = block.get("fresh_start")
+    triage = str(block.get("triage") or "").strip().lower()
+    lane = True if triage.startswith("human") else False if triage.startswith("auto") else None
     return {
         "garbled": garbled,
         "pr": pr["number"],
         "ticket": str(block.get("ticket") or "?"),
-        "milestone": str(block.get("milestone") or "unknown"),
-        "engine_version": str(block.get("engine_version") or "unknown"),
+        "milestone": _label(block.get("milestone")),
+        "engine_version": _label(block.get("engine_version")),
         "rounds": _num(block.get("rounds")),
         "reds": _num(findings.get("red")),
-        "fresh_start": block.get("fresh_start") is True,
-        "human_lane": str(block.get("triage") or "").strip().lower().startswith("human"),
+        "fresh_start": fresh if isinstance(fresh, bool) else None,
+        "human_lane": lane,
         "escaped_from": _ids(block.get("escaped_from")),
         "tokens": _num(cost.get("tokens")),
         "wall_minutes": wall,
@@ -296,8 +315,10 @@ def summarise(rows: list[dict]) -> dict:
         "rounds": {"mean": _mean(known("rounds")), "median": _median(known("rounds")), "max": max(known("rounds"), default=None),
                    "covered": len(known("rounds"))},
         "reds": {"mean": _mean(known("reds")), "total": sum(known("reds")), "covered": len(known("reds"))},
-        "fresh_builder_rate": _rate(sum(r["fresh_start"] for r in rows), n),
-        "human_lane_rate": _rate(sum(r["human_lane"] for r in rows), n),
+        "fresh_builder_rate": _rate(sum(r["fresh_start"] for r in rows if r["fresh_start"] is not None), len(known("fresh_start"))),
+        "fresh_builder_covered": len(known("fresh_start")),
+        "human_lane_rate": _rate(sum(r["human_lane"] for r in rows if r["human_lane"] is not None), len(known("human_lane"))),
+        "human_lane_covered": len(known("human_lane")),
         "escaped_defects": len(fixes),
         "escaped_traced_here": sum(len(r.get("escapes", [])) for r in rows),
         "escaped_unattributed": sum(1 for r in fixes if any(t.lower() == "unknown" for t in r["escaped_from"])),
@@ -369,6 +390,10 @@ def _fmt(value: Any, pct: bool = False) -> str:
     return str(value)
 
 
+def _yes(value: bool | None, yes: str, no: str) -> str:
+    return "–" if value is None else yes if value else no
+
+
 def _cov(part: dict, n: int) -> str:
     return "" if part["covered"] == n else f" ({part['covered']} of {n})"
 
@@ -384,8 +409,8 @@ def render(report: dict) -> str:
               f"| Merged tickets with a summary | {n} |",
               f"| Rounds per ticket (mean, median, max) | {_fmt(run['rounds']['mean'])}, {_fmt(run['rounds']['median'])}, {_fmt(run['rounds']['max'])}{_cov(run['rounds'], n)} |",
               f"| Reds per ticket | {_fmt(run['reds']['mean'])}{_cov(run['reds'], n)} |",
-              f"| Fresh-builder rate | {_fmt(run['fresh_builder_rate'], True)} |",
-              f"| Human-lane rate | {_fmt(run['human_lane_rate'], True)} |",
+              f"| Fresh-builder rate | {_fmt(run['fresh_builder_rate'], True)}{_cov({'covered': run['fresh_builder_covered']}, n)} |",
+              f"| Human-lane rate | {_fmt(run['human_lane_rate'], True)}{_cov({'covered': run['human_lane_covered']}, n)} |",
               f"| Escaped defects | {run['escaped_defects']}" + (f" ({run['escaped_unattributed']} not traced to a ticket)" if run["escaped_unattributed"] else "") + " |",
               f"| Tokens per ticket | {_fmt(run['tokens']['mean'])}{_cov(run['tokens'], n)} |",
               f"| Wall minutes per ticket (median) | {_fmt(run['wall_minutes']['median'])}{_cov(run['wall_minutes'], n)} |",
@@ -404,7 +429,7 @@ def render(report: dict) -> str:
                   "|---|---|---|---|---|---|---|---|---|---|---|"]
         for r in report["tickets"]:
             lines.append(f"| {r['ticket']} | {r['pr']} | {_fmt(r['rounds'])} | {_fmt(r['reds'])} | "
-                         f"{'yes' if r['fresh_start'] else 'no'} | {'human' if r['human_lane'] else 'auto'} | "
+                         f"{_yes(r['fresh_start'], 'yes', 'no')} | {_yes(r['human_lane'], 'human', 'auto')} | "
                          f"{', '.join(r['escapes']) or '–'} | {', '.join(r['escaped_from']) or '–'} | "
                          f"{_fmt(r['tokens'])} | {_fmt(r['wall_minutes'])} | {_fmt(r['owner_interventions'])} |")
     nc = report["not_counted"]
