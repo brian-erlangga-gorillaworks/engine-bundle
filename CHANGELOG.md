@@ -11,7 +11,7 @@ Fixes from a deeper review of v1.6.0, and figures that do not depend on agents' 
 - **`trust` is a run field** the coordinator fills from `trust.level` at triage, and `dispatched_at` is copied from the dispatch line's `At` cell, which is taken from the clock when the coordinator dispatches (with no shell, from the dispatch comment's creation time on the ticket; else `unknown`).
 - **PR open-to-merge time from GitHub**, which no agent writes, beside the dispatch-to-merge time, split by auto and human lane. 
 - **Figures by engine version and by trust level**, so an upgrade or a trust change is not read as a trend.
-- **One escaped defect per fix PR** (one QA ticket), however many tickets it names; each named ticket is still marked as having let it through. Only a red escape inside driven acceptance criteria is a lane miss; an amber one is a ticket gap.
+- **One escaped defect per fix PR** (one QA ticket), however many tickets it names; each named ticket is still marked as having let it through. Only a red escape inside driven acceptance criteria is a lane miss; an amber one there is a verifier miss that does not cap the grade; one outside them is a ticket gap.
 - A value with a comparison in it (`human: rounds_over (6 > 4)`) is no longer mistaken for a template placeholder. Owner interventions show `–` where no ticket reported them, not 0. The intervention recheck edits the last machine block on the PR.
 - Tests now pin the By-milestone rows column by column, the recovery of a field a later block makes readable, and the milestone filter's listing.
 
