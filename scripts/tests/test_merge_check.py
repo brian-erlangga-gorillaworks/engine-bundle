@@ -211,8 +211,8 @@ class MergeCheckTest(unittest.TestCase):
         import tempfile
         lied = SUMMARY.replace("trust: new", "trust: proven").replace("lines_non_test: 120", "lines_non_test: 450")
         code, res = run(fake(comments=[{"body": lied, "user": {"login": "engine-bot"}}]))
-        self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"))
-        self.assertIn("trust", res["reason"])
+        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))   # the config says new: 300 lines
+        self.assertIn("lines_over", res["reason"])
         body = SUMMARY.replace("trust: new", "trust: proven").replace("lines_non_test: 120", "lines_non_test: 450").replace("red: 0", "red: 2")
         comments = [{"body": body, "user": {"login": "engine-bot"}}]
         with tempfile.TemporaryDirectory() as tmp:
@@ -226,11 +226,12 @@ class MergeCheckTest(unittest.TestCase):
             code, res = self._main(["o/r", "7", SHA, "--config", cfg, "--run", run_file], fake(comments=comments))
             self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
             self.assertIn("400", res["reason"])
-            with open(run_file, "w") as fh:
-                fh.write("overrides:\n  review:\n    human_review:\n      always: true\n")
-            code, res = self._main(["o/r", "7", SHA, "--config", cfg, "--run", run_file], fake(comments=comments))
-            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
-            self.assertIn("always", res["reason"])
+            for word in ("true", "yes", "on"):
+                with open(run_file, "w") as fh:
+                    fh.write(f"overrides:\n  review:\n    human_review:\n      always: {word}\n")
+                code, res = self._main(["o/r", "7", SHA, "--config", cfg, "--run", run_file], fake(comments=comments))
+                self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"), word)
+                self.assertIn("always", res["reason"])
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(M(["o/r", "7", SHA, "--run", os.path.join(tmp, "missing.yaml")], fake()), 2)
 
@@ -238,7 +239,7 @@ class MergeCheckTest(unittest.TestCase):
         for old, new, key in (("lines_non_test: 120", "lines_non_test: <n>", "lines_non_test"),
                               ("lines_non_test: 120", "lines_non_test: unknown", "lines_non_test"),
                               ("shared_contract: false", "shared_contract: <true|false>", "shared_contract"),
-                              ("shared_contract: false", "shared_contract: yes", "shared_contract"),
+                              ("shared_contract: false", "shared_contract: maybe", "shared_contract"),
                               ("high_risk: false", "high_risk: <false | area>", "high_risk"),
                               ("contract_changed: false", "contract_changed: <true|false>", "codebase.contract_changed"),
                               ("lines_non_test: 120\n", "", "lines_non_test")):

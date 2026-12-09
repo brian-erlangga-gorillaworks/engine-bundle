@@ -1,6 +1,6 @@
 # Engine state: <feature-slug>
 
-Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Tables only: no prose, no extra sections; rulings go to `DECISIONS.md`, history to Linear comments. Under `flow.state_max_chars` (12000). When a ticket merges, delete its rows here: its numbers are in the PR summary. No data, secrets or personal details: no names of people, machine paths or figures. `scripts/engine-state-check.sh` checks all of this before every merge.
+Linear project document. The coordinator owns it and rewrites the tables in place (no appending). Tables only: no prose, no extra sections; rulings go to `DECISIONS.md`, history to Linear comments. Under `flow.state_max_chars` (12000). When a ticket merges, move any rows it still has in `Workers` and `Dispatch lines` (threads started after triage) into its `Engine threads` comment, then delete all its rows here: its numbers are in the PR summary. No data, secrets or personal details: no names of people, machine paths or figures. `scripts/engine-state-check.sh` checks all of this before every merge.
 
 **Active coordinator:** <claude | codex | chatgpt>, session started <time>
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
@@ -50,4 +50,4 @@ The latest eval run per set, in place (`skills/eval-regression-runner`); the ful
 |---|---|---|
 
 ## Paused for handoff
-Empty unless paused or rolling over. Then one bullet per in-flight ticket: `- <ticket>: branch, sha, round, open findings verbatim, next step`. Cleared once the run resumes.
+Empty unless paused or rolling over. Then one bullet per in-flight ticket: `- <ticket>: branch, sha, round, open finding ids and attempts, link to the ticket's Paused comment, next step`. The findings' text stays in that comment. Cleared once the run resumes.

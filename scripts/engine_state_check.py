@@ -92,6 +92,11 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
         stripped = line.strip()
         head = re.match(r"^(#{1,6})\s+(.+)$", stripped)
         if head:
+            if len(head.group(1)) != 2:
+                if not (len(head.group(1)) == 1 and no == 1):
+                    out.append(f"narrative: line {no}: a heading the template does not have. "
+                               "Fix: rulings go to DECISIONS.md, history to Linear comments, then delete it")
+                continue
             if len(head.group(1)) == 2:
                 current, free_used = norm(head.group(2)), 0
                 if current not in known:
@@ -112,7 +117,7 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
             continue
         if current == "paused for handoff" and not PAUSED_LINE.match(stripped):
             out.append(f"narrative: line {no}: a paused line must be one bullet per ticket, led by its id. "
-                       "Fix: `- <ticket>: branch, sha, round, open findings, next step`; clear the section after Resume")
+                       "Fix: `- <ticket>: branch, sha, round, finding ids, link to its Paused comment, next step`; clear it after Resume")
             continue
         if current in FREE:
             free_used += 1
@@ -128,9 +133,10 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
                    "Fix: make it a table row, move a ruling to DECISIONS.md, or move history to a Linear comment; "
                    "if it is guidance from an older template, replace it with templates/briefs/STATE.md's")
 
-    for no, line in enumerate(text.splitlines(), 1):
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw.replace("\\", "")                 # Linear escapes `_`, `<`, `[`: match what a reader sees
         for label, pattern in PRIVATE:
-            if pattern.search(line):
+            if pattern.search(line) or pattern.search(raw):
                 out.append(f"private: line {no}: {label}. Fix: remove it; refer to items by ticket id or a role, never a person, path or figure")
         low = line.lower()
         for term in deny:

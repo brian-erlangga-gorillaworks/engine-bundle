@@ -15,7 +15,7 @@ A run can move at any moment because nothing important lives in a chat. The plan
 ## B. Pause for handoff (planned)
 On the owner's `Pause for handoff`:
 1. Stop dispatching. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each verifier to send what it has for the current round, marked `partial`, with its own `tokens so far`; builders add theirs to the sha report.
-2. Write into the state document, per in-flight ticket: branch, last sha, round number, open findings (verbatim), what the next step is and who owns it.
+2. Per in-flight ticket, post the open findings verbatim as one Linear comment on the ticket (`Paused at <sha>`), and write one bullet into the state document's `Paused for handoff`: branch, last sha, round number, the open finding ids with their attempt counts, that comment's link, and the next step and who owns it.
 3. Check: every sha in the document exists on GitHub. A missing one is not paused yet.
 4. Reply to the owner with the one line they paste in the new place: `Resume: <feature branch link>`. Then stop. Threads end.
 
@@ -28,7 +28,7 @@ On `Resume: <feature branch link>`:
 2. Read the Linear state document, the tickets, the open PRs and their comments, and every ticket branch's head on GitHub.
 3. Rebuild the truth. For each in-flight ticket: the round is the highest round line in Linear; the sha is the branch head on GitHub. Where the document says a sha that GitHub does not have, the work after the last push is lost: restart that ticket from its last pushed sha, same round count (the ceiling and the failed-run counts do not reset), and note it.
 4. The standing yes. On a different account or platform it does not carry: quote the kickoff sentence from `DECISIONS.md` and ask the owner to re-send it, once. Until they do, nothing is pushed, opened or merged: builders keep working and commit in their containers, and review rounds wait for the push. Same account, fresh session: it still stands.
-5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding with its id and attempt count from the state document, and whether a fresh builder took over). The new verifier re-verifies every open finding at the sha before reviewing anything new.
+5. Restart threads: for each in-flight ticket a new builder thread and a new verifier thread (not a fresh start in the sense of `skills/review-loop-runner` 4c; a ticket whose fresh start is already used keeps its escalated dispatch line), with the same briefs plus `Resume at round N, sha S, open findings: ...` (each finding verbatim from the ticket's `Paused at` comment, with its id and attempt count from the state document, and whether a fresh builder took over). The new verifier re-verifies every open finding at the sha before reviewing anything new.
 6. Write `Active coordinator: <this platform>, session started <time>` at the top of the state document, and clear `Paused for handoff` once its tickets are restarted.
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 

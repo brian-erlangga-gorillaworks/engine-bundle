@@ -168,6 +168,16 @@ class StateCheckTest(unittest.TestCase):
     def test_paused_lines_need_a_ticket_id(self) -> None:
         self.assertEqual(run(TEMPLATE + "\nWe stopped because usage ran out on Tuesday.\n")[0], 1)
 
+    def test_other_headings_are_narrative(self) -> None:
+        for heading in ("### DEMO-12: the owner asked to hold it", "# History"):
+            text = TEMPLATE.replace("## Waiting on the owner", heading + "\n\n## Waiting on the owner")
+            self.assertEqual(run(text)[0], 1, heading)
+
+    def test_escaped_private_terms_are_caught(self) -> None:
+        code, lines = run(with_row(TEMPLATE, "| a | b | DEMO-3 | asked j\\_smith | l | s | 1 |"), "deny=j_smith")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("denylist" in l for l in lines))
+
     def test_closed_run_is_skipped(self) -> None:
         self.assertEqual(run(TEMPLATE + "\n## Closed run\nrun.yaml copied here, long prose allowed.\n")[0], 0)
 

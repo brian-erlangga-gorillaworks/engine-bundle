@@ -26,8 +26,7 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`;
                      on an auto triage also lines_non_test, shared_contract, high_risk and
-                     codebase.contract_changed, which the triage recheck reads), or its `trust`
-                     differs from trust.level in the config
+                     codebase.contract_changed, which the triage recheck reads)
   19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
   20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files
 
@@ -102,7 +101,8 @@ def _bool(value: Any) -> bool | None:
     if isinstance(value, bool):
         return value
     text = str(value).strip().lower()
-    return {"true": True, "false": False}.get(text)
+    return {"true": True, "yes": True, "on": True, "y": True,
+            "false": False, "no": False, "off": False, "n": False}.get(text)
 
 
 def _filled(value: Any) -> bool:
@@ -146,10 +146,6 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
         codebase = data.get("codebase")
         if not (isinstance(codebase, dict) and _bool(codebase.get("contract_changed")) is not None):
             gaps.append("codebase.contract_changed")
-    level = str(((cfg or {}).get("trust") or {}).get("level") or "new").strip().lower()
-    said = str(data.get("trust") or "").strip().lower()
-    if said and said != level:
-        gaps.append(f"trust (summary says {said}, trust.level is {level})")
     return gaps, data
 
 
