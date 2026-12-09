@@ -9,7 +9,11 @@ engine-summary block in each, from the PR body or a comment by the PR's author o
 login (the same rule as the merge check), and prints:
   - per ticket: rounds, reds, fresh builder, lane, escapes, tokens, wall time, owner interventions
   - per milestone and for the whole run: the same, as rates and averages
-  - what could not be counted: PRs with no summary, unreadable blocks, fields left `unknown`
+  - what could not be counted: PRs with no summary or an unreadable one (with their merge time),
+    keys missing from a summary, values that will not parse, and values left `unknown`
+
+When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,
+but a `<placeholder>` copied from the template never replaces a value an earlier block filled.
 
 --from-dir reads saved PRs instead: one JSON file each, {"number", "merged_at", "body",
 "comments": [<text>, ...]}, or a .md file holding the PR body alone. The tests use it, and so
@@ -46,7 +50,7 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_yaml  # noqa: E402
+from engine_config import _strip_comment, load_yaml  # noqa: E402
 
 Fetch = Callable[[str], Any]
 BLOCK = re.compile(r"<!--\s*engine-summary(.*?)-->", re.S)
@@ -56,7 +60,10 @@ def gh_fetch(path: str) -> Any:
     res = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
     if res.returncode != 0:
         raise RuntimeError(f"gh api {path}: {res.stderr.strip()[:300]}")
-    return json.loads(res.stdout or "null")
+    try:
+        return json.loads(res.stdout or "null")
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"gh api {path}: the answer is not JSON ({exc.msg})") from exc
 
 
 def pages(fetch: Fetch, path: str) -> list:
@@ -70,33 +77,50 @@ def pages(fetch: Fetch, path: str) -> list:
         page += 1
 
 
-def last_block(texts: list[str]) -> str | None:
-    found = None
-    for text in texts:
-        for block in BLOCK.findall(text or ""):
-            found = block
-    return found
+RUN_KEYS = ("ticket", "engine_version", "milestone", "dispatched_at", "escaped_from", "owner_interventions",
+            "rounds", "findings", "fresh_start", "cost", "triage")
+
+
+def blocks(texts: list[str]) -> list[str]:
+    return [b for text in texts for b in BLOCK.findall(text or "")]
+
+
+def _placeholder(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().startswith("<") and value.strip().endswith(">")
+
+
+def _keys_ok(value: Any) -> bool:
+    """False for a map YAML split wrongly, such as `{ tokens: 1,234 }` read as {tokens: 1, 234: None}."""
+    if isinstance(value, dict):
+        return all(isinstance(k, str) for k in value) and all(_keys_ok(v) for v in value.values())
+    if isinstance(value, list):
+        return all(_keys_ok(v) for v in value)
+    return True
 
 
 def parse_block(block: str) -> tuple[dict, list[str]]:
     """Read the block one top-level key per line, so one bad value never loses the ticket.
 
-    Plain values are taken as written (agents write `triage: human: high-risk`, which strict
-    YAML rejects); inline maps and lists are parsed, and a key whose map or list will not parse
-    is listed as unreadable instead.
+    Plain values are taken as written, after a trailing ` # comment` (agents write
+    `triage: human: high-risk`, which strict YAML rejects); inline maps and lists are parsed,
+    and a key whose map or list will not parse cleanly is listed as unreadable instead.
     """
     data: dict[str, Any] = {}
     bad: list[str] = []
     for line in block.splitlines():
-        m = re.match(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)\s*$", line)
+        m = re.match(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)\s*$", _strip_comment(line))
         if not m:
             continue
         key, raw = m.group(1), m.group(2)
         if raw.startswith(("{", "[")):
             try:
-                data[key] = load_yaml(f"v: {raw}")["v"]
+                value = load_yaml(f"v: {raw}")["v"]
             except Exception:  # PyYAML's own error types, or the subset loader's ValueError
+                value = None
+            if value is None or not _keys_ok(value):
                 bad.append(key)
+            else:
+                data[key] = value
             continue
         if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
             raw = raw[1:-1]
@@ -105,6 +129,28 @@ def parse_block(block: str) -> tuple[dict, list[str]]:
     if not data:
         raise ValueError("the engine-summary block has no readable keys")
     return data, bad
+
+
+def merge_blocks(parsed: list[tuple[dict, list[str]]]) -> tuple[dict, list[str]]:
+    """Later blocks win key by key (and inside maps), except where a later value is a
+    `<placeholder>` left from the template: a re-verify copy never erases the triage."""
+    def over(base: Any, new: Any) -> Any:
+        if _placeholder(new):
+            return base if base is not None else new
+        if isinstance(base, dict) and isinstance(new, dict):
+            out = dict(base)
+            for k, v in new.items():
+                out[k] = over(base.get(k), v)
+            return out
+        return new
+    data: dict[str, Any] = {}
+    bad: set[str] = set()
+    for block, unreadable in parsed:
+        for k, v in block.items():
+            data[k] = over(data.get(k), v)
+            bad.discard(k)
+        bad.update(k for k in unreadable if k not in data)
+    return data, sorted(bad)
 
 
 # ---------------------------------------------------------------- reading PRs
@@ -154,7 +200,7 @@ def _num(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
-        return value
+        return value if math.isfinite(value) and value >= 0 else None
     try:
         number = float(str(value).replace(",", "").replace("_", ""))
     except ValueError:
@@ -246,17 +292,27 @@ def summarise(rows: list[dict]) -> dict:
 def build_report(prs: list[dict], milestone: str | None = None) -> dict:
     rows, missing, unreadable = [], [], []
     for pr in prs:
-        block = last_block(pr["texts"])
-        if block is None:
-            missing.append(pr["number"])
+        found = blocks(pr["texts"])
+        if not found:
+            missing.append({"pr": pr["number"], "merged_at": pr.get("merged_at")})
             continue
-        try:
-            data, bad = parse_block(block)
-        except ValueError as exc:
-            unreadable.append({"pr": pr["number"], "reason": str(exc)[:200]})
+        parsed, reasons = [], []
+        for block in found:
+            try:
+                parsed.append(parse_block(block))
+            except ValueError as exc:
+                reasons.append(str(exc)[:200])
+        if not parsed:
+            unreadable.append({"pr": pr["number"], "merged_at": pr.get("merged_at"), "reason": reasons[-1]})
             continue
+        data, bad = merge_blocks(parsed)
         row = ticket_row(pr, data)
+        row["merged_at"] = pr.get("merged_at")
         row["unreadable_fields"] = bad
+        row["missing_keys"] = [k for k in RUN_KEYS if k not in bad and (k not in data or _placeholder(data[k]))]
+        row["unknown_fields"] = [k for k in RUN_KEYS if str(data.get(k, "")).strip().lower() == "unknown"]
+        if str((data.get("cost") or {}).get("tokens", "") if isinstance(data.get("cost"), dict) else "").lower() == "unknown":
+            row["unknown_fields"].append("cost.tokens")
         rows.append(row)
 
     escapes: dict[str, list] = {}
@@ -336,10 +392,19 @@ def render(report: dict) -> str:
     nc = report["not_counted"]
     if nc["no_summary"] or nc["unreadable"]:
         lines += ["", "## Not counted", ""]
-        if nc["no_summary"]:
-            lines.append(f"- No engine summary: PR {', '.join(str(p) for p in nc['no_summary'])}")
+        for p in nc["no_summary"]:
+            lines.append(f"- PR {p['pr']} (merged {p['merged_at'] or 'at an unknown time'}): no engine summary")
         for u in nc["unreadable"]:
-            lines.append(f"- PR {u['pr']}: unreadable summary ({u['reason']})")
+            lines.append(f"- PR {u['pr']} (merged {u['merged_at'] or 'at an unknown time'}): unreadable summary ({u['reason']})")
+    missing_keys = [r for r in report["tickets"] if r["missing_keys"]]
+    if missing_keys:
+        lines += ["", "## Missing keys", ""]
+        lines += [f"- {r['ticket']} (PR {r['pr']}, engine {r['engine_version']}, merged {r['merged_at'] or 'at an unknown time'}): "
+                  f"{', '.join(r['missing_keys'])}" for r in missing_keys]
+    unknown = [r for r in report["tickets"] if r["unknown_fields"]]
+    if unknown:
+        lines += ["", "## Left unknown", ""]
+        lines += [f"- {r['ticket']} (PR {r['pr']}): {', '.join(r['unknown_fields'])}" for r in unknown]
     partial = [r for r in report["tickets"] if r["unreadable_fields"]]
     if partial:
         lines += ["", "## Fields that could not be read", ""]

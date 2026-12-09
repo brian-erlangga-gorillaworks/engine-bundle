@@ -53,15 +53,46 @@ class ParseBlockTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine_report.parse_block("\n(nothing here)\n")
 
-    def test_last_block_wins(self) -> None:
-        texts = ["<!-- engine-summary\nrounds: 1\n-->", "re-verified\n<!-- engine-summary\nrounds: 2\n-->"]
-        self.assertIn("rounds: 2", engine_report.last_block(texts))
-        self.assertIsNone(engine_report.last_block(["no block here"]))
+    def test_trailing_comments_are_dropped(self) -> None:
+        data, bad = engine_report.parse_block(
+            "ticket: DEMO-2  # fix\nrounds: 3  # two reds\nroot_cause: \"see #12\"\nci_run: https://ci.example/run#L4\n")
+        self.assertEqual((data["ticket"], data["rounds"], bad), ("DEMO-2", "3", []))
+        self.assertEqual(data["root_cause"], "see #12")
+        self.assertEqual(data["ci_run"], "https://ci.example/run#L4")
+
+    def test_thousands_separator_in_a_map_is_unreadable_not_wrong(self) -> None:
+        data, bad = engine_report.parse_block("ticket: DEMO-1\ncost: { builders: 1, tokens: 1,234,567 }\n")
+        self.assertEqual(bad, ["cost"])
+        self.assertNotIn("cost", data)
+
+    def test_later_blocks_win_but_placeholders_never_erase(self) -> None:
+        first = engine_report.parse_block(
+            "ticket: DEMO-1\nmilestone: M1\ntriage: human: high-risk\ndispatched_at: 2026-03-02T10:00:00Z\n"
+            "rounds: 2\ncost: { tokens: 500, builders: 1 }\n")
+        copy = engine_report.parse_block(
+            "ticket: DEMO-1\nmilestone: <Linear milestone name>\ntriage: <auto | human: trigger>\n"
+            "dispatched_at: <ISO-8601 UTC | unknown>\nrounds: 3\ncost: { tokens: <n | unknown>, builders: 2 }\n")
+        data, _ = engine_report.merge_blocks([first, copy])
+        self.assertEqual(data["milestone"], "M1")
+        self.assertEqual(data["triage"], "human: high-risk")
+        self.assertEqual(data["dispatched_at"], "2026-03-02T10:00:00Z")
+        self.assertEqual(data["rounds"], "3")
+        self.assertEqual(data["cost"], {"tokens": 500, "builders": 2})
+
+    def test_report_uses_merged_blocks(self) -> None:
+        pr = {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "texts": [
+            "<!-- engine-summary\nticket: DEMO-1\nmilestone: M1\ntriage: human: high-risk\n"
+            "dispatched_at: 2026-03-02T10:00:00Z\n-->",
+            "### Re-verified\n<!-- engine-summary\nticket: DEMO-1\nmilestone: <Linear milestone name>\n"
+            "triage: <auto | human: trigger>\ndispatched_at: <ISO-8601 UTC | unknown>\n-->"]}
+        report = engine_report.build_report([pr], "M1")
+        self.assertEqual(report["run"]["human_lane_rate"], 1.0)
+        self.assertEqual(report["run"]["wall_minutes"]["covered"], 1)
 
 
 class NumbersTest(unittest.TestCase):
     def test_numbers_are_never_invented(self) -> None:
-        for value in ("unknown", "n/a", "", None, True, "-5", "nan", "inf"):
+        for value in ("unknown", "n/a", "", None, True, "-5", "nan", "inf", -5, float("inf"), "<n | unknown>"):
             self.assertIsNone(engine_report._num(value), value)
         self.assertEqual(engine_report._num("1,500"), 1500)
         self.assertEqual(engine_report._num(2.5), 2.5)
@@ -106,9 +137,14 @@ class FixtureRunTest(unittest.TestCase):
 
     def test_what_was_not_counted_is_listed(self) -> None:
         report = fixture_report()
-        self.assertEqual(report["not_counted"]["no_summary"], [107])
+        self.assertEqual(report["not_counted"]["no_summary"], [{"pr": 107, "merged_at": "2026-03-05T13:00:00Z"}])
         self.assertEqual([u["pr"] for u in report["not_counted"]["unreadable"]], [109])
         self.assertEqual(report["engine_versions"], ["unknown", "v1.5.0", "v1.6.0"])
+        rows = {r["ticket"]: r for r in report["tickets"]}
+        self.assertEqual(rows["DEMO-10"]["missing_keys"], ["engine_version", "dispatched_at", "owner_interventions"])
+        self.assertNotIn("findings", rows["DEMO-9"]["missing_keys"])     # unreadable, listed there instead
+        self.assertEqual(rows["DEMO-8"]["unknown_fields"], ["dispatched_at", "cost.tokens"])
+        self.assertEqual(rows["DEMO-1"]["missing_keys"], [])
 
     def test_milestone_filter_keeps_escapes_found_later(self) -> None:
         report = fixture_report("M1 Notes list")
@@ -130,7 +166,9 @@ class CliTest(unittest.TestCase):
         self.assertIn("| Escaped defects | 2 (1 not traced to a ticket) |", out)
         self.assertIn("| Tokens per ticket | 138300 (5 of 8) |", out)
         self.assertIn("| DEMO-2 | 102 | 3 | 2 | no | human | DEMO-7 |", out)
-        self.assertIn("- No engine summary: PR 107", out)
+        self.assertIn("- PR 107 (merged 2026-03-05T13:00:00Z): no engine summary", out)
+        self.assertIn("## Missing keys", out)
+        self.assertIn("- DEMO-8 (PR 106): dispatched_at, cost.tokens", out)
         self.assertIn("- DEMO-9 (PR 108): findings", out)
 
     def test_json_output_parses(self) -> None:
@@ -200,6 +238,36 @@ class GitHubTest(unittest.TestCase):
         calls: list[str] = []
         code, out, _ = run(["o/r", "feature", "--json", "--trust", "stranger"], self.fake(calls))
         self.assertEqual(json.loads(out)["tickets"][0]["rounds"], 0)
+
+    def test_pages_past_the_first_hundred(self) -> None:
+        summary = "<!-- engine-summary\nticket: DEMO-{n}\nrounds: 1\n-->"
+        calls: list[str] = []
+
+        def fetch(path: str):
+            calls.append(path)
+            if path.startswith("repos/o/r/pulls?"):
+                page = int(path.rsplit("page=", 1)[1])
+                start = {1: 1, 2: 101}.get(page)
+                if start is None:
+                    return []
+                count = 100 if page == 1 else 5
+                return [{"number": n, "merged_at": "2026-03-02T12:00:00Z", "user": {"login": "bot"},
+                         "body": summary.format(n=n)} for n in range(start, start + count)]
+            return []
+        code, out, _ = run(["o/r", "feature", "--json"], fetch)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["run"]["tickets"], 105)
+        self.assertEqual(sum(1 for c in calls if c.startswith("repos/o/r/pulls?")), 2)
+
+    def test_non_json_answer_is_an_api_error(self) -> None:
+        fake = subprocess.CompletedProcess([], 0, stdout="<html>proxy page</html>", stderr="")
+        original = engine_report.subprocess.run
+        engine_report.subprocess.run = lambda *a, **k: fake
+        try:
+            with self.assertRaises(RuntimeError):
+                engine_report.gh_fetch("repos/o/r/pulls")
+        finally:
+            engine_report.subprocess.run = original
 
     def test_api_failure_exits_2(self) -> None:
         def broken(path: str):

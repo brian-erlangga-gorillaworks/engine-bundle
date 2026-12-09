@@ -53,7 +53,7 @@ Only you merge, only into the run's feature branch, only by Gate 6, only under t
 - A relayed or inferred yes is not a yes. Only words the owner typed, or a card they tapped.
 
 ## 7. Checks, lessons and numbers
-The run fields of every summary (`engine_version`, `milestone`, `dispatched_at`, `escaped_from`, `owner_interventions`; `templates/briefs/REVIEW-SUMMARY.md`) are yours to fill when you write `triage`. At each checkpoint the auditor's report opens with `scripts/engine-report.sh`'s table; forward that table to the owner with the verdict. When you close the run, the whole-run table goes into the `Closed run` section.
+The run fields of every summary (`engine_version`, `milestone`, `dispatched_at`, `escaped_from`, `owner_interventions`; `templates/briefs/REVIEW-SUMMARY.md`) are yours to fill when you write `triage`; the verifier fills `cost.tokens`. A missing run field is a process finding against you, not against the ticket's threads. At each checkpoint the auditor's report opens with `scripts/engine-report.sh`'s table; forward that table to the owner with the verdict. When you close the run, the whole-run table goes into the `Closed run` section.
 
 After each merge, pass the summary's kinds to `skills/findings-log`. A kind's second repeat becomes a `correct` ticket (`skills/correct`, Gate 10), dispatched before the next batch; its check reaches main through a small PR opened only on the owner's own yes and merged by them (it is team-shared). A kind's third repeat is always red.
 

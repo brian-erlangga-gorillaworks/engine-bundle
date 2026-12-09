@@ -5,6 +5,7 @@ Post as a comment on the ticket, edited in place each round.
 ```
 Checklist for <ticket> at <sha>, round <N>
 Running on: <tier> <model id> <effort> (dispatch line: <line>)
+Tokens so far: <n, as your platform shows it for this thread | unknown>
 Spec checked against <sha>: matches
 Codebase mode: <greenfield | brownfield | brownfield, greenfield in <paths>>
 Feature branch merged in at <sha>; static, test, lint, build, e2e pass on this head.

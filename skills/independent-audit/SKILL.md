@@ -20,7 +20,7 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
    - red kinds handled as red (gate 3);
    - shared-code lines present for every shared file in the diff (gate 4);
    - proof comment present at Done (gate 5);
-   - every round line ends "Round N, mutants M" and the PR summary carries every round and every machine block key, run fields included (gate 7; a field written `unknown` is not a violation, a missing key is);
+   - every round line ends "Round N, mutants M" and the PR summary carries every round (gate 7);
    - verification: a verifier's verify block at the merged head, at the ticket's level, with its evidence attached to the verify comment on the ticket (gate 9); bug tickets show the failing repro; feature map updated where a feature changed;
    - findings logged; every kind at 2 or more has a check row in `.engine/RULES.md` or a written reason (gate 10); each row's check still runs;
    - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
@@ -31,7 +31,8 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
 7. **Numbers.** Run `scripts/engine-report.sh <owner/repo> <feature branch> --milestone "<milestone>"`, and once more without `--milestone` for the whole run. Put both tables at the top of the report, with the last checkpoint's figures beside them. Then:
    - every escaped defect counted for the milestone: inside an acceptance criterion or edge its verifier drove is a lane miss (caps process at B, as in step 4); outside them is a gap in the ticket, for the planner;
    - any rise since the last checkpoint in rounds per ticket, reds per ticket, fresh-builder rate or escaped defects, with the finding kinds behind it, as a candidate class for `skills/correct`;
-   - the report's "Not counted" section: a merged ticket PR with no summary is a gate 7 violation on that ticket.
+   - QA tickets raised at this checkpoint with an `Escaped from:` line whose fixes have not merged yet: the report cannot see them, so count them from Linear and add them to the escaped figure;
+   - the report's "Not counted" and "Missing keys" sections, only for PRs merged during this milestone (the report lists the merge time of each): a merged ticket PR with no summary is a gate 7 violation on that ticket; a missing run field on a summary written at v1.6.0 or later is a process finding against the coordinator (`skills/coordinator-playbook` section 7). A value written `unknown` is neither.
 8. **Report:** the numbers, three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
 
 ## Default grading scale (the owner may change it)

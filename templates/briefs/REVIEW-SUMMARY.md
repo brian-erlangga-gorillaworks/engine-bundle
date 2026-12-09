@@ -2,15 +2,17 @@
 
 The verifier writes it; the builder posts it; the coordinator fills `triage`, `ci_run` and the run fields below. The machine block's keys never change, so the coordinator, the board, the auditor and `scripts/engine-report.sh` can read it.
 
-**Run fields** (the coordinator fills them when it writes `triage`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess):
+**Run fields** (the coordinator fills them when it writes `triage`, all but `cost.tokens`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess):
 - `engine_version`: `engine.version` from `run.yaml`, so numbers from different engine versions are never mixed up.
 - `milestone`: the ticket's Linear milestone name.
 - `dispatched_at`: when the ticket's first builder was dispatched, ISO-8601 in UTC (`2026-03-02T10:00:00Z`), from the state document's dispatch line. The report measures wall time from it to the merge.
 - `escaped_from`: on a fix for a defect that got past an earlier merged ticket (a QA ticket's `Escaped from:` line, `skills/qa-findings-loop`), that ticket's id; `[unknown]` when QA could not trace it; `[]` on every other PR.
 - `owner_interventions`: how many times the ticket waited on the owner before it was cleared for merge: a decision card answered, a `needs owner` unblocked, a ruling asked for. The human-lane review is not counted here; the report counts it from `triage`.
-- `cost.tokens`: the builder and verifier threads' tokens added together, each read from what its platform shows for that thread (Claude Code's `/cost`, the session's usage) when it hands off. Any thread that cannot see its own count makes the whole value `unknown`.
+- `cost.tokens` (the verifier fills it, not the coordinator): the builder's `Tokens so far` from its last Checklist note plus the verifier's own count, each as its platform shows it for that thread (Claude Code's `/cost`, the session's usage). Either one `unknown` makes the value `unknown`.
 
-**Re-verify comment.** After any push to an open PR (a merge-in, a CI fix), the verifier drives the new head and the builder posts a new comment: `### Re-verified at <sha>` with one line on what changed and the verify block, and a copy of the machine block with `head_sha`, `verify.verified_at` and `ci_run` updated. The merge check reads the last machine block, and only from the PR body and comments by the PR's author (all engine threads post as one account).
+Write each value plainly, with no `#` comment after it and no thousands separators (`tokens: 1234567`).
+
+**Re-verify comment.** After any push to an open PR (a merge-in, a CI fix), the verifier drives the new head and the builder posts a new comment: `### Re-verified at <sha>` with one line on what changed and the verify block, and a copy of the latest machine block, `triage` and the run fields included, with only `head_sha`, `verify.verified_at` and `ci_run` updated. The report also keeps any value a later block leaves as a `<placeholder>`, but copy them anyway. The merge check reads the last machine block, and only from the PR body and comments by the PR's author (all engine threads post as one account).
 
 ```
 ## Review summary
@@ -43,7 +45,7 @@ ticket: <id>
 engine_version: <run.yaml engine.version>
 milestone: <Linear milestone name>
 dispatched_at: <ISO-8601 UTC | unknown>
-escaped_from: [<merged ticket id> | unknown]  # [] when this PR fixes no escaped defect
+escaped_from: [<merged ticket id> | unknown] or []
 owner_interventions: <n>
 head_sha: <sha the verifier cleared>
 rounds: <n>
