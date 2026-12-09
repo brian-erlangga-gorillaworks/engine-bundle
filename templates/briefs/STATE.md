@@ -17,16 +17,18 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 | <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | |
 
 ## Dispatch lines
-| Ticket | Role | Line |
-|---|---|---|
+| Ticket | Role | Line | At (UTC, ISO-8601) |
+|---|---|---|---|
 
 ## Model mismatches
 | Ticket | Role | Dispatched | Ran on |
 |---|---|---|---|
 
 ## Waiting on the owner
-| What | Since | Recommendation |
-|---|---|---|
+Keep answered rows. A row counts toward its ticket's `owner_interventions` only when the ticket waited on it before it was cleared for merge (a decision, a `needs owner`, a ruling); leave the Ticket cell empty for housekeeping yeses, such as deleting arena branches. Rows with an `Answered` value no longer feed the board's need-you list or the batched message.
+
+| Ticket | What | Since | Recommendation | Answered |
+|---|---|---|---|---|
 
 ## Kinds seen (findings-log)
 | Kind | Count | Tickets |

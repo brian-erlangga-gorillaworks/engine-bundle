@@ -52,7 +52,7 @@ The verification layer adds work per ticket. Rough guide, against a ticket with 
 | Swarm verifiers | two more verifier threads per high-risk ticket | `verify.verifiers: 1` (default) |
 | Sampling | one auditor drive per sampled PR | `verify.sampling: per-checkpoint` or `off` |
 
-Expect the default settings to cost about 40 to 60 percent more tokens per ticket than review alone, and fewer rounds and fewer QA tickets later. The PR summary's `cost` line records rounds, verifiers and formal use per ticket, so the auditor can compare cost with findings at each checkpoint.
+Expect the default settings to cost about 40 to 60 percent more tokens per ticket than review alone, and fewer rounds and fewer QA tickets later. That figure is an estimate until runs measure it. The PR summary's `cost` line records rounds, verifiers, formal use and tokens per ticket, and `scripts/engine-report.sh` turns every summary on the feature branch into the run's numbers, so the auditor can compare cost with findings at each checkpoint.
 
 ## 2. Budget
 `budget` in config: `cap`, `per_run_ask`, `currency`. Missing: no paid API runs at all until the owner sets it.

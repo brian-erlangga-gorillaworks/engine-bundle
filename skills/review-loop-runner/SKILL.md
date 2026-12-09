@@ -61,7 +61,7 @@ Read the summary's machine block. The PR goes to the **human lane** if any `revi
 - a V3 ticket whose formal check needed a change to the invariant during the loop;
 - the PR touches CI workflows, infrastructure or deploy config (always human);
 - the PR adds or changes a design contract exception, or changes a greenfield contract rule (the summary's `codebase.contract_changed: true`; always human, `skills/codebase-mode`).
-Otherwise the **auto lane**. Write the lane and the trigger into the summary's `triage` line by editing the summary comment.
+Otherwise the **auto lane**. Write the lane and the trigger into the summary's `triage` line by editing the summary comment, and fill the run fields in the same edit (`templates/briefs/REVIEW-SUMMARY.md`).
 
 Human lane: add the `needs-human-review` label to the PR and ticket, put it on the board's "need you" list, and include it in the next batched message to the owner with one line on why.
 

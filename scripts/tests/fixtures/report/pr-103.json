@@ -1,0 +1,8 @@
+{
+  "number": 103,
+  "merged_at": "2026-03-03T09:00:00Z",
+  "body": "Invented PR for the report tests.",
+  "comments": [
+    "## Review summary\n\nDEMO-3: invented fixture ticket.\n\n<!-- engine-summary\nticket: DEMO-3\nengine_version: v1.6.0\nmilestone: M1 Notes list\nhead_sha: abc1234\nrounds: 6\nround_cap: 8\nfindings: { red: 3, amber: 1, amber_fixed: 1, amber_followup: 0 }\nkinds: [missing-test]\nfresh_start: true\nescaped_from: []\nowner_interventions: 2\ndispatched_at: 2026-03-02T13:00:00Z\ncost: { builder_rounds: 6, verifier_rounds: 6, builders: 2, verifiers: 1, formal: false, tokens: unknown }\ntriage: human: fresh_start\n-->\n"
+  ]
+}

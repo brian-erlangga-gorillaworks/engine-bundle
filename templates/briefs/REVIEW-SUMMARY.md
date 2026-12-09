@@ -1,8 +1,18 @@
 # Review summary (PR body's last section, and the PR's first comment)
 
-The verifier writes it; the builder posts it; the coordinator fills `triage` and `ci_run`. The machine block's keys never change, so the coordinator, the board and the auditor can read it.
+The verifier writes it; the builder posts it; the coordinator fills `triage`, `ci_run` and the run fields below. The machine block's keys never change, so the coordinator, the board, the auditor and `scripts/engine-report.sh` can read it.
 
-**Re-verify comment.** After any push to an open PR (a merge-in, a CI fix), the verifier drives the new head and the builder posts a new comment: `### Re-verified at <sha>` with one line on what changed and the verify block, and a copy of the machine block with `head_sha`, `verify.verified_at` and `ci_run` updated. The merge check reads the last machine block, and only from the PR body and comments by the PR's author (all engine threads post as one account).
+**Run fields** (the coordinator fills them when it writes `triage`, all but `cost.tokens`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess):
+- `engine_version`: `engine.version` from `run.yaml`, so numbers from different engine versions are never mixed up.
+- `milestone`: the ticket's Linear milestone name. For a QA fix, the milestone where QA raised it, even if the re-plan moved the ticket.
+- `dispatched_at`: when the ticket's first builder was dispatched, ISO-8601 in UTC (`2026-03-02T10:00:00Z`), from the state document's dispatch line. The report measures wall time from it to the merge.
+- `escaped_from`: always a list. On a fix for a defect that got past an earlier merged ticket (a QA ticket's `Escaped from:` line, `skills/qa-findings-loop`), that ticket's id, `[DEMO-2]`; `[unknown]` when QA could not trace it (it still counts as an escape); `[]` on every other PR. A fix for two grouped QA tickets names both, `[DEMO-2, DEMO-3]`, and counts as two escaped defects.
+- `owner_interventions`: how many times the ticket waited on the owner before it was cleared for merge: a decision card answered, a `needs owner` unblocked, a ruling asked for. The human-lane review is not counted here; the report counts it from `triage`. Recheck it just before the merge and edit the block if the ticket waited again after triage.
+- `cost.tokens` (the verifier fills it, not the coordinator): every thread the ticket used, counted as input + output + cache-write tokens (cache reads left out, as they dwarf the rest and cost little). That is the builder's `Tokens so far` from its last Checklist note, which after a fresh start already includes the replaced builder's count, plus every verifier's own count, each as its platform shows it for that thread (Claude Code's `/cost`, the session's usage). Any one `unknown` makes the value `unknown`.
+
+Write each value plainly, with no `#` comment after it and no thousands separators (`tokens: 1234567`).
+
+**Re-verify comment.** After any push to an open PR (a merge-in, a CI fix), the verifier drives the new head and the builder posts a new comment: `### Re-verified at <sha>` with one line on what changed and the verify block, and a copy of the latest machine block, `triage` and the run fields included, with only `head_sha`, `verify.verified_at`, `ci_run` and `cost.tokens` updated (tokens now include the builder's merge-in work and the re-verify drive). The report also keeps any value a later block leaves as a `<placeholder>`, but copy them anyway. The merge check reads the last machine block, and only from the PR body and comments by the PR's author (all engine threads post as one account).
 
 ```
 ## Review summary
@@ -32,6 +42,11 @@ Round 2, mutants <M>
 
 <!-- engine-summary
 ticket: <id>
+engine_version: <run.yaml engine.version>
+milestone: <Linear milestone name>
+dispatched_at: <ISO-8601 UTC | unknown>
+escaped_from: [<merged ticket id, or unknown; empty when none>]
+owner_interventions: <n>
 head_sha: <sha the verifier cleared>
 rounds: <n>
 round_cap: <n>
@@ -46,7 +61,7 @@ root_cause: "<the Cause line | n/a>"
 high_risk: <false | area>
 models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on; under a swarm, every verifier's, comma separated>", dispatch_match: <true|false> }
 fresh_start: <true|false>
-cost: { builder_rounds: <n>, verifier_rounds: <n>, builders: <1 | 2 after a fresh start>, verifiers: <1 | 3>, formal: <true|false> }
+cost: { builder_rounds: <n>, verifier_rounds: <n>, builders: <1 | 2 after a fresh start>, verifiers: <1 | 3>, formal: <true|false>, tokens: <n | unknown> }
 trust: <new | proven>
 triage: <auto | human: trigger>
 ci_run: <link>[, <second run link and why, after a merge-in>]
