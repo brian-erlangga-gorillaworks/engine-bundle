@@ -84,7 +84,7 @@ Reading a diff tells you what the code says. Driving the app tells you what it d
 - **The proof rule.** The builder drives it and writes a verify block. The verifier drives it again in its own machine; the builder's evidence is never the verifier's proof. Bugs are reproduced twice before they are fixed, and fixed at the cause.
 - **Correct the repo.** A kind of mistake seen on two tickets becomes an automatic check (a type, a lint rule, a test, a verify step), proved to fail on the old mistake (`skills/correct`). Prose lessons are the last resort.
 - **Blast radius.** A change to a shared contract (an API shape, a column, an event) lists every consumer and proves each still works.
-- **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
+- **Cost.** With the defaults, expect about 40 to 60 percent more tokens per ticket than review alone, in exchange for fewer rounds and fewer QA tickets. That figure is still an estimate; `scripts/engine-report.sh` measures it on a run. Every part can be turned down in `verify:` (`skills/cost-usage-guard`).
 
 ## The technique pack
 
@@ -101,6 +101,7 @@ Skills that load only when a ticket needs them, so they cost little per run:
 - **Bug intake** (`bug-intake`, off by default): triage bug reports where users post them, reproduce twice, verify any existing fix, open draft PRs only.
 - **Effort level** (`models.effort_level: lean | normal | max`) moves every effort together.
 - **How much design a ticket deserves:** the planner writes `Design: none | architect | arena | interrogate` on every ticket from one table; most are `none`. An open question that running code can answer is settled by a prototype before the plan gate. Code other tickets will call gets its usage doc first.
+- **Numbers, not impressions:** every PR summary carries the run's metrics (rounds, reds, fresh builder, lane, escaped defects, tokens, wall time, owner interventions), and `scripts/engine-report.sh` prints them per ticket, per milestone and for the run. The auditor's checkpoint grade starts from them.
 - **Small files and folder notes:** `scripts/engine-file-size.sh` flags a file a ticket created or pushed past 600 lines; a folder's short `NOTES.md` holds only the rules no check can express.
 - **Fuzz pass:** at each checkpoint QA throws malformed and extreme input at every input boundary the milestone touched; each failure becomes a ticket with the smallest failing input.
 - **Proofs** (`verify.formal_proofs`, off by default): a machine-checked proof (Lean) for a small pure rule, approved per ticket at the plan gate.
@@ -206,7 +207,7 @@ templates/briefs/    what each thread is given; summary and state formats
 templates/engine/    the .engine/ overlay copied into your repo
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, merge check, file-size check, worktree audit, scrub check, Codex build, tests
+scripts/             dispatch lines, merge check, run report, file-size check, worktree audit, scrub check, Codex build, tests
 PRINCIPLES.md        the 24 shared rules every thread reads
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it

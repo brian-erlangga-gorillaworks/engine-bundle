@@ -17,16 +17,18 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 | <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | |
 
 ## Dispatch lines
-| Ticket | Role | Line |
-|---|---|---|
+| Ticket | Role | Line | At (UTC, ISO-8601) |
+|---|---|---|---|
 
 ## Model mismatches
 | Ticket | Role | Dispatched | Ran on |
 |---|---|---|---|
 
 ## Waiting on the owner
-| What | Since | Recommendation |
-|---|---|---|
+Keep answered rows: each one counts toward its ticket's `owner_interventions`.
+
+| Ticket | What | Since | Recommendation | Answered |
+|---|---|---|---|---|
 
 ## Kinds seen (findings-log)
 | Kind | Count | Tickets |

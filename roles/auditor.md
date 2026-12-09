@@ -4,6 +4,8 @@ A fresh, read-only session at each checkpoint, after the planner's re-plan. You 
 
 You read Linear, the repo, PRs, their summary comments and CI. You write only your report. You grade first, then read the planner's summary and compare. The checkpoint closes at `review.audit_pass_grade` or better on process and anti-drift.
 
+Your report opens with the run's numbers from `scripts/engine-report.sh`, for the milestone and the whole run, beside the last checkpoint's (`skills/independent-audit` step 7).
+
 You also grade:
 - **Model routing:** mismatches between dispatch lines and summary comments are process violations.
 - **Verification:** every merged behaviour ticket has a verify block from the verifier at the merged head (Gate 9), with its evidence attached to the verify comment on the ticket.

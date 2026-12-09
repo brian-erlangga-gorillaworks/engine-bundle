@@ -20,7 +20,7 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
    - red kinds handled as red (gate 3);
    - shared-code lines present for every shared file in the diff (gate 4);
    - proof comment present at Done (gate 5);
-   - every round line ends "Round N, mutants M" and the PR summary carries every round (gate 7);
+   - every round line ends "Round N, mutants M" and the PR summary carries every round and every machine block key, run fields included (gate 7; a field written `unknown` is not a violation, a missing key is);
    - verification: a verifier's verify block at the merged head, at the ticket's level, with its evidence attached to the verify comment on the ticket (gate 9); bug tickets show the failing repro; feature map updated where a feature changed;
    - findings logged; every kind at 2 or more has a check row in `.engine/RULES.md` or a written reason (gate 10); each row's check still runs;
    - dispatch lines match the summary's `models` line (model routing); one CI run per PR (no PR opened before review was clean).
@@ -28,7 +28,11 @@ A checkpoint is not done because the planner says so. A fresh auditor checks, an
 4. **Sample the auto lane** (`verify.sampling`): pick merged auto-lane PRs (at least two; one per day of the milestone under `daily`) and ask the coordinator to start one fresh verifier per sample, in its own container, that drives it at the feature branch head with the harness and changes nothing (the same as the owner's `Verify:` command). You stay read-only; you grade its verify blocks. A defect the verifiers should have caught caps process at B and is reported as a lane miss.
 5. **Mine the threads.** Read the transcripts of the milestone's builder and verifier threads (or their Checklist notes and findings where transcripts are not kept) for repeated corrections: the same instruction given twice, the same mistake found and fixed twice, a step skipped and redone. List each pattern with two examples. Patterns go to the coordinator as candidate classes for `skills/correct`; the owner sees them grouped, not one by one.
 6. **Trust:** recommend `trust.level` to the owner (`roles/auditor.md`): `proven` only after two passing checkpoints with no lane miss and no red reaching the feature branch; back to `new` after a lane miss.
-7. **Report:** three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
+7. **Numbers.** Run `scripts/engine-report.sh <owner/repo> <feature branch> --milestone "<milestone>"`, and once more without `--milestone` for the whole run. Put both tables at the top of the report, with the last checkpoint's figures beside them. Then:
+   - every escaped defect counted for the milestone: inside an acceptance criterion or edge its verifier drove is a lane miss (caps process at B, as in step 4); outside them is a gap in the ticket, for the planner;
+   - any rise since the last checkpoint in rounds per ticket, reds per ticket, fresh-builder rate or escaped defects, with the finding kinds behind it, as a candidate class for `skills/correct`;
+   - the report's "Not counted" section: a merged ticket PR with no summary is a gate 7 violation on that ticket.
+8. **Report:** the numbers, three grades, the sample list, each violation with its evidence, and the gaps as proposed tickets for the planner to fold.
 
 ## Default grading scale (the owner may change it)
 Count sampled tickets with at least one violation of the area graded.

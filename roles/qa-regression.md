@@ -9,5 +9,5 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 5. Fuzz pass (when your brief says it is on; `verify.fuzz`): malformed and extreme input against every input boundary the milestone touched (`skills/qa-findings-loop` section Fuzz pass).
 6. Rerun every formal model in the repo (`skills/formal-check`); a model whose header sha is behind a change to its files is a finding.
 7. Compare UI screens with the approved mockups on their tickets.
-8. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence. Never fix in place.
+8. Each failure becomes one Linear ticket with steps, expected, actual, the failing command and its evidence, and `Escaped from: <ticket id | unknown>` (`skills/qa-findings-loop` step 5). Never fix in place.
 9. Report to the coordinator: pass count, fail count, the harness verdict, the new tickets. Dispatch does not move past the checkpoint while a red QA ticket is open.

@@ -2,6 +2,21 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.6.0] - unreleased
+
+Numbers for every run, so the engine's value is measured instead of claimed.
+
+- **Run fields in the summary's machine block** (`templates/briefs/REVIEW-SUMMARY.md`): `engine_version`, `milestone`, `dispatched_at`, `escaped_from`, `owner_interventions`, and `tokens` in the `cost` line. The coordinator fills the run fields when it writes `triage`. A value nobody measured is `unknown`, never an estimate.
+- **Run report** (`scripts/engine-report.sh <owner/repo> <feature branch> [--milestone NAME] [--json]`, or `--from-dir DIR` for saved PRs): reads the last engine summary on every merged PR into the feature branch (same trust rule as the merge check) and prints per ticket, per milestone and for the run: rounds, reds, fresh-builder rate, human-lane rate, escaped defects (found where the fix merged, and traced back to the ticket they slipped past), tokens, wall time and owner interventions. Each average says how many tickets it covers; PRs with no summary and fields that will not parse are listed, never silently dropped. One bad value in a block loses only that key.
+- **Escaped defects are traced** (`skills/qa-findings-loop` step 5, `roles/qa-regression.md`): every QA ticket carries `Escaped from: <ticket id | unknown>`, and its fix PR copies it into `escaped_from`.
+- **The checkpoint audit starts from the numbers** (`skills/independent-audit` step 7, `roles/auditor.md`): the report for the milestone and the run, beside the last checkpoint's; each escaped defect judged a lane miss or a ticket gap; a rise in rounds, reds, fresh starts or escapes becomes a candidate for `skills/correct`; a merged PR with no summary, or a summary missing a key, is a gate 7 violation.
+- **State document** (`templates/briefs/STATE.md`): dispatch lines carry their time, and answered rows stay in "Waiting on the owner" with their ticket, so the run fields can be filled from it.
+- The README and `skills/cost-usage-guard` now say the 40 to 60 percent cost figure is an estimate until a run measures it.
+
+Upgrading:
+- Summaries written before v1.6.0 have no run fields. The report reads them anyway: the missing figures show as not covered, and `engine_version` as `unknown`.
+- The "Waiting on the owner" table gains `Ticket` and `Answered` columns. Existing state documents can add them at the next edit.
+
 ## [v1.5.0] - unreleased
 
 The last gaps against the source material, and a review loop that runs as long as it makes progress.
