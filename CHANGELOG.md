@@ -2,6 +2,18 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.6.1] - unreleased
+
+Fixes from a deeper review of v1.6.0, and figures that do not depend on agents' own clocks.
+
+- **`--milestone` no longer drops tickets quietly**: tickets that name no milestone are listed under "Not in this milestone's figures", and the auditor places them from Linear (`skills/independent-audit` step 7).
+- **Tokens survive every replacement**, not just a fresh start: a builder or verifier replaced after a stall or a hand-off carries the last `Tokens so far` of the thread before it, or the value becomes `unknown` (`templates/briefs/CHECKLIST.md`, `roles/verifier.md` step 7, `skills/pr-review-gate`). Where a platform does not show a thread its own count, `unknown` is the honest value and the run's cost comes from the owner's usage export.
+- **PR open-to-merge time from GitHub**, which no agent writes, beside the dispatch-to-merge time, split by auto and human lane. `dispatched_at` is taken from the clock (`date -u`).
+- **Figures by engine version and by trust level**, so an upgrade or a trust change is not read as a trend.
+- **One escaped defect per fix PR** (one QA ticket), however many tickets it names; each named ticket is still marked as having let it through. Only a red escape inside driven acceptance criteria is a lane miss; an amber one is a ticket gap.
+- A value with a comparison in it (`human: rounds_over (6 > 4)`) is no longer mistaken for a template placeholder. Owner interventions show `–` where no ticket reported them, not 0. The intervention recheck edits the last machine block on the PR.
+- Tests now pin the By-milestone rows column by column, the recovery of a field a later block makes readable, and the milestone filter's listing.
+
 ## [v1.6.0] - unreleased
 
 Numbers for every run, so the engine's value is measured instead of claimed.
