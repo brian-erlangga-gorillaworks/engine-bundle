@@ -366,7 +366,8 @@ class GitHubTest(unittest.TestCase):
                 if "page=1" not in path:
                     return []
                 return [
-                    {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "user": {"login": "bot"}, "body": "x"},
+                    {"number": 1, "created_at": "2026-03-02T11:15:00Z", "merged_at": "2026-03-02T12:00:00Z",
+                     "user": {"login": "bot"}, "body": "x"},
                     {"number": 2, "merged_at": None, "user": {"login": "bot"}, "body": summary},
                 ]
             if path.startswith("repos/o/r/issues/1/comments"):
@@ -382,6 +383,8 @@ class GitHubTest(unittest.TestCase):
         report = json.loads(out)
         self.assertEqual(report["run"]["tickets"], 1)
         self.assertEqual(report["tickets"][0]["rounds"], 2)
+        self.assertEqual(report["tickets"][0]["pr_open_minutes"], 45)     # from GitHub's own times
+        self.assertEqual(report["run"]["pr_open_minutes"]["auto_median"], 45)
         self.assertIn("base=feature%2Fnew-thing", calls[0])
         self.assertFalse(any("issues/2/" in c for c in calls))   # the unmerged PR is skipped
 

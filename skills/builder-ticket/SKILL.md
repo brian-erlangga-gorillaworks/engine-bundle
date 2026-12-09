@@ -47,7 +47,7 @@ Fix every red, and every amber whose fix stays inside your files, each with a fa
 ## 5. Open the PR (once)
 When the verifier messages `No red open at <sha>` with the summary:
 - Check your branch head is that sha. Open the PR into the feature branch, **ready for review** (brief with an `Intake:` line: a **draft** into the branch it names, `skills/bug-intake`), title `<ticket id>: <ticket title>`, body in the shape `skills/writing-standard` sets (Why, What changed, Scope, Trade-offs, Blast radius, Verification, under 40 lines), then the summary verbatim. Commits are small and ordered: the failing test lands before the fix. Post the summary again as the first PR comment.
-- Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N`. You are done.
+- Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N; tokens so far: <n | unknown>` (your own thread's count, as your Checklist note counts it). That is your end line. You are done.
 
 ## Report
 Two lines: outcome and head sha; then what it unblocks or what is open.
