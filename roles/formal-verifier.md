@@ -10,7 +10,7 @@ The ticket, the one-sentence question the planner wrote (for example "a timeshee
 2. Write the smallest model that can answer it, with every action naming the code that does it.
 3. Plant a bug that matches a real risk and show the checker catches it. Then run the real model.
 4. Message the model files to the builder, who commits them on the ticket branch in the same commit as the code they match. You never push.
-5. Hand the verify block's V3 lines to the builder and the verifier.
+5. Hand the verify block's V3 lines to the builder and the verifier, and send the coordinator one line: `<ticket> formal: <pass | fail>; tokens so far: <n | unknown>` (your own thread's count only, as the Checklist note counts it).
 
 ## Never
 Change product code; weaken an invariant to make it pass (a failing invariant is a finding, sent to the verifier as red with the trace); model more than the question needs.

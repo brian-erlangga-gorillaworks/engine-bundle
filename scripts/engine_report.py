@@ -24,9 +24,11 @@ Metrics (the machine block fields in templates/briefs/REVIEW-SUMMARY.md):
   reds per ticket            findings.red
   fresh-builder rate         fresh_start: true
   human-lane rate            triage starts with "human"
-  escaped defects            merged fix PRs whose escaped_from names a ticket (or `unknown`)
+  escaped defects            merged fix PRs whose escaped_from names a ticket (or `unknown`), one
+                             per fix PR; each ticket named is marked as having let it through
   tokens per ticket          cost.tokens, where the threads could read it
-  wall time per ticket       dispatched_at to the PR's merge time
+  wall time per ticket       dispatched_at to the PR's merge time, and the PR's own open-to-merge
+                             time from GitHub (which no agent writes), split by lane
   owner interventions        owner_interventions, summed per milestone
 
 A number is never estimated: a field that is missing or `unknown` is left out of its average,
@@ -77,7 +79,7 @@ def pages(fetch: Fetch, path: str) -> list:
         page += 1
 
 
-RUN_KEYS = ("ticket", "engine_version", "milestone", "dispatched_at", "escaped_from", "owner_interventions",
+RUN_KEYS = ("ticket", "engine_version", "milestone", "dispatched_at", "trust", "escaped_from", "owner_interventions",
             "rounds", "findings", "fresh_start", "cost", "triage")
 
 
@@ -87,9 +89,11 @@ def blocks(texts: list[str]) -> list[str]:
 
 def _placeholder(value: Any) -> bool:
     """A value still holding template text: `<Linear milestone name>`, or a list such as
-    `[<merged ticket id, or unknown; empty when none>]`, which a comma splits in two."""
+    `[<merged ticket id, or unknown; empty when none>]`, which a comma splits in two. A lone
+    comparison inside a real value, `human: rounds_over (6 > 4)`, is not one."""
     if isinstance(value, str):
-        return "<" in value or ">" in value
+        text = value.strip()
+        return text.startswith("<") or text.endswith(">") or re.search(r"<[^<>]+>", text) is not None
     if isinstance(value, list):
         return any(_placeholder(v) for v in value)
     return False
@@ -180,7 +184,7 @@ def prs_from_github(repo: str, branch: str, fetch: Fetch, trusted: frozenset[str
         allowed = set(trusted) | ({author} if author else set())
         comments = [c.get("body") or "" for c in pages(fetch, f"repos/{repo}/issues/{pr['number']}/comments")
                     if (c.get("user") or {}).get("login") in allowed]
-        out.append({"number": pr["number"], "merged_at": pr.get("merged_at"),
+        out.append({"number": pr["number"], "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
                     "texts": [pr.get("body") or ""] + comments})
     return out
 
@@ -203,7 +207,7 @@ def prs_from_dir(folder: str) -> list[dict]:
         if not isinstance(pr, dict):
             raise RuntimeError(f"{name}: expected a JSON object with number, merged_at, body, comments")
         comments = pr.get("comments") or []
-        out.append({"number": pr.get("number", name), "merged_at": pr.get("merged_at"),
+        out.append({"number": pr.get("number", name), "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
                     "texts": [pr.get("body") or ""] + [c if isinstance(c, str) else (c.get("body") or "")
                                                        for c in comments]})
     return out
@@ -252,6 +256,13 @@ def _ids(value: Any) -> list[str]:
     return [i for i in ids if i and i.lower() not in ("none", "n/a", "[]") and not _placeholder(i)]
 
 
+def _minutes(start: datetime | None, end: datetime | None) -> int | None:
+    if not start or not end or (start.tzinfo is None) != (end.tzinfo is None):
+        return None
+    minutes = round((end - start).total_seconds() / 60)
+    return minutes if minutes >= 0 else None
+
+
 def _label(value: Any) -> str:
     return "unknown" if value in (None, "") or _placeholder(value) else str(value)
 
@@ -260,11 +271,7 @@ def ticket_row(pr: dict, block: dict) -> dict:
     findings = block.get("findings") if isinstance(block.get("findings"), dict) else {}
     cost = block.get("cost") if isinstance(block.get("cost"), dict) else {}
     dispatched, merged = _time(block.get("dispatched_at")), _time(pr.get("merged_at"))
-    wall = None
-    if dispatched and merged:
-        if (dispatched.tzinfo is None) == (merged.tzinfo is None):
-            wall = round((merged - dispatched).total_seconds() / 60)
-            wall = wall if wall >= 0 else None
+    wall = _minutes(dispatched, merged)
     interventions = _num(block.get("owner_interventions"))
     # A value that is there, is not `unknown` or a placeholder, and still did not read as a
     # number or time is listed, so a dropped figure is never silent.
@@ -296,8 +303,10 @@ def ticket_row(pr: dict, block: dict) -> dict:
         "fresh_start": fresh if isinstance(fresh, bool) else None,
         "human_lane": lane,
         "escaped_from": _ids(block.get("escaped_from")),
+        "trust": _label(block.get("trust")),
         "tokens": _num(cost.get("tokens")),
         "wall_minutes": wall,
+        "pr_open_minutes": _minutes(_time(pr.get("created_at")), merged),
         "owner_interventions": int(interventions) if interventions is not None else None,
     }
 
@@ -330,11 +339,16 @@ def summarise(rows: list[dict]) -> dict:
         "fresh_builder_covered": len(known("fresh_start")),
         "human_lane_rate": _rate(sum(r["human_lane"] for r in rows if r["human_lane"] is not None), len(known("human_lane"))),
         "human_lane_covered": len(known("human_lane")),
-        "escaped_defects": sum(len(r["escaped_from"]) for r in fixes),     # one per escaped ticket named, so a fix for two counts two
+        "escaped_defects": len(fixes),     # one per fix PR, which is one QA ticket, however many tickets it names
         "escaped_traced_here": sum(len(r.get("escapes", [])) for r in rows),
-        "escaped_unattributed": sum(1 for r in fixes for t in r["escaped_from"] if t.lower() == "unknown"),
+        "escaped_unattributed": sum(1 for r in fixes if any(t.lower() == "unknown" for t in r["escaped_from"])),
         "tokens": {"mean": _mean(known("tokens")), "total": sum(known("tokens")), "covered": len(known("tokens"))},
         "wall_minutes": {"median": _median(known("wall_minutes")), "covered": len(known("wall_minutes"))},
+        "pr_open_minutes": {
+            "median": _median(known("pr_open_minutes")), "covered": len(known("pr_open_minutes")),
+            "auto_median": _median([r["pr_open_minutes"] for r in rows if r["human_lane"] is False and r["pr_open_minutes"] is not None]),
+            "human_median": _median([r["pr_open_minutes"] for r in rows if r["human_lane"] is True and r["pr_open_minutes"] is not None]),
+        },
         "owner_interventions": {"total": sum(known("owner_interventions")), "covered": len(known("owner_interventions"))},
     }
 
@@ -379,16 +393,27 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
     # An escape is counted twice on purpose, from both ends: `escaped_defects` where the fix PR
     # merged (found here), `escaped_traced_here` against the ticket it slipped past. Both are
     # worked out before any milestone filter, so a later milestone's fix still marks this one.
+    # Under --milestone, tickets that name no milestone cannot be placed: list them, so the
+    # auditor sees what the filtered figures leave out.
+    unplaced = []
     if milestone is not None:
+        unplaced = [{"ticket": r["ticket"], "pr": r["pr"], "merged_at": r["merged_at"]}
+                    for r in rows if r["milestone"] == "unknown" and milestone != "unknown"]
         rows = [r for r in rows if r["milestone"] == milestone]
-    milestones = sorted({r["milestone"] for r in rows})
+
+    def by(key: str) -> dict:
+        return {v: summarise([r for r in rows if r[key] == v]) for v in sorted({r[key] for r in rows})}
     return {
         "milestone_filter": milestone,
         "run": summarise(rows),
-        "milestones": {m: summarise([r for r in rows if r["milestone"] == m]) for m in milestones},
+        "milestones": by("milestone"),
         "engine_versions": sorted({r["engine_version"] for r in rows}),
+        # Numbers from different engine versions, or from a `new` and a `proven` trust level
+        # (which moves the human lane on its own), are shown apart as well as together.
+        "by_engine_version": by("engine_version"),
+        "by_trust": by("trust"),
         "tickets": rows,
-        "not_counted": {"no_summary": missing, "unreadable": unreadable},
+        "not_counted": {"no_summary": missing, "unreadable": unreadable, "no_milestone": unplaced},
     }
 
 
@@ -406,6 +431,10 @@ def _fmt(value: Any, pct: bool = False) -> str:
 
 def _yes(value: bool | None, yes: str, no: str) -> str:
     return "–" if value is None else yes if value else no
+
+
+def _total(part: dict) -> str:
+    return str(part["total"]) if part["covered"] else "–"
 
 
 def _cov(part: dict, n: int) -> str:
@@ -427,8 +456,10 @@ def render(report: dict) -> str:
               f"| Human-lane rate | {_fmt(run['human_lane_rate'], True)}{_cov({'covered': run['human_lane_covered']}, n)} |",
               f"| Escaped defects | {run['escaped_defects']}" + (f" ({run['escaped_unattributed']} not traced to a ticket)" if run["escaped_unattributed"] else "") + " |",
               f"| Tokens per ticket | {_fmt(run['tokens']['mean'])}{_cov(run['tokens'], n)} |",
-              f"| Wall minutes per ticket (median) | {_fmt(run['wall_minutes']['median'])}{_cov(run['wall_minutes'], n)} |",
-              f"| Owner interventions | {run['owner_interventions']['total']}{_cov(run['owner_interventions'], n)} |"]
+              f"| Wall minutes per ticket, dispatch to merge (median) | {_fmt(run['wall_minutes']['median'])}{_cov(run['wall_minutes'], n)} |",
+              f"| PR open to merge, minutes (median: all, auto lane, human lane) | {_fmt(run['pr_open_minutes']['median'])}, "
+              f"{_fmt(run['pr_open_minutes']['auto_median'])}, {_fmt(run['pr_open_minutes']['human_median'])}{_cov(run['pr_open_minutes'], n)} |",
+              f"| Owner interventions | {_total(run['owner_interventions'])}{_cov(run['owner_interventions'], n)} |"]
     if len(report["milestones"]) > 1 or (report["milestones"] and not report["milestone_filter"]):
         lines += ["", "## By milestone", "",
                   "| Milestone | Tickets | Rounds | Reds | Fresh | Human lane | Escapes found here | Escapes from its tickets | Owner interventions |",
@@ -436,7 +467,15 @@ def render(report: dict) -> str:
         for name, m in report["milestones"].items():
             lines.append(f"| {name} | {m['tickets']} | {_fmt(m['rounds']['mean'])} | {_fmt(m['reds']['mean'])} | "
                          f"{_fmt(m['fresh_builder_rate'], True)} | {_fmt(m['human_lane_rate'], True)} | "
-                         f"{m['escaped_defects']} | {m['escaped_traced_here']} | {m['owner_interventions']['total']} |")
+                         f"{m['escaped_defects']} | {m['escaped_traced_here']} | "
+                         f"{_total(m['owner_interventions'])}{_cov(m['owner_interventions'], m['tickets'])} |")
+    for title, key in (("By engine version", "by_engine_version"), ("By trust level", "by_trust")):
+        if len(report[key]) > 1:
+            lines += ["", f"## {title}", "", "| Value | Tickets | Rounds | Reds | Fresh | Human lane | Escapes found here |",
+                      "|---|---|---|---|---|---|---|"]
+            for name, m in report[key].items():
+                lines.append(f"| {name} | {m['tickets']} | {_fmt(m['rounds']['mean'])} | {_fmt(m['reds']['mean'])} | "
+                             f"{_fmt(m['fresh_builder_rate'], True)} | {_fmt(m['human_lane_rate'], True)} | {m['escaped_defects']} |")
     if report["tickets"]:
         lines += ["", "## Tickets", "",
                   "| Ticket | PR | Rounds | Reds | Fresh | Lane | Escaped later | Fixes | Tokens | Wall min | Owner |",
@@ -447,6 +486,9 @@ def render(report: dict) -> str:
                          f"{', '.join(r['escapes']) or '–'} | {', '.join(r['escaped_from']) or '–'} | "
                          f"{_fmt(r['tokens'])} | {_fmt(r['wall_minutes'])} | {_fmt(r['owner_interventions'])} |")
     nc = report["not_counted"]
+    if nc["no_milestone"]:
+        lines += ["", "## Not in this milestone's figures (no milestone named)", ""]
+        lines += [f"- {u['ticket']} (PR {u['pr']}, merged {u['merged_at'] or 'at an unknown time'})" for u in nc["no_milestone"]]
     if nc["no_summary"] or nc["unreadable"]:
         lines += ["", "## Not counted", ""]
         for p in nc["no_summary"]:

@@ -2,6 +2,19 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.6.1] - unreleased
+
+Fixes from a deeper review of v1.6.0, and figures that do not depend on agents' own clocks.
+
+- **`--milestone` no longer drops tickets quietly**: tickets that name no milestone are listed under "Not in this milestone's figures", and the auditor places them from Linear (`skills/independent-audit` step 7).
+- **Tokens are summed by the coordinator from the Workers table**, one row per thread the ticket ever had, so a builder or verifier replaced after a fresh start, a stall or a hand-off is neither lost nor counted twice. Each thread reports only its own count: a builder in its Checklist note (`Tokens so far`), a verifier, swarm verifier or formal verifier on its count line to the coordinator (`tokens so far`), re-verify included, and any short merge-in or CI-fix builder in its report line. Every thread started is its own Workers row, never reused, and a row keeps only the count on the thread's end line, named per role in `skills/coordinator-playbook` section 7 (a builder's PR report, a verifier's `summary handed over` line, a pause's `partial`). A thread that ends without one, by a stall or usage running out, is `unknown`, never its last earlier count; the coordinator keeps the `Tokens` cell and fills `cost.tokens` at triage. Where a platform does not show a thread its own count, `unknown` is the honest value and the run's cost comes from the owner's usage export.
+- **`trust` is a run field** the coordinator fills from `trust.level` at triage, and `dispatched_at` is copied from the dispatch line's `At` cell, which is taken from the clock when the coordinator dispatches (with no shell, from the dispatch comment's creation time on the ticket; else `unknown`).
+- **PR open-to-merge time from GitHub**, which no agent writes, beside the dispatch-to-merge time, split by auto and human lane. 
+- **Figures by engine version and by trust level**, so an upgrade or a trust change is not read as a trend.
+- **One escaped defect per fix PR** (one QA ticket), however many tickets it names; each named ticket is still marked as having let it through. Only a red escape inside driven acceptance criteria is a lane miss; an amber one there is a verifier miss that does not cap the grade; one outside them is a ticket gap.
+- A value with a comparison in it (`human: rounds_over (6 > 4)`) is no longer mistaken for a template placeholder. Owner interventions show `–` where no ticket reported them, not 0. The intervention recheck edits the last machine block on the PR.
+- Tests now pin the By-milestone rows column by column, the recovery of a field a later block makes readable, and the milestone filter's listing.
+
 ## [v1.6.0] - unreleased
 
 Numbers for every run, so the engine's value is measured instead of claimed.

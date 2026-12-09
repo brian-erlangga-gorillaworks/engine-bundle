@@ -160,11 +160,28 @@ class NumbersTest(unittest.TestCase):
         row = engine_report.build_report([pr])["tickets"][0]
         self.assertEqual((row["fresh_start"], row["unreadable_fields"]), (None, ["fresh_start"]))
 
-    def test_one_fix_for_two_escapes_counts_two(self) -> None:
+    def test_one_fix_pr_is_one_escape_and_marks_every_ticket_named(self) -> None:
+        prs = [{"number": n, "merged_at": None, "texts": [f"<!-- engine-summary\nticket: DEMO-{n}\n{extra}\n-->"]}
+               for n, extra in ((2, ""), (3, ""), (9, "escaped_from: [DEMO-2, DEMO-3, unknown]"))]
+        report = engine_report.build_report(prs)
+        self.assertEqual((report["run"]["escaped_defects"], report["run"]["escaped_unattributed"]), (1, 1))
+        rows = {r["ticket"]: r for r in report["tickets"]}
+        self.assertEqual((rows["DEMO-2"]["escapes"], rows["DEMO-3"]["escapes"]), (["DEMO-9"], ["DEMO-9"]))
+        self.assertEqual(report["run"]["escaped_traced_here"], 2)
+
+    def test_a_comparison_inside_a_value_is_not_a_placeholder(self) -> None:
         pr = {"number": 1, "merged_at": None, "texts": [
-            "<!-- engine-summary\nticket: DEMO-9\nescaped_from: [DEMO-2, DEMO-3, unknown]\n-->"]}
-        run = engine_report.build_report([pr])["run"]
-        self.assertEqual((run["escaped_defects"], run["escaped_unattributed"]), (3, 1))
+            "<!-- engine-summary\nticket: DEMO-1\ntriage: human: rounds_over (6 > 4)\nmilestone: M1 <beta>\n-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertIs(row["human_lane"], True)
+        self.assertNotIn("triage", row["missing_keys"])
+        self.assertIn("milestone", row["missing_keys"])      # a real <...> template token still is
+
+    def test_later_readable_value_clears_an_earlier_unreadable_one(self) -> None:
+        first = engine_report.parse_block("ticket: DEMO-1\nfindings: { red: 2, amber\n")
+        later = engine_report.parse_block("ticket: DEMO-1\nfindings: { red: 1 }\n")
+        data, bad = engine_report.merge_blocks([first, later])
+        self.assertEqual((data["findings"], bad), ({"red": 1}, []))
 
     def test_nested_placeholder_is_a_missing_key(self) -> None:
         pr = {"number": 1, "merged_at": None, "texts": [
@@ -237,10 +254,43 @@ class FixtureRunTest(unittest.TestCase):
         self.assertEqual([u["pr"] for u in report["not_counted"]["unreadable"]], [109])
         self.assertEqual(report["engine_versions"], ["unknown", "v1.5.0", "v1.6.0"])
         rows = {r["ticket"]: r for r in report["tickets"]}
-        self.assertEqual(rows["DEMO-10"]["missing_keys"], ["engine_version", "dispatched_at", "owner_interventions"])
+        self.assertEqual(rows["DEMO-10"]["missing_keys"], ["engine_version", "dispatched_at", "trust", "owner_interventions"])
         self.assertNotIn("findings", rows["DEMO-9"]["missing_keys"])     # unreadable, listed there instead
         self.assertEqual(rows["DEMO-8"]["unknown_fields"], ["dispatched_at", "cost.tokens"])
         self.assertEqual(rows["DEMO-1"]["missing_keys"], [])
+
+    def test_milestone_filter_lists_tickets_with_no_milestone(self) -> None:
+        prs = [{"number": n, "merged_at": "2026-03-02T12:00:00Z", "texts": [f"<!-- engine-summary\nticket: DEMO-{n}\n{m}rounds: 6\n-->"]}
+               for n, m in ((1, "milestone: M3 Sync\n"), (2, ""), (3, "milestone: unknown\n"), (4, "milestone: M1\n"))]
+        report = engine_report.build_report(prs, "M3 Sync")
+        self.assertEqual(report["run"]["tickets"], 1)
+        self.assertEqual([u["ticket"] for u in report["not_counted"]["no_milestone"]], ["DEMO-2", "DEMO-3"])
+        out = engine_report.render(report)
+        self.assertIn("## Not in this milestone's figures (no milestone named)", out)
+        self.assertIn("- DEMO-2 (PR 2, merged 2026-03-02T12:00:00Z)", out)
+        self.assertEqual(engine_report.build_report(prs)["not_counted"]["no_milestone"], [])
+
+    def test_open_to_merge_time_from_github_split_by_lane(self) -> None:
+        run = fixture_report()["run"]
+        self.assertEqual(run["pr_open_minutes"], {"median": 60, "covered": 3, "auto_median": 30, "human_median": 90})
+
+    def test_figures_by_engine_version_and_trust(self) -> None:
+        report = fixture_report()
+        self.assertEqual(set(report["by_engine_version"]), {"unknown", "v1.5.0", "v1.6.0"})
+        self.assertEqual(report["by_engine_version"]["v1.5.0"]["rounds"]["mean"], 2)
+        self.assertEqual(list(report["by_trust"]), ["new", "unknown"])
+
+    def test_by_trust_table_renders_two_levels_apart(self) -> None:
+        prs = [{"number": n, "merged_at": None, "texts": [
+            f"<!-- engine-summary\nticket: DEMO-{n}\ntrust: {trust}\nrounds: {rounds}\ntriage: {lane}\n-->"]}
+            for n, trust, rounds, lane in ((1, "new", 3, "human: trust new"), (2, "new", 1, "auto"), (3, "proven", 1, "auto"))]
+        report = engine_report.build_report(prs)
+        self.assertEqual(report["by_trust"]["new"]["human_lane_rate"], 0.5)
+        self.assertEqual(report["by_trust"]["proven"]["human_lane_rate"], 0.0)
+        out = engine_report.render(report)
+        self.assertIn("## By trust level", out)
+        self.assertIn("| new | 2 | 2 | – | – | 50% | 0 |", out)
+        self.assertIn("| proven | 1 | 1 | – | – | 0% | 0 |", out)
 
     def test_milestone_filter_keeps_escapes_found_later(self) -> None:
         report = fixture_report("M1 Notes list")
@@ -265,6 +315,11 @@ class CliTest(unittest.TestCase):
         self.assertIn("- PR 107 (merged 2026-03-05T13:00:00Z): no engine summary", out)
         self.assertIn("## Missing keys", out)
         self.assertIn("- DEMO-8 (PR 106): dispatched_at, cost.tokens", out)
+        # the By-milestone rows, column by column
+        self.assertIn("| M1 Notes list | 3 | 3.33 | 1.67 | 33% | 67% | 0 | 1 | 3 |", out)
+        self.assertIn("| M2 Search | 5 | 1.4 | 0.25 | 0% | 0% | 2 | 0 | 0 (3 of 5) |", out)
+        self.assertIn("| PR open to merge, minutes (median: all, auto lane, human lane) | 60, 30, 90 (3 of 8) |", out)
+        self.assertIn("## By engine version", out)
         self.assertIn("- DEMO-9 (PR 108): findings", out)
 
     def test_json_output_parses(self) -> None:
@@ -311,7 +366,8 @@ class GitHubTest(unittest.TestCase):
                 if "page=1" not in path:
                     return []
                 return [
-                    {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "user": {"login": "bot"}, "body": "x"},
+                    {"number": 1, "created_at": "2026-03-02T11:15:00Z", "merged_at": "2026-03-02T12:00:00Z",
+                     "user": {"login": "bot"}, "body": "x"},
                     {"number": 2, "merged_at": None, "user": {"login": "bot"}, "body": summary},
                 ]
             if path.startswith("repos/o/r/issues/1/comments"):
@@ -327,6 +383,8 @@ class GitHubTest(unittest.TestCase):
         report = json.loads(out)
         self.assertEqual(report["run"]["tickets"], 1)
         self.assertEqual(report["tickets"][0]["rounds"], 2)
+        self.assertEqual(report["tickets"][0]["pr_open_minutes"], 45)     # from GitHub's own times
+        self.assertEqual(report["run"]["pr_open_minutes"]["auto_median"], 45)
         self.assertIn("base=feature%2Fnew-thing", calls[0])
         self.assertFalse(any("issues/2/" in c for c in calls))   # the unmerged PR is skipped
 

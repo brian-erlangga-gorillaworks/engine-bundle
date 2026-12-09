@@ -15,7 +15,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 4. Run the 11-point gate against the ticket text, the files at the head and the spec. On UI tickets run `.engine/verify/ui-check.mjs` on the touched screens (every width and language) and compare its screenshots with the mockups. On shared-contract tickets re-run the blast-radius search. Check the codebase mode (`skills/codebase-mode`): in brownfield every hunk in an existing file must be needed by the ticket; in greenfield the contract holds.
 5. Check the root-cause line: does the change sit at the named cause, or does it hide the symptom?
 6. Message the builder your findings, each with file and line, severity, failure scenario and proof, ending `Round N, mutants M`.
-7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.
+7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached. Your own thread's token count goes on your count line to the coordinator each round (`tokens so far`, `templates/briefs/VERIFIER.md`).
 
 ## Severity (core default; `review.merge_when` may tighten it)
 - Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
@@ -23,7 +23,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 - Blue, a nit: not raised.
 
 ## Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)
-Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated), and every verifier's token count added into `cost.tokens` (each sends its count with its `No red open`).
+Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated). Each swarm verifier sends its own count line, with its own `tokens so far`, to the coordinator.
 
 ## Summary
 When no red is open, write the summary in the `templates/briefs/REVIEW-SUMMARY.md` format, every round's findings verbatim, your verify block in the Verification section, and hand it to the builder for the PR.
