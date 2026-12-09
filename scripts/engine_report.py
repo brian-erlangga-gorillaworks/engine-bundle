@@ -162,7 +162,9 @@ def merge_blocks(parsed: list[tuple[dict, list[str]]]) -> tuple[dict, list[str]]
         for k, v in block.items():
             data[k] = over(data.get(k), v)
             bad.discard(k)
-        bad.update(k for k in unreadable if k not in data)
+        for k in unreadable:              # a later value that will not read makes the earlier one stale
+            data.pop(k, None)
+            bad.add(k)
     return data, sorted(bad)
 
 
@@ -235,11 +237,17 @@ def _time(value: Any) -> datetime | None:
 
 
 def _ids(value: Any) -> list[str]:
-    """Ticket ids from `escaped_from`. Only a list counts: `[DEMO-2]`, or `[unknown]` for an
-    escape QA could not trace. A plain `unknown` means nobody filled the field, so no escape;
-    so do `[]`, `none`, a quoted "[]" and any `<placeholder>`."""
-    if not isinstance(value, list) or _placeholder(value):
+    """Ticket ids from `escaped_from`: `[DEMO-2]`, or `[unknown]` for an escape QA could not
+    trace. A bare id copied from the QA ticket's line (`DEMO-2`, `DEMO-2, DEMO-3`) reads the same.
+    A plain `unknown` means nobody filled the field, so no escape; so do `[]`, `none`, a quoted
+    "[]" and any `<placeholder>`."""
+    if _placeholder(value) or value is None or isinstance(value, (bool, dict)):
         return []
+    if not isinstance(value, list):
+        text = str(value).strip()
+        if text.lower() in ("unknown", "none", "n/a", "[]", ""):
+            return []
+        value = text.split(",")
     ids = [str(i).strip() for i in value]
     return [i for i in ids if i and i.lower() not in ("none", "n/a", "[]") and not _placeholder(i)]
 
@@ -272,6 +280,9 @@ def ticket_row(pr: dict, block: dict) -> dict:
                 and str(block[key]).strip().lower() != "unknown":
             garbled.append(key)
     fresh = block.get("fresh_start")
+    if "fresh_start" in block and not isinstance(fresh, bool) and not _placeholder(fresh) \
+            and str(fresh).strip().lower() != "unknown":
+        garbled.append("fresh_start")      # `yes`, `no`: only true or false is read
     triage = str(block.get("triage") or "").strip().lower()
     lane = True if triage.startswith("human") else False if triage.startswith("auto") else None
     return {
@@ -319,9 +330,9 @@ def summarise(rows: list[dict]) -> dict:
         "fresh_builder_covered": len(known("fresh_start")),
         "human_lane_rate": _rate(sum(r["human_lane"] for r in rows if r["human_lane"] is not None), len(known("human_lane"))),
         "human_lane_covered": len(known("human_lane")),
-        "escaped_defects": len(fixes),
+        "escaped_defects": sum(len(r["escaped_from"]) for r in fixes),     # one per escaped ticket named, so a fix for two counts two
         "escaped_traced_here": sum(len(r.get("escapes", [])) for r in rows),
-        "escaped_unattributed": sum(1 for r in fixes if any(t.lower() == "unknown" for t in r["escaped_from"])),
+        "escaped_unattributed": sum(1 for r in fixes for t in r["escaped_from"] if t.lower() == "unknown"),
         "tokens": {"mean": _mean(known("tokens")), "total": sum(known("tokens")), "covered": len(known("tokens"))},
         "wall_minutes": {"median": _median(known("wall_minutes")), "covered": len(known("wall_minutes"))},
         "owner_interventions": {"total": sum(known("owner_interventions")), "covered": len(known("owner_interventions"))},

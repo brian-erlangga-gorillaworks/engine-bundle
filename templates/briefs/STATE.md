@@ -25,7 +25,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 |---|---|---|---|
 
 ## Waiting on the owner
-Keep answered rows: each one counts toward its ticket's `owner_interventions`.
+Keep answered rows: each one counts toward its ticket's `owner_interventions`. Rows with an `Answered` value no longer feed the board's need-you list or the batched message.
 
 | Ticket | What | Since | Recommendation | Answered |
 |---|---|---|---|---|
