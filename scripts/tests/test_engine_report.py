@@ -166,6 +166,13 @@ class NumbersTest(unittest.TestCase):
         run = engine_report.build_report([pr])["run"]
         self.assertEqual((run["escaped_defects"], run["escaped_unattributed"]), (3, 1))
 
+    def test_nested_placeholder_is_a_missing_key(self) -> None:
+        pr = {"number": 1, "merged_at": None, "texts": [
+            "<!-- engine-summary\nticket: DEMO-1\nfindings: { amber: 1 }\ncost: { tokens: <n | unknown> }\n-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertIn("findings.red", row["missing_keys"])
+        self.assertIn("cost.tokens", row["missing_keys"])
+
     def test_rates_leave_out_unreadable_lanes(self) -> None:
         texts = ["triage: human: high-risk", "triage: auto", "triage: auto", "triage: unknown"]
         prs = [{"number": i, "merged_at": None, "texts": [f"<!-- engine-summary\nticket: DEMO-{i}\n{t}\n-->"]}

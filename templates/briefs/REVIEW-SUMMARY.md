@@ -4,10 +4,10 @@ The verifier writes it; the builder posts it; the coordinator fills `triage`, `c
 
 **Run fields** (the coordinator fills them when it writes `triage`, all but `cost.tokens`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess):
 - `engine_version`: `engine.version` from `run.yaml`, so numbers from different engine versions are never mixed up.
-- `milestone`: the ticket's Linear milestone name.
+- `milestone`: the ticket's Linear milestone name. For a QA fix, the milestone where QA raised it, even if the re-plan moved the ticket.
 - `dispatched_at`: when the ticket's first builder was dispatched, ISO-8601 in UTC (`2026-03-02T10:00:00Z`), from the state document's dispatch line. The report measures wall time from it to the merge.
 - `escaped_from`: always a list. On a fix for a defect that got past an earlier merged ticket (a QA ticket's `Escaped from:` line, `skills/qa-findings-loop`), that ticket's id, `[DEMO-2]`; `[unknown]` when QA could not trace it (it still counts as an escape); `[]` on every other PR. A fix for two grouped QA tickets names both, `[DEMO-2, DEMO-3]`, and counts as two escaped defects.
-- `owner_interventions`: how many times the ticket waited on the owner before it was cleared for merge: a decision card answered, a `needs owner` unblocked, a ruling asked for. The human-lane review is not counted here; the report counts it from `triage`.
+- `owner_interventions`: how many times the ticket waited on the owner before it was cleared for merge: a decision card answered, a `needs owner` unblocked, a ruling asked for. The human-lane review is not counted here; the report counts it from `triage`. Recheck it just before the merge and edit the block if the ticket waited again after triage.
 - `cost.tokens` (the verifier fills it, not the coordinator): every thread the ticket used, counted as input + output + cache-write tokens (cache reads left out, as they dwarf the rest and cost little). That is the builder's `Tokens so far` from its last Checklist note, which after a fresh start already includes the replaced builder's count, plus every verifier's own count, each as its platform shows it for that thread (Claude Code's `/cost`, the session's usage). Any one `unknown` makes the value `unknown`.
 
 Write each value plainly, with no `#` comment after it and no thousands separators (`tokens: 1234567`).

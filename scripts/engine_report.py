@@ -360,6 +360,9 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         row["merged_at"] = pr.get("merged_at")
         row["unreadable_fields"] = bad + row.pop("garbled")
         row["missing_keys"] = [k for k in RUN_KEYS if k not in bad and (k not in data or _placeholder(data[k]))]
+        for parent, child in (("findings", "red"), ("cost", "tokens")):
+            if isinstance(data.get(parent), dict) and (child not in data[parent] or _placeholder(data[parent][child])):
+                row["missing_keys"].append(f"{parent}.{child}")
         row["unknown_fields"] = [k for k in RUN_KEYS if str(data.get(k, "")).strip().lower() == "unknown"]
         if str((data.get("cost") or {}).get("tokens", "") if isinstance(data.get("cost"), dict) else "").lower() == "unknown":
             row["unknown_fields"].append("cost.tokens")
