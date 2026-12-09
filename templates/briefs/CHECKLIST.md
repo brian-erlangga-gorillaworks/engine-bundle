@@ -5,7 +5,7 @@ Post as a comment on the ticket, edited in place each round.
 ```
 Checklist for <ticket> at <sha>, round <N>
 Running on: <tier> <model id> <effort> (dispatch line: <line>)
-Tokens so far: <n | unknown>: this thread's input + output + cache-write tokens as your platform shows them (cache reads left out), plus, after a fresh start, the last `Tokens so far` of the builder before you (from its Checklist note)
+Tokens so far: <n | unknown>: this thread's input + output + cache-write tokens as your platform shows them (cache reads left out), plus the last `Tokens so far` of every builder thread this ticket had before you, whatever ended it (a fresh start, a stall, a hand-off; from its Checklist note). If one of them ended without a count, write `unknown`
 Spec checked against <sha>: matches
 Codebase mode: <greenfield | brownfield | brownfield, greenfield in <paths>>
 Feature branch merged in at <sha>; static, test, lint, build, e2e pass on this head.

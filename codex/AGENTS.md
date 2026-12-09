@@ -357,7 +357,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 4. Run the 11-point gate against the ticket text, the files at the head and the spec. On UI tickets run `.engine/verify/ui-check.mjs` on the touched screens (every width and language) and compare its screenshots with the mockups. On shared-contract tickets re-run the blast-radius search. Check the codebase mode (`skills/codebase-mode`): in brownfield every hunk in an existing file must be needed by the ticket; in greenfield the contract holds.
 5. Check the root-cause line: does the change sit at the named cause, or does it hide the symptom?
 6. Message the builder your findings, each with file and line, severity, failure scenario and proof, ending `Round N, mutants M`.
-7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached.
+7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached. Put a `Tokens so far: <n | unknown>` line in each round's message, just above its closing `Round N, mutants M` line, counted as the Checklist note counts it: yours plus the last line of any verifier thread this ticket had before you.
 
 ### Severity (core default; `review.merge_when` may tighten it)
 - Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
