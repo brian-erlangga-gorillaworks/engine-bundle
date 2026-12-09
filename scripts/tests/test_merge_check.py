@@ -14,7 +14,8 @@ import engine_merge_check as mc  # noqa: E402
 
 SHA = "a" * 40
 OTHER = "b" * 40
-SUMMARY = f"## Review summary\n<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->"
+SUMMARY = (f"## Review summary\n<!-- engine-summary\nticket: T-1\nrounds: 1\nfindings: {{ red: 0, amber: 1 }}\n"
+           f"fresh_start: false\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
 
 
 def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None):
@@ -123,6 +124,47 @@ class MergeCheckTest(unittest.TestCase):
         running = [{"name": "test", "status": "in_progress", "conclusion": None}]
         with redirect_stdout(io.StringIO()):
             self.assertEqual(mc.main(["o/r", "7", SHA, "--no-ci"], fake(runs=running)), 15)
+
+    def test_stub_summary_is_incomplete(self) -> None:
+        stub = f"<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA} }}\n-->"
+        code, res = run(fake(comments=[{"body": stub, "user": {"login": "engine-bot"}}]))
+        self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"))
+        for key in ("rounds", "findings.red", "fresh_start", "triage"):
+            self.assertIn(key, res["reason"])
+
+    def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
+        for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),
+                         ("triage: auto", "triage: human:"), ("fresh_start: false", "fresh_start: no idea")):
+            body = SUMMARY.replace(old, new)
+            res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
+            self.assertEqual(res["verdict"], "incomplete-summary", new)
+
+    def test_later_block_fills_a_stub(self) -> None:
+        stub = f"<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA} }}\n-->"
+        comments = [{"body": stub, "user": {"login": "engine-bot"}}, {"body": SUMMARY, "user": {"login": "engine-bot"}}]
+        self.assertEqual(run(fake(comments=comments))[1]["verdict"], "ready")
+
+    def test_human_lane_needs_owner_yes(self) -> None:
+        human = SUMMARY.replace("triage: auto", "triage: \"human: money path\"")
+        comments = [{"body": human, "user": {"login": "engine-bot"}}]
+        code, res = run(fake(comments=comments))
+        self.assertEqual((code, res["verdict"]), (19, "human-lane"))
+        self.assertIn("money path", res["reason"])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mc.main(["o/r", "7", SHA, "--owner-yes", "https://x/yes"], fake(comments=comments))
+        res = json.loads(out.getvalue())
+        self.assertEqual((code, res["verdict"], res["owner_yes"]), (0, "ready", "https://x/yes"))
+
+    def test_human_lane_waits_for_green_checks_first(self) -> None:
+        human = SUMMARY.replace("triage: auto", "triage: \"human: auth\"")
+        bad = [{"name": "e2e", "status": "completed", "conclusion": "failure"}]
+        self.assertEqual(run(fake(comments=[{"body": human, "user": {"login": "engine-bot"}}], runs=bad))[0], 14)
+
+    def test_empty_owner_yes_is_usage_error(self) -> None:
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes"], fake()), 2)
+            self.assertEqual(mc.main(["o/r", "7", SHA, "--owner-yes", "--no-ci"], fake()), 2)
 
     def test_bad_input(self) -> None:
         self.assertEqual(mc.main(["repo", "7", SHA], fake()), 2)
