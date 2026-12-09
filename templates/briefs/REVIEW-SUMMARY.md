@@ -6,7 +6,7 @@ The verifier writes it; the builder posts it; the coordinator fills `triage`, `c
 - `engine_version`: `engine.version` from `run.yaml`, so numbers from different engine versions are never mixed up.
 - `milestone`: the ticket's Linear milestone name.
 - `dispatched_at`: when the ticket's first builder was dispatched, ISO-8601 in UTC (`2026-03-02T10:00:00Z`), from the state document's dispatch line. The report measures wall time from it to the merge.
-- `escaped_from`: on a fix for a defect that got past an earlier merged ticket (a QA ticket's `Escaped from:` line, `skills/qa-findings-loop`), that ticket's id; `[unknown]` when QA could not trace it; `[]` on every other PR.
+- `escaped_from`: always a list. On a fix for a defect that got past an earlier merged ticket (a QA ticket's `Escaped from:` line, `skills/qa-findings-loop`), that ticket's id, `[DEMO-2]`; `[unknown]` when QA could not trace it (it still counts as an escape); `[]` on every other PR.
 - `owner_interventions`: how many times the ticket waited on the owner before it was cleared for merge: a decision card answered, a `needs owner` unblocked, a ruling asked for. The human-lane review is not counted here; the report counts it from `triage`.
 - `cost.tokens` (the verifier fills it, not the coordinator): the builder's `Tokens so far` from its last Checklist note plus the verifier's own count, each as its platform shows it for that thread (Claude Code's `/cost`, the session's usage). Either one `unknown` makes the value `unknown`.
 
@@ -45,7 +45,7 @@ ticket: <id>
 engine_version: <run.yaml engine.version>
 milestone: <Linear milestone name>
 dispatched_at: <ISO-8601 UTC | unknown>
-escaped_from: [<merged ticket id> | unknown] or []
+escaped_from: [<merged ticket id, or unknown; empty when none>]
 owner_interventions: <n>
 head_sha: <sha the verifier cleared>
 rounds: <n>

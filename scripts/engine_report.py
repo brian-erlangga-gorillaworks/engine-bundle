@@ -90,9 +90,10 @@ def _placeholder(value: Any) -> bool:
 
 
 def _keys_ok(value: Any) -> bool:
-    """False for a map YAML split wrongly, such as `{ tokens: 1,234 }` read as {tokens: 1, 234: None}."""
+    """False for a map that read wrongly: a key with no value, such as `{ red: 1, amber }`, or a
+    number key, such as `{ tokens: 1,234 }` read as {tokens: 1, 234: None}."""
     if isinstance(value, dict):
-        return all(isinstance(k, str) for k in value) and all(_keys_ok(v) for v in value.values())
+        return all(isinstance(k, str) for k in value) and all(v not in (None, "") and _keys_ok(v) for v in value.values())
     if isinstance(value, list):
         return all(_keys_ok(v) for v in value)
     return True
@@ -113,6 +114,12 @@ def parse_block(block: str) -> tuple[dict, list[str]]:
             continue
         key, raw = m.group(1), m.group(2)
         if raw.startswith(("{", "[")):
+            unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", "", raw)
+            balanced = all(unquoted.count(a) == unquoted.count(b) for a, b in ("{}", "[]"))
+            if not balanced or not unquoted.rstrip().endswith(("}", "]")) or re.search(r"\d,\d{3}(?!\d)", unquoted):
+                # unclosed, or an unquoted thousands separator that would split the map: never guess
+                bad.append(key)
+                continue
             try:
                 value = load_yaml(f"v: {raw}")["v"]
             except Exception:  # PyYAML's own error types, or the subset loader's ValueError
@@ -222,10 +229,13 @@ def _time(value: Any) -> datetime | None:
 
 
 def _ids(value: Any) -> list[str]:
-    if value in (None, "", "none", "n/a", False):
+    """Ticket ids from `escaped_from`. Only a list counts: `[DEMO-2]`, or `[unknown]` for an
+    escape QA could not trace. A plain `unknown` means nobody filled the field, so no escape;
+    so do `[]`, `none`, a quoted "[]" and any `<placeholder>`."""
+    if not isinstance(value, list):
         return []
-    items = value if isinstance(value, list) else [value]
-    return [str(i).strip() for i in items if str(i).strip() and str(i).strip().lower() not in ("none", "n/a")]
+    ids = [str(i).strip() for i in value]
+    return [i for i in ids if i and i.lower() not in ("none", "n/a", "[]") and not _placeholder(i)]
 
 
 def ticket_row(pr: dict, block: dict) -> dict:
@@ -238,7 +248,15 @@ def ticket_row(pr: dict, block: dict) -> dict:
             wall = round((merged - dispatched).total_seconds() / 60)
             wall = wall if wall >= 0 else None
     interventions = _num(block.get("owner_interventions"))
+    # A value that is there, is not `unknown` or a placeholder, and still did not read as a
+    # number or time is listed, so a dropped figure is never silent.
+    checks = {"rounds": (block.get("rounds"), _num), "owner_interventions": (block.get("owner_interventions"), _num),
+              "findings.red": (findings.get("red"), _num), "cost.tokens": (cost.get("tokens"), _num),
+              "dispatched_at": (block.get("dispatched_at"), _time)}
+    garbled = [k for k, (v, read) in checks.items()
+               if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None]
     return {
+        "garbled": garbled,
         "pr": pr["number"],
         "ticket": str(block.get("ticket") or "?"),
         "milestone": str(block.get("milestone") or "unknown"),
@@ -308,7 +326,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         data, bad = merge_blocks(parsed)
         row = ticket_row(pr, data)
         row["merged_at"] = pr.get("merged_at")
-        row["unreadable_fields"] = bad
+        row["unreadable_fields"] = bad + row.pop("garbled")
         row["missing_keys"] = [k for k in RUN_KEYS if k not in bad and (k not in data or _placeholder(data[k]))]
         row["unknown_fields"] = [k for k in RUN_KEYS if str(data.get(k, "")).strip().lower() == "unknown"]
         if str((data.get("cost") or {}).get("tokens", "") if isinstance(data.get("cost"), dict) else "").lower() == "unknown":

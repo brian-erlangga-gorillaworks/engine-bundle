@@ -15,6 +15,7 @@ SCRIPTS = os.path.dirname(HERE)
 FIXTURES = os.path.join(HERE, "fixtures", "report")
 sys.path.insert(0, SCRIPTS)
 
+import engine_config  # noqa: E402
 import engine_report  # noqa: E402
 
 
@@ -90,7 +91,38 @@ class ParseBlockTest(unittest.TestCase):
         self.assertEqual(report["run"]["wall_minutes"]["covered"], 1)
 
 
+class SubsetLoaderParseTest(ParseBlockTest):
+    """The same parse tests with the fallback loader engine_config uses when PyYAML is missing."""
+
+    def setUp(self) -> None:
+        self._loader = engine_report.load_yaml
+        engine_report.load_yaml = lambda text: engine_config._SubsetLoader(text).load()
+
+    def tearDown(self) -> None:
+        engine_report.load_yaml = self._loader
+
+    def test_fixture_totals_match(self) -> None:
+        run = fixture_report()["run"]
+        self.assertEqual((run["tickets"], run["reds"]["covered"], run["tokens"]["total"]), (8, 7, 691500))
+
+
+class EscapedFromTest(unittest.TestCase):
+    def test_only_a_list_counts(self) -> None:
+        cases = {"[DEMO-2]": ["DEMO-2"], "[unknown]": ["unknown"], "[]": [], "unknown": [], "none": [],
+                 '"[]"': [], "[<merged ticket id>]": [], "<merged ticket id>": [], "DEMO-2": []}
+        for raw, want in cases.items():
+            data, _ = engine_report.parse_block(f"ticket: DEMO-9\nescaped_from: {raw}\n")
+            self.assertEqual(engine_report._ids(data.get("escaped_from")), want, raw)
+
+
 class NumbersTest(unittest.TestCase):
+    def test_present_but_unreadable_numbers_are_listed(self) -> None:
+        pr = {"number": 1, "merged_at": None, "texts": [
+            "<!-- engine-summary\nticket: DEMO-1\nrounds: 3 (two reds)\nowner_interventions: unknown\n"
+            "dispatched_at: yesterday\ncost: { tokens: <n | unknown> }\n-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertEqual(row["unreadable_fields"], ["rounds", "dispatched_at"])
+
     def test_numbers_are_never_invented(self) -> None:
         for value in ("unknown", "n/a", "", None, True, "-5", "nan", "inf", -5, float("inf"), "<n | unknown>"):
             self.assertIsNone(engine_report._num(value), value)
