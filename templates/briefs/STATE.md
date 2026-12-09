@@ -8,7 +8,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 
 ## Workers
-Tokens: the thread's own last `Tokens so far` (Checklist note or round message), `unknown` until it reports one. A row stays when its thread ends.
+Tokens: the thread's own last token count (a builder's `Tokens so far` in its Checklist note; a verifier's or formal verifier's count line to you), `unknown` until it reports one. A row stays when its thread ends.
 
 | Title | Role | Ticket | Platform | Link | State | Tokens |
 |---|---|---|---|---|---|---|
