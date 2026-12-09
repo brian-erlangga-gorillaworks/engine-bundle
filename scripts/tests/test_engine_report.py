@@ -80,6 +80,14 @@ class ParseBlockTest(unittest.TestCase):
         self.assertEqual(data["rounds"], "3")
         self.assertEqual(data["cost"], {"tokens": 500, "builders": 2})
 
+    def test_later_unreadable_value_drops_the_stale_one(self) -> None:
+        first = engine_report.parse_block("ticket: DEMO-1\ncost: { tokens: 1000 }\nfindings: { red: 1 }\n")
+        later = engine_report.parse_block("ticket: DEMO-1\ncost: { tokens: 2,500,000 }\nfindings: { red: 2, amber }\n")
+        data, bad = engine_report.merge_blocks([first, later])
+        self.assertEqual(bad, ["cost", "findings"])
+        self.assertNotIn("cost", data)
+        self.assertNotIn("findings", data)
+
     def test_report_uses_merged_blocks(self) -> None:
         pr = {"number": 1, "merged_at": "2026-03-02T12:00:00Z", "texts": [
             "<!-- engine-summary\nticket: DEMO-1\nmilestone: M1\ntriage: human: high-risk\n"
@@ -109,7 +117,8 @@ class SubsetLoaderParseTest(ParseBlockTest):
 class EscapedFromTest(unittest.TestCase):
     def test_only_a_list_counts(self) -> None:
         cases = {"[DEMO-2]": ["DEMO-2"], "[unknown]": ["unknown"], "[]": [], "unknown": [], "none": [],
-                 '"[]"': [], "[<merged ticket id>]": [], "<merged ticket id>": [], "DEMO-2": []}
+                 '"[]"': [], "[<merged ticket id>]": [], "<merged ticket id>": [], "DEMO-2": ["DEMO-2"],
+                 "DEMO-2, DEMO-3": ["DEMO-2", "DEMO-3"]}
         for raw, want in cases.items():
             data, _ = engine_report.parse_block(f"ticket: DEMO-9\nescaped_from: {raw}\n")
             self.assertEqual(engine_report._ids(data.get("escaped_from")), want, raw)
@@ -145,6 +154,17 @@ class NumbersTest(unittest.TestCase):
             "<!-- engine-summary\nticket: DEMO-1\nfindings:\n  red: 2\ndispatched_at: 2026-03-02\n-->"]}
         row = engine_report.build_report([pr])["tickets"][0]
         self.assertEqual(sorted(row["unreadable_fields"]), ["dispatched_at", "findings"])
+
+    def test_fresh_start_other_words_are_listed(self) -> None:
+        pr = {"number": 1, "merged_at": None, "texts": ["<!-- engine-summary\nticket: DEMO-1\nfresh_start: yes\n-->"]}
+        row = engine_report.build_report([pr])["tickets"][0]
+        self.assertEqual((row["fresh_start"], row["unreadable_fields"]), (None, ["fresh_start"]))
+
+    def test_one_fix_for_two_escapes_counts_two(self) -> None:
+        pr = {"number": 1, "merged_at": None, "texts": [
+            "<!-- engine-summary\nticket: DEMO-9\nescaped_from: [DEMO-2, DEMO-3, unknown]\n-->"]}
+        run = engine_report.build_report([pr])["run"]
+        self.assertEqual((run["escaped_defects"], run["escaped_unattributed"]), (3, 1))
 
     def test_rates_leave_out_unreadable_lanes(self) -> None:
         texts = ["triage: human: high-risk", "triage: auto", "triage: auto", "triage: unknown"]
