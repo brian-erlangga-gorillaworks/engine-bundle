@@ -161,7 +161,9 @@
   function render(issues) {
     lastIssues = issues;
     const now = Date.now(), day = 864e5;
-    const live = issues.filter((i) => i.statusType !== "canceled");
+    // A milestone's "Follow-ups: <milestone>" list is a holding list, never built: it stays out of every count.
+    const isFollowUpList = (i) => /^Follow-ups: /.test(i.title || "") && hasLabel(i, "follow-up");
+    const live = issues.filter((i) => i.statusType !== "canceled" && !isFollowUpList(i));
     const done = live.filter((i) => i.statusType === "completed");
     const pct = live.length ? Math.round((done.length / live.length) * 100) : 0;
     $("pct").textContent = pct + "%";

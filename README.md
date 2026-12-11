@@ -187,7 +187,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
 | `flow.max_parallel_tickets` | 4 | Tickets moving at once, each with its own builder and verifier. A ticket waiting on you, a PO or CI holds no slot. Replaces `flow.max_parallel_threads` (an old value N reads as N/2) |
-| `flow.park_after_hours` | 24 | A claimed ticket that has held no slot this long goes back to Todo with a note |
+| `flow.waiting_report_hours` | 24 | A ticket waiting this long with no slot comes to you with the coordinator's pick |
 | `cut.tasks_max`, `cut.setup_overrun`, `cut.growth_ask` | 5, 2, 0.25 | Tasks per ticket before it is cut again; setup tickets a run may add for one proof before asking you; how much a milestone may grow after the plan gate before you decide |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `"off"` (quote it). Replaces `design.mockups` |
 | `issues.po` | [] | Linear usernames of the product owners the engine tags for missing parts and business questions; empty: the project lead |
