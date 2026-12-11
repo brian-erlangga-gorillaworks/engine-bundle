@@ -38,7 +38,7 @@ class SubsetLoaderTest(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "engine", "config.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         subset = engine_config._SubsetLoader(text).load()
-        self.assertEqual(subset["review"]["round_cap"], 8)
+        self.assertEqual(subset["review"]["round_cap"], 9)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
         self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])

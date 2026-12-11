@@ -77,7 +77,7 @@ Every ticket gets **a builder thread and a verifier thread, each in its own clou
 3. The builder fixes and pushes; repeat for as many rounds as it takes.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
-There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops, the ticket is labelled `needs-dev` and the decision comes to you. A ceiling of 8 rounds (`review.round_cap`) guards against a pair of threads that never converge. Either way, `Continue: <ticket>` moves it on: more rounds at the ceiling, or a fresh builder with your one line of direction when it is stuck. Nothing ever merges with a red open. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
+There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops, the ticket is labelled `needs-dev` and the decision comes to you. A ceiling of 9 rounds (`review.round_cap`) guards against a pair of threads that never converge. Either way, `Continue: <ticket>` moves it on: more rounds at the ceiling, or a fresh builder with your one line of direction when it is stuck. Nothing ever merges with a red open. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
 
 The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
 
@@ -178,7 +178,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 |---|---|---|
 | `codebase.mode` | set at kickoff | `greenfield`: a design contract scaffolded on day one and enforced by verifiers. `brownfield`: add, don't edit; an edit to existing code the ticket did not need is red (`skills/codebase-mode`) |
 | `codebase.greenfield_paths` | [] | Brownfield repos: new folders that follow the greenfield contract |
-| `review.round_cap` | 8 | A ceiling, not a budget: rounds go on until no red is open or the ticket is stuck |
+| `review.round_cap` | 9 | A ceiling, not a budget: rounds go on until no red is open or the ticket is stuck |
 | `review.human_review.rounds_over` | 4 | A PR that took more rounds than this waits for you |
 | `models.roles.builder.escalate_after_failures` | 2 | Failed runs at one blocker before a fresh, escalated builder takes over (once per ticket). 0: no fresh builder, the loop stops there |
 | `codebase.max_file_lines` | 600 | A file a ticket creates over this, or grows past it, is amber. 0 turns it off |
