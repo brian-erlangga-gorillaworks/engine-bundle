@@ -22,7 +22,7 @@ Confirm model and effort from your dispatch line. Read `ENGINE.md`, `PRINCIPLES.
 
 ## 2. Severity (core default; `review.merge_when` in the overlay may tighten it)
 - **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3.
-- **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it is a follow-up ticket listed in the summary. It never blocks and never earns a round on its own.
+- **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it goes on the milestone's follow-up list (`skills/review-loop-runner` step 4), named in the summary. It never blocks and never earns a round on its own.
 - **Blue, a nit.** Not raised.
 - **`review.merge_when: no-red-no-amber`** (a team's tighter setting): treat every amber as red. It must be fixed, it earns a round, and `No red open` means no red and no amber open.
 - UI: drive the ticket's E2E workflow and check the fields against its spec JSON; a step of the workflow that fails, or a field missing from the screen, is red. Run `.engine/verify/ui-check.mjs` yourself on every screen the ticket touches, at each `ui.viewports` width and in every language, with the `ui.ignore` list. Any ui-check red is red, with its JSON line as the proof; detector findings are amber; a `walk-stopped` amber is re-run with a higher `--max-tabs` before you report. A visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission, worst case) or a broken keyboard path is red.

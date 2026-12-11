@@ -190,6 +190,18 @@ class DispatchTest(unittest.TestCase):
             fh.write(TEAM + "\ndesign:\n  mockups: false\n  source: designer\n")
         self.assertEqual(engine_config.load_merged(self.team, None)["design"]["source"], "designer")
 
+    def test_old_parallel_threads_key_is_migrated(self) -> None:
+        self.assertEqual(engine_config.load_merged(self.team, None)["flow"]["max_parallel_tickets"], 4)
+        for threads, tickets in (("4", 2), ("5", 2), ("1", 1), ("0", 1)):
+            with open(self.team, "w", encoding="utf-8") as fh:
+                fh.write(TEAM + f"\nflow:\n  max_parallel_threads: {threads}\n")
+            cfg = engine_config.load_merged(self.team, None)
+            self.assertNotIn("max_parallel_threads", cfg["flow"])
+            self.assertEqual(cfg["flow"]["max_parallel_tickets"], tickets)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM + "\nflow:\n  max_parallel_threads: 4\n  max_parallel_tickets: 3\n")
+        self.assertEqual(engine_config.load_merged(self.team, None)["flow"]["max_parallel_tickets"], 3)
+
     def test_unset_model_prints_line_and_exits_3(self) -> None:
         with open(self.team, "w", encoding="utf-8") as fh:
             fh.write(TEAM.replace("\nreview:", "\n    codex:\n      coding: \"\"\nreview:"))

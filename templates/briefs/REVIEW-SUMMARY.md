@@ -30,7 +30,7 @@ Blast radius: <n consumers, all proven | n/a>
 
 ### Round 1 at <sha>
 - RED <file>:<line> <claim>. Scenario: <inputs -> wrong outcome>. Fix: <fix>. Fixed at <sha>.
-- AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up <ticket id>.
+- AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up list <milestone>.
 Round 1, mutants <M>
 
 ### Round 2 at <sha>
@@ -39,7 +39,7 @@ Round 1, mutants <M>
 Round 2, mutants <M>
 
 ### Follow-ups
-- <ticket id>: <one line> | none
+- Follow-up list <milestone>: <finding id>, <one line> | none
 
 <!-- engine-summary
 ticket: <id>

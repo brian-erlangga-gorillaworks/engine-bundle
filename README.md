@@ -83,7 +83,7 @@ The one exception: if the feature branch has moved and the PR now conflicts (or 
 
 Severities:
 - **Red, a blocker**: wrong behaviour, security or privacy, a claim the code doesn't back, missing tests, scope breach, a patched symptom with the cause left in place, a changed feature nobody drove. Must be fixed. The only thing that earns another round.
-- **Amber**: fixed in the loop if it stays in the ticket's files, otherwise a follow-up ticket. Never blocks.
+- **Amber**: fixed in the loop if it stays in the ticket's files, otherwise a line on the milestone's follow-up list, emptied at the checkpoint. Never blocks.
 - **Blue, nits**: not raised.
 
 If your workflows run CI on every branch push, setup tells you once which line the repo owner could change. It never edits workflows.
@@ -186,7 +186,9 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.merge_when` | `no-red` | `no-red-no-amber` to make amber block too |
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
-| `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
+| `flow.max_parallel_tickets` | 4 | Tickets moving at once, each with its own builder and verifier. A ticket waiting on you, a PO or CI holds no slot. Replaces `flow.max_parallel_threads` (an old value N reads as N/2) |
+| `flow.park_after_hours` | 24 | A claimed ticket that has held no slot this long goes back to Todo with a note |
+| `cut.tasks_max`, `cut.setup_overrun`, `cut.growth_ask` | 5, 2, 0.25 | Tasks per ticket before it is cut again; setup tickets a run may add for one proof before asking you; how much a milestone may grow after the plan gate before you decide |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `"off"` (quote it). Replaces `design.mockups` |
 | `issues.po` | [] | Linear usernames of the product owners the engine tags for missing parts and business questions; empty: the project lead |
 | `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `needs-dev`, `ui`, `bug` | Label names in your Linear workspace |

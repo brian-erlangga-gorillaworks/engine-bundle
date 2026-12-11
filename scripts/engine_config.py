@@ -161,6 +161,8 @@ def migrate(overlay: Any) -> Any:
     A repo set up before v1.1 has models.roles.reviewer; v1.1 calls that role verifier.
     When both keys are present the new name wins and the old one is dropped.
     A repo set up before v1.8 has design.mockups; see design.source.
+    A repo set up before v1.9 has flow.max_parallel_threads (a builder and its verifier counted
+    as two); v1.9 counts tickets in flow.max_parallel_tickets, so N threads read as N // 2 tickets.
     """
     if not isinstance(overlay, dict):
         return overlay
@@ -177,6 +179,11 @@ def migrate(overlay: Any) -> Any:
         mockups = design.pop("mockups")
         if mockups is False:
             design.setdefault("source", "off")
+    flow = overlay.get("flow")
+    if isinstance(flow, dict) and "max_parallel_threads" in flow:
+        threads = flow.pop("max_parallel_threads")
+        if isinstance(threads, int) and not isinstance(threads, bool):
+            flow.setdefault("max_parallel_tickets", max(1, threads // 2))
     return overlay
 
 

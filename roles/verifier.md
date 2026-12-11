@@ -19,7 +19,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 
 ## Severity (core default; `review.merge_when` may tighten it)
 - Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
-- Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a follow-up listed in the summary. Does not block.
+- Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a line on the milestone's follow-up list, named in the summary. Does not block.
 - Blue, a nit: not raised.
 
 ## Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)

@@ -107,11 +107,19 @@ intake:
 
 flow:
   plan_gate: true             # owner approves tickets (and designer mockups) once before builds
-  max_parallel_threads: 4     # a builder and its verifier count as two
+  max_parallel_tickets: 4     # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3)
+                              # replaces max_parallel_threads (v1.9): an old value N reads as N/2 tickets, at least 1
+  park_after_hours: 24        # a claimed ticket that has held no slot this long is parked back to Todo
   stall_minutes: 45
   state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
   run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
   ticket_branch: "{feature}--{ticket}"
+
+cut:
+  # How tickets are cut and how far a run may grow its own plan (skills/idea-to-linear section 2c).
+  tasks_max: 5                # tests-first tasks a builder may need for one ticket; more means the ticket is cut again
+  setup_overrun: 2            # setup tickets a run may add for one ticket's proof before it asks the owner
+  growth_ask: 0.25            # tickets added to a milestone after the plan gate, as a share of its planned ones, before the owner is asked
 
 design:
   source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
