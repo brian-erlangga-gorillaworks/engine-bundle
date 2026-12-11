@@ -11,7 +11,7 @@ Builders build UI tickets to an approved prototype; the verifier and QA compare 
 |---|---|---|
 | `po` (default) | The product owners, from their prototypes | Checks each UI ticket has them, asks in Linear for what is missing, never draws them (section A) |
 | `designer` | A designer thread per screen or flow | Sections 0 to 4 below |
-| `off` | Nobody | UI tickets build to the spec text; the verifier still runs `ui-check.mjs` |
+| `"off"` (quoted, or YAML reads it as false) | Nobody | UI tickets build to the spec text; the verifier still runs `ui-check.mjs` |
 
 ## A. PO source (the default)
 

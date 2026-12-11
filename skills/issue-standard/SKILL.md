@@ -59,13 +59,13 @@ The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, pro
 
 **Hard stops** are the cases an autonomous agent never takes, whatever else the issue says. Each answer is `no` or the issue says which one is `yes`:
 1. Needs a secret, a person's account or real data.
-2. Changes repository or service settings, CI workflows or agent settings.
+2. Changes repository or service settings, CI workflows, or the agent platform's own permission and settings files. The engine's `.engine/` files (config, contract, feature map, lessons) are ordinary ticket work, not a hard stop.
 3. Done depends on a person's judgment that no screenshot, spec or test captures.
 4. Needs a change in a second repository (split it: one issue per repo).
 5. Is an open product decision rather than a task: no answer can be recommended.
-6. Needs an ordered step another open issue holds (a database migration turn).
+6. Needs an exclusive turn another open issue holds and no blocker can express (a database migration slot two branches would both take). An ordinary dependency is a blocked-by link: dispatch waits for it, and it is not a hard stop.
 
-`Hard stops: none` when all six are no. Any yes keeps the issue off `agent-ready`: it is `agent-blocked` with the reason, for a developer's session or a person.
+`Hard stops: none` when all six are no (or one line per stop, each saying no). A value that names a stop anywhere, such as `no, except 2`, counts as a hard stop. Any yes keeps the issue off `agent-ready`: it is `agent-blocked` with the reason, for a developer's session or a person.
 
 ## 3. The ready check
 

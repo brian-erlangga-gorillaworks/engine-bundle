@@ -325,6 +325,59 @@ Hard stops: none
         self.assertEqual(run(issue(labels=None) | {"labels": 5})[0], 2)
         self.assertEqual(run(issue() | {"labels": {"nodes": [{"name": "x"}]}, "priority": "2"})[0], 0)
 
+    def test_hard_stop_named_after_a_no_still_blocks(self) -> None:
+        for wording in ("no, except 2 (changes the CI workflow)", "all no except 4", "none of 1-5; 6 yes",
+                        "all no but 6", "yes: 1"):
+            data = issue()
+            data["description"] = data["description"].replace("Hard stops: none", f"Hard stops: {wording}")
+            code, out = run(data)
+            self.assertIn("hard-stop", parts(out), wording)
+
+    def test_hard_stops_as_a_list(self) -> None:
+        six = "Hard stops:\n" + "".join(f"{n}. no\n" for n in range(1, 7))
+        data = issue()
+        data["description"] = data["description"].replace("Hard stops: none\n", six)
+        self.assertEqual(run(data)[0], 0)
+        data["description"] = data["description"].replace("4. no", "4. yes, needs the billing repo")
+        self.assertIn("hard-stop", parts(run(data)[1]))
+
+    def test_blank_line_between_a_key_and_its_list(self) -> None:
+        body = BUG.replace("Steps:\n1.", "Steps:\n\n1.").replace("Press Export.\n", "Press Export.\n\n")
+        self.assertEqual(run(issue("bug", body))[0], 0)
+        body = UI.replace("E2E workflow:\n1.", "E2E workflow:\n\n1.").replace("week view.\n2.", "week view.\n\n2.")
+        self.assertEqual(run(issue("ui", body))[0], 0)
+        whole = issue("bug", BUG)
+        whole["description"] = whole["description"].replace("\n", "\n\n")
+        self.assertEqual(run(whole)[0], 0)
+
+    def test_bare_off_is_off_and_unknown_source_is_bad_input(self) -> None:
+        self.assertEqual(run(issue("ui"), "cfg=design:\n  source: off\n")[0], 0)
+        self.assertEqual(run(issue("ui"), "cfg=design:\n  source: figma\n")[0], 2)
+
+    def test_reproduced_needs_twice_at_a_commit(self) -> None:
+        for line in ("Reproduced: twice, verify block https://example.test/actions/runs/12345678901",
+                     "Reproduced: not yet, tried twice at 3f9c2ab"):
+            body = BUG.replace("Reproduced: twice at 3f9c2ab by the verifier thread, verify block https://example.test/v/1", line)
+            self.assertIn("reproduced", parts(run(issue("bug", body))[1]), line)
+
+    def test_version_must_not_come_from_the_link(self) -> None:
+        body = UI.replace("Prototype: https://example.test/proto/export.html, version 3",
+                          "Prototype: https://example.test/v1/proto/export.html")
+        self.assertEqual(parts(run(issue("ui", body))[1]), {"prototype"})
+        body = UI.replace(", version 3", ", v4")
+        self.assertEqual(run(issue("ui", body))[0], 0)
+
+    def test_components_keys_and_addresses_are_content(self) -> None:
+        for text in ("the <ExportButton> component", "the <ExportButton /> component", "press <Enter> to submit",
+                     "mail <team-address@>"):
+            data = issue()
+            data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] Uses {text}.\n- [ ] A user without")
+            self.assertEqual(run(data)[0], 0, text)
+        for text in ("<link>", "<owner/repo>", "<the command>", "<V0 reason | V1>"):
+            data = issue()
+            data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
+            self.assertIn("acceptance", parts(run(data)[1]), text)
+
     def test_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "x.json")

@@ -115,7 +115,7 @@ flow:
 
 design:
   source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
-                              # designer: a designer thread draws mockups (skills/design-step); off: no mockups. Replaces mockups (v1.8)
+                              # designer: a designer thread draws mockups (skills/design-step); "off" (quoted): no mockups. Replaces mockups (v1.8)
   brand: ""                   # colours, fonts, design-system link; empty = read from the repo
   direction: .engine/design/DESIGN.md   # this product's users, look, words and learned design rules (templates/engine/design/)
   critique: true              # designer only: scores its own mockups and fixes the top problems before hand-back (skills/design-step/craft.md)

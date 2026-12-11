@@ -67,12 +67,13 @@ PRIORITY_NAMES = {"urgent": 1, "high": 2, "medium": 3, "normal": 3, "low": 4}
 # A template placeholder: <words> not glued to a word or a slash (List<Item>, /<id>/), not a
 # comparison (a < b), not an HTML tag or an autolink. Code spans and fences are removed first.
 PLACEHOLDER = re.compile(r"(?<![\w/\\])<(?![\s/=])(?!(?:user|br|hr|img|details|summary|p|a|b|i|u|em|strong|code|span|div|sub|sup)\b)"
-                         r"(?!https?:|mailto:)[^<>\n]*?[^\s<>]>", re.I)
+                         r"(?!https?:|mailto:)([^<>\n]*?[^\s<>])>", re.I)
+PLACEHOLDER_WORD = re.compile(r"^[a-z][a-z0-9_/-]*$")   # <link>, <n>, <sha>, <owner/repo>
+URL = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 EMPHASIS = re.compile(r"^(?:\*\*|__|\*|_)+|(?:\*\*|__|\*|_)+$")
 LINK = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$")
-SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 VERSION = re.compile(r"\bversion\s+\S+|\bv\d+(?:\.\d+)*\b", re.I)
 
 
@@ -81,7 +82,17 @@ def filled(text: str | None) -> bool:
     if text is None:
         return False
     body = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
-    return bool(body) and not PLACEHOLDER.search(CODE.sub("", body))
+    return bool(body) and not any(is_placeholder(m.group(1)) for m in PLACEHOLDER.finditer(CODE.sub("", body)))
+
+
+def is_placeholder(inner: str) -> bool:
+    """Template wording: a lower-case word (<link>, <owner/repo>) or words with spaces or `|`.
+    A component, key or address (<ExportButton />, <Enter>, <team-address@>) is content."""
+    if inner.endswith("/") or "@" in inner:
+        return False
+    if " " in inner or "|" in inner:
+        return True
+    return bool(PLACEHOLDER_WORD.match(inner))
 
 
 def clean(value: str) -> str:
@@ -116,8 +127,17 @@ def field(section: str, key: str) -> str | None:
         if not m:
             continue
         value = [clean(m.group(1))]
-        for nxt in lines[i + 1:]:
-            if LIST_ITEM.match(nxt) or (nxt.startswith("   ") and nxt.strip()):
+        rest, started = lines[i + 1:], False
+        for j, nxt in enumerate(rest):
+            if not nxt.strip():
+                # Linear stores a paragraph and the list under it as separate blocks: a blank line
+                # before the first item, or between items, does not end the value.
+                following = next((n for n in rest[j + 1:] if n.strip()), "")
+                if LIST_ITEM.match(following) and (started or not value[0]):
+                    continue
+                break
+            if LIST_ITEM.match(nxt) or (started and nxt.startswith("   ")):
+                started = True
                 value.append(clean(nxt))
             else:
                 break
@@ -164,10 +184,23 @@ def milestone_name(raw: Any) -> str:
 HARD_STOPS_NONE = ("none", "no", "nil", "n/a")
 
 
+NOT_NONE = re.compile(r"\b(?:yes|except|but|apart|other than|[1-6])\b", re.I)
+
+
 def no_hard_stop(value: str) -> bool:
-    """`none`, `no`, `all no`, `all six no`, `none (all six checked)` and the like."""
-    words = re.sub(r"[^\w\s/]", " ", value.lower()).split()
-    return bool(words) and (words[0] in HARD_STOPS_NONE or (words[0] == "all" and "no" in words[:3]))
+    """True for `none`, `no`, `all six no`, `none (all six checked)`, or a list whose every item
+    says no. False when any part names a stop: `no, except 2`, `all no but 4`, an item with yes."""
+    lines = [l for l in value.splitlines() if l.strip()]
+    items = [m.group(1) for m in (LIST_ITEM.match(l) for l in lines) if m]
+    head = " ".join(l for l in lines if not LIST_ITEM.match(l))
+    if items:
+        if NOT_NONE.search(head):
+            return False
+        return all(re.search(r"\bno\b", it, re.I) and not re.search(r"\byes\b", it, re.I) for it in items)
+    words = re.sub(r"[^\w\s/]", " ", head.lower()).split()
+    if not words or NOT_NONE.search(head):
+        return False
+    return words[0] in HARD_STOPS_NONE or (words[0] == "all" and "no" in words[:3])
 
 
 def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str, list[tuple[str, str, str]]]:
@@ -235,7 +268,7 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
         who, by = ("engine", " (the designer draws it: skills/design-step)") if design_source == "designer" else ("po", "")
         pva = secs.get("prototype vs actual") or ""
         proto = field(pva, "Prototype") or ""
-        need(filled(proto) and bool(LINK.search(proto)) and bool(VERSION.search(proto)), "prototype", who,
+        need(filled(proto) and bool(LINK.search(proto)) and bool(VERSION.search(URL.sub(" ", proto))), "prototype", who,
              "## Prototype vs actual needs `Prototype:` with the prototype's link and its version" + by)
         shots = []
         rows = [r for r in pva.splitlines() if r.strip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|\s*$", r)]
@@ -258,7 +291,7 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
         need(filled(field(rep, "Expected")), "expected", "po", "`Expected:` what should happen")
         need(filled(field(rep, "Actual")), "actual", "po", "`Actual:` what happens instead")
         done = field(rep, "Reproduced") or ""
-        need(filled(done) and bool(SHA.search(done)) and "twice" in done.lower(), "reproduced", "engine",
+        need(filled(done) and bool(re.match(r"\s*twice at [0-9a-f]{7,40}\b", URL.sub(" ", done), re.I)), "reproduced", "engine",
              "reproduce twice through the real app (skills/verify-ticket step 3) and write `Reproduced: twice at <sha> ...`")
         need(filled(field(rep, "Failing test")), "failing-test", "engine", "`Failing test:` the test that fails now and passes after the fix")
         need(filled(field(rep, "Evals")), "evals", "engine", "`Evals:` the eval case, or `n/a: <why>`")
@@ -338,7 +371,12 @@ def main(argv: list[str]) -> int:
     names.update({k: str(v).lower() for k, v in (issues_cfg.get("labels") or {}).items() if v})
     po = [str(p) for p in (issues_cfg.get("po") or []) if p]
 
-    source = str((cfg.get("design") or {}).get("source") or "po").lower()
+    raw_source = (cfg.get("design") or {}).get("source")
+    # YAML reads a bare `off` as false: that is `off`, never the default.
+    source = "off" if raw_source is False else str(raw_source or "po").lower()
+    if source not in ("po", "designer", "off"):
+        print(f"engine-ready-check: design.source {raw_source!r} is not po, designer or off", file=sys.stderr)
+        return 2
     try:
         verdict, miss = check(issue, names, source)
     except Exception as exc:  # a shape the parser did not expect is bad input, never a verdict
