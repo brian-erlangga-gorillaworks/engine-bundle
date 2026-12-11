@@ -16,7 +16,7 @@ Linear is the source of truth, so the board reads Linear live and never a copy. 
 ## What it shows (in this order)
 1. Header: percent done (Done over all, cancelled left out), need you, moving, finished in the last 24 hours, new in the last 24 hours.
 2. **Need you**: open tickets labelled `needs owner` (a decision or a step only a person can do), `needs-human-review` (a PR in the human lane) or `needs-dev` (a stopped review loop waiting for `Continue`), and any ticket, Done or not, labelled `needs-po-critical` (it holds the feature's merge into main). The last two names come from the config block's `labels`, which setup fills from `issues.labels`.
-3. **Moving**: tickets In Progress or In Review, with the round from the state document's `In flight` table, and a flag when a ticket has had no update for `stallMinutes`. A ticket whose `In flight` next step starts `waiting:` shows `Waiting` with what it waits for, and no stall flag (it holds no slot). The `Follow-ups: <milestone>` list tickets are left out of every count.
+3. **Moving**: tickets In Progress or In Review, with the round from the state document's `In flight` table, and a flag when a ticket has had no update for `stallMinutes`. A ticket whose `In flight` next step starts `waiting:` shows `Waiting` with what it waits for, and no stall flag (it holds no slot); the header's moving count leaves it out, and the section count adds `· m waiting`. The `Follow-ups: <milestone>` list tickets are left out of every count.
 4. **Just finished**: the last 5 Done.
 5. **Checkpoints**: tickets labelled `checkpoint` (one per milestone, created by the planner), open, running or closed.
 6. **Milestones**: a bar each, done over total.
@@ -25,7 +25,7 @@ Linear is the source of truth, so the board reads Linear live and never a copy. 
 ```
 <project>: <p>% done, <f> finished and <n> new in 24h
 Need you (<k>): <one line each>
-Moving (<m>): <id> <title> - round <r> / <state>
+Moving (<m>, <w> waiting): <id> <title> - round <r> / <state> | waiting: <for what>
 Checkpoints: <milestone> <open|closed, grade> ...
 Just finished: <id> <title> (<PR>)
 ```

@@ -73,5 +73,5 @@ One reply with three links: the Linear project, the live board (or a note that t
 | `Interrogate: <PR or ticket>` | Reviewers on different models try to break it; only proven findings come back, as tickets (`skills/interrogate`). |
 | `Teach: <concept>` | A plain explanation with an example from your own domain (`skills/explain`). |
 | `Verify: <feature or ticket>` | A fresh verifier drives that feature on the feature branch head and reports with evidence. Changes nothing. |
-| `Continue: <ticket> [<n> rounds]` | A ticket stopped at the round ceiling with reds still closing goes on for n more rounds (default 4). Stuck on one red instead: add one line of direction (`Continue: <ticket>, <direction>`) and a fresh builder starts with it (`skills/review-loop-runner` step 5). |
+| `Continue: <ticket> [<n> rounds]` | A ticket stopped at the round ceiling with reds still closing goes on for n more rounds (default 4). Stuck on one red instead: add one line of direction (`Continue: <ticket>, <direction>`) and a fresh builder starts with it, beside a new verifier that carries the open findings on (`skills/review-loop-runner` step 5). |
 | `Stop` | No new dispatches; running threads finish their current step and push. `Go` starts again. |

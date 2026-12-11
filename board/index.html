@@ -189,7 +189,9 @@
 
     const stallMs = (Number(cfg.stallMinutes) || 45) * 60000;
     const moving = open.filter((i) => i.statusType === "started" && !hasLabel(i, "checkpoint"));
-    $("movingN").textContent = moving.length; $("movingC").textContent = moving.length;
+    const waitingN = moving.filter((i) => waiting.has(i.id)).length;   // waiting tickets hold no slot
+    $("movingN").textContent = moving.length - waitingN;
+    $("movingC").textContent = (moving.length - waitingN) + (waitingN ? " · " + waitingN + " waiting" : "");
     fill("moving", moving.map((i) => {
       const tags = [[i.status, null]];
       if (rounds.has(i.id)) tags.push(["Round " + rounds.get(i.id), null]);
@@ -238,7 +240,7 @@
       if (idx >= 0) { roundCol = idx; nextCol = cells.findIndex((c) => lower(c).startsWith("next step")); continue; }
       if (roundCol < 0 || !cells[0] || /^-+$/.test(cells[0])) continue;
       if (cells[roundCol]) map.set(cells[0], cells[roundCol]);
-      const m = nextCol >= 0 && /^waiting:\s*(.*)$/i.exec(cells[nextCol] || "");
+      const m = nextCol >= 0 && /^waiting:\s*(.*)$/i.exec((cells[nextCol] || "").replace(/^[`*_\s]+/, "").replace(/[`*_\s]+$/, ""));
       if (m) wait.set(cells[0], m[1].split(",")[0].trim() || "yes");
     }
     return { map, wait };
