@@ -51,7 +51,6 @@ Repo: <owner/repo>, base <branch>
 Scope fence: <files or folders it may touch>
 Verify: V0 <reason> | V1 | V2 | V3
 Design: none | architect | arena | interrogate, <why>
-Plan review: not required | required
 Hard stops: none
 ```
 
@@ -69,7 +68,7 @@ The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, pro
 
 ## 3. The ready check
 
-`scripts/engine-ready-check.sh` reads one issue (Linear's issue fields saved as JSON, or the description with `--labels`) and prints `agent-ready` or `agent-blocked` with each missing part, who supplies it (`po`, `engine` or `owner`) and the fix. It is read-only: the caller sets the labels.
+`scripts/engine-ready-check.sh <issue file> --run <run.yaml>` (it reads the team config beside the run; outside a run, run it from the product repo root or pass `--config`) reads one issue (Linear's issue fields saved as JSON, or the description with `--labels`) and prints `agent-ready` or `agent-blocked` with each missing part, who supplies it (`po`, `engine` or `owner`) and the fix. It is read-only: the caller sets the labels.
 
 Run it:
 - by the planner, on every issue it cuts or adopts, and again whenever a missing part is added;
@@ -78,7 +77,7 @@ Run it:
 
 On a `blocked` result:
 1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread the coordinator starts, `skills/coordinator-playbook` section 3), the failing test's name. Then check again.
-2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO usernames in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part.
+2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO display names (@handles) in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part.
 3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check swaps `agent-blocked` for `agent-ready`.
 
 `agent-blocked` is the ready check's label only. A builder's stop is not: a spec mismatch goes to the planner, who fixes the text before the next check; a review loop that stops with a red open is `needs-dev` (section 4).
@@ -88,9 +87,9 @@ On a `blocked` result:
 | Label | Means | Set by | Cleared when |
 |---|---|---|---|
 | `agent-blocked` | A required part is missing or a hard stop applies; a comment says which | The ready check | The part is added and the check passes. On a ticket a run already claimed, the pass only removes `agent-blocked` (no `agent-ready`), and the run re-dispatches it |
-| `agent-ready` | Complete and unclaimed: any worker may claim it | The ready check, never on a ticket a run has already claimed | A worker claims it (assignee set to the worker's Linear account, In Progress, label removed, in one update) |
+| `agent-ready` | Complete and unclaimed: any worker may claim it. Never on a root issue (the check says `root-ready`: a root is cut into a project, never claimed) | The ready check, never on a ticket a run has already claimed | A worker claims it (assignee set to the worker's Linear account, In Progress, label removed, in one update) |
 | `needs-po` | A business question; the agent built its best answer and wrote the assumption | The builder | The PO agrees (removes it), or a checkpoint opens a follow-up |
-| `needs-po-critical` | The same, on `review.high_risk_areas` (money, permissions, personal data) or anything hard to undo | The builder | The PO agrees (the planner removes it), or the follow-up of a different answer merges (section 8). Until then the feature cannot merge into main or a release branch (`skills/release-readiness`) |
+| `needs-po-critical` | The same, on `review.high_risk_areas` (money, permissions, personal data) or anything hard to undo | The builder; the planner on a critical question's follow-up | The PO agrees (the planner removes it); on a follow-up, when it merges (the coordinator removes it, section 8). Until then the feature cannot merge into main or a release branch (`skills/release-readiness`) |
 | `po-followup` | The PO disagreed; a linked follow-up issue holds the change | The checkpoint | Never; it marks the issue as handled |
 | `follow-up` | The milestone's `Follow-ups: <milestone>` list of review findings outside their ticket's files; never built | The coordinator | The checkpoint empties the list and closes it (`skills/checkpoint-replan` step 5b) |
 | `needs-dev` | The review loop stopped with a red open (stuck, or at the round ceiling); the comment lists the reds and the ways on | The coordinator | A developer answers `Continue` or takes it over (`skills/review-loop-runner` step 5) |
@@ -113,7 +112,7 @@ When the PR opens, the builder posts `templates/linear/PROOF-COMMENT.md` on the 
 
 The unit of work a machine takes is a feature. A feature starts as one **root issue** on the team's main board, and is cut into its own project.
 
-- **Root issue** (`Type: root`, template `templates/linear/ISSUE.md`): Goal, Acceptance criteria (the feature's outcomes, as a user would check them), `## Spec` (the spec text or its link), Out of scope, Questions, and a Loop section with only `Type: root`, `Repo` and `Hard stops`. Priority set; no milestone. The PO writes it; the ready check passes it with no done check, fence, verify or design level, because a root is cut, never built. Mockups and flows for the whole feature can be linked from it; each UI ticket still carries its own.
+- **Root issue** (`Type: root`, template `templates/linear/ISSUE.md`): Goal, Acceptance criteria (the feature's outcomes, as a user would check them), `## Spec` (the spec text or its link), Out of scope, Questions, and a Loop section with only `Type: root`, `Repo` and `Hard stops`. Priority set; no milestone. The PO writes it; the ready check answers `root-ready` with no done check, fence, verify or design level and never `agent-ready`, because a root is cut, never built or claimed. Mockups and flows for the whole feature can be linked from it; each UI ticket still carries its own.
 - **When a run takes it:** the root's `## Spec` is the kickoff's spec. The run's Linear project is linked on the root (`Project: <link>` under Goal), and every ticket the planner cuts sets the root as its parent issue, so the root shows the whole feature's progress on the main board. The root moves to In Progress when the first ticket is dispatched, and to Done when the feature merges into main. Business questions about the whole feature go on the root, tagged like any other (section 5).
 - **Project:** the spec's name; the description holds the owner's text, then the engine section (`skills/idea-to-linear` section 3), then a link back to the root issue. One project per feature.
 - **Milestone:** `M<n>: <what a user can see or test when it closes>`. The description is one line of goal and the checkpoint issue that closes it. Three to six per project, each a vertical slice.
@@ -123,5 +122,5 @@ The unit of work a machine takes is a feature. A feature starts as one **root is
 
 At each checkpoint (`skills/checkpoint-replan`) the planner reads every `needs-po` and `needs-po-critical` issue in the milestone:
 - The PO agreed: remove `needs-po` or `needs-po-critical` (if the PO has not already).
-- The PO commented a different answer: open a follow-up issue to this standard (it goes through the ready check like any other), link it, swap the label for `po-followup`. The follow-up of a `needs-po-critical` question carries `needs-po-critical` itself until it merges, so the hold on main moves to it.
+- The PO commented a different answer: open a follow-up issue to this standard (it goes through the ready check like any other), link it, swap the label for `po-followup`. The follow-up of a `needs-po-critical` question carries `needs-po-critical` itself until it merges, so the hold on main moves to it; the coordinator removes the label when it merges the follow-up (`skills/review-loop-runner` step 5).
 - No answer yet: list it in the checkpoint message. `needs-po` does not hold the checkpoint; `needs-po-critical` holds the feature's merge into main, not the next milestone.

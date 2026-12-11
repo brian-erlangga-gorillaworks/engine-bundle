@@ -4,8 +4,9 @@
   engine-ready-check.sh <issue.json | issue.md> [--labels a,b] [--priority N] [--milestone NAME]
                         [--json] [--comment [--lead USERNAME]] [--run <run.yaml>] [--config FILE]
 
-The team config is --config, else the one beside --run (.engine/config.yaml; missing is exit 2),
-else .engine/config.yaml in the current folder.
+The team config is --config, else the one beside --run, else .engine/config.yaml in the current
+folder; whichever is used must exist (exit 2), so team label names and design.source are never
+silently replaced by the defaults.
 
 <issue.json> is the issue as Linear's connector returns it, saved to a scratch file outside
 the repo: `identifier`, `description`, `labels`, `priority` and `projectMilestone` (or
@@ -37,10 +38,11 @@ names who supplies it: `po`, `engine` (the planner or a verifier thread) or `own
 Output: one `missing <part> (<who>): <fix>` line per finding, then always a summary:
 
   engine-ready-check: <issue> agent-ready | agent-blocked, <n> missing | exempt: checkpoint
+                    | root-ready (a complete root issue: cut it, never claim it; no label added)
 
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
 --comment prints the Linear comment that asks for the missing parts instead, tagging the
-Linear usernames in issues.po, else --lead (the project lead); exit 2 when the PO has parts
+Linear display names (@handles) in issues.po, else --lead (the project lead); exit 2 when the PO has parts
 to supply and neither is set.
 Label names come from issues.labels in the config. Exit 0 ready or exempt, 1 blocked,
 2 bad input (including an issue shape it cannot read). Read-only: the caller sets the labels
@@ -94,10 +96,20 @@ def filled(text: str | None) -> bool:
     return not any(is_placeholder(m.group(1)) for m in PLACEHOLDER.finditer(body))
 
 
+HTML_ELEMENTS = frozenset("""a abbr article aside audio b body button canvas caption code dialog div dl dt dd em
+fieldset figure footer form h1 h2 h3 h4 h5 h6 head header hr html i iframe img input label legend li main menu
+nav ol optgroup option output p picture pre progress script section select slot source span strong summary
+svg table tbody td template textarea tfoot th thead tr u ul video""".split())
+
+
 def is_placeholder(inner: str) -> bool:
     """Template wording: a lower-case word (<link>, <owner/repo>) or words with spaces or `|`.
     A component, key or address (<ExportButton />, <Enter>, <team-address@>) is content."""
     if inner.endswith("/") or "@" in inner:
+        return False
+    if re.match(r"^[a-z][\w-]*\s+[\w-]+\s*=", inner, re.I):     # a tag with attributes: <linear-image src="...">
+        return False
+    if inner.lower() in HTML_ELEMENTS:                           # <select>, <dialog>: an element named in prose
         return False
     if " " in inner or "|" in inner:
         return True
@@ -214,10 +226,10 @@ def no_hard_stop(value: str) -> bool:
         # quoting a stop's own text ("no answer can be recommended") is naming it.
         answers = [clean(it.rsplit(":", 1)[-1]).lower().rstrip(".") for it in items]
         return all(a in HARD_STOPS_NONE for a in answers)
-    words = re.sub(r"[^\w\s/]", " ", head.lower()).split()
-    if not words or NOT_NONE.search(head):
-        return False
-    return words[0] in HARD_STOPS_NONE or (words[0] == "all" and "no" in words[:3])
+    # A closed set, with at most a parenthetical after it: any other text may name a stop.
+    text = re.sub(r"\([^)]*\)", " ", clean(head).lower())
+    text = " ".join(re.sub(r"[.;,!]", " ", text).split())
+    return text in HARD_STOPS_NONE or text in ("all no", "all six no", "all six are no", "none apply")
 
 
 def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str, list[tuple[str, str, str]]]:
@@ -247,6 +259,7 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
                  "one checkable behaviour per line, error and permission cases included", items=True)
     loop = secs.get("loop")
     kind = (field(loop, "Type") or "").lower() if loop is not None else ""
+    issue["kind"] = kind
     if kind == "root":
         need_section("Spec", "spec", "po", "the feature spec, or a link to it")
     else:
@@ -308,7 +321,9 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
         need(filled(field(rep, "Expected")), "expected", "po", "`Expected:` what should happen")
         need(filled(field(rep, "Actual")), "actual", "po", "`Actual:` what happens instead")
         done = field(rep, "Reproduced") or ""
-        need(filled(done) and bool(re.match(r"\s*twice at [0-9a-f]{7,40}\b", URL.sub(" ", done).replace("`", ""), re.I)), "reproduced", "engine",
+        plain = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", done)          # [abc1234](commit link) -> abc1234
+        plain = re.sub(r"[`*_]", "", URL.sub(" ", plain))
+        need(filled(done) and bool(re.match(r"\s*twice at [0-9a-f]{7,40}\b", plain, re.I)), "reproduced", "engine",
              "reproduce twice through the real app (skills/verify-ticket step 3) and write `Reproduced: twice at <sha> ...`")
         need(filled(field(rep, "Failing test")), "failing-test", "engine", "`Failing test:` the test that fails now and passes after the fix")
         need(filled(field(rep, "Evals")), "evals", "engine", "`Evals:` the eval case, or `n/a: <why>`")
@@ -385,17 +400,32 @@ def main(argv: list[str]) -> int:
             config = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.run)))), "config.yaml")
             if not os.path.isfile(config):
                 raise OSError(f"no team config at {config}; pass --config")
-        cfg = load_merged(config or ".engine/config.yaml", args.run)
+        if config is None:
+            config = ".engine/config.yaml"
+            if not os.path.isfile(config):
+                raise OSError("no .engine/config.yaml here: run from the product repo root, or pass --run or --config")
+        elif not os.path.isfile(config):
+            raise OSError(f"--config {config}: no such file")
+        cfg = load_merged(config, args.run)
         issue = load_issue(args.issue, args)
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print(f"engine-ready-check: {exc}", file=sys.stderr)
         return 2
-    issues_cfg = cfg.get("issues") or {}
+    issues_cfg, design_cfg = cfg.get("issues") or {}, cfg.get("design") or {}
+    labels_cfg = issues_cfg.get("labels") or {} if isinstance(issues_cfg, dict) else None
+    if not isinstance(issues_cfg, dict) or not isinstance(design_cfg, dict) or not isinstance(labels_cfg, dict):
+        print("engine-ready-check: config: issues, issues.labels and design must be maps", file=sys.stderr)
+        return 2
     names = {"ready": "agent-ready", "blocked": "agent-blocked", "ui": "ui", "bug": "bug"}
-    names.update({k: str(v).lower() for k, v in (issues_cfg.get("labels") or {}).items() if v})
-    po = [str(p) for p in (issues_cfg.get("po") or []) if p] or ([args.lead] if args.lead else [])
+    names.update({k: str(v).lower() for k, v in labels_cfg.items() if v})
+    raw_po = issues_cfg.get("po") or []
+    raw_po = [raw_po] if isinstance(raw_po, str) else raw_po
+    if not isinstance(raw_po, list):
+        print("engine-ready-check: config: issues.po must be a list of Linear display names", file=sys.stderr)
+        return 2
+    po = [str(p) for p in raw_po if p] or ([args.lead] if args.lead else [])
 
-    raw_source = (cfg.get("design") or {}).get("source")
+    raw_source = design_cfg.get("source")
     # YAML reads a bare `off` as false: that is `off`, never the default.
     source = "off" if raw_source is False else str(raw_source or "po").lower()
     if source not in ("po", "designer", "off"):
@@ -408,6 +438,9 @@ def main(argv: list[str]) -> int:
         return 2
     if verdict == "exempt":
         add, remove = [], []
+    elif verdict == "agent-ready" and issue.get("kind") == "root":
+        # A root is cut into a project, never built or claimed: it never carries agent-ready.
+        verdict, add, remove = "root-ready", [], [names["ready"], names["blocked"]]
     elif verdict == "agent-ready":
         add, remove = [names["ready"]], [names["blocked"]]
     else:

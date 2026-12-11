@@ -19,6 +19,8 @@ Prototype vs actual: <link to the issue section, UI issues only; "n/a" otherwise
 
 **Not done / follow-ups**
 - <anything out of scope that came up, with its issue link, or "none">
+
+Merged: <added by the coordinator after the merge (Gate 5): merged sha, CI run link, eval result or "n/a because ...">
 ```
 
 A builder that stops before a PR posts no proof comment. A spec mismatch goes to the coordinator and the planner, who fixes the ticket text before the ready check runs again; a review loop that stops with a red open is labelled `needs-dev` (`skills/review-loop-runner` step 5).

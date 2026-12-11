@@ -80,7 +80,7 @@ gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha
 
 The feature branch moving since the checks ran is normal: if GitHub reports the PR mergeable with no conflict and branch protection does not require up-to-date branches, merge as above. Only on a conflict, or when protection requires it: a short builder thread (clerical tier, same ticket branch) merges the feature branch in and pushes; the checks run again (a second CI run); a short verifier thread confirms the PR's own diff is unchanged, drives the acceptance criteria at the new head, and the re-verify comment is posted with the new machine block; that head is now the reviewed sha. A conflict that changes the PR's own diff is a new review round, not a merge-in.
 
-After the merge: the proof comment on the ticket (Gate 5), the ticket to Done, the state document and board updated, the summary's finding kinds counted by `skills/findings-log` (a kind at 2 becomes a `correct` ticket, Gate 10).
+After the merge: the `Merged` line added to the builder's proof comment (Gate 5), the ticket to Done, `needs-po-critical` removed when the ticket is the linked follow-up of a PO's different answer (the hold on main ends with its merge; `skills/issue-standard` section 8), the state document and board updated, the summary's finding kinds counted by `skills/findings-log` (a kind at 2 becomes a `correct` ticket, Gate 10).
 
 ## Status stays true in Linear
 In Progress at dispatch; In Review when the PR opens; Done only after the merge and the proof comment. Waiting on a decision: stays In Progress with a comment saying on what. Only the planner moves a ticket backwards or rewrites its text.

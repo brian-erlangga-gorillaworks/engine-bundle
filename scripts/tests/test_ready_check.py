@@ -39,7 +39,6 @@ Repo: demo/notes, base feature/export
 Scope fence: src/export/
 Verify: V1
 Design: none, one module
-Plan review: not required
 Hard stops: none
 """
 
@@ -87,7 +86,10 @@ def run(data, *extra: str, suffix: str = ".json") -> tuple[int, str]:
         path = os.path.join(tmp, "issue" + suffix)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(data) if suffix == ".json" else data)
-        args = [path, "--config", os.path.join(tmp, "none.yaml"), *extra]
+        empty = os.path.join(tmp, "empty.yaml")
+        with open(empty, "w", encoding="utf-8") as fh:
+            fh.write("# team config with nothing set: engine defaults\n")
+        args = [path, "--config", empty, *extra]
         cfg_items = [a for a in extra if a.startswith("cfg=")]
         if cfg_items:
             cfg = os.path.join(tmp, "config.yaml")
@@ -431,6 +433,54 @@ Hard stops: none
                 fh.write('design:\n  source: "off"\n')
             with redirect_stdout(out):
                 self.assertEqual(rc.main([path, "--run", run_file]), 0)
+
+    def test_root_is_never_labelled_agent_ready(self) -> None:
+        root = TOP.split("## Done check")[0] + "## Spec\nhttps://example.test/spec\n\n## Loop\nType: root\nRepo: demo/notes, base main\nHard stops: none\n"
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2}, "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["verdict"], "root-ready")
+        self.assertEqual(data["labels"], {"add": [], "remove": ["agent-ready", "agent-blocked"]})
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2})
+        self.assertEqual(out.strip(), "engine-ready-check: DEMO-1 root-ready")
+
+    def test_misshaped_config_is_bad_input(self) -> None:
+        for cfg in ("issues:\n  labels: [agent-ready]\n", "design: po\n", "issues: x\n", "issues:\n  po: 5\n"):
+            self.assertEqual(run(issue("ui"), "cfg=" + cfg)[0], 2, cfg)
+        code, out = run(issue("ui"), "--comment", "cfg=issues:\n  po: dana\n")
+        self.assertIn("(@dana)", out)
+
+    def test_missing_config_is_bad_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "issue.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(issue()))
+            self.assertEqual(rc.main([path, "--config", os.path.join(tmp, "no-such.yaml")]), 2)
+            here = os.getcwd()
+            try:
+                os.chdir(tmp)
+                self.assertEqual(rc.main([path]), 2)
+            finally:
+                os.chdir(here)
+
+    def test_free_text_after_none_may_name_a_stop(self) -> None:
+        for wording in ("none; needs the API_KEY secret", "none - needs a secret", "None. Needs an API key from the owner.",
+                        "None, though it edits the CI workflow"):
+            data = issue()
+            data["description"] = data["description"].replace("Hard stops: none", f"Hard stops: {wording}")
+            self.assertIn("hard-stop", parts(run(data)[1]), wording)
+
+    def test_reproduced_with_a_linked_or_bold_commit(self) -> None:
+        for shape in ("twice at [3f9c2ab](https://example.test/commit/3f9c2ab)", "**twice** at 3f9c2ab"):
+            body = BUG.replace("twice at 3f9c2ab", shape)
+            self.assertEqual(run(issue("bug", body))[0], 0, shape)
+
+    def test_html_elements_and_tags_are_content(self) -> None:
+        for text in ("The <select> lists every project", "Escape closes the <dialog>",
+                     '<linear-image src="https://example.test/u/1.png"></linear-image>'):
+            data = issue()
+            data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
+            self.assertEqual(run(data)[0], 0, text)
 
     def test_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
