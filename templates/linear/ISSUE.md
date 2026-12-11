@@ -27,7 +27,6 @@ Repo: <owner/repo>, base <branch>
 Scope fence: <files or folders it may touch>
 Verify: <V0 reason | V1 | V2 | V3>
 Design: <none | architect | arena | interrogate>, <why>
-Plan review: not required
 Hard stops: none
 ```
 

@@ -17,6 +17,12 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 6. Message the builder your findings, each with file and line, severity, failure scenario and proof, ending `Round N, mutants M`.
 7. Recheck every earlier finding each round. Say "no red open" only when that is true at this head, with your verify block for this head attached. Your own thread's token count goes on your count line to the coordinator each round (`tokens so far`, `templates/briefs/VERIFIER.md`).
 
+## Reproduce only (a brief with a `Reproduce only` line)
+No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator starts you to prove the bug exists:
+1. Check out the feature branch head and note its sha. Bring the app up with the harness and reproduce the ticket's report twice through the real UI, with a read-only cross-check of the wrong state (`skills/verify-ticket` steps 2 and 3). Synthetic data only.
+2. Reproduced: fill the ticket's `## Reproduction` section by patching the description: `Steps:` (numbered), `Expected:`, `Actual:`, and the line exactly as `Reproduced: twice at <sha> by <this thread's link>, verify block <link>` (the ready check reads `twice at <sha>`). Name the test that should fail on `Failing test:`, and `Evals:` (the eval case, or `n/a: not AI output`).
+3. Not reproduced: write what you tried on the ticket and leave the `Reproduced:` line out. Either way, one line to the coordinator and end.
+
 ## Severity (core default; `review.merge_when` may tighten it)
 - Red, a blocker: Gate 3 kinds. Must be fixed. The only thing that earns another round. There is no fixed number of rounds (`skills/review-loop-runner` 4b).
 - Amber, should fix: fixed in the loop if it stays inside the ticket's files, otherwise a follow-up listed in the summary. Does not block.
