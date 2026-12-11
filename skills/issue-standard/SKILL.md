@@ -73,13 +73,15 @@ The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, pro
 
 Run it:
 - by the planner, on every issue it cuts or adopts, and again whenever a missing part is added;
-- by the coordinator, before dispatch (Gate 1): no `agent-ready`, no dispatch;
+- by the coordinator, before a ticket's first dispatch (Gate 1: no `agent-ready`, no first dispatch; later threads for a ticket the run already claimed are exempt), and on every `agent-blocked` ticket at each wake;
 - by any worker before it claims an issue.
 
 On a `blocked` result:
 1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread, `skills/verify-ticket` step 3), the failing test's name. Then check again.
 2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO from `issues.po`, or the project lead, with a notifying mention). Never invent the missing part.
-3. When the part is added, the next check swaps `agent-blocked` for `agent-ready`.
+3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check swaps `agent-blocked` for `agent-ready`.
+
+`agent-blocked` is the ready check's label only. A builder's stop is not: a spec mismatch goes to the planner, who fixes the text before the next check; a review loop that stops with a red open is `needs-dev` (section 4).
 
 ## 4. Labels
 
@@ -99,7 +101,7 @@ On a `blocked` result:
 Questions are asked in Linear, on the issue. What happens next depends on who can answer.
 
 - **Business question** (only a PO can answer: a rule of the business, wording, what users expect). Build the best answer properly, as if it were final. Write it in the issue's `## Questions` section: `Q<n> (needs-po): <the question>. Built: <the answer>, because <why>. To change: <what a different answer would touch>.` Add `needs-po`, or `needs-po-critical` when it touches `review.high_risk_areas` or data that is hard to undo. Post one comment tagging the PO with a notifying mention. Carry on: the ticket reviews and merges into the feature branch as usual.
-- **Engineering question** (the engine can decide). Take the recommended solution. Write `Q<n> (engineering): <the question>. Chose: <option> over <the alternatives>, because <why>.` in `## Questions`, and a row in the run's `DECISIONS.md`. No label, no wait. The verifier checks the reasoning: a choice that breaks an acceptance criterion is red, a weak reason is amber.
+- **Engineering question** (the engine can decide). Take the recommended solution. Write `Q<n> (engineering): <the question>. Chose: <option> over <the alternatives>, because <why>.` in `## Questions`; the proof comment repeats it. It stays on the ticket: the run's `DECISIONS.md` holds only the owner's words, and a builder never edits it. No label, no wait. The verifier checks the reasoning: a choice that breaks an acceptance criterion is red, a weak reason is amber.
 - **Not a question:** the ticket says something about the code that is false. That is a spec mismatch and still stops the builder (`skills/builder-ticket` step 1.4). A missing part found after claim (no screenshot after all) is the same: stop, and the ready check's comment goes back to the issue.
 
 ## 6. The proof comment

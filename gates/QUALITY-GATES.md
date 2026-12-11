@@ -4,7 +4,8 @@ Hard rules. They win over anything softer in a skill. The auditor grades against
 
 ## Gate 1. Dispatch (planner folds, coordinator checks)
 No ticket is dispatched until it carries the planner's line:
-`Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+`Folded <date>: milestone <name>, ready check <agent-ready | agent-blocked: parts>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+On its first dispatch the ticket also carries `agent-ready` from the ready check (`skills/issue-standard`, `scripts/engine-ready-check.sh`), and the check still passes on its text; dispatch claims it (In Progress, `agent-ready` removed). Later threads for a ticket the run already claimed, and adopted tickets in the Started or Open PR lane, are exempt from the label.
 The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: milestone <name>, lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. A ticket with no Linear milestone is not dispatched: without one its checkpoint, QA and audit never come. `Intake:` tickets are the exception: their draft PR goes to a person, never through a checkpoint (`skills/bug-intake`), so they stay out of every milestone. Over 600 non-test lines is not dispatchable without the owner's exception. One ticket is one PR: work that needs two is two tickets. Procedure: `skills/ticket-fold`.
 
 ## Gate 2. Pre-review (builder meets it, verifier checks it)

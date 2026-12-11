@@ -259,6 +259,72 @@ Hard stops: none
         self.assertEqual(code, 0, out)
         self.assertIn("engine-ready-check: issue agent-ready", out)
 
+    def test_design_source_off_and_designer(self) -> None:
+        code, out = run(issue("ui"), "cfg=design:\n  source: \"off\"\n")
+        self.assertEqual(code, 0, out)
+        code, out = run(issue("ui"), "--json", "cfg=design:\n  source: designer\n")
+        data = json.loads(out)
+        self.assertEqual({m["part"] for m in data["missing"]}, {"prototype", "screenshot", "spec-json", "e2e-workflow"})
+        self.assertTrue(all(m["who"] == "engine" and "designer draws" in m["fix"] for m in data["missing"]))
+        code, out = run(issue("ui"), "--comment", "cfg=design:\n  source: designer\n")
+        self.assertNotIn("Needs from the PO", out)
+
+    def test_old_mockups_false_means_no_ui_material(self) -> None:
+        self.assertEqual(run(issue("ui"), "cfg=design:\n  mockups: false\n")[0], 0)
+
+    def test_missing_ui_section_lists_each_part_once(self) -> None:
+        code, out = run(issue("ui"))
+        rows = [l.split()[1] for l in out.splitlines() if l.startswith("missing ")]
+        self.assertEqual(sorted(rows), ["e2e-workflow", "prototype", "screenshot", "spec-json"], out)
+
+    def test_angle_brackets_that_are_content_not_placeholders(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace(
+            "- [ ] A user without", "- [ ] `GET /api/export/<id>` returns 403 and GET /api/export/<id>/rows too.\n"
+            "- [ ] It handles < 50 rows and > 0 rows.\n- [ ] A user without").replace(
+            "for the accounting import.", "for the accounting import as a List<Timesheet>, or `Map<string, int>`.")
+        code, out = run(data)
+        self.assertEqual(code, 0, out)
+
+    def test_placeholder_left_in_a_section_says_so(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace("`npm test -- export` passes", "<the command>")
+        code, out = run(data)
+        self.assertIn("missing done-check (engine): ## Done check is empty or still holds a template placeholder", out)
+
+    def test_bold_keys_and_hard_breaks(self) -> None:
+        data = issue("ui", UI)
+        d = data["description"]
+        d = d.replace("Type: ui", "**Type:** ui\\").replace("Hard stops: none", "**Hard stops:** none")
+        d = d.replace("Prototype: https", "**Prototype:** https").replace("Spec JSON:", "__Spec JSON__:")
+        data["description"] = d.replace("\n", "\r\n")
+        code, out = run(data)
+        self.assertEqual(code, 0, out)
+
+    def test_hard_stop_wordings_that_mean_none(self) -> None:
+        for wording in ("no", "None.", "all six no", "all no", "none (all six checked)", "**none**"):
+            data = issue()
+            data["description"] = data["description"].replace("Hard stops: none", f"Hard stops: {wording}")
+            self.assertEqual(run(data)[0], 0, wording)
+
+    def test_intake_shapes(self) -> None:
+        for line in ("Intake: draft PR into develop", "**Intake:** draft PR into develop",
+                     "Folded 2026-12-11: milestone none: intake, ready check agent-ready, no stacked lines"):
+            data = issue("bug", BUG, projectMilestone=None)
+            data["description"] += "\n" + line + "\n"
+            self.assertEqual(run(data)[0], 0, line)
+
+    def test_ui_and_bug_label_renames(self) -> None:
+        cfg = "cfg=issues:\n  labels:\n    ui: screen\n    bug: defect\n"
+        self.assertEqual(run(issue("ui", UI, labels=["screen"]), cfg)[0], 0)
+        self.assertEqual(run(issue("bug", BUG, labels=["defect"]), cfg)[0], 0)
+        code, out = run(issue("bug", BUG, labels=["bug"]), cfg)
+        self.assertIn("type-label", parts(out))
+
+    def test_odd_json_shapes_are_bad_input_not_blocked(self) -> None:
+        self.assertEqual(run(issue(labels=None) | {"labels": 5})[0], 2)
+        self.assertEqual(run(issue() | {"labels": {"nodes": [{"name": "x"}]}, "priority": "2"})[0], 0)
+
     def test_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "x.json")

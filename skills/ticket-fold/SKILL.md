@@ -16,7 +16,7 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
    - A port: count the real lines from the source (`git show <pin>:<path> | wc -l` per file) and split on that number, never on a guess. A byte-faithful file whose tests import across it may stay whole by the owner's exception.
    - About 400 non-test lines is the target; over 600 is split. List generated files, fixtures, translations and pure moves separately.
    - One ticket is one PR. Work that needs two PRs (two repos, a migration before its use, a part that must land first) is two tickets with a blocker between them.
-4a. **Milestone.** The ticket sits in a Linear milestone, and that milestone has a checkpoint ticket. None: place it (the milestone its blockers and scope fit) before writing the line. An `Intake:` ticket stays out of every milestone (its line says `milestone none: intake`).
+4a. **Milestone.** The ticket sits in a Linear milestone, and that milestone has a checkpoint ticket. None: place it (the milestone its blockers and scope fit) before writing the line. An `Intake:` ticket stays out of every milestone (its line says `milestone none: intake`, and its description carries the `Intake:` line `skills/bug-intake` writes).
 5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
 6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
 7. **Verify fields.** The `Verify:` level is still right for what the ticket now does (V0 has a reason; V3 has its question). `Shared contract`, `Bug` and `Architect` (yes when it crosses a module boundary, adds a type other modules use, changes a shared contract, or its files cannot be named with confidence: `skills/architect`) are set. The feature map files it touches are named.
@@ -34,8 +34,8 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 - The line exists and no merge since its date touched the ticket's files (`git log <folded-at>..HEAD -- <files>` is empty). Otherwise re-fold.
 - The ticket's Linear milestone is set and is the one the line names (an `Intake:` ticket: none, and the line says so). Otherwise no dispatch until the planner fixes it.
 - Size N is measured. Over 600: not dispatchable without the owner's exception.
-- The ticket carries `agent-ready`, and the ready check still passes on its text now (a ruling or a new prototype version since the fold can change it). `agent-blocked`: no dispatch; the comment on the ticket says who it waits for.
-- Dispatching claims it, in one Linear update: In Progress, `agent-ready` removed (a worker outside the run then skips it).
+- **First dispatch:** the ticket carries `agent-ready`, and the ready check still passes on its text now (a ruling or a new prototype version since the fold can change it). `agent-blocked`: no dispatch; the comment on the ticket says who it waits for. Dispatching claims it, in one Linear update: In Progress, `agent-ready` removed (a worker outside the run then skips it).
+- **Exempt from the label:** a ticket this run has already claimed (In Progress with a row in the state document), when the coordinator starts another thread for it: a fresh builder, a `Continue`, a CI-fix or merge-in builder, a resume. And an adopted ticket in the Started or Open PR lane (its `Adopted` line counts as folded and ready; `skills/adopt-project`). These are never re-checked mid-build, and never get a PO comment from the check.
 - No stacked rulings under the ticket.
 - No line, no dispatch: tell the planner in one line and start another ready ticket.
 

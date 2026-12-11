@@ -15,7 +15,8 @@
   "project": "",
   "title": "",
   "featureBranch": "",
-  "stallMinutes": 45
+  "stallMinutes": 45,
+  "labels": { "needsDev": "needs-dev", "poCritical": "needs-po-critical" }
 }
 </script>
 <style>
@@ -170,9 +171,16 @@
     $("new24").textContent = live.filter((i) => now - Date.parse(i.createdAt) < day).length;
 
     const open = live.filter((i) => i.statusType !== "completed");
-    const need = open.filter((i) => hasLabel(i, "needs owner") || hasLabel(i, "needs-human-review") || hasLabel(i, "needs-dev") || hasLabel(i, "needs-po-critical"));
+    const lab = cfg.labels || {};
+    const needsDev = lower(lab.needsDev || "needs-dev");
+    const poCritical = lower(lab.poCritical || "needs-po-critical");
+    // A needs-po-critical ticket holds the feature's merge into main even after it is Done, so it is read from every ticket.
+    const need = live.filter((i) => hasLabel(i, poCritical) || (i.statusType !== "completed" &&
+      (hasLabel(i, "needs owner") || hasLabel(i, "needs-human-review") || hasLabel(i, needsDev))));
+    const needTag = (i) => hasLabel(i, "needs-human-review") ? "PR to review"
+      : hasLabel(i, poCritical) ? "PO answer needed" : hasLabel(i, needsDev) ? "Continue or take over" : "Decision or step";
     $("needN").textContent = need.length; $("needC").textContent = need.length;
-    fill("need", need.map((i) => issueRow(i, [[hasLabel(i, "needs-human-review") ? "PR to review" : "Decision or step", "bad"]])),
+    fill("need", need.map((i) => issueRow(i, [[needTag(i), "bad"]])),
       "Nothing needs you right now.");
 
     const stallMs = (Number(cfg.stallMinutes) || 45) * 60000;

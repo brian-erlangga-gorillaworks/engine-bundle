@@ -21,4 +21,4 @@ Prototype vs actual: <link to the issue section, UI issues only; "n/a" otherwise
 - <anything out of scope that came up, with its issue link, or "none">
 ```
 
-A builder that stops before a PR posts no proof comment: the stop goes to the coordinator and onto the issue as `agent-blocked` with the reason.
+A builder that stops before a PR posts no proof comment. A spec mismatch goes to the coordinator and the planner, who fixes the ticket text before the ready check runs again; a review loop that stops with a red open is labelled `needs-dev` (`skills/review-loop-runner` step 5).

@@ -56,7 +56,7 @@ Every Linear issue follows one standard (`skills/issue-standard`, template `temp
 - **UI change:** the PO's screenshot to match, the prototype with its version, a spec JSON for the screen, and the end-to-end workflow the test is built from.
 - **Bug:** steps, expected and actual, reproduced twice by Claude at a named commit, the failing test, and evals when the bug is in AI output.
 - **The ready check** (`scripts/engine-ready-check.sh`) says `agent-ready` or `agent-blocked` and, when blocked, writes the Linear comment that asks the PO for exactly what is missing. Nothing is invented in its place.
-- **Questions never stall the work.** A business question gets the best answer built, written on the ticket and tagged `needs-po` (`needs-po-critical` on pay, permissions, personal data or anything hard to undo, which holds the feature's merge into main until the PO answers). An engineering question takes the recommended solution, written on the ticket and in `DECISIONS.md`. At each checkpoint a PO's disagreement becomes a linked follow-up issue (`po-followup`).
+- **Questions never stall the work.** A business question gets the best answer built, written on the ticket and tagged `needs-po` (`needs-po-critical` on pay, permissions, personal data or anything hard to undo, which holds the feature's merge into main until the PO answers). An engineering question takes the recommended solution, written on the ticket and repeated in the proof comment. At each checkpoint a PO's disagreement becomes a linked follow-up issue (`po-followup`).
 - **The proof comment:** when the PR opens, the ticket gets one row per acceptance criterion with its test, its live drive and the result, plus the decisions made and the assumptions waiting on the PO.
 
 Label names live in `issues.labels`, so a workspace can rename them without touching the skills.
@@ -189,7 +189,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `off`. Replaces `design.mockups` |
 | `issues.po` | [] | The product owners the engine tags for missing parts and business questions; empty: the project lead |
-| `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup` | Label names in your Linear workspace |
+| `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `needs-dev`, `ui`, `bug` | Label names in your Linear workspace |
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
 | `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |
