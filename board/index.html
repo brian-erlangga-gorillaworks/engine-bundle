@@ -16,7 +16,7 @@
   "title": "",
   "featureBranch": "",
   "stallMinutes": 45,
-  "labels": { "needsDev": "needs-dev", "poCritical": "needs-po-critical" }
+  "labels": { "needsDev": "needs-dev", "poCritical": "needs-po-critical", "followUp": "follow-up" }
 }
 </script>
 <style>
@@ -133,6 +133,7 @@
   };
 
   let rounds = new Map();   // ticket id -> round text, from the Engine state document
+  let waiting = new Map();  // ticket id -> what it waits for, from the In flight next-step column
   let lastIssues = null;
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -162,7 +163,8 @@
     lastIssues = issues;
     const now = Date.now(), day = 864e5;
     // A milestone's "Follow-ups: <milestone>" list is a holding list, never built: it stays out of every count.
-    const isFollowUpList = (i) => /^Follow-ups: /.test(i.title || "") && hasLabel(i, "follow-up");
+    const followUp = lower((cfg.labels || {}).followUp || "follow-up");
+    const isFollowUpList = (i) => /^Follow-ups: /.test(i.title || "") && hasLabel(i, followUp);
     const live = issues.filter((i) => i.statusType !== "canceled" && !isFollowUpList(i));
     const done = live.filter((i) => i.statusType === "completed");
     const pct = live.length ? Math.round((done.length / live.length) * 100) : 0;
@@ -191,7 +193,8 @@
     fill("moving", moving.map((i) => {
       const tags = [[i.status, null]];
       if (rounds.has(i.id)) tags.push(["Round " + rounds.get(i.id), null]);
-      if (now - Date.parse(i.updatedAt) > stallMs) tags.push(["No update " + ago(i.updatedAt), "warn"]);
+      if (waiting.has(i.id)) tags.push(["Waiting: " + waiting.get(i.id), null]);
+      else if (now - Date.parse(i.updatedAt) > stallMs) tags.push(["No update " + ago(i.updatedAt), "warn"]);
       return issueRow(i, tags);
     }), "Nothing is being built right now.");
 
@@ -227,15 +230,18 @@
   }
 
   function parseRounds(markdown) {
-    const map = new Map(); let roundCol = -1;
+    const map = new Map(), wait = new Map(); let roundCol = -1, nextCol = -1;
     for (const line of String(markdown || "").split("\n")) {
-      if (!line.trim().startsWith("|")) { roundCol = -1; continue; }
+      if (!line.trim().startsWith("|")) { roundCol = -1; nextCol = -1; continue; }
       const cells = line.split("|").slice(1, -1).map((c) => c.trim());
       const idx = cells.findIndex((c) => lower(c) === "round");
-      if (idx >= 0) { roundCol = idx; continue; }
-      if (roundCol >= 0 && cells[0] && !/^-+$/.test(cells[0]) && cells[roundCol]) map.set(cells[0], cells[roundCol]);
+      if (idx >= 0) { roundCol = idx; nextCol = cells.findIndex((c) => lower(c).startsWith("next step")); continue; }
+      if (roundCol < 0 || !cells[0] || /^-+$/.test(cells[0])) continue;
+      if (cells[roundCol]) map.set(cells[0], cells[roundCol]);
+      const m = nextCol >= 0 && /^waiting:\s*(.*)$/i.exec(cells[nextCol] || "");
+      if (m) wait.set(cells[0], m[1].split(",")[0].trim() || "yes");
     }
-    return map;
+    return { map, wait };
   }
 
   function showFresh(result) {
@@ -277,7 +283,7 @@
     renderLinks();
     if (demo || !cfg.project) {
       if (!demo) notice("This board has no Linear project set yet. engine-setup fills it in. Showing made-up data.", false);
-      render(DEMO()); rounds = new Map([["DEMO-7", "2"], ["DEMO-8", "1"]]); render(lastIssues);
+      render(DEMO()); rounds = new Map([["DEMO-7", "2"], ["DEMO-8", "1"]]); waiting = new Map(); render(lastIssues);
       $("fresh").textContent = "Made-up data";
       return;
     }
@@ -301,7 +307,7 @@
       if (ev.type === "error") return;   // rounds are optional; the board works without them
       const docs = payloadOf(ev.result).documents || [];
       const doc = docs.find((d) => String(d.title || "").startsWith("Engine state"));
-      rounds = parseRounds(doc && doc.content);
+      ({ map: rounds, wait: waiting } = parseRounds(doc && doc.content));
       if (lastIssues) render(lastIssues);
     }, { refetchInterval: POLL_MS });
 

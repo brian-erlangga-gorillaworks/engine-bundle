@@ -191,7 +191,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `cut.tasks_max`, `cut.setup_overrun`, `cut.growth_ask` | 5, 2, 0.25 | Tasks per ticket before it is cut again; setup tickets a run may add for one proof before asking you; how much a milestone may grow after the plan gate before you decide |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `"off"` (quote it). Replaces `design.mockups` |
 | `issues.po` | [] | Linear usernames of the product owners the engine tags for missing parts and business questions; empty: the project lead |
-| `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `needs-dev`, `ui`, `bug` | Label names in your Linear workspace |
+| `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `follow-up`, `needs-dev`, `ui`, `bug` | Label names in your Linear workspace |
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
 | `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |

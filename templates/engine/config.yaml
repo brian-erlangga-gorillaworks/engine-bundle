@@ -138,6 +138,7 @@ issues:
     po: needs-po              # business question answered with an assumption; never blocks
     po_critical: needs-po-critical   # the same on review.high_risk_areas; holds the feature's merge into main
     po_followup: po-followup  # the PO disagreed; a linked follow-up issue holds the change
+    follow_up: follow-up      # the milestone's follow-up list ticket (Follow-ups: <milestone>), never built (skills/review-loop-runner step 4)
     needs_dev: needs-dev      # the review loop stopped with a red open; a developer's Continue moves it on (skills/review-loop-runner step 5)
     ui: ui
     bug: bug
