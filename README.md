@@ -188,7 +188,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `flow.plan_gate` | true | Your one approval before builds |
 | `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `"off"` (quote it). Replaces `design.mockups` |
-| `issues.po` | [] | Linear usernames of the product owners the engine tags for missing parts and business questions; empty: the project lead |
+| `issues.po` | [] | Linear display names (the @handle) of the product owners the engine tags for missing parts and business questions; empty: the project lead |
 | `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `needs-dev`, `ui`, `bug` | Label names in your Linear workspace |
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
 | `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |

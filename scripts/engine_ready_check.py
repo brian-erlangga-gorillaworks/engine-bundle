@@ -40,7 +40,7 @@ Output: one `missing <part> (<who>): <fix>` line per finding, then always a summ
 
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
 --comment prints the Linear comment that asks for the missing parts instead, tagging the
-Linear usernames in issues.po, else --lead (the project lead); exit 2 when the PO has parts
+Linear display names (@handles) in issues.po, else --lead (the project lead); exit 2 when the PO has parts
 to supply and neither is set.
 Label names come from issues.labels in the config. Exit 0 ready or exempt, 1 blocked,
 2 bad input (including an issue shape it cannot read). Read-only: the caller sets the labels

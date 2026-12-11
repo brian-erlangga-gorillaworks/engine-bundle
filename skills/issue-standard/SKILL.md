@@ -78,7 +78,7 @@ Run it:
 
 On a `blocked` result:
 1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread the coordinator starts, `skills/coordinator-playbook` section 3), the failing test's name. Then check again.
-2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO usernames in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part.
+2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO display names (@handles) in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part.
 3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check swaps `agent-blocked` for `agent-ready`.
 
 `agent-blocked` is the ready check's label only. A builder's stop is not: a spec mismatch goes to the planner, who fixes the text before the next check; a review loop that stops with a red open is `needs-dev` (section 4).
