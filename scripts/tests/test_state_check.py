@@ -91,6 +91,18 @@ class StateCheckTest(unittest.TestCase):
         too_long = TEMPLATE.replace("## Paused for handoff", "## Adopted\n" + "a line\n" * 7 + "\n## Paused for handoff")
         self.assertEqual(run(too_long)[0], 1)
 
+    def test_free_slots_line_under_in_flight(self) -> None:
+        placeholder = "Free slots: <n, every ready ticket shares files with <ticket ids> | none>\n"
+        self.assertIn(placeholder, TEMPLATE)
+        one = TEMPLATE.replace(placeholder, "Free slots: 2, every ready ticket shares files with DEMO-4, DEMO-5\n")
+        self.assertEqual(run(one)[0], 0)
+        two = one.replace("Free slots: 2,", "Free slots: 1, waiting\nFree slots: 2,")
+        code, lines = run(two)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("Free slots" in l for l in lines), lines)
+        elsewhere = TEMPLATE.replace("## Waiting on the owner\n", "## Waiting on the owner\nFree slots: 2, none ready\n")
+        self.assertEqual(run(elsewhere)[0], 1)
+
     def test_long_cell(self) -> None:
         code, lines = run(with_row(TEMPLATE, "| x | builder | DEMO-3 | claude | " + "y" * 210 + " | running | 1 |"))
         self.assertEqual(code, 1)
