@@ -1,13 +1,33 @@
 ---
 name: "design-step"
-description: "After tickets are cut and before builds: a designer thread per screen or flow makes HTML prototypes in the product's colours, with every state and worst-case data, checks them (accessibility, keyboard, reflow), critiques and fixes them, and puts screenshots and a Prototype vs actual section on every UI ticket for the owner's plan gate."
+description: "Mockups for UI tickets. By default product owners supply them (prototype with version, screenshots, spec JSON, e2e workflow) and the engine checks they are there and asks in Linear for what is missing; with design.source designer, a designer thread per screen or flow draws HTML prototypes in every state, checks and critiques them, and puts them on the tickets for the plan gate."
 ---
 
 # Design step
 
-Runs when `design.mockups` is true, after the planner has cut the tickets and before any UI ticket is dispatched. The coordinator starts one designer thread per screen or flow (not per ticket) on the `design` tier at high effort. Builders build to the approved prototype; the verifier and QA compare against it.
+Builders build UI tickets to an approved prototype; the verifier and QA compare against it. Where it comes from is `design.source`:
 
-## 0. Reuse what exists
+| `design.source` | Who supplies the mockups | What the engine does |
+|---|---|---|
+| `po` (default) | The product owners, from their prototypes | Checks each UI ticket has them, asks in Linear for what is missing, never draws them (section A) |
+| `designer` | A designer thread per screen or flow | Sections 0 to 4 below |
+| `"off"` (quoted, or YAML reads it as false) | Nobody | UI tickets build to the spec text; the verifier still runs `ui-check.mjs` |
+
+## A. PO source (the default)
+
+The issue standard says what a UI ticket carries (`skills/issue-standard` section 1): a screenshot per screen, state and width; the prototype link with its version; the spec JSON; the e2e workflow. The PO owns all four. The engine owns checking them.
+
+1. **After the cut**, the planner runs the ready check (`scripts/engine-ready-check.sh <file> --run <run.yaml>`) on every UI ticket. Material already somewhere (attached to the ticket, in a design-tool link, a prototype in the repo, an earlier ticket for the same screen) is linked into the ticket's `## Prototype vs actual` section first; nothing is redrawn.
+2. **What is still missing** goes to the PO on the ticket: `agent-blocked`, and the comment the ready check's `--comment` prints, tagging the PO from `issues.po`. One comment per ticket; tickets for the same screen or flow are listed together in the plan gate message so the PO can answer once. The engine never draws, generates or guesses a screenshot, spec or workflow in their place.
+3. **UI tickets do not hold the plan gate.** The owner approves the plan; each UI ticket starts when its own ready check passes. Non-UI tickets that do not depend on it run meanwhile.
+4. **When the PO adds the material**, the coordinator's next wake re-runs the ready check on the ticket (`skills/coordinator-playbook` section 3) and it becomes `agent-ready`. When the prototype is an HTML file, run `ui-check.mjs` on it at each `ui.viewports` width (section 2 step 3): a red there is not fixed in the mockup by the engine; it goes to the PO as a `needs-po` question on the ticket (`skills/issue-standard` section 5), and the builder builds the accessible version, because a ui-check red on the built screen still blocks.
+5. **A new prototype version** after the ticket was folded is a re-fold (`skills/ticket-fold`); under a running build it is a new ticket.
+
+Section "After approval" below applies to PO mockups too, with the PO's version as the approved one. Sections 0 to 4, the critique, worst case and Learn from corrections are the designer's, and run only under `designer`.
+
+## 0. Reuse what exists (designer)
+Runs when `design.source` is `designer`, after the planner has cut the tickets and before any UI ticket is dispatched. The coordinator starts one designer thread per screen or flow (not per ticket) on the `design` tier at high effort.
+
 Before any designer starts, the coordinator checks each UI ticket for a mockup that already exists (attached to the ticket, a Prototype or Design section, a design-tool link, a prototype or image in the repo). A ticket that has one is not redrawn: its mockup is the approved prototype, linked in its `Prototype vs actual` section. Designers run only for UI tickets with none. On an `Adopt` kickoff the whole step waits for the adoption gate's yes (`skills/adopt-project`).
 
 ## 1. Before drawing
@@ -32,20 +52,24 @@ For each UI ticket in the flow, add (by patching the description, never by comme
 ```
 ## Prototype vs actual
 Prototype: <link to the HTML file attached to this ticket>, version <n>
+Source: designer
 | Screen and state | Prototype | Actual |
 |---|---|---|
 | <screen>, <state>, <width> | <image> | (builder adds) |
+Spec JSON: <link to the attached file>
+E2E workflow:
+1. <the user's path, step by step>
 Acceptance states: <list the verifier and QA check in a browser>
 ```
 
-Attach the HTML and images to the ticket (Linear upload). Label the ticket `ui`.
+Attach the HTML, images and spec JSON to the ticket (Linear upload). Label the ticket `ui`. The section is the issue standard's (`templates/linear/ISSUE.md`), so the ready check reads a designer's mockups the same way as a PO's.
 
 ## 4. Hand back
 To the coordinator: the flows covered, the tickets updated, the check summary and critique scores per flow, the open questions (at most 3, each with your recommendation). The coordinator puts the mockups into the plan gate message.
 
 ## After approval
-- The approved version is fixed. A later change is a new version and needs the owner's yes.
-- The builder builds the prototype, not a reinterpretation, and fills the Actual column with screenshots from `.engine/verify/ui-check.mjs --shots` run on the built screens (same widths, states and languages).
+- The approved version is fixed. A later change is a new version and needs the owner's yes (under `po`, the PO's new version, `skills/issue-standard` section 1).
+- The builder builds the prototype, not a reinterpretation: the screenshot is what it matches, the spec JSON gives the fields, labels and rules, and the E2E workflow becomes the end-to-end test. It fills the Actual column with screenshots from `.engine/verify/ui-check.mjs --shots` run on the built screens (same widths, states and languages).
 - The verifier runs `ui-check.mjs` itself on the running app at the head: any ui-check red is a red finding (the check's JSON line is the proof). A visible difference from the prototype is amber; a missing named state or a broken keyboard path is red.
 - QA at checkpoints compares the merged screens against the prototypes and runs `ui-check.mjs` on every touched screen.
 

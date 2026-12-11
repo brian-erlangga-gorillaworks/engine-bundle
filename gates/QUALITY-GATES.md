@@ -4,7 +4,8 @@ Hard rules. They win over anything softer in a skill. The auditor grades against
 
 ## Gate 1. Dispatch (planner folds, coordinator checks)
 No ticket is dispatched until it carries the planner's line:
-`Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+`Folded <date>: milestone <name>, ready check <agent-ready | agent-blocked: parts>, no stacked or contradictory lines, size <N> lines measured from <the source | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+On its first dispatch the ticket also carries `agent-ready` from the ready check (`skills/issue-standard`, `scripts/engine-ready-check.sh`), and the check still passes on its text; dispatch claims it (In Progress, `agent-ready` removed). Later threads for a ticket the run already claimed, and adopted tickets in the Started or Open PR lane, are exempt from the label; a claimed ticket carrying `agent-blocked` is not re-dispatched. A verifier started only to reproduce a bug before its ticket is ready is not a dispatch.
 The fold goes stale once any later merge touches the ticket's files. A ticket built before the project was adopted carries `Adopted <date>: milestone <name>, lane <Open PR | Started>, ...` instead (`skills/adopt-project`); it counts as folded. A ticket with no Linear milestone is not dispatched: without one its checkpoint, QA and audit never come. `Intake:` tickets are the exception: their draft PR goes to a person, never through a checkpoint (`skills/bug-intake`), so they stay out of every milestone. Over 600 non-test lines is not dispatchable without the owner's exception. One ticket is one PR: work that needs two is two tickets. Procedure: `skills/ticket-fold`.
 
 ## Gate 2. Pre-review (builder meets it, verifier checks it)
@@ -41,7 +42,7 @@ Every finding, any colour, carries its proof: the command and its output, the fi
 Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.
 
 ## Gate 5. Proof at Done (coordinator)
-After the merge, a proof comment on the ticket: merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.
+After the merge, the proof comment on the ticket is complete: the builder posted it when the PR opened (`templates/linear/PROOF-COMMENT.md`, one row per acceptance criterion), and the coordinator adds its `Merged` line (by editing the comment where it is the comment's author, otherwise as a reply in the comment's thread): merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.
 
 ## Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).

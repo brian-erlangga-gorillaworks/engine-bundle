@@ -28,14 +28,14 @@ For each new report in a source, once (the marker on the reply means "already tr
 ## 2. Reproduce (only `bug` verdicts)
 Follow `skills/verify-ticket` steps 2 and 3 on the target branch head, with synthetic data shaped like the report: reproduce twice through the real UI with a read-only cross-check. Attach the verify block to the ticket.
 - Cannot reproduce twice: the ticket says so with what was tried, and one reply asking for the missing detail is drafted under the same rule as the verdict.
-- Reproduces: label `reproduced`.
+- Reproduces: label `reproduced`, and fill the ticket's `## Reproduction` section (`templates/linear/ISSUE.md`): steps, expected, actual, `Reproduced: twice at <sha>` with the verify block, the failing test to write, and `Evals:` (the eval case when the bug is in AI output, else `n/a`). The ready check then decides `agent-ready` (`skills/issue-standard` section 3).
 
 ## 3. Existing fix?
 Search open PRs, branches and recent merges for a change touching the cause. If one exists, the verifier thread verifies it (baseline twice, patched twice) and comment the result on that PR and the ticket. Never write a competing patch.
 
 ## 4. Draft PR (small, reproduced, no existing fix)
 Only when the fix is inside one ticket's size and outside `review.high_risk_areas`:
-- The planner folds the ticket first (`skills/ticket-fold`), and the coordinator's builder and verifier briefs carry `Intake: draft PR into <target_branch>`.
+- The planner folds the ticket first (`skills/ticket-fold`), and writes the line `Intake: draft PR into <target_branch>` into the ticket's description (the ready check reads it, so the ticket needs no milestone). The planner also writes the Goal, Acceptance criteria and Done check from the reproduction's Expected and Actual, so an intake ticket waits on no PO; a report whose expected behaviour only a PO can settle is `needs info`, not a draft PR. The coordinator's builder and verifier briefs carry the same line.
 - A builder and a verifier run the normal loop (`skills/review-loop-runner`) with `target_branch` in place of the feature branch everywhere: the ticket branch is cut from `target_branch`, Gate 2 (a) merges `target_branch` in, and the draft points at it. Nothing from the run's feature branch enters an intake branch.
 - The PR is opened as a **draft**, with before (failing repro) and after (passing drive) evidence. This is the one exception to "ready, not draft" in `skills/review-loop-runner` and `skills/builder-ticket`, and it applies only to briefs that carry the `Intake:` line. The engine never marks it ready or merges it; `scripts/engine_merge_check.py` answers `blocked` for any draft. A person takes it from there.
 - At most `max_open_drafts` at a time.

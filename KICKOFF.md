@@ -7,13 +7,13 @@ The one message that starts a run. Send it as your first message in a Claude pro
 ```
 Run engine-bundle (<engine repo URL>) at v1.0.0.
 Spec: <link to the spec, or paste it below this block>
-Linear: <Linear project link>
+Linear: <Linear project link, or the feature's root issue>
 GitHub: <feature branch link>
 Agents may commit engine run files to this feature branch, push ticket branches and open PRs, and the coordinator may merge PRs that pass triage into this feature branch.
 ```
 
 - **Spec**: a doc link, a Linear document, a file in the repo, or plain text pasted under the block. One line is enough to start ("a note-taking app"); the planner asks up to three questions in the plan gate and plans on its own recommendations meanwhile.
-- **Linear**: an existing project, empty or not. The engine never creates another.
+- **Linear**: an existing project, empty or not; or the feature's root issue (`skills/issue-standard` section 7), whose `## Spec` is then the spec. From a root issue the engine creates one project for the feature, named after it, in the root's team, and links the two. It never creates any other project, and never a second one for the same root (a root that already links a project uses that one).
 - **GitHub**: a link to the feature branch (`https://github.com/<org>/<repo>/tree/<branch>`). Create the branch first, from main. More than one repo: one `GitHub:` line each.
 - **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
 - **Mode** (optional): add `Mode: greenfield` or `Mode: brownfield` on its own line. Without it the engine picks: greenfield for a repo with no app code yet, brownfield for one with code (and for `Adopt`). Greenfield sets up and enforces a design contract from day one; brownfield adds new code beside the old and never refactors what the ticket does not need (`skills/codebase-mode`).
@@ -73,4 +73,5 @@ One reply with three links: the Linear project, the live board (or a note that t
 | `Interrogate: <PR or ticket>` | Reviewers on different models try to break it; only proven findings come back, as tickets (`skills/interrogate`). |
 | `Teach: <concept>` | A plain explanation with an example from your own domain (`skills/explain`). |
 | `Verify: <feature or ticket>` | A fresh verifier drives that feature on the feature branch head and reports with evidence. Changes nothing. |
+| `Continue: <ticket> [<n> rounds]` | A ticket stopped at the round ceiling with reds still closing goes on for n more rounds (default 4). Stuck on one red instead: add one line of direction (`Continue: <ticket>, <direction>`) and a fresh builder starts with it (`skills/review-loop-runner` step 5). |
 | `Stop` | No new dispatches; running threads finish their current step and push. `Go` starts again. |

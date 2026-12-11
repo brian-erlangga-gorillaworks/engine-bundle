@@ -23,7 +23,7 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 Fill `RESULTS.md` as you go.
 
 1. One reply with three links, and the board opens.
-2. The plan gate arrives: milestones, tickets with scope fences and tests, a `checkpoint` ticket per milestone, prototypes on UI tickets, up to three questions.
+2. The plan gate arrives: milestones, tickets with scope fences and tests, a `checkpoint` ticket per milestone, UI tickets with what each still needs from the PO (you play the PO in this example: add yourself to `issues.po`, or set `design.source: designer` in the run's overrides to see prototypes drawn), up to three questions.
 3. After your yes: each ticket gets a builder and a separate verifier; dispatch lines name tier, model and effort.
 4. Review rounds happen on the ticket branch with no PR. No CI runs until the PR opens.
 5. One PR per ticket, ready (not draft), with the review summary; one CI run.

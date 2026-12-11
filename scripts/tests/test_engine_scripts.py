@@ -38,7 +38,7 @@ class SubsetLoaderTest(unittest.TestCase):
         with open(os.path.join(ROOT, "templates", "engine", "config.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         subset = engine_config._SubsetLoader(text).load()
-        self.assertEqual(subset["review"]["round_cap"], 8)
+        self.assertEqual(subset["review"]["round_cap"], 9)
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
         self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])
@@ -177,6 +177,18 @@ class DispatchTest(unittest.TestCase):
         _, out, _ = self.run_dispatch("T-2", "verifier")
         self.assertIn("tier=strongest", out)
         self.assertIn("effort=low", out)
+
+    def test_old_design_mockups_key_is_migrated(self) -> None:
+        self.assertEqual(engine_config.load_merged(self.team, None)["design"]["source"], "po")
+        for value, source in (("false", "off"), ("true", "po")):
+            with open(self.team, "w", encoding="utf-8") as fh:
+                fh.write(TEAM + f"\ndesign:\n  mockups: {value}\n")
+            cfg = engine_config.load_merged(self.team, None)
+            self.assertNotIn("mockups", cfg["design"])
+            self.assertEqual(cfg["design"]["source"], source)
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM + "\ndesign:\n  mockups: false\n  source: designer\n")
+        self.assertEqual(engine_config.load_merged(self.team, None)["design"]["source"], "designer")
 
     def test_unset_model_prints_line_and_exits_3(self) -> None:
         with open(self.team, "w", encoding="utf-8") as fh:
