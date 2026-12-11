@@ -92,7 +92,7 @@ class StateCheckTest(unittest.TestCase):
         self.assertEqual(run(too_long)[0], 1)
 
     def test_free_slots_line_under_in_flight(self) -> None:
-        placeholder = "Free slots: <n, every ready ticket shares files with <ticket ids> | none>\n"
+        placeholder = "Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable | n, <ticket> changes a contract and runs alone | none (every slot full)>\n"
         self.assertIn(placeholder, TEMPLATE)
         one = TEMPLATE.replace(placeholder, "Free slots: 2, every ready ticket shares files with DEMO-4, DEMO-5\n")
         self.assertEqual(run(one)[0], 0)

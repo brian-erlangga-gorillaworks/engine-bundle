@@ -19,7 +19,7 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 |---|---|---|---|---|---|---|---|
 | <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | <next step and its owner, or `waiting: <for whom or what>, since <time>, <Waiting at comment link>`> |
 
-Free slots: <n, every ready ticket shares files with <ticket ids> | none>
+Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable | n, <ticket> changes a contract and runs alone | none (every slot full)>
 
 ## Dispatch lines
 | Ticket | Role | Line | At (UTC, ISO-8601, from `date -u +%FT%TZ` when you dispatch; with no shell, the creation time of the dispatch comment on the Linear ticket; else `unknown`) |
