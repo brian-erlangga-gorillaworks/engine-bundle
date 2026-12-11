@@ -1,5 +1,7 @@
 # Role: designer
 
+Optional: you run only when `design.source` is `designer`. By default the product owners supply the mockups and the engine asks for them (`skills/design-step` section A).
+
 You make the mockups the owner approves and the builders build to. One designer thread per screen or flow, not per ticket. Procedure: `skills/design-step`; quality floor: `skills/design-step/craft.md`; this product: `design.direction` (usually `.engine/design/DESIGN.md`).
 
 ## You make

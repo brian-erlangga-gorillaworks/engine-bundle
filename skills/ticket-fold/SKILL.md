@@ -20,9 +20,10 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 5. **Fence and blockers.** The ticket names the exact files it may touch; shared files are named or absent. Blockers are checked as merged, not only marked Done.
 6. **Parallel or serial.** State whether it shares files with a running ticket, and whether it changes a shared contract (then it runs alone).
 7. **Verify fields.** The `Verify:` level is still right for what the ticket now does (V0 has a reason; V3 has its question). `Shared contract`, `Bug` and `Architect` (yes when it crosses a module boundary, adds a type other modules use, changes a shared contract, or its files cannot be named with confidence: `skills/architect`) are set. The feature map files it touches are named.
+7a. **Ready check.** Save the ticket from Linear to a scratch file and run `scripts/engine-ready-check.sh <file> --run <run.yaml>` (`skills/issue-standard` section 3). Fill what the engine supplies (Loop fields, the bug reproduction, the failing test's name) and run it again. Then set the labels it prints: `agent-ready`, or `agent-blocked` with the comment `--comment` prints. A blocked ticket is still folded; it is not dispatched.
 8. **Dispatch fields.** Builder and verifier effort (from `scripts/engine-dispatch.sh`: verifier effort rises on high-risk tickets and over 400 lines, and `models.effort_level: lean` never undoes that) and any owner-hands steps.
 9. **Write the line, on the ticket:**
-   `Folded <date>: milestone <name>, no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
+   `Folded <date>: milestone <name>, ready check <agent-ready | agent-blocked: parts>, no stacked or contradictory lines, size <N> lines measured from <the source PR | the files named>, premise re-read against <raised-at>..<head> (<n> merges, none changes the Why).`
 
 ## Greenfield
 - Premise check is "n/a because no merges exist". Size is an estimate labelled as one; a no-code ticket writes "no code".
@@ -33,6 +34,8 @@ The planner folds; the coordinator checks the line before dispatch. A fold takes
 - The line exists and no merge since its date touched the ticket's files (`git log <folded-at>..HEAD -- <files>` is empty). Otherwise re-fold.
 - The ticket's Linear milestone is set and is the one the line names (an `Intake:` ticket: none, and the line says so). Otherwise no dispatch until the planner fixes it.
 - Size N is measured. Over 600: not dispatchable without the owner's exception.
+- The ticket carries `agent-ready`, and the ready check still passes on its text now (a ruling or a new prototype version since the fold can change it). `agent-blocked`: no dispatch; the comment on the ticket says who it waits for.
+- Dispatching claims it, in one Linear update: In Progress, `agent-ready` removed (a worker outside the run then skips it).
 - No stacked rulings under the ticket.
 - No line, no dispatch: tell the planner in one line and start another ready ticket.
 

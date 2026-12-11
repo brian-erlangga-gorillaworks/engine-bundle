@@ -37,15 +37,29 @@ You get one reply with three links: **the Linear project, the live board, the fe
 | Step | Who | You |
 |---|---|---|
 | Setup: connectors, workflows (read only), run files, board | bootstrap | Only if something is missing |
-| Plan: milestones, tickets of about 400 lines with scope fences and tests, a checkpoint per milestone | planner | |
-| Design: clickable HTML prototypes for every UI screen, in every state and language and with worst-case data, checked for accessibility and keyboard use, self-critiqued, with screenshots on the tickets | designer | |
-| **Plan gate**: tickets, prototypes and up to 3 questions, in one message | coordinator | **One yes** (or changes) |
+| Plan: milestones, tickets of about 400 lines written to the issue standard (goal, acceptance criteria, Loop section), a checkpoint per milestone; the ready check labels each `agent-ready` or `agent-blocked` | planner | |
+| Mockups: your product owners supply each UI ticket's screenshot, prototype version, spec JSON and workflow; the engine asks on the ticket for what is missing (or, with `design.source: designer`, a designer thread draws them) | POs | Only the parts asked for |
+| **Plan gate**: tickets, what UI tickets wait on, and up to 3 questions, in one message | coordinator | **One yes** (or changes) |
 | Build and review every ticket, in parallel where files don't overlap | builder + verifier | |
 | Triage each PR: auto merge, or human review | coordinator | Only PRs in the human lane |
 | Checkpoint per milestone: full regression, re-plan, independent audit | QA, planner, auditor | |
 | Release stages (security, performance, staging, cutover) | specialists | A yes per merge to main, deploy, or spend |
 
 The coordinator never sends you progress; the board shows it. Messages to you are batched: decisions, blockers, finished results, each with a recommendation.
+
+## Tickets an agent can finish
+
+Every Linear issue follows one standard (`skills/issue-standard`, template `templates/linear/ISSUE.md`), so any worker, a developer's session or an autonomous agent account, can take it with nothing else to read:
+
+- **Feature root:** one issue on the main board holds the feature's goal, outcomes and spec. A run cuts it into its own Linear project and sets it as the parent of every ticket, so the main board shows the whole feature.
+- **Every issue:** a goal the agent works through to completion, acceptance criteria a verifier can check, a done check, priority, milestone, and a `## Loop` section (type, repo, scope fence, verify level, design level, hard stops).
+- **UI change:** the PO's screenshot to match, the prototype with its version, a spec JSON for the screen, and the end-to-end workflow the test is built from.
+- **Bug:** steps, expected and actual, reproduced twice by Claude at a named commit, the failing test, and evals when the bug is in AI output.
+- **The ready check** (`scripts/engine-ready-check.sh`) says `agent-ready` or `agent-blocked` and, when blocked, writes the Linear comment that asks the PO for exactly what is missing. Nothing is invented in its place.
+- **Questions never stall the work.** A business question gets the best answer built, written on the ticket and tagged `needs-po` (`needs-po-critical` on pay, permissions, personal data or anything hard to undo, which holds the feature's merge into main until the PO answers). An engineering question takes the recommended solution, written on the ticket and in `DECISIONS.md`. At each checkpoint a PO's disagreement becomes a linked follow-up issue (`po-followup`).
+- **The proof comment:** when the PR opens, the ticket gets one row per acceptance criterion with its test, its live drive and the result, plus the decisions made and the assumptions waiting on the PO.
+
+Label names live in `issues.labels`, so a workspace can rename them without touching the skills.
 
 ## Greenfield or brownfield
 
@@ -63,7 +77,7 @@ Every ticket gets **a builder thread and a verifier thread, each in its own clou
 3. The builder fixes and pushes; repeat for as many rounds as it takes.
 4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
 
-There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops and the decision comes to you. A ceiling of 8 rounds (`review.round_cap`) guards against a pair of threads that never converge. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
+There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops, the ticket is labelled `needs-dev` and the decision comes to you. A ceiling of 8 rounds (`review.round_cap`) guards against a pair of threads that never converge. Either way, `Continue: <ticket>` moves it on: more rounds at the ceiling, or a fresh builder with your one line of direction when it is stuck. Nothing ever merges with a red open. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
 
 The one exception: if the feature branch has moved and the PR now conflicts (or branch protection insists on up-to-date branches), the builder merges it in and CI runs once more. The summary records it.
 
@@ -116,7 +130,7 @@ Only the coordinator merges: squash, pinned to the exact commit the verifier cle
 ## Testing
 
 - Tests come with every behaviour. Missing tests are a blocker.
-- UI tickets: a Playwright test of the main path, and one `ui-check.mjs` run per touched screen at 1440 and 390 px in every language: axe-core accessibility (WCAG 2.2 AA), no sideways scroll, every control reached by keyboard with visible focus. Any red blocks. Its screenshots go next to the prototype on the ticket ("Prototype vs actual"). The designer runs the same check on the mockups, so a mockup that fails it never reaches the plan gate.
+- UI tickets: a Playwright test of the main path, and one `ui-check.mjs` run per touched screen at 1440 and 390 px in every language: axe-core accessibility (WCAG 2.2 AA), no sideways scroll, every control reached by keyboard with visible focus. Any red blocks. Its screenshots go next to the prototype on the ticket ("Prototype vs actual"), and the end-to-end test follows the ticket's workflow. An HTML prototype gets the same check before the build (a red there goes back to the PO as a question; the designer, when used, fixes its own).
 - If the repo has no test setup or verify harness, the first ticket adds them.
 - Every behaviour ticket is driven live by the builder and again by the verifier (see Verification).
 - At every checkpoint: the full suite and every e2e test on the feature branch, every feature in the map driven end to end, property runs on the touched screens, every formal model rerun, every screen in every language at each width, compared with the approved prototypes. Failures become tickets.
@@ -173,9 +187,11 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
 | `flow.max_parallel_threads` | 4 | A builder and its verifier count as two |
-| `design.mockups` | true | Prototypes before UI builds |
+| `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `off`. Replaces `design.mockups` |
+| `issues.po` | [] | The product owners the engine tags for missing parts and business questions; empty: the project lead |
+| `issues.labels.*` | `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup` | Label names in your Linear workspace |
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
-| `design.critique`, `design.worst_case` | true | The designer scores and fixes its own mockups; screens are also drawn with worst-case data |
+| `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |
 | `ui.detector` | `impeccable` | Generic-look detector on mockups (amber only); `off` to skip |
 | `product.languages` | [en] | Every screen checked in each |
@@ -205,9 +221,10 @@ gates/               the hard rules agents are graded on
 skills/              the procedures roles follow
 templates/briefs/    what each thread is given; summary and state formats
 templates/engine/    the .engine/ overlay copied into your repo
+templates/linear/    the issue template and the proof comment
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, merge check, state-document check, run report, file-size check, worktree audit, scrub check, Codex build, tests
+scripts/             dispatch lines, ready check, merge check, state-document check, run report, file-size check, worktree audit, scrub check, Codex build, tests
 PRINCIPLES.md        the 24 shared rules every thread reads
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it

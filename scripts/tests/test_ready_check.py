@@ -1,0 +1,273 @@
+"""Tests for scripts/engine_ready_check.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_ready_check as rc  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+TOP = """## Goal
+A team lead can export the week's approved timesheets as a CSV file for the accounting import.
+
+## Acceptance criteria
+- [ ] Export downloads one CSV row per approved timesheet in the selected week.
+- [ ] A user without the approve permission does not see the Export button.
+
+## Done check
+`npm test -- export` passes and the harness drive downloads the file.
+
+## Out of scope
+- none
+"""
+
+LOOP = """
+## Questions
+none
+
+## Loop
+Type: {kind}
+Repo: demo/notes, base feature/export
+Scope fence: src/export/
+Verify: V1
+Design: none, one module
+Plan review: not required
+Hard stops: none
+"""
+
+UI = """
+## Prototype vs actual
+Prototype: https://example.test/proto/export.html, version 3
+Source: PO
+| Screen and state | Prototype | Actual |
+|---|---|---|
+| Export, default, 1440 | ![export default](https://example.test/u/1.png) | (builder adds) |
+Spec JSON: https://example.test/u/export.json
+E2E workflow:
+1. Open the week view.
+2. Press Export and get the file.
+Acceptance states: default, empty, error
+"""
+
+BUG = """
+## Reproduction
+Steps:
+1. Open the week view with an overtime timesheet.
+2. Press Export.
+Expected: the overtime row is in the file.
+Actual: the overtime row is missing.
+Reproduced: twice at 3f9c2ab by the verifier thread, verify block https://example.test/v/1
+Failing test: export.overtime.test.ts
+Evals: n/a: not AI output
+"""
+
+
+def issue(kind: str = "feature", body: str = "", labels: list | None = None, **extra) -> dict:
+    data = {
+        "identifier": "DEMO-7",
+        "description": TOP + body + LOOP.format(kind=kind),
+        "labels": [{"name": n} for n in (labels if labels is not None else ([kind] if kind in ("ui", "bug") else []))],
+        "priority": {"value": 2, "name": "High"},
+        "projectMilestone": {"name": "M1: export"},
+    }
+    data.update(extra)
+    return data
+
+
+def run(data, *extra: str, suffix: str = ".json") -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "issue" + suffix)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data) if suffix == ".json" else data)
+        args = [path, "--config", os.path.join(tmp, "none.yaml"), *extra]
+        cfg_items = [a for a in extra if a.startswith("cfg=")]
+        if cfg_items:
+            cfg = os.path.join(tmp, "config.yaml")
+            with open(cfg, "w", encoding="utf-8") as fh:
+                fh.write(cfg_items[0][4:])
+            args = [path, "--config", cfg, *[a for a in extra if not a.startswith("cfg=")]]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = rc.main(args)
+    return code, out.getvalue()
+
+
+def parts(out: str) -> set[str]:
+    return {line.split()[1] for line in out.splitlines() if line.startswith("missing ")}
+
+
+class ReadyCheckTest(unittest.TestCase):
+    def test_complete_feature_is_ready(self) -> None:
+        code, out = run(issue())
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.strip(), "engine-ready-check: DEMO-7 agent-ready")
+
+    def test_complete_ui_and_bug_are_ready(self) -> None:
+        self.assertEqual(run(issue("ui", UI))[0], 0)
+        self.assertEqual(run(issue("bug", BUG))[0], 0)
+
+    def test_template_itself_is_blocked_on_every_part(self) -> None:
+        with open(os.path.join(ROOT, "templates", "linear", "ISSUE.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        blocks = text.split("```markdown")[1:]
+        body = "".join(b.split("```")[0] for b in blocks)
+        code, out = run(body, "--labels", "ui,bug", suffix=".md")
+        self.assertEqual(code, 1)
+        found = parts(out)
+        for part in ("goal", "acceptance", "done-check", "loop-type", "loop-repo", "priority", "milestone",
+                     "prototype", "screenshot", "spec-json", "e2e-workflow", "repro-steps", "expected",
+                     "actual", "reproduced", "failing-test", "evals"):
+            self.assertIn(part, found, out)
+
+    def test_missing_goal_and_criteria_go_to_the_po(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace(
+            "## Goal\nA team lead can export the week's approved timesheets as a CSV file for the accounting import.\n", "## Goal\n<goal>\n")
+        data["description"] = data["description"].replace("- [ ] Export", "Export").replace("- [ ] A user", "A user")
+        code, out = run(data)
+        self.assertEqual(code, 1)
+        self.assertIn("missing goal (po):", out)
+        self.assertIn("missing acceptance (po):", out)
+        self.assertTrue(out.strip().endswith("agent-blocked, 2 missing"), out)
+
+    def test_hard_stop_blocks_for_a_person(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace("Hard stops: none", "Hard stops: 1 needs a service account")
+        code, out = run(data)
+        self.assertEqual(code, 1)
+        self.assertIn("missing hard-stop (owner):", out)
+
+    def test_ui_without_po_material(self) -> None:
+        code, out = run(issue("ui"))
+        self.assertEqual(code, 1)
+        self.assertTrue({"prototype", "screenshot", "spec-json", "e2e-workflow"} <= parts(out), out)
+        self.assertNotIn("missing goal", out)
+
+    def test_ui_prototype_needs_a_version_and_screenshot_a_link(self) -> None:
+        body = UI.replace(", version 3", "").replace("![export default](https://example.test/u/1.png)", "see Figma")
+        code, out = run(issue("ui", body))
+        self.assertEqual(parts(out), {"prototype", "screenshot"}, out)
+
+    def test_spec_json_may_be_a_fenced_block(self) -> None:
+        body = UI.replace("Spec JSON: https://example.test/u/export.json",
+                          'Spec JSON: below\n```json\n{"fields": ["week"]}\n```')
+        self.assertEqual(run(issue("ui", body))[0], 0)
+
+    def test_bug_needs_a_verified_reproduction(self) -> None:
+        body = BUG.replace("twice at 3f9c2ab", "once").replace("Evals: n/a: not AI output", "Evals:")
+        code, out = run(issue("bug", body))
+        self.assertEqual(parts(out), {"reproduced", "evals"}, out)
+        self.assertIn("missing reproduced (engine):", out)
+
+    def test_label_and_type_must_agree(self) -> None:
+        code, out = run(issue("feature", labels=["ui"]))
+        self.assertIn("type-label", parts(out))
+        code, out = run(issue("bug", BUG, labels=[]))
+        self.assertIn("type-label", parts(out))
+
+    def test_ui_label_alone_still_requires_po_material(self) -> None:
+        code, out = run(issue("chore", labels=["ui"]))
+        self.assertIn("prototype", parts(out))
+
+    def test_unknown_type(self) -> None:
+        code, out = run(issue("spike"))
+        self.assertIn("loop-type", parts(out))
+
+    def test_priority_and_milestone(self) -> None:
+        code, out = run(issue(priority=0, projectMilestone=None))
+        self.assertEqual(parts(out), {"priority", "milestone"}, out)
+        code, out = run(issue(priority="No priority"))
+        self.assertEqual(parts(out), {"priority"})
+        code, out = run(issue(priority="Urgent"))
+        self.assertEqual(code, 0)
+
+    def test_intake_issue_needs_no_milestone(self) -> None:
+        data = issue(projectMilestone=None)
+        data["description"] += "\nIntake: draft PR into develop\n"
+        self.assertEqual(run(data)[0], 0)
+
+    def test_feature_root_issue(self) -> None:
+        root = """## Goal
+Team leads can export approved timesheets for the accounting import.
+
+## Acceptance criteria
+- [ ] A team lead exports a week and the accounting import accepts the file.
+
+## Spec
+https://example.test/docs/export-spec
+
+## Loop
+Type: root
+Repo: demo/notes, base main
+Hard stops: none
+"""
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2})
+        self.assertEqual(code, 0, out)
+        code, out = run({"identifier": "DEMO-1", "description": root.replace("https://example.test/docs/export-spec", "<spec>"),
+                         "labels": [], "priority": 0})
+        self.assertEqual(parts(out), {"spec", "priority"}, out)
+
+    def test_checkpoint_is_exempt(self) -> None:
+        code, out = run({"identifier": "DEMO-9", "description": "", "labels": ["checkpoint"]})
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "engine-ready-check: DEMO-9 exempt: checkpoint")
+
+    def test_missing_loop_section(self) -> None:
+        data = issue()
+        data["description"] = data["description"].split("## Loop")[0]
+        code, out = run(data)
+        self.assertIn("loop", parts(out))
+
+    def test_headings_inside_code_fences_are_not_sections(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace("## Done check", "```\n## Done check\n```\n## Done check")
+        self.assertEqual(run(data)[0], 0)
+
+    def test_json_output_and_label_names_from_config(self) -> None:
+        cfg = "issues:\n  labels:\n    ready: ready-for-agent\n    blocked: blocked-for-agent\n"
+        code, out = run(issue("ui"), "--json", "cfg=" + cfg)
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "agent-blocked")
+        self.assertEqual(data["labels"], {"add": ["blocked-for-agent"], "remove": ["ready-for-agent"]})
+        self.assertTrue(all(m["who"] == "po" for m in data["missing"]))
+
+    def test_comment_tags_the_po_and_groups_by_who(self) -> None:
+        cfg = "issues:\n  po: [Dana]\n"
+        data = issue("bug", BUG.replace("twice at 3f9c2ab", "once"))
+        data["description"] = data["description"].replace("## Goal\nA team", "## Goal\n<who>\n\nA team")
+        code, out = run(data, "--comment", "cfg=" + cfg)
+        self.assertEqual(code, 1)
+        self.assertIn("**Needs from the PO** (@Dana)", out)
+        self.assertIn("**The engine is adding**", out)
+        self.assertIn("- reproduced:", out)
+
+    def test_comment_without_po_names_the_project_lead(self) -> None:
+        code, out = run(issue("ui"), "--comment")
+        self.assertIn("the project lead (add a mention)", out)
+
+    def test_markdown_input_with_flags(self) -> None:
+        text = TOP + LOOP.format(kind="feature")
+        code, out = run(text, "--priority", "3", "--milestone", "M1", suffix=".md")
+        self.assertEqual(code, 0, out)
+        self.assertIn("engine-ready-check: issue agent-ready", out)
+
+    def test_bad_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("[1, 2]")
+            self.assertEqual(rc.main([path]), 2)
+            self.assertEqual(rc.main([os.path.join(tmp, "missing.json")]), 2)
+            self.assertEqual(rc.main([]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -106,7 +106,7 @@ intake:
   max_open_drafts: 3
 
 flow:
-  plan_gate: true             # owner approves tickets and mockups once before builds
+  plan_gate: true             # owner approves tickets (and designer mockups) once before builds
   max_parallel_threads: 4     # a builder and its verifier count as two
   stall_minutes: 45
   state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
@@ -114,11 +114,25 @@ flow:
   ticket_branch: "{feature}--{ticket}"
 
 design:
-  mockups: true
+  source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
+                              # designer: a designer thread draws mockups (skills/design-step); off: no mockups. Replaces mockups (v1.8)
   brand: ""                   # colours, fonts, design-system link; empty = read from the repo
   direction: .engine/design/DESIGN.md   # this product's users, look, words and learned design rules (templates/engine/design/)
-  critique: true              # the designer scores its own mockups and fixes the top problems before hand-back (skills/design-step/craft.md)
-  worst_case: true            # every screen with data is also drawn with realistic worst-case data
+  critique: true              # designer only: scores its own mockups and fixes the top problems before hand-back (skills/design-step/craft.md)
+  worst_case: true            # designer only: every screen with data is also drawn with realistic worst-case data
+
+issues:
+  # The Linear issue standard (skills/issue-standard) and its ready check (scripts/engine-ready-check.sh).
+  po: []                      # Linear display names of the product owners the engine tags for missing parts and business questions; empty = the project lead
+  labels:                     # names in this Linear workspace; change them here, never in the skills
+    ready: agent-ready        # complete and unassigned: any worker may claim it
+    blocked: agent-blocked    # a required part is missing or a hard stop applies
+    po: needs-po              # business question answered with an assumption; never blocks
+    po_critical: needs-po-critical   # the same on review.high_risk_areas; holds the feature's merge into main
+    po_followup: po-followup  # the PO disagreed; a linked follow-up issue holds the change
+    needs_dev: needs-dev      # the review loop stopped with a red open; a developer's Continue moves it on (skills/review-loop-runner step 5)
+    ui: ui
+    bug: bug
 
 ui:
   viewports: [1440, 390]

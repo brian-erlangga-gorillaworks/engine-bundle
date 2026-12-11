@@ -156,10 +156,11 @@ RENAMED_ROLES = {"reviewer": "verifier"}
 
 
 def migrate(overlay: Any) -> Any:
-    """Move renamed role keys in a team or run overlay to their new names.
+    """Move renamed keys in a team or run overlay to their new names.
 
     A repo set up before v1.1 has models.roles.reviewer; v1.1 calls that role verifier.
     When both keys are present the new name wins and the old one is dropped.
+    A repo set up before v1.8 has design.mockups; see design.source.
     """
     if not isinstance(overlay, dict):
         return overlay
@@ -169,6 +170,13 @@ def migrate(overlay: Any) -> Any:
             if old in roles:
                 value = roles.pop(old)
                 roles.setdefault(new, value)
+    design = overlay.get("design")
+    if isinstance(design, dict) and "mockups" in design:
+        # v1.8 replaced design.mockups with design.source. false keeps mockups off; true takes
+        # the new default (po), since the engine no longer draws mockups unless asked to.
+        mockups = design.pop("mockups")
+        if mockups is False:
+            design.setdefault("source", "off")
     return overlay
 
 

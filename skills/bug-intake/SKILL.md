@@ -28,7 +28,7 @@ For each new report in a source, once (the marker on the reply means "already tr
 ## 2. Reproduce (only `bug` verdicts)
 Follow `skills/verify-ticket` steps 2 and 3 on the target branch head, with synthetic data shaped like the report: reproduce twice through the real UI with a read-only cross-check. Attach the verify block to the ticket.
 - Cannot reproduce twice: the ticket says so with what was tried, and one reply asking for the missing detail is drafted under the same rule as the verdict.
-- Reproduces: label `reproduced`.
+- Reproduces: label `reproduced`, and fill the ticket's `## Reproduction` section (`templates/linear/ISSUE.md`): steps, expected, actual, `Reproduced: twice at <sha>` with the verify block, the failing test to write, and `Evals:` (the eval case when the bug is in AI output, else `n/a`). The ready check then decides `agent-ready` (`skills/issue-standard` section 3).
 
 ## 3. Existing fix?
 Search open PRs, branches and recent merges for a change touching the cause. If one exists, the verifier thread verifies it (baseline twice, patched twice) and comment the result on that PR and the ticket. Never write a competing patch.

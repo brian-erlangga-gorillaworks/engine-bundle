@@ -1,11 +1,11 @@
 ---
 name: "idea-to-linear"
-description: "The planner's cut: turn a spec into a ready-to-build Linear project with milestones as checkpoints, PR-sized tickets with scope fences and tests, real blockers, UI and needs-owner labels, and the engine's standing rules in the description."
+description: "The planner's cut: turn a spec into a ready-to-build Linear project with milestones as checkpoints, PR-sized tickets written to the issue standard (goal, acceptance criteria, Loop section, PO mockups on UI tickets, verified repro on bugs), real blockers, the ready check's agent-ready or agent-blocked label, and the engine's standing rules in the description."
 ---
 
 # Idea to Linear
 
-The planner runs this at kickoff, on the strongest tier at high effort. Input: the spec from `run.yaml` and the Linear project from the kickoff (it exists; never create another). Linear is required.
+The planner runs this at kickoff, on the strongest tier at high effort. Input: the spec from `run.yaml` and the Linear project from the kickoff (it exists, or setup created it from the feature's root issue; never create another). Linear is required. With a root issue, every ticket you cut sets the root as its parent issue (`skills/issue-standard` section 7).
 
 ## 1. Understand before ticketing
 - Read the whole spec. It wins over chat.
@@ -14,8 +14,8 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
 
 ## 2. Structure
 - **Milestones:** 3 to 6 vertical slices, each something a user can see or test. Each milestone ends in a `checkpoint` ticket (no code; labelled `checkpoint`; closed by the coordinator when QA, re-plan and the audit pass). It is blocked by every ticket in its milestone and blocks the first tickets of the next.
-- **Tickets:** one ticket is one PR in one repo of about 400 non-test lines (over 600 is split). Each has:
-  - a plain-language goal and the user it serves;
+- **Tickets:** one ticket is one PR in one repo of about 400 non-test lines (over 600 is split), written to the issue standard (`skills/issue-standard`, template `templates/linear/ISSUE.md`): Goal, Acceptance criteria, Done check, Out of scope, Questions and the `## Loop` section, plus `## Prototype vs actual` on UI tickets and `## Reproduction` on bugs. Each has:
+  - a plain-language goal and the user it serves, one the builder can work through to completion;
   - acceptance criteria a verifier can check, and a **done check**: a command, test or drive that passes or fails ("work on it for a day" is not one);
   - **Proof boxes:** `[ ] unit` `[ ] live` (the harness drive, always for behaviour), and `[ ] perf` where speed matters, each naming the number or behaviour wanted. Tests alone never tick live;
   - **Design:** how much design the ticket deserves, with a one-clause reason, from the table in section 2b: `none`, `architect`, `arena` or `interrogate`. Most tickets are `none`. `Prototype first: <question>` is added when running code can settle an open question before the plan gate;
@@ -25,7 +25,9 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
   - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);
   - **Scope fence:** the exact files or folders it may touch. Brownfield: the new files to create, and each existing file as `hook:`, `change:` or `fix: <file>, <what>`; greenfield: the feature folder, its registration point and `.engine/CONTRACT.md` (Writers or Layout rows, append only) (`skills/codebase-mode`);
   - blockers as real blocked-by links;
-  - `ui` label when it changes a screen; `high-risk` label when it touches `review.high_risk_areas`;
+  - a Linear priority (it sets the queue order) and its milestone;
+  - `ui` label when it changes a screen (the PO's screenshot, prototype version, spec JSON and e2e workflow go in its `Prototype vs actual` section; `skills/design-step` section A); `bug` label on a bug (`Reproduction` section, reproduced twice by a verifier thread before it is ready); `high-risk` label when it touches `review.high_risk_areas`;
+  - `Hard stops: none` in the Loop section, or the hard stop that keeps it for a person (`skills/issue-standard` section 2);
   - "port from <commit>: <files>" when code is reused;
   - an `Agent notes` collapsible section at the end for implementation detail.
 - **Ticket 0** when the repo has no test runner, lint, static check, or e2e setup, or no `.engine/verify/`: set them up, fill `ci.commands` (including `static`) in `.engine/config.yaml`, and build the verify harness and the first feature map files (`skills/verify-harness`, nine-step check). In a repo with no app yet, ticket 0 also builds the walking skeleton the harness drives (`skills/verify-harness` step 0). It blocks every behaviour ticket. In brownfield ticket 0 sets up only what is missing, with build-file edits listed as hooks and any new lint or static rule run on new files and changed lines only; it adds no architecture rules, folder moves or formatting to existing code.
@@ -47,7 +49,7 @@ Most changes need no design step at all. Write the level on the ticket as `Desig
 
 `Design:` says how much and why; `Architect: yes` is the flag threads act on (round 0). The two never disagree: `none` carries `Architect: no`, and every other level carries `Architect: yes`. A ticket cut before this line existed reads as `none`, or as `architect` where it carries `Architect: yes`.
 
-**Prototype first** is separate from the level and can go with any of them. An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) is answered before the plan gate, not asked: add the line `Prototype first: <the question>` to the ticket. It runs by the rules of `skills/arena` with one entry: a separate builder thread the coordinator starts, on a throwaway branch that is never merged and never opened as a PR, synthetic data only. A screen question goes to the designer's prototype instead. The planner never writes it. Bring the owner the result, not the question.
+**Prototype first** is separate from the level and can go with any of them. An open question that running code can answer (is it fast enough, does the library do this, does the screen work with real lengths) is answered before the plan gate, not asked: add the line `Prototype first: <the question>` to the ticket. It runs by the rules of `skills/arena` with one entry: a separate builder thread the coordinator starts, on a throwaway branch that is never merged and never opened as a PR, synthetic data only. A screen question goes to the PO as a question on the UI ticket (or to the designer's prototype under `design.source: designer`). The planner never writes it. Bring the owner the result, not the question.
 
 A coverage job (the same check over many files, a migration of every caller) is not a design question: cut it as tickets of one pattern each and let `skills/correct` hold the pattern.
 
@@ -59,11 +61,14 @@ Add an `Engine` section (keep what the owner wrote above it): the feature branch
 4. Rulings rewrite the ticket text; they never pile up as comments.
 5. Tests come with every behaviour. Missing tests block.
 5b. Every behaviour is proved by driving the running app, by the builder and again by the verifier. Bugs are reproduced before they are fixed, and fixed at the cause.
+5c. Questions never stall the work. A business question gets the best answer built and a `needs-po` tag for the PO; an engineering question takes the recommended solution, written on the ticket. Only `agent-ready` tickets are built; `agent-blocked` says what is missing.
 6. No real data anywhere.
 7. The codebase mode (greenfield or brownfield) and what it means for this repo, in one line (`skills/codebase-mode`).
 
 ## 4. Order
-Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now).
+Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now); the fold runs the ready check and sets `agent-ready` or `agent-blocked`.
+
+A bug ticket without a reproduction gets one before it is ready: the coordinator dispatches a verifier thread for `skills/verify-ticket` step 3, which fills the `Reproduced:` line. A UI ticket without the PO's material gets the ready check's comment, tagging the PO; it is not drawn by the engine (`skills/design-step` section A).
 
 ## 5. Hand back
-To the coordinator: the project link; milestones with ticket counts; UI tickets grouped by screen or flow for the designer; the first batch folded; `needs owner` tickets; questions with recommendations. Do not copy the plan anywhere else.
+To the coordinator: the project link; milestones with ticket counts; UI tickets grouped by screen or flow, each with what the PO still has to supply (or, under `design.source: designer`, for the designer); the first batch folded, each `agent-ready` or `agent-blocked` with its missing parts; `needs owner` tickets; questions with recommendations. Do not copy the plan anywhere else.

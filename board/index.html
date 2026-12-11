@@ -170,7 +170,7 @@
     $("new24").textContent = live.filter((i) => now - Date.parse(i.createdAt) < day).length;
 
     const open = live.filter((i) => i.statusType !== "completed");
-    const need = open.filter((i) => hasLabel(i, "needs owner") || hasLabel(i, "needs-human-review"));
+    const need = open.filter((i) => hasLabel(i, "needs owner") || hasLabel(i, "needs-human-review") || hasLabel(i, "needs-dev") || hasLabel(i, "needs-po-critical"));
     $("needN").textContent = need.length; $("needC").textContent = need.length;
     fill("need", need.map((i) => issueRow(i, [[hasLabel(i, "needs-human-review") ? "PR to review" : "Decision or step", "bad"]])),
       "Nothing needs you right now.");

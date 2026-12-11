@@ -13,6 +13,7 @@ feature:
 
 linear:
   project: <Linear project URL>
+  root_issue: ""              # the feature's root issue, when the kickoff named one (skills/issue-standard section 7); every ticket's parent
   state_document: "Engine state: <feature-slug>"
 
 repos:

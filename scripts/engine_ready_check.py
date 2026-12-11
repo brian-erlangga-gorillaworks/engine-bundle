@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Check one Linear issue against the issue standard and say agent-ready or agent-blocked.
+
+  engine-ready-check.sh <issue.json | issue.md> [--labels a,b] [--priority N] [--milestone NAME]
+                        [--json] [--comment] [--config .engine/config.yaml] [--run <run.yaml>]
+
+<issue.json> is the issue as Linear's connector returns it, saved to a scratch file outside
+the repo: `identifier`, `description`, `labels`, `priority` and `projectMilestone` (or
+`milestone`) are read; other keys are ignored. <issue.md> is the description alone, with the
+labels, priority and milestone given as flags. Rules: skills/issue-standard.
+
+Every issue (a `checkpoint` issue is exempt):
+  goal, acceptance, done-check     the top half of templates/linear/ISSUE.md, filled in
+  loop, loop-<field>               the ## Loop section with Type, Repo, Scope fence, Verify,
+                                   Design and Hard stops
+  A feature root issue (`Type: root`) needs ## Spec in place of the done check, only Type,
+  Repo and Hard stops in its Loop, and no milestone: it is cut into a project, never built.
+  hard-stop                        Hard stops is not `none`: not for an autonomous agent
+  type-label                       Type ui or bug without its label, or the label without the Type
+  priority                         set, and not "No priority"
+  milestone                        set, unless the description carries an `Intake:` line or
+                                   the issue is a root
+UI issues (Type ui or label `ui`), in ## Prototype vs actual:
+  prototype, screenshot, spec-json, e2e-workflow
+Bug issues (Type bug or label `bug`), in ## Reproduction:
+  repro-steps, expected, actual, reproduced, failing-test, evals
+
+A part that still holds a template placeholder (`<...>`) counts as missing. Each finding
+names who supplies it: `po`, `engine` (the planner or a verifier thread) or `owner`.
+
+Output: one `missing <part> (<who>): <fix>` line per finding, then always a summary:
+
+  engine-ready-check: <issue> agent-ready | agent-blocked, <n> missing | exempt: checkpoint
+
+--json prints one JSON object instead (verdict, missing, labels to add and remove).
+--comment prints the Linear comment that asks for the missing parts instead.
+Label names come from issues.labels in the config. Exit 0 ready or exempt, 1 blocked,
+2 bad input. Read-only: the caller sets the labels and posts the comment.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from typing import Any
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged  # noqa: E402
+
+TYPES = ("feature", "ui", "bug", "chore", "root")
+ROOT_FIELDS = ("type", "repo", "hard stops")       # a root issue is cut, never built: no fence, verify or design
+LOOP_FIELDS = (
+    ("type", "Type", "one of feature, ui, bug, chore"),
+    ("repo", "Repo", "the repo and its base branch"),
+    ("scope fence", "Scope fence", "the files or folders it may touch"),
+    ("verify", "Verify", "V0 with its reason, V1, V2 or V3"),
+    ("design", "Design", "none, architect, arena or interrogate, with why"),
+    ("hard stops", "Hard stops", "`none`, or which of the six applies"),
+)
+PRIORITY_NAMES = {"urgent": 1, "high": 2, "medium": 3, "normal": 3, "low": 4}
+PLACEHOLDER = re.compile(r"<(?!/?(?:user|br|img|details|summary|p|a|b|i|em|strong|code)\b)(?!https?:)[^<>\n]{2,}>", re.I)
+LINK = re.compile(r"https?://\S+|\]\([^)\s]+\)")
+LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$")
+SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
+VERSION = re.compile(r"\bversion\s+\S+|\bv\d+(?:\.\d+)*\b", re.I)
+
+
+def filled(text: str | None) -> bool:
+    """True when the text has content and no template placeholder."""
+    if text is None:
+        return False
+    body = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+    return bool(body) and not PLACEHOLDER.search(body)
+
+
+def sections(description: str) -> dict[str, str]:
+    """Split markdown into `## Heading` sections, keyed by lower-case heading text."""
+    out: dict[str, str] = {}
+    name, buf, fence = None, [], False
+    for line in description.splitlines():
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        m = None if fence else re.match(r"^##\s+(.+?)\s*#*\s*$", line)
+        if m:
+            if name is not None:
+                out.setdefault(name, "\n".join(buf).strip())
+            name, buf = m.group(1).strip().lower(), []
+        elif name is not None:
+            buf.append(line)
+    if name is not None:
+        out.setdefault(name, "\n".join(buf).strip())
+    return out
+
+
+def field(section: str, key: str) -> str | None:
+    """The value of a `Key: value` line, plus any list lines right under it; None if absent."""
+    lines = section.splitlines()
+    for i, line in enumerate(lines):
+        m = re.match(rf"^\s*(?:[-*]\s+)?\**{re.escape(key)}\**\s*:\s*(.*)$", line, re.I)
+        if not m:
+            continue
+        value = [m.group(1).strip()]
+        for nxt in lines[i + 1:]:
+            if LIST_ITEM.match(nxt) or (nxt.startswith("   ") and nxt.strip()):
+                value.append(nxt.strip())
+            else:
+                break
+        return "\n".join(v for v in value if v)
+    return None
+
+
+def list_items(text: str) -> list[str]:
+    return [m.group(1) for m in (LIST_ITEM.match(l) for l in text.splitlines()) if m]
+
+
+def label_names(raw: Any) -> list[str]:
+    if isinstance(raw, dict):
+        raw = raw.get("nodes") or raw.get("labels") or []
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    names = []
+    for item in raw or []:
+        name = item.get("name") if isinstance(item, dict) else item
+        if isinstance(name, str) and name.strip():
+            names.append(name.strip().lower())
+    return names
+
+
+def priority_value(raw: Any) -> int:
+    if isinstance(raw, dict):
+        raw = raw.get("value", raw.get("name"))
+    if isinstance(raw, bool) or raw is None:
+        return 0
+    if isinstance(raw, (int, float)):
+        return int(raw) if 1 <= int(raw) <= 4 else 0
+    text = str(raw).strip().lower()
+    if text.isdigit():
+        return priority_value(int(text))
+    return PRIORITY_NAMES.get(text, 0)
+
+
+def milestone_name(raw: Any) -> str:
+    if isinstance(raw, dict):
+        raw = raw.get("name")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def check(issue: dict, labels_cfg: dict) -> tuple[str, list[tuple[str, str, str]]]:
+    """Return (verdict, findings); a finding is (part, who, fix)."""
+    labels = issue["labels"]
+    if "checkpoint" in labels:
+        return "exempt", []
+    desc = issue["description"]
+    secs = sections(desc)
+    miss: list[tuple[str, str, str]] = []
+
+    def need(ok: bool, part: str, who: str, fix: str) -> None:
+        if not ok:
+            miss.append((part, who, fix))
+
+    need(filled(secs.get("goal")), "goal", "po", "add ## Goal: what the user can do when this is done, and who they are")
+    ac = secs.get("acceptance criteria", "")
+    need(bool(list_items(ac)) and filled(ac), "acceptance", "po",
+         "add ## Acceptance criteria: one checkable behaviour per line, error and permission cases included")
+    loop = secs.get("loop")
+    kind = (field(loop, "Type") or "").strip().lower() if loop is not None else ""
+    if kind == "root":
+        need(filled(secs.get("spec")), "spec", "po", "add ## Spec: the feature spec, or a link to it")
+    else:
+        need(filled(secs.get("done check")), "done-check", "engine", "add ## Done check: the command, test or drive that passes or fails")
+
+    if loop is None:
+        need(False, "loop", "engine", "add the ## Loop section from templates/linear/ISSUE.md")
+    else:
+        kind = (field(loop, "Type") or "").strip().lower()
+        for key, name, what in LOOP_FIELDS:
+            if kind == "root" and key not in ROOT_FIELDS:
+                continue
+            value = field(loop, name)
+            need(filled(value), f"loop-{key.replace(' ', '-')}", "engine", f"fill `{name}:` in ## Loop: {what}")
+        if filled(kind) and kind not in TYPES:
+            miss.append(("loop-type", "engine", f"`Type: {kind}` is not one of {', '.join(TYPES)}"))
+        stops = (field(loop, "Hard stops") or "").strip()
+        if filled(stops) and stops.lower().rstrip(".") not in ("none", "no", "all no"):
+            miss.append(("hard-stop", "owner", f"hard stop applies ({stops}): a developer's session or a person takes it, not an autonomous agent"))
+
+    ui_label, bug_label = labels_cfg["ui"] in labels, labels_cfg["bug"] in labels
+    if kind == "ui" and not ui_label:
+        miss.append(("type-label", "engine", f"Type is ui: add the `{labels_cfg['ui']}` label"))
+    if kind == "bug" and not bug_label:
+        miss.append(("type-label", "engine", f"Type is bug: add the `{labels_cfg['bug']}` label"))
+    if kind in TYPES and kind != "ui" and ui_label:
+        miss.append(("type-label", "engine", f"`{labels_cfg['ui']}` label but Type is {kind}: set Type: ui or drop the label"))
+    if kind in TYPES and kind != "bug" and bug_label:
+        miss.append(("type-label", "engine", f"`{labels_cfg['bug']}` label but Type is {kind}: set Type: bug or drop the label"))
+
+    need(issue["priority"] > 0, "priority", "engine", "set the Linear priority (Urgent, High, Medium or Low)")
+    intake = re.search(r"^\s*Intake\s*:", desc, re.I | re.M)
+    need(bool(issue["milestone"]) or bool(intake) or kind == "root", "milestone", "engine", "place the issue in its Linear milestone")
+
+    if kind == "ui" or ui_label:
+        pva = secs.get("prototype vs actual")
+        if pva is None:
+            miss.append(("prototype", "po", "add ## Prototype vs actual with the PO's prototype, screenshots, spec JSON and workflow"))
+            pva = ""
+        proto = field(pva, "Prototype") or ""
+        need(filled(proto) and bool(LINK.search(proto)) and bool(VERSION.search(proto)), "prototype", "po",
+             "`Prototype:` needs the prototype's link and its version")
+        rows = [r for r in pva.splitlines() if r.strip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|\s*$", r)]
+        shots = []
+        for row in rows[1:]:
+            cells = [c.strip() for c in row.strip().strip("|").split("|")]
+            if len(cells) >= 2 and filled(cells[1]) and LINK.search(cells[1]):
+                shots.append(row)
+        need(bool(shots), "screenshot", "po", "add one screenshot per screen, state and width in the Prototype column")
+        spec = field(pva, "Spec JSON")
+        has_fence = re.search(r"```json\s*\n\s*[\[{]", pva, re.I)
+        need((filled(spec) and bool(LINK.search(spec or ""))) or bool(has_fence), "spec-json", "po",
+             "`Spec JSON:` needs a link to the attached file, or a fenced json block in the section")
+        flow = field(pva, "E2E workflow")
+        need(filled(flow) and bool((flow or "").strip()), "e2e-workflow", "po",
+             "`E2E workflow:` needs the user's path step by step, or the test file it becomes")
+
+    if kind == "bug" or bug_label:
+        rep = secs.get("reproduction")
+        if rep is None:
+            miss.append(("repro-steps", "po", "add ## Reproduction with steps, expected and actual"))
+            rep = ""
+        steps = field(rep, "Steps") or ""
+        need(bool(list_items(steps)) and filled(steps), "repro-steps", "po", "`Steps:` needs numbered steps")
+        need(filled(field(rep, "Expected")), "expected", "po", "`Expected:` what should happen")
+        need(filled(field(rep, "Actual")), "actual", "po", "`Actual:` what happens instead")
+        done = field(rep, "Reproduced") or ""
+        need(filled(done) and bool(SHA.search(done)) and "twice" in done.lower(), "reproduced", "engine",
+             "reproduce twice through the real app (skills/verify-ticket step 3) and write `Reproduced: twice at <sha> ...`")
+        need(filled(field(rep, "Failing test")), "failing-test", "engine", "`Failing test:` the test that fails now and passes after the fix")
+        need(filled(field(rep, "Evals")), "evals", "engine", "`Evals:` the eval case, or `n/a: <why>`")
+
+    return ("agent-blocked" if miss else "agent-ready"), miss
+
+
+def comment(issue_id: str, miss: list[tuple[str, str, str]], po: list[str]) -> str:
+    groups = {"po": [], "owner": [], "engine": []}
+    for part, who, fix in miss:
+        groups[who].append(f"- {part}: {fix}")
+    cc = " ".join(f"@{p.lstrip('@')}" for p in po) if po else "the project lead (add a mention)"
+    out = [f"**Not ready for an agent: {issue_id}** · {len(miss)} missing"]
+    if groups["po"]:
+        out += ["", f"**Needs from the PO** ({cc})", *groups["po"]]
+    if groups["owner"]:
+        out += ["", "**Needs a person**", *groups["owner"]]
+    if groups["engine"]:
+        out += ["", "**The engine is adding**", *groups["engine"]]
+    out += ["", "Nothing is guessed in their place. When the parts are added, the next ready check swaps agent-blocked for agent-ready."]
+    return "\n".join(out)
+
+
+def load_issue(path: str, args: argparse.Namespace) -> dict:
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if path.lower().endswith(".json"):
+        data = json.loads(text)
+        if isinstance(data, dict) and isinstance(data.get("issue"), dict):
+            data = data["issue"]
+        if not isinstance(data, dict):
+            raise ValueError(f"{path}: expected one issue object")
+        raw = {
+            "id": data.get("identifier") or data.get("id") or "issue",
+            "description": data.get("description") or "",
+            "labels": label_names(data.get("labels")),
+            "priority": priority_value(data.get("priority")),
+            "milestone": milestone_name(data.get("projectMilestone") or data.get("milestone")),
+        }
+    else:
+        raw = {"id": os.path.splitext(os.path.basename(path))[0], "description": text,
+               "labels": [], "priority": 0, "milestone": ""}
+    if args.labels is not None:
+        raw["labels"] = label_names(args.labels)
+    if args.priority is not None:
+        raw["priority"] = priority_value(args.priority)
+    if args.milestone is not None:
+        raw["milestone"] = args.milestone.strip()
+    return raw
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="engine-ready-check.sh", description=__doc__.splitlines()[0])
+    ap.add_argument("issue")
+    ap.add_argument("--labels", default=None)
+    ap.add_argument("--priority", default=None)
+    ap.add_argument("--milestone", default=None)
+    out = ap.add_mutually_exclusive_group()
+    out.add_argument("--json", action="store_true")
+    out.add_argument("--comment", action="store_true")
+    ap.add_argument("--config", default=".engine/config.yaml")
+    ap.add_argument("--run", default=None)
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        return 2
+    try:
+        if args.run and not os.path.isfile(args.run):
+            raise OSError(f"--run {args.run}: no such file")
+        cfg = load_merged(args.config, args.run)
+        issue = load_issue(args.issue, args)
+    except (OSError, ValueError) as exc:
+        print(f"engine-ready-check: {exc}", file=sys.stderr)
+        return 2
+    issues_cfg = cfg.get("issues") or {}
+    names = {"ready": "agent-ready", "blocked": "agent-blocked", "ui": "ui", "bug": "bug"}
+    names.update({k: str(v).lower() for k, v in (issues_cfg.get("labels") or {}).items() if v})
+    po = [str(p) for p in (issues_cfg.get("po") or []) if p]
+
+    verdict, miss = check(issue, names)
+    if verdict == "exempt":
+        add, remove = [], []
+    elif verdict == "agent-ready":
+        add, remove = [names["ready"]], [names["blocked"]]
+    else:
+        add, remove = [names["blocked"]], [names["ready"]]
+    if args.json:
+        print(json.dumps({
+            "issue": issue["id"], "verdict": verdict,
+            "missing": [{"part": p, "who": w, "fix": f} for p, w, f in miss],
+            "labels": {"add": add, "remove": remove},
+        }, indent=2))
+    elif args.comment:
+        print(comment(issue["id"], miss, po) if miss else f"**Ready for an agent: {issue['id']}**")
+    else:
+        for part, who, fix in miss:
+            print(f"missing {part} ({who}): {fix}")
+        tail = "exempt: checkpoint" if verdict == "exempt" else (
+            f"{verdict}, {len(miss)} missing" if miss else verdict)
+        print(f"engine-ready-check: {issue['id']} {tail}")
+    return 1 if miss else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
