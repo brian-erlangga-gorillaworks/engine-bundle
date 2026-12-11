@@ -2,7 +2,10 @@
 """Check one Linear issue against the issue standard and say agent-ready or agent-blocked.
 
   engine-ready-check.sh <issue.json | issue.md> [--labels a,b] [--priority N] [--milestone NAME]
-                        [--json] [--comment] [--config .engine/config.yaml] [--run <run.yaml>]
+                        [--json] [--comment [--lead USERNAME]] [--run <run.yaml>] [--config FILE]
+
+The team config is --config, else the one beside --run (.engine/config.yaml; missing is exit 2),
+else .engine/config.yaml in the current folder.
 
 <issue.json> is the issue as Linear's connector returns it, saved to a scratch file outside
 the repo: `identifier`, `description`, `labels`, `priority` and `projectMilestone` (or
@@ -36,7 +39,9 @@ Output: one `missing <part> (<who>): <fix>` line per finding, then always a summ
   engine-ready-check: <issue> agent-ready | agent-blocked, <n> missing | exempt: checkpoint
 
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
---comment prints the Linear comment that asks for the missing parts instead.
+--comment prints the Linear comment that asks for the missing parts instead, tagging the
+Linear usernames in issues.po, else --lead (the project lead); exit 2 when the PO has parts
+to supply and neither is set.
 Label names come from issues.labels in the config. Exit 0 ready or exempt, 1 blocked,
 2 bad input (including an issue shape it cannot read). Read-only: the caller sets the labels
 and posts the comment.
@@ -74,7 +79,8 @@ CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 EMPHASIS = re.compile(r"^(?:\*\*|__|\*|_)+|(?:\*\*|__|\*|_)+$")
 LINK = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$")
-VERSION = re.compile(r"\bversion\s+\S+|\bv\d+(?:\.\d+)*\b", re.I)
+VERSION = re.compile(r"\bversion\s*[:#]?\s*\w\S*|\bv\d+(?:\.\d+)*\b", re.I)
+UNFILLED_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?(?:tbd|tba|todo|\.\.\.|…|\?+)\s*\.?\s*$", re.I)
 
 
 def filled(text: str | None) -> bool:
@@ -82,7 +88,10 @@ def filled(text: str | None) -> bool:
     if text is None:
         return False
     body = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
-    return bool(body) and not any(is_placeholder(m.group(1)) for m in PLACEHOLDER.finditer(CODE.sub("", body)))
+    if not body or any(UNFILLED_LINE.match(line) for line in body.splitlines()):
+        return False
+    body = CODE.sub("", body).replace("\\<", "<").replace("\\>", ">")   # Linear may escape brackets
+    return not any(is_placeholder(m.group(1)) for m in PLACEHOLDER.finditer(body))
 
 
 def is_placeholder(inner: str) -> bool:
@@ -128,7 +137,12 @@ def field(section: str, key: str) -> str | None:
             continue
         value = [clean(m.group(1))]
         rest, started = lines[i + 1:], False
+        # A bulleted key (`- Type: ui`) owns only the list lines nested deeper than itself;
+        # the next bullet is the next key.
+        bullet_indent = len(line) - len(line.lstrip()) if re.match(r"^\s*[-*]\s+", line) else None
         for j, nxt in enumerate(rest):
+            if bullet_indent is not None and nxt.strip() and len(nxt) - len(nxt.lstrip()) <= bullet_indent:
+                break
             if not nxt.strip():
                 # Linear stores a paragraph and the list under it as separate blocks: a blank line
                 # before the first item, or between items, does not end the value.
@@ -196,7 +210,10 @@ def no_hard_stop(value: str) -> bool:
     if items:
         if NOT_NONE.search(head):
             return False
-        return all(re.search(r"\bno\b", it, re.I) and not re.search(r"\byes\b", it, re.I) for it in items)
+        # An item says no only when its answer (after the last colon, or the whole item) is no:
+        # quoting a stop's own text ("no answer can be recommended") is naming it.
+        answers = [clean(it.rsplit(":", 1)[-1]).lower().rstrip(".") for it in items]
+        return all(a in HARD_STOPS_NONE for a in answers)
     words = re.sub(r"[^\w\s/]", " ", head.lower()).split()
     if not words or NOT_NONE.search(head):
         return False
@@ -291,7 +308,7 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
         need(filled(field(rep, "Expected")), "expected", "po", "`Expected:` what should happen")
         need(filled(field(rep, "Actual")), "actual", "po", "`Actual:` what happens instead")
         done = field(rep, "Reproduced") or ""
-        need(filled(done) and bool(re.match(r"\s*twice at [0-9a-f]{7,40}\b", URL.sub(" ", done), re.I)), "reproduced", "engine",
+        need(filled(done) and bool(re.match(r"\s*twice at [0-9a-f]{7,40}\b", URL.sub(" ", done).replace("`", ""), re.I)), "reproduced", "engine",
              "reproduce twice through the real app (skills/verify-ticket step 3) and write `Reproduced: twice at <sha> ...`")
         need(filled(field(rep, "Failing test")), "failing-test", "engine", "`Failing test:` the test that fails now and passes after the fix")
         need(filled(field(rep, "Evals")), "evals", "engine", "`Evals:` the eval case, or `n/a: <why>`")
@@ -303,7 +320,7 @@ def comment(issue_id: str, miss: list[tuple[str, str, str]], po: list[str]) -> s
     groups = {"po": [], "owner": [], "engine": []}
     for part, who, fix in miss:
         groups[who].append(f"- {part}: {fix}")
-    cc = " ".join(f"@{p.lstrip('@')}" for p in po) if po else "the project lead (add a mention)"
+    cc = " ".join(f"@{p.lstrip('@')}" for p in po)
     out = [f"**Not ready for an agent: {issue_id}** · {len(miss)} missing"]
     if groups["po"]:
         out += ["", f"**Needs from the PO** ({cc})", *groups["po"]]
@@ -352,7 +369,8 @@ def main(argv: list[str]) -> int:
     out = ap.add_mutually_exclusive_group()
     out.add_argument("--json", action="store_true")
     out.add_argument("--comment", action="store_true")
-    ap.add_argument("--config", default=".engine/config.yaml")
+    ap.add_argument("--config", default=None)
+    ap.add_argument("--lead", default=None)
     ap.add_argument("--run", default=None)
     try:
         args = ap.parse_args(argv)
@@ -361,7 +379,13 @@ def main(argv: list[str]) -> int:
     try:
         if args.run and not os.path.isfile(args.run):
             raise OSError(f"--run {args.run}: no such file")
-        cfg = load_merged(args.config, args.run)
+        config = args.config
+        if config is None and args.run:
+            # The team config sits beside the runs folder: .engine/runs/<slug>/run.yaml -> .engine/config.yaml
+            config = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.run)))), "config.yaml")
+            if not os.path.isfile(config):
+                raise OSError(f"no team config at {config}; pass --config")
+        cfg = load_merged(config or ".engine/config.yaml", args.run)
         issue = load_issue(args.issue, args)
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print(f"engine-ready-check: {exc}", file=sys.stderr)
@@ -369,7 +393,7 @@ def main(argv: list[str]) -> int:
     issues_cfg = cfg.get("issues") or {}
     names = {"ready": "agent-ready", "blocked": "agent-blocked", "ui": "ui", "bug": "bug"}
     names.update({k: str(v).lower() for k, v in (issues_cfg.get("labels") or {}).items() if v})
-    po = [str(p) for p in (issues_cfg.get("po") or []) if p]
+    po = [str(p) for p in (issues_cfg.get("po") or []) if p] or ([args.lead] if args.lead else [])
 
     raw_source = (cfg.get("design") or {}).get("source")
     # YAML reads a bare `off` as false: that is `off`, never the default.
@@ -395,6 +419,9 @@ def main(argv: list[str]) -> int:
             "labels": {"add": add, "remove": remove},
         }, indent=2))
     elif args.comment:
+        if any(w == "po" for _, w, _ in miss) and not po:
+            print("engine-ready-check: no one to tag for the PO's parts: set issues.po or pass --lead <username>", file=sys.stderr)
+            return 2
         print(comment(issue["id"], miss, po) if miss else f"**Ready for an agent: {issue['id']}**")
     else:
         for part, who, fix in miss:

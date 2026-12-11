@@ -123,7 +123,7 @@ design:
 
 issues:
   # The Linear issue standard (skills/issue-standard) and its ready check (scripts/engine-ready-check.sh).
-  po: []                      # Linear display names of the product owners the engine tags for missing parts and business questions; empty = the project lead
+  po: []                      # Linear usernames (the @handle) of the product owners the engine tags for missing parts and business questions; empty = the project lead, passed as --lead
   labels:                     # names in this Linear workspace; change them here, never in the skills
     ready: agent-ready        # complete and unassigned: any worker may claim it
     blocked: agent-blocked    # a required part is missing or a hard stop applies

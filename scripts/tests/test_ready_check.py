@@ -249,9 +249,14 @@ Hard stops: none
         self.assertIn("**The engine is adding**", out)
         self.assertIn("- reproduced:", out)
 
-    def test_comment_without_po_names_the_project_lead(self) -> None:
-        code, out = run(issue("ui"), "--comment")
-        self.assertIn("the project lead (add a mention)", out)
+    def test_comment_needs_someone_to_tag(self) -> None:
+        self.assertEqual(run(issue("ui"), "--comment")[0], 2)
+        code, out = run(issue("ui"), "--comment", "--lead", "lead-handle")
+        self.assertEqual(code, 1)
+        self.assertIn("**Needs from the PO** (@lead-handle)", out)
+        data = issue("bug", BUG.replace("twice at 3f9c2ab", "once"))
+        code, out = run(data, "--comment")           # only engine parts: nobody to tag is fine
+        self.assertEqual(code, 1, out)
 
     def test_markdown_input_with_flags(self) -> None:
         text = TOP + LOOP.format(kind="feature")
@@ -377,6 +382,55 @@ Hard stops: none
             data = issue()
             data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
             self.assertIn("acceptance", parts(run(data)[1]), text)
+
+    def test_quoting_a_stop_in_a_list_names_it(self) -> None:
+        for item in ("- 6. Needs an exclusive turn another open issue holds and no blocker can express: the slot DEMO-4 holds",
+                     "- 5: open product decision, no answer can be recommended yet"):
+            data = issue()
+            data["description"] = data["description"].replace("Hard stops: none\n", f"Hard stops:\n{item}\n")
+            self.assertIn("hard-stop", parts(run(data)[1]), item)
+        data = issue()
+        data["description"] = data["description"].replace(
+            "Hard stops: none\n", "Hard stops:\n" + "".join(f"- {n}. stop {n}: no\n" for n in range(1, 7)))
+        self.assertEqual(run(data)[0], 0)
+
+    def test_bulleted_loop_fields(self) -> None:
+        data = issue()
+        loop = data["description"].split("## Loop\n")[1]
+        bulleted = "".join(f"- {line}\n" for line in loop.splitlines() if line.strip())
+        data["description"] = data["description"].split("## Loop\n")[0] + "## Loop\n" + bulleted
+        self.assertEqual(run(data)[0], 0, run(data)[1])
+
+    def test_evidence_written_in_common_ways(self) -> None:
+        body = UI.replace(", version 3", ", version: 3")
+        self.assertEqual(run(issue("ui", body))[0], 0)
+        body = BUG.replace("twice at 3f9c2ab", "twice at `3f9c2ab`")
+        self.assertEqual(run(issue("bug", body))[0], 0)
+
+    def test_tbd_and_escaped_placeholders_are_unfilled(self) -> None:
+        for goal in ("TBD", "todo", "...", "\\<who\\> can export"):
+            data = issue()
+            data["description"] = data["description"].replace(
+                "A team lead can export the week's approved timesheets as a CSV file for the accounting import.", goal)
+            self.assertIn("goal", parts(run(data)[1]), goal)
+
+    def test_config_beside_the_run_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = os.path.join(tmp, ".engine", "runs", "feat")
+            os.makedirs(run_dir)
+            run_file = os.path.join(run_dir, "run.yaml")
+            with open(run_file, "w", encoding="utf-8") as fh:
+                fh.write("engine:\n  version: v1.8.0\n")
+            path = os.path.join(tmp, "issue.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(issue("ui")))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(rc.main([path, "--run", run_file]), 2)     # no team config beside it
+            with open(os.path.join(tmp, ".engine", "config.yaml"), "w", encoding="utf-8") as fh:
+                fh.write('design:\n  source: "off"\n')
+            with redirect_stdout(out):
+                self.assertEqual(rc.main([path, "--run", run_file]), 0)
 
     def test_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
