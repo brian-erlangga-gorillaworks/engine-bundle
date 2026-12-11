@@ -2,7 +2,7 @@
 """Check one Linear issue against the issue standard and say agent-ready or agent-blocked.
 
   engine-ready-check.sh <issue.json | issue.md> [--labels a,b] [--priority N] [--milestone NAME]
-                        [--json] [--comment [--lead USERNAME]] [--run <run.yaml>] [--config FILE]
+                        [--json] [--comment [--lead NAME]] [--claimed] [--run <run.yaml>] [--config FILE]
 
 The team config is --config, else the one beside --run, else .engine/config.yaml in the current
 folder; whichever is used must exist (exit 2), so team label names and design.source are never
@@ -41,6 +41,8 @@ Output: one `missing <part> (<who>): <fix>` line per finding, then always a summ
                     | root-ready (a complete root issue: cut it, never claim it; no label added)
 
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
+--claimed: the ticket is already claimed by a run; a pass then only removes agent-blocked and
+never adds agent-ready.
 --comment prints the Linear comment that asks for the missing parts instead, tagging the
 Linear display names (@handles) in issues.po, else --lead (the project lead); exit 2 when the PO has parts
 to supply and neither is set.
@@ -73,12 +75,11 @@ LOOP_FIELDS = (
 PRIORITY_NAMES = {"urgent": 1, "high": 2, "medium": 3, "normal": 3, "low": 4}
 # A template placeholder: <words> not glued to a word or a slash (List<Item>, /<id>/), not a
 # comparison (a < b), not an HTML tag or an autolink. Code spans and fences are removed first.
-PLACEHOLDER = re.compile(r"(?<![\w/\\])<(?![\s/=])(?!(?:user|br|hr|img|details|summary|p|a|b|i|u|em|strong|code|span|div|sub|sup)\b)"
-                         r"(?!https?:|mailto:)([^<>\n]*?[^\s<>])>", re.I)
+PLACEHOLDER = re.compile(r"(?<![\w/\\])<(?![\s/=])(?!https?:|mailto:)([^<>\n]*?[^\s<>])>", re.I)
 PLACEHOLDER_WORD = re.compile(r"^[a-z][a-z0-9_/-]*$")   # <link>, <n>, <sha>, <owner/repo>
 URL = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
-EMPHASIS = re.compile(r"^(?:\*\*|__|\*|_)+|(?:\*\*|__|\*|_)+$")
+EMPHASIS = re.compile(r"^(?:\*\*|__|\*|_|`)+|(?:\*\*|__|\*|_|`)+$")
 LINK = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$")
 VERSION = re.compile(r"\bversion\s*[:#]?\s*\w\S*|\bv\d+(?:\.\d+)*\b", re.I)
@@ -96,15 +97,17 @@ def filled(text: str | None) -> bool:
     return not any(is_placeholder(m.group(1)) for m in PLACEHOLDER.finditer(body))
 
 
-HTML_ELEMENTS = frozenset("""a abbr article aside audio b body button canvas caption code dialog div dl dt dd em
+HTML_ELEMENTS = frozenset("""a abbr article aside audio b body br button canvas caption code dialog div dl dt dd em
 fieldset figure footer form h1 h2 h3 h4 h5 h6 head header hr html i iframe img input label legend li main menu
 nav ol optgroup option output p picture pre progress script section select slot source span strong summary
-svg table tbody td template textarea tfoot th thead tr u ul video""".split())
+svg table tbody td template textarea tfoot th thead title tr u ul video kbd sub sup details em user""".split())
 
 
 def is_placeholder(inner: str) -> bool:
     """Template wording: a lower-case word (<link>, <owner/repo>) or words with spaces or `|`.
     A component, key or address (<ExportButton />, <Enter>, <team-address@>) is content."""
+    if re.fullmatch(r"\s*(?:\.\.\.|…)\s*", inner):                 # a literal <...>
+        return True
     if inner.endswith("/") or "@" in inner:
         return False
     if re.match(r"^[a-z][\w-]*\s+[\w-]+\s*=", inner, re.I):     # a tag with attributes: <linear-image src="...">
@@ -226,7 +229,9 @@ def no_hard_stop(value: str) -> bool:
         # quoting a stop's own text ("no answer can be recommended") is naming it.
         answers = [clean(it.rsplit(":", 1)[-1]).lower().rstrip(".") for it in items]
         return all(a in HARD_STOPS_NONE for a in answers)
-    # A closed set, with at most a parenthetical after it: any other text may name a stop.
+    # A closed set, with at most a parenthetical after it that names no stop: any other text may.
+    if any(NOT_NONE.search(p) for p in re.findall(r"\(([^)]*)\)", head)):
+        return False
     text = re.sub(r"\([^)]*\)", " ", clean(head).lower())
     text = " ".join(re.sub(r"[.;,!]", " ", text).split())
     return text in HARD_STOPS_NONE or text in ("all no", "all six no", "all six are no", "none apply")
@@ -331,7 +336,7 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
     return ("agent-blocked" if miss else "agent-ready"), miss
 
 
-def comment(issue_id: str, miss: list[tuple[str, str, str]], po: list[str]) -> str:
+def comment(issue_id: str, miss: list[tuple[str, str, str]], po: list[str], kind: str = "", claimed: bool = False) -> str:
     groups = {"po": [], "owner": [], "engine": []}
     for part, who, fix in miss:
         groups[who].append(f"- {part}: {fix}")
@@ -343,7 +348,10 @@ def comment(issue_id: str, miss: list[tuple[str, str, str]], po: list[str]) -> s
         out += ["", "**Needs a person**", *groups["owner"]]
     if groups["engine"]:
         out += ["", "**The engine is adding**", *groups["engine"]]
-    out += ["", "Nothing is guessed in their place. When the parts are added, the next ready check swaps agent-blocked for agent-ready."]
+    after = ("marks it root-ready, and the run cuts it into a project" if kind == "root"
+             else "removes agent-blocked, and the run picks the ticket up again" if claimed
+             else "swaps agent-blocked for agent-ready")
+    out += ["", f"Nothing is guessed in their place. When the parts are added, the next ready check {after}."]
     return "\n".join(out)
 
 
@@ -386,6 +394,7 @@ def main(argv: list[str]) -> int:
     out.add_argument("--comment", action="store_true")
     ap.add_argument("--config", default=None)
     ap.add_argument("--lead", default=None)
+    ap.add_argument("--claimed", action="store_true")
     ap.add_argument("--run", default=None)
     try:
         args = ap.parse_args(argv)
@@ -441,6 +450,9 @@ def main(argv: list[str]) -> int:
     elif verdict == "agent-ready" and issue.get("kind") == "root":
         # A root is cut into a project, never built or claimed: it never carries agent-ready.
         verdict, add, remove = "root-ready", [], [names["ready"], names["blocked"]]
+    elif verdict == "agent-ready" and args.claimed:
+        # A ticket a run already claimed is never offered to other workers again.
+        add, remove = [], [names["blocked"]]
     elif verdict == "agent-ready":
         add, remove = [names["ready"]], [names["blocked"]]
     else:
@@ -455,7 +467,12 @@ def main(argv: list[str]) -> int:
         if any(w == "po" for _, w, _ in miss) and not po:
             print("engine-ready-check: no one to tag for the PO's parts: set issues.po or pass --lead <username>", file=sys.stderr)
             return 2
-        print(comment(issue["id"], miss, po) if miss else f"**Ready for an agent: {issue['id']}**")
+        if miss:
+            print(comment(issue["id"], miss, po, issue.get("kind", ""), args.claimed))
+        elif verdict == "root-ready":
+            print(f"**Root issue complete: {issue['id']}** · it is cut into a project, never claimed by a worker")
+        else:
+            print(f"**Ready for an agent: {issue['id']}**")
     else:
         for part, who, fix in miss:
             print(f"missing {part} ({who}): {fix}")
