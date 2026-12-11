@@ -206,7 +206,7 @@ Every finding, any colour, carries its proof: the command and its output, the fi
 Every change to a file outside the ticket's own fence is listed in the ticket's own file `.engine/runs/<feature-slug>/shared-changes/<ticket>.md` (one row per file: file, why, flag-guarded y/n, parity result). One file per ticket, so parallel tickets never conflict; this file is always inside the ticket's fence. An unnamed shared change is red and goes to the owner.
 
 ### Gate 5. Proof at Done (coordinator)
-After the merge, the proof comment on the ticket is complete: the builder posted it when the PR opened (`templates/linear/PROOF-COMMENT.md`, one row per acceptance criterion), and the coordinator adds its `Merged` line: merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.
+After the merge, the proof comment on the ticket is complete: the builder posted it when the PR opened (`templates/linear/PROOF-COMMENT.md`, one row per acceptance criterion), and the coordinator adds its `Merged` line (by editing the comment where it is the comment's author, otherwise as a reply in the comment's thread): merged sha, CI run link, and the eval result where AI output changed (otherwise "n/a because ..."). Without it the ticket carries the `proof-owed` label.
 
 ### Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).

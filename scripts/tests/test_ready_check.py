@@ -7,7 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -482,13 +482,53 @@ Hard stops: none
             data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
             self.assertEqual(run(data)[0], 0, text)
 
+    def test_stop_named_inside_a_parenthetical(self) -> None:
+        for wording in ("none (except 2)", "no (2 applies: edits the CI workflow)", "none (but needs a secret)",
+                        "no (yes for 1: needs the API key)", "all no (except 4)"):
+            data = issue()
+            data["description"] = data["description"].replace("Hard stops: none", f"Hard stops: {wording}")
+            self.assertIn("hard-stop", parts(run(data)[1]), wording)
+        data = issue()
+        data["description"] = data["description"].replace("Hard stops: none", "Hard stops: `none`")
+        self.assertEqual(run(data)[0], 0)
+
+    def test_lowercase_placeholders_that_start_with_a_tag_name(self) -> None:
+        for goal in ("<a link to the spec>", "<user name>", "<code path>", "<summary of change>", "<...>"):
+            data = issue()
+            data["description"] = data["description"].replace(
+                "A team lead can export the week's approved timesheets as a CSV file for the accounting import.", goal)
+            self.assertIn("goal", parts(run(data)[1]), goal)
+        for text in ("press <kbd>Ctrl</kbd> and S", "The <title> shows the week", '<user id="u1" /> approves'):
+            data = issue()
+            data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
+            self.assertEqual(run(data)[0], 0, text)
+
+    def test_claimed_ticket_never_gets_agent_ready(self) -> None:
+        code, out = run(issue(), "--json", "--claimed")
+        self.assertEqual(json.loads(out)["labels"], {"add": [], "remove": ["agent-blocked"]})
+        code, out = run(issue("ui"), "--comment", "--claimed", "--lead", "lead")
+        self.assertIn("removes agent-blocked, and the run picks the ticket up again", out)
+
+    def test_root_comment_never_offers_it_to_a_worker(self) -> None:
+        root = TOP.split("## Done check")[0] + "## Spec\nhttps://example.test/spec\n\n## Loop\nType: root\nRepo: demo/notes, base main\nHard stops: none\n"
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2}, "--comment")
+        self.assertIn("Root issue complete", out)
+        self.assertNotIn("Ready for an agent", out)
+
     def test_bad_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "x.json")
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("[1, 2]")
-            self.assertEqual(rc.main([path]), 2)
-            self.assertEqual(rc.main([os.path.join(tmp, "missing.json")]), 2)
+            empty = os.path.join(tmp, "empty.yaml")
+            with open(empty, "w", encoding="utf-8") as fh:
+                fh.write("# defaults\n")
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(rc.main([path, "--config", empty]), 2)
+                self.assertEqual(rc.main([os.path.join(tmp, "missing.json"), "--config", empty]), 2)
+            self.assertIn("expected one issue object", err.getvalue())
+            self.assertIn("No such file", err.getvalue())
             self.assertEqual(rc.main([]), 2)
 
 
