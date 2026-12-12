@@ -438,16 +438,17 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 stale.append(r["ticket"])
                 rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
                 # The rework builder ended with a count (its push is done) and the verifier died: only the re-verify
-                # is left. Rows stay until triage, so the PR's first builder is still there: a builder counts as the
-                # rework's only if it ended after a builder was dispatched on the open PR.
+                # is left. Rows stay until triage, so the PR's first builder is still there. The ticket's builder
+                # dispatch lines pair with its builder rows in order; re-verify only when every line has a time and
+                # each one sent after the PR opened has a row that ended with a count. Unsure: a new builder.
                 opened = [t for pr in prs or [] if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
                           and pr["head"].get("ref") in r["branches"] for t in times_in(str(pr.get("created_at") or ""))]
-                sent = [t for d in dispatched if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
-                        and "builder" in d.get("role", "").lower() for t in times_in(" ".join(d.values()))
-                        if opened and t > min(opened)]
-                reverify = bool(rework and sent and len(built) < len(mine) and any(
-                    COUNT.match(w.get("tokens", "")) and any(t > max(sent) for t in times_in(" ".join(w.values())))
-                    for w in built))
+                sent = [times_in(" ".join(d.values())) for d in dispatched
+                        if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
+                        and "builder" in d.get("role", "").lower()]
+                after = [i for i, ts in enumerate(sent) if opened and ts and max(ts) > min(opened)]
+                reverify = bool(rework and after and all(sent) and len(built) < len(mine) and all(
+                    i < len(built) and COUNT.match(built[i].get("tokens", "")) for i in after))
                 again = ("restarts later as a re-verify on its open PR, not a new pair, " if reverify
                          else f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
                          if rework else "restarts later as a new pair ")

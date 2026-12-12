@@ -669,9 +669,10 @@ class StaleClaim(unittest.TestCase):
     def test_dead_re_verifier_after_a_clean_merge_in_restarts_as_a_re_verify(self):
         # The merge-in builder pushed and ended with its count; the verifier then died. Only the re-verify is left.
         prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        # State cells as the template writes them: plain `ended`, no time. Dispatch lines pair with builder rows in order.
         st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
-                        [("DEMO-4", "ended 2026-12-12T11:40Z", "30k"),
-                         ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")],
+                        [("DEMO-4", "ended", "200k"), ("DEMO-4", "ended", "30k"),
+                         ("DEMO-4", "ended", "unknown", "verifier")],
                         [("DEMO-4", "2026-12-12T07:00:00Z"), ("DEMO-4", "2026-12-12T11:20:00Z")])
         code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
         self.assertEqual(code, 1, out)
@@ -702,6 +703,18 @@ class StaleClaim(unittest.TestCase):
             self.assertIn("mark its row `waiting: slot, merge-in builder, stale claim since <time>`", out)
             self.assertIn("restarts later as a new merge-in builder on its open PR", out)
             self.assertNotIn("re-verify after", out)
+
+    def test_untimed_builder_dispatch_line_never_re_verifies(self):
+        # A later rework builder's line has `At unknown`: the finished earlier rework builder is not proof the
+        # latest one pushed, so a new builder starts (the safe default).
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        rows = [("DEMO-4", "ended 2026-12-12T07:30Z", "200k"), ("DEMO-4", "ended 2026-12-12T09:30Z", "40k"),
+                ("DEMO-4", "ended 2026-12-12T11:00Z", "unknown"), ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")]
+        st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")], rows,
+                        [("DEMO-4", "2026-12-12T07:00:00Z"), ("DEMO-4", "2026-12-12T09:00:00Z"), ("DEMO-4", "unknown")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("restarts later as a new merge-in builder on its open PR", out)
+        self.assertNotIn("re-verify after", out)
 
     def test_untimed_live_row_beside_a_timed_one_is_named(self):
         st = full_state([("DEMO-2", "br2", "build")],
