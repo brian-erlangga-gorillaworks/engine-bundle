@@ -4,6 +4,14 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+The load cuts were tested blind on a second runner model, and two wordings the test caught are fixed.
+
+- **Eval run of the load cuts** (`evals/RESULTS.md`). All 16 builder, verifier and coordinator cases, before and after PRs 21 to 28, on Sonnet runners with Opus judges: 177/180 on both texts for 14 cases. Two coordinator cases dropped and are fixed below; re-run at four samples they score 17/20 and 24/24 against 17/20 and 23/24 before.
+- **Fast tier wording matches the script** (`skills/review-loop-runner` step 2, `skills/cost-usage-guard`, `README.md`, `templates/engine/config.yaml`). The text said a "low-risk" builder of 150 lines or fewer gets the fast tier; the script gives it to any ticket that is not high-risk, and the engine has no low-risk level. Runners read normal risk as excluded.
+- **Model confirm** (`skills/coordinator-playbook`). The start-a-thread line says the brief's first line has each thread confirm its model and effort first, as the briefs do.
+- **Pause steps** (`skills/engine-handoff` section B). A ticket with no open findings still gets its `Paused at <sha>` comment, saying `none`; the reply to the owner is the `Resume:` line and nothing else.
+- No role's up-front load changed.
+
 A team lead can start from one page, and the CI template runs only the action code it was reviewed with.
 
 - **Quick start** (`QUICKSTART.md`, new). The README is about 4,900 words and had no short path in. The new page says what the engine does and what you need (a Claude project, Linear, a GitHub repo, a self-hosted runner for CI, a pinned tag), then seven steps that point at `KICKOFF.md`, `skills/engine-setup`, `templates/ci/`, the settings to tune and `HANDOFF.md`, what you see in the first hour, and what to read when the run is stuck (owner rows, the ledger's findings). The README gains one line linking it. It describes the first release that contains it and `templates/ci/`, and names no version number: v1.11.0 lacks `templates/ci/`, the 10 slots, the stale-claim finding and the infra re-run, and the owner picks the next number. It gives the `git ls-tree` line that checks a tag, and until such a tag exists says to ask the engine's owner, not to run an earlier tag. A test holds every path, setting default, command, label, heading, ledger finding and CI job name it names to the real ones and to the page itself, any version it names to a changelog section that mentions `QUICKSTART.md` (this section must), and the page to 700 words.
