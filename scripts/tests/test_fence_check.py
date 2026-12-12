@@ -63,6 +63,8 @@ class FenceCheckTest(unittest.TestCase):
         code, out, _ = run(ticket("`web/src/import`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
         self.assertEqual(code, 1)
         self.assertIn("outside fence: web/src/import-old/b.ts", out)
+        for fence in ("`./payroll/`", "`/payroll/`", "`././payroll/a.py`"):   # a leading ./ or / is the repo root
+            self.assertEqual(run(ticket(fence), ["payroll/a.py"])[0], 0, fence)
         code, out, _ = run(ticket("`web/src/import/`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
         self.assertEqual(code, 1)
         self.assertIn("outside fence: web/src/import-old/b.ts", out)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -163,6 +164,13 @@ class RouterCheck(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(edit(text))
         return tmp
+
+    def test_a_role_with_no_router_section_fails(self):
+        def drop(t):
+            return re.sub(r"\n## coordinator\n.*?(?=\n## )", "\n", t, flags=re.S | re.I)
+        root = self._mutated_repo(drop)
+        problems = rc.check(root)["problems"]
+        self.assertIn("coordinator: in router-baseline.json but has no section in ROUTER.md", problems)
 
     def test_dropping_the_greenfield_leaf_fails(self):
         root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if "codebase-mode#greenfield" not in l))

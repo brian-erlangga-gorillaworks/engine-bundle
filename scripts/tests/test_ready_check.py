@@ -558,7 +558,10 @@ Hard stops: none
         old = 'models:\n  tiers:\n    claude:\n      strongest: ""\n      coding: ""\n      small: ""\n      design: ""\n'
         self.assertEqual(run(issue(), "cfg=" + old)[0], 0)
         for cfg in ('models:\n  platforms: [claude, gemini]\n',
-                    'models:\n  roles:\n    builder: { tier: turbo, effort: high }\n'):
+                    'models:\n  roles:\n    builder: { tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, small_tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, high_risk_tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, escalate_tier: turbo, effort: high }\n'):
             err = io.StringIO()
             with redirect_stderr(err):
                 self.assertEqual(run(issue(), "cfg=" + cfg)[0], 2, cfg)

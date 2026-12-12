@@ -28,7 +28,7 @@ Confirm model and effort from your dispatch line. Read what your brief's `Load:`
 - **`review.merge_when: no-red-no-amber`** (a team's tighter setting): treat every amber as red. It must be fixed, it earns a round, and `No red open` means no red and no amber open.
 
 ## 2b. UI tickets (`UI ticket: yes`)
-Drive the ticket's E2E workflow and check the fields against its spec JSON; a step of the workflow that fails, or a field missing from the screen, is red. Run `.engine/verify/ui-check.mjs` yourself on every screen the ticket touches, at each `ui.viewports` width and in every language, with the `ui.ignore` list. Any ui-check red is red, with its JSON line as the proof; detector findings are amber; a `walk-stopped` amber is re-run with a higher `--max-tabs` before you report. A visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission, worst case) or a broken keyboard path is red.
+Drive the ticket's E2E workflow and check the fields against its spec JSON; a step of the workflow that fails, or a field missing from the screen, is red. Run `.engine/verify/ui-check.mjs` yourself on every screen the ticket touches, at each `ui.viewports` width and in every language, with the `ui.ignore` list. Any ui-check red is red, with its JSON line as the proof; detector findings are amber; a `walk-stopped` amber is re-run with a higher `--max-tabs` before you report. A part the ticket's `Owner ready` line names as missing is not red: check against what the ticket has. A visible difference from the approved mockup is amber; a missing state the ticket names (empty, error, loading, permission, worst case) or a broken keyboard path is red.
 
 ## 3. The gate
 
