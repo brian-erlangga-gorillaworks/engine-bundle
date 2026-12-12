@@ -239,7 +239,7 @@ def explained(reason: str, free: int, queue: list[str]) -> bool:
     if not m or int(m.group(1)) != free:
         return False
     if "nothing dispatchable" in reason:
-        return all(q.lower() in reason for q in queue)
+        return set(ID.findall(reason.upper())) >= {q.upper() for q in queue}
     return any(k in reason for k in ACCEPTED_FREE)
 
 
@@ -314,7 +314,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
 
         def in_scope(ident: str) -> bool:
-            return checkpoint is None or (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
+            if checkpoint is None or (slots_only and ident not in by_id):    # a heartbeat saves only unclaimed issues
+                return True
+            return (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
@@ -324,7 +326,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 and not i["assigned"] and i["id"] not in claimed and in_scope(i["id"])]
         queue = first + [i["id"] for i in sorted(rest, key=lambda i: i["priority"])]
         free = max(0, slots - moving)
-        if moving > slots:
+        if moving > slots and prs is None:
+            skipped.append(f"over-slots: not checked, {moving} rows look moving but open PRs are unknown (no --prs)")
+        elif moving > slots:
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
                             "Fix: start nothing new until one finishes")
         reason = (free_line or "").lower()

@@ -304,9 +304,26 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("engine-ledger: 1/1 done", out)
 
-    def test_over_slots(self):
+    def test_over_slots_needs_prs(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows))
+        self.assertEqual(code, 0, out)
+        self.assertIn("over-slots: not checked", out)
+
+    def test_whole_ids_in_nothing_dispatchable(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"]), issue("DEMO-12", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([], free="4, nothing dispatchable: DEMO-12 blocked by DEMO-5"))
+        self.assertEqual(code, 1, out)
+
+    def test_heartbeat_checkpoint_keeps_claimed_waiting_rows(self):
+        st = state([("DEMO-2", "waiting: slot, since 10:00, none")], phase="checkpoint M1")
+        code, out, _ = self.run_ledger([], st, extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("wait: DEMO-2 (", out)
+
+    def test_over_slots(self):
+        rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows), prs=[])
         self.assertIn("over-slots: 5 tickets moving", out)
         self.assertEqual(code, 1)
 
