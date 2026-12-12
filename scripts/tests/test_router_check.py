@@ -193,7 +193,10 @@ class RouterCheck(unittest.TestCase):
                            ("`skills/findings-log`", "findings-log/SKILL.md section 'After each merge"),
                            ("`skills/explain`", "explain/SKILL.md section 'Teach"),
                            ("`skills/bug-intake`", "bug-intake/SKILL.md section 'Who runs it"),
-                           ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When")):
+                           ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When"),
+                           ("`skills/review-loop-runner#2`", "review-loop-runner/SKILL.md section '2. Rounds"),
+                           ("`skills/review-loop-runner#3`", "review-loop-runner/SKILL.md section '3. One PR"),
+                           ("`skills/review-loop-runner#3b`", "review-loop-runner/SKILL.md section '3b. When")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith("coordinator: lost") and unit in p for p in problems), (spec, problems))
