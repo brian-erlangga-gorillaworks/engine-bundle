@@ -321,6 +321,20 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("wait: DEMO-2 (", out)
 
+    def test_row_with_open_pr_is_never_dispatchable_again(self):
+        st = state([]).replace("| <id> |", "| DEMO-1 | | | `eng-1` | a | 2 | | coordinator: merge PR #5 |\n| <id> |", 1)
+        prs = [{"number": 5, "draft": False, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "eng-1"}, "base": {"ref": "feat"}}]
+        code, out, _ = self.run_ledger([], st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 0, out)
+
+    def test_open_draft_ends_the_slot_too(self):
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build"), ("DEMO-3", "build")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | intake-1 |")
+        prs = [{"number": 8, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "intake-1"}, "base": {"ref": "hotfix"}}]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, prs, cfg_text="flow:\n  max_parallel_tickets: 2\n")
+        self.assertNotIn("over-slots", out)
+        self.assertIn("moving 2/2", out)
+
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows), prs=[])

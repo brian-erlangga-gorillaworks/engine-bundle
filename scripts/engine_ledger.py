@@ -22,7 +22,7 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 `createdAt`, `priority`, and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
-cell, and no open ready PR on its branch (unless the next step names a CI-fix, merge-in or
+cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
 Continue builder); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
@@ -289,8 +289,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     moving = waiting = 0
     rows: list[dict] = []
     branches: set[str] = set()
+    # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
     pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
-                if isinstance(pr, dict) and not pr.get("draft") and isinstance(pr.get("head"), dict)}
+                if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
     if state is None:
         skipped.append("slots: not checked, no --state")
     else:
@@ -320,6 +321,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
+                 and not (r["branches"] & pr_heads)                 # one ticket, one PR: never a second pair
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
         rest = [i for i in work if ready_label in i["labels"] and i["open"]
