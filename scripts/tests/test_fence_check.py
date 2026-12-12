@@ -65,7 +65,7 @@ class FenceCheckTest(unittest.TestCase):
         self.assertIn("outside fence: web/src/import-old/b.ts", out)
 
     def test_globs_bare_paths_and_list_fences(self):
-        fence = "\n- `web/src/**/*.test.ts`\n- web/src/features/import/\n- package.json"
+        fence = "\n- `web/src/**/*.test.ts`\n- `web/src/features/import/`\n- `package.json`"
         code, out, _ = run(ticket(fence), ["web/src/a/b.test.ts", "web/src/features/import/x.ts", "package.json"])
         self.assertEqual(code, 0, out)
 
@@ -131,6 +131,13 @@ class FenceCheckTest(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(fc.main([issue, "--files", lst]), 2)
                 self.assertEqual(fc.main([issue, "--files", lst, "--ticket", "DEMO-7"]), 0)
+
+    def test_prose_on_a_fence_line_with_code_spans_never_widens_it(self):
+        for fence, path in (("`src/pay/rate.py` only; nothing else under src/", "src/auth/login.py"),
+                            ("`src/pay/`, not web/ (other features)", "web/app.ts")):
+            code, out, _ = run(ticket(fence), [path])
+            self.assertEqual(code, 1, (fence, out))
+        self.assertEqual(run(ticket("src/pay/ and package.json"), ["src/pay/a.py", "package.json"])[0], 0)
 
     def test_a_loop_quoted_in_a_code_block_is_not_the_loop(self):
         desc = "## Notes\n```\n## Loop\nScope fence: `**`\n```\n" + ticket("`src/import/`")

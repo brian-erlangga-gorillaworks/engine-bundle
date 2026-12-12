@@ -47,10 +47,10 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
   | | v1.10.0 | v1.11.0 |
   |---|---|---|
   | Words loaded up front, builder | 9,234 | 8,394 (-9%) |
-  | Words loaded up front, verifier | 8,872 | 8,185 (-8%) |
-  | Words loaded up front, coordinator | 11,404 | 11,299 (-1%) |
-  | Live-run fix cases (4 new + the shared-contract case), Opus runs, judged blind by Sonnet | 26/33 | 33/33 |
-  | Live-run fix cases, Sonnet runs, judged blind by Opus | 25/33 | 33/33 |
+  | Words loaded up front, verifier | 8,872 | 8,196 (-8%) |
+  | Words loaded up front, coordinator | 11,404 | 11,298 (-1%) |
+  | Live-run fix cases (4 new + the shared-contract case), Opus runs, judged blind by Sonnet | 26/33 | 32/33 |
+  | Live-run fix cases, Sonnet runs, judged blind by Opus | 25/33 | 32/33 |
   | Other changed cases (9, at c02529c), Opus | 51/54 | 53/54 |
   | Other changed cases, Sonnet | 51/54 | 50/54 (51/54 on a rerun of the one case that dropped) |
   | Seeded reds caught (S1 to S4, both models) | all | all, including the earlier rounds' miss in a real delta round |

@@ -7,8 +7,9 @@
 The ticket allows a path when its `## Loop` section's `Scope fence:` names it, or its
 `Outside fence allowed:` line does. Write each path in backticks. A code span's path is its first
 word after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
-names src/pay/rate.py). On the fence line a bare word also counts when it holds a `/` or is a file
-name with an extension; on the allow line only code spans count, so its reasons never widen it.
+names src/pay/rate.py). A fence line with no backticks at all counts each bare word that holds a
+`/` or is a file name with an extension; once it has one code span, and always on the allow line,
+only code spans count, so words like "not web/" never widen it.
 A path that ends in `/`, or names a folder, allows everything under it. In a glob `*` and `?` stay
 inside one folder name and `**` spans any number of folders. Two engine files are always allowed: the ticket's own
 `.engine/runs/<run>/shared-changes/<ticket>.md` and `.engine/feature-map/`.
@@ -166,7 +167,8 @@ def fence_problem(description: str) -> tuple[str, list[str], str]:
     fence_value = field(loop, "Scope fence")
     if fence_value is None:
         return "no `Scope fence:` line in its Loop section", [], loop
-    fence = paths_in(fence_value)
+    # With any code span on the fence line, only code spans count: words like "not web/" never widen it.
+    fence = paths_in(fence_value, code_only=bool(CODE.search(fence_value)))
     if not fence:
         return (f"the scope fence names no file or folder ({fence_value.replace(TICK, '`')!r}); "
                 "write each path in backticks"), [], loop

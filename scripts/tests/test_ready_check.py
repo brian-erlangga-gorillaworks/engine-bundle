@@ -520,6 +520,8 @@ Hard stops: none
         self.assertEqual(json.loads(out)["labels"], {"add": [], "remove": ["agent-blocked", "agent-ready"]})
         code, out = run(blocked, "--comment", "--lead", "lead")
         self.assertIn("on the owner's word", out)
+        code, out = run(blocked, "--comment")          # nobody to tag: the override needs no one
+        self.assertEqual(code, 0)
         # Blocked alone stays blocked; agent-ready alone on an incomplete issue is the engine's stale label.
         self.assertEqual(run(issue("ui", labels=["ui", "agent-blocked"]))[0], 1)
         self.assertEqual(run(issue("ui", labels=["ui", "agent-ready"]))[0], 1)

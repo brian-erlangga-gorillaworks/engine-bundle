@@ -504,7 +504,7 @@ def main(argv: list[str]) -> int:
             "labels": {"add": add, "remove": remove},
         }, indent=2))
     elif args.comment:
-        if any(w == "po" for _, w, _ in miss) and not po:
+        if any(w == "po" for _, w, _ in miss) and not po and not owner_ready:
             print("engine-ready-check: no one to tag for the PO's parts: set issues.po or pass --lead <username>", file=sys.stderr)
             return 2
         if owner_ready:
