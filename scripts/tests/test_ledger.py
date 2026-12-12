@@ -658,6 +658,7 @@ class StaleClaim(unittest.TestCase):
                                        extra=["--slots-only"], cfg_text="flow:\n  max_parallel_tickets: 1\n")
         self.assertEqual(code, 1, out)
         self.assertIn("silent-claim: DEMO-2 has had no sign of life for 90 min, over flow.stall_minutes 45", out)
+        self.assertIn("moving 1/1, working 1,", out)
         self.assertIn("ask it once, and end it only if it stays silent", out)
         self.assertNotIn("stale-claim", out)
         self.assertNotIn("idle-slots", out)
