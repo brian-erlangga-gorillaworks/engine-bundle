@@ -636,7 +636,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     if team_slots is not None and slots < team_slots and not recorded:
         findings.append(f"override-below-team: run.yaml sets flow.max_parallel_tickets to {slots}, below the team config's "
                         f"{team_slots}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
-    if team_slots == OLD_DEFAULT and not recorded:
+    if team_slots == OLD_DEFAULT and not recorded and cfg.get("profile", "full") == "full":
         notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
                      f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
                      f"(CHANGELOG, v1.12.0), or record their reason in DECISIONS.md: {OWNER_LINE}")
@@ -803,7 +803,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"--plan-gate {args.plan_gate}: give the time too (ISO-8601, UTC), not only the date: "
                              "a date alone would count the tickets cut that day as growth")
         gate = parse_time(args.plan_gate) if args.plan_gate else None
-        team = int((load_merged(config, None).get("flow") or {}).get("max_parallel_tickets") or 10)
+        team = int((load_merged(config, None, cfg.get("profile")).get("flow") or {}).get("max_parallel_tickets") or 10)
         recorded = False
         if args.run:
             decisions = os.path.join(os.path.dirname(os.path.abspath(args.run)), "DECISIONS.md")

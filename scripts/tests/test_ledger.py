@@ -622,6 +622,21 @@ class Ledger(unittest.TestCase):
         _, out, _ = self.run_ledger(issues, st, [])
         self.assertIn("wait: DEMO-2 (blocker DEMO-7 open), DEMO-3 (shares files with DEMO-9), DEMO-4 (the Free", out)
 
+    def test_lite_profile_in_run_is_not_an_override_below_team(self):
+        with tempfile.TemporaryDirectory() as d:
+            team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
+            with open(team, "w") as fh:
+                fh.write("flow:\n  max_parallel_tickets: 10\n")
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertNotIn("override-below-team", out)
+            self.assertNotIn("old default", out)
+            with open(run, "a") as fh:      # a cap below the lite preset is still the run's own
+                fh.write("  flow:\n    max_parallel_tickets: 2\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 2, below the team config's 4", out)
+
     def test_run_override_below_team(self):
         with tempfile.TemporaryDirectory() as d:
             team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
