@@ -169,10 +169,14 @@ class ProfileTest(unittest.TestCase):
         self.assertIn("effort=high", self.dispatch("T-1", "verifier", "--lines", "500"))
         # Risk alone never moves a builder; one failed fix does.
         self.assertIn("tier=fast", self.dispatch("T-1", "builder", "--risk", "high"))
-        self.assertIn("tier=deep model=claude-opus-5-5 effort=high", self.dispatch("T-1", "builder", "--failed", "1"))
-        # Codex: deep is 6.3 Astra, strongest stays 6.2 Astra (6.3 costs more Codex usage)
+        self.assertIn("tier=escalate model=claude-opus-5-5 effort=high", self.dispatch("T-1", "builder", "--failed", "1"))
+        # Codex: Sol is the Opus-class slot; Astra only for the one escalation; 6.3 nowhere
         tiers = engine_config.load_merged(None, None)["models"]["tiers"]["codex"]
-        self.assertEqual((tiers["deep"], tiers["strongest"]), ("gpt-6.3-astra", "gpt-6.2-astra"))
+        self.assertEqual((tiers["deep"], tiers["escalate"]), ("gpt-6.2-sol", "gpt-6.2-astra"))
+        self.assertNotIn("gpt-6.3-astra", tiers.values())
+        roles = engine_config.load_merged(self.team, self.run)["models"]["roles"]
+        self.assertEqual({roles[r]["tier"] for r in ("coordinator", "planner", "auditor")}, {"coding"})
+        self.assertEqual(roles["planner"]["effort"], "high")                  # deep merge keeps the effort
 
 
 class DispatchTest(unittest.TestCase):
