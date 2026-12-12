@@ -12,6 +12,14 @@ The coordinator reads less before it starts. Its up-front load was 11,282 words 
 - **Two eval cases from live failures**: `coordinator-playbook/stale-claim-holds-slot` (a dead builder and a quiet one holding slots) and `review-loop-runner/infra-ci-rerun-once` (a runner left broken by a Docker job: re-run once, then the owner).
 - Coordinator load: 11,282 to 10,369 words; its budget is now 11,100. No section was renumbered and no heading changed.
 
+The second cut: model routing, two parts of the principles and the role table load when they are needed, not every wake.
+
+- **Model routing on trigger** (`skills/cost-usage-guard` section 1). The routing table and why it is split this way are a leaf in `ROUTER.md`: a question about a thread's model or effort, a `Running on` line or `dispatch_match` that differs from the dispatch line, or a `models.*` change. Every dispatch still runs `engine-dispatch.sh`, which applies the routing, and the dispatch, escalation, swarm and mismatch steps stay where the coordinator runs them (`skills/review-loop-runner` sections 1 and 4c, `skills/coordinator-playbook` sections 3 and 4). The merge-in builder's line (`engine-dispatch.sh <ticket> clerical`) is in `skills/review-loop-runner` section 5, and `models.effort_level: lean` is named where usage runs out (section 3).
+- **Principles on trigger** (`PRINCIPLES.md`). The coordinator loads Core, Delegation and Meta. Architecture and Verification (11 to 21) load when a report, finding, ticket or ruling names one of them, or when it writes a ticket or ruling on where code goes or how a thing is proven. Builders and verifiers load what they did.
+- **Role table on trigger** (`ENGINE.md` section 5). It loads when the coordinator is about to start a thread for a role other than builder or verifier, or to give a thread a skill its brief does not name. The one line it needs every wake, that every thread but bootstrap gets a dispatch line from `engine-dispatch.sh`, is already on `roles/coordinator.md`.
+- **One home per trigger.** The triggered reads `roles/coordinator.md` listed (engine-board, findings-log, explain, bug-intake, worktree-cleanup) are now rows in `ROUTER.md#coordinator`, and `scripts/router-baseline.json` lists their sections under `moved`, so the router check fails if a row goes.
+- Coordinator load: 10,368 to 9,185 words; its budget is now 9,900. Other roles unchanged. No section was renumbered and no heading changed.
+
 Not run for this release: the eval cases (new and existing ones for `coordinator-playbook` and `review-loop-runner`) against the old and new text.
 
 A broken runner no longer stalls a run. On a live run a Docker-based browser test job left a self-hosted runner's work folder owned by root. Every later job on that runner failed at checkout, the coordinator read those as real failures, and nothing merged for about three hours.
