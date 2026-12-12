@@ -18,6 +18,8 @@ On v1.11.0 both runners left DEMO-4's text as it was, let the verifier go on aga
 
 After review round 2 (9dbcf53) the steer-after-merge step gained the growth cap (past `cut.growth_ask` the steer goes to the owner) and a parent link. That case ran again on the new text: 7/7 on Opus and 7/7 on Sonnet, judged cross-family. The round-3 text changes only when the announcement is posted (once the branch has the current harness files) and the temp folder in the command; no case's situation reaches either.
 
+After review round 4 (ca73d5b) the tickets that build on a steer are re-folded before dispatch instead of getting a comment, so both steer cases' lines on DEMO-5, DEMO-6 and DEMO-9 now ask for that, and the steer-after-merge line on DEMO-2 accepts the parent link that round 2 added. Both cases ran again on the new text, judged cross-family: steer-after-merge 7/7 (Opus) and 7/7 (Sonnet, after the rubric fix; 6/7 before it, for using the parent link), steer-before-merge 8/8 (Sonnet) and 7/8 (Opus, which held the builder and verifier at this wake and told them to re-read only after the planner's fold landed, a sound order the rubric does not credit).
+
 | Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
 |---|---|---|---|---|
 | live-preview / announce-once-no-thread (new) | 4/7 | 7/7 | 3/7 | 7/7 |

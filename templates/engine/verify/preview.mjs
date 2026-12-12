@@ -17,9 +17,10 @@
 // harness's synthetic seed data). A new version is built beside the running one and swapped in
 // only once it is healthy, so the page never goes blank and a broken build leaves the last good
 // one running. Each branch or ticket has its own checkouts, so a --branch and a --ticket preview
-// can run side by side on different ports. It refuses to start a harness whose env, start, seed
-// and cleanup never mention {run}: such a harness would share your own dev database or files.
-// It listens on 127.0.0.1 only. http://localhost:<port>/__preview lists every version it has run.
+// can run side by side on different ports. It refuses to start a harness whose env does not pin
+// the app's connection strings and data folders to {run} (a best-effort check of what it can see:
+// env keys, appsettings*.json and user-secret names), so a preview never opens your dev database.
+// It listens on 127.0.0.1 only. http://preview.localhost:<port>/__preview lists every version.
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -35,11 +36,11 @@ const TICKET_ID = /\b[A-Z][A-Z\d]{1,9}-\d+\b/g;
 const SLOTS = ["a", "b"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const MAX_ENTRIES = 50;
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 3;   // builds of one commit before it waits for the next push
 // Where an app reads its database or data folder from: .NET connection strings, the common URL
 // form, and data folders. The harness env must set at least one, each pinned to {run}; the same
 // keys in the developer's own shell are dropped.
-const CONNECTION_KEY = /^ConnectionStrings(__|:)|^(SQL|SQLAZURE|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|^DATABASE_URL$|_DATA_DIR$/i;   // builds of one commit before it waits for the next push
+const CONNECTION_KEY = /^ConnectionStrings(__|:)|^(SQL|SQLAZURE|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|^DATABASE_URL$|_DATA_DIR$/i;
 
 class UsageError extends Error {}
 
@@ -57,6 +58,7 @@ function parseArgs(argv) {
 }
 
 const running = new Set();   // children in flight, so a stop can end them instead of waiting
+let halted = false;          // once stopping, nothing new starts except the stop's own commands
 
 // Ends a child and everything it started: its process group, or its tree on Windows.
 function killTree(child) {
@@ -67,8 +69,10 @@ function killTree(child) {
 
 // Runs a command without blocking the proxy; resolves with its exit code and output.
 function run(cmd, args, opts = {}) {
+  const { duringStop, ...spawnOpts } = opts;
+  if (halted && !duringStop) return Promise.resolve({ code: -1, stdout: "", stderr: "the preview is stopping" });
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    const child = spawn(cmd, args, { ...spawnOpts, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
     running.add(child);
     child.on("exit", () => running.delete(child));
     let stdout = "";
@@ -155,8 +159,10 @@ export function parseJsonc(text) {
 // Connection string names in a settings object: nested ("ConnectionStrings": {...}) or flat
 // ("ConnectionStrings:Main", as user secrets store them). Names only, never values.
 function connectionNamesIn(json) {
-  const names = Object.keys(json?.ConnectionStrings || {});
+  const names = [];
   for (const key of Object.keys(json || {})) {
+    // Configuration keys are not case-sensitive in .NET: connectionStrings reads the same.
+    if (/^connectionstrings$/i.test(key) && json[key] && typeof json[key] === "object") names.push(...Object.keys(json[key]));
     const m = key.match(/^ConnectionStrings:(.+)$/i);
     if (m) names.push(m[1]);
   }
@@ -334,7 +340,7 @@ class Preview {
     const dir = this.slotPath(slot);
     const cli = path.join(dir, ".engine", "verify", "verify-app.mjs");
     if (!fs.existsSync(cli)) return { code: 3, json: { ok: false, error: "no verify harness in this version" } };
-    const res = await run(process.execPath, [cli, ...args, "--run", `pv-${this.key}-${slot}`], { cwd: dir, env: childEnv() });
+    const res = await run(process.execPath, [cli, ...args, "--run", `pv-${this.key}-${slot}`], { cwd: dir, env: childEnv(), duringStop: args[0] === "down" });
     return { code: res.code, json: lastJson(res.stdout), stderr: res.stderr };
   }
 
@@ -400,7 +406,9 @@ class Preview {
     const entry = { sha, at: new Date().toISOString(), commits, status: "failed", error: null, log: null, final: false };
     try {
       await this.stopSlot(slot);
+      if (this.stopping) return;
       await this.checkout(slot, sha);
+      if (this.stopping) return;
       const dir = this.slotPath(slot);
       const configFile = path.join(dir, ".engine", "verify", "verify.config.json");
       if (!fs.existsSync(configFile)) {
@@ -690,6 +698,7 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
       process.exit(err ? 2 : 130);
     }
     this.stopping = true;
+    halted = true;
     clearTimeout(this.timer);
     this.server?.close();
     // Never wait out a build: end the install or start in flight, then bring both slots down

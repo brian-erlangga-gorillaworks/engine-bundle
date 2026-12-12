@@ -23,6 +23,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -164,7 +165,7 @@ function winProcesses() {
     "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())\" }"],
   { encoding: "utf8", windowsHide: true, timeout: 15000 });
   const rows = (res.stdout || "").split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number)).filter((r) => r.length === 3 && r.every(Number.isFinite));
-  return res.status === 0 && rows.length ? rows : null;
+  return rows.length ? rows : null;
 }
 
 // rows: [pid, parent pid, creation time in ms]. Exported for the tests, which run on any OS.
@@ -210,8 +211,12 @@ async function stopGroup(pid, startedAt) {
   if (IS_WIN) {
     // Only the processes winTree says are ours, each by id (no /T: that would follow a reused id).
     const t = winTree(pid, startedAt);
-    if (!t) {   // no process list: the tree from the id, as far as Windows still links it
-      if (alive(pid)) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    if (!t) {
+      // No process list (PowerShell blocked): the id alone, never its tree, and never an id from an
+      // earlier boot, which now belongs to some other program.
+      const bootedAt = Date.now() - os.uptime() * 1000;
+      if (startedAt && startedAt < bootedAt) return true;
+      if (alive(pid)) spawnSync("taskkill", ["/pid", String(pid), "/F"], { windowsHide: true, stdio: "ignore" });
       for (let i = 0; i < 30 && alive(pid); i++) await sleep(100);
       return !alive(pid);
     }

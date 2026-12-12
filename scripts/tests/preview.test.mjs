@@ -200,6 +200,8 @@ test("appConnectionNames reads the connection strings a .NET app declares", () =
   fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Broken.json"), "{ not json");
   assert.equal(appConnectionNames(dir, () => null).unreadable.length, 1);
   assert.equal(pinsDataToRun({ env: { "ConnectionStrings:Main": "Database=a_{run}" } }, ["Main"]), true, "the colon form counts");
+  fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Broken.json"), '{ "connectionStrings": { "Camel": "" } }');
+  assert.ok(appConnectionNames(dir, () => null).names.includes("Camel"), "keys are not case-sensitive in .NET");
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -356,6 +358,26 @@ test("refuses a harness that would share the developer's own data", async () => 
   assert.equal(s.live, null);
   preview.kill("SIGTERM");
   assert.equal(await preview.exited, 0, preview.output);
+});
+
+test("a stop during a build ends the install and starts nothing after it", async () => {
+  sh(author, "checkout", "-q", "-b", "feature/notes--DEMO-11", `origin/${BRANCH}`);
+  const cfgFile = path.join(author, ".engine", "verify", "verify.config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  cfg.install = `${JSON.stringify(process.execPath)} -e "setTimeout(()=>{},8000)" slow-install-marker`;
+  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+  sh(author, "commit", "-qam", "DEMO-11 Slow install");
+  sh(author, "push", "-q", "origin", "feature/notes--DEMO-11");
+  port = await freePort();
+  preview = startPreview("--ticket", "DEMO-11", "--port", String(port), "--poll", "1");
+  const running = () => spawnSync("pgrep", ["-f", "slow-install-marker"], { encoding: "utf8" }).stdout.trim();
+  await waitFor(async () => running() !== "", "install started");
+  const before = sessionFiles().length;
+  preview.kill("SIGTERM");
+  assert.equal(await preview.exited, 0, preview.output);
+  assert.equal(running(), "", "the install was ended");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(sessionFiles().length, before, "no app was started after the stop");
 });
 
 test("--ticket with no branch yet waits and says so", async () => {
