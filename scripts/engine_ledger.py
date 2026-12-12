@@ -116,6 +116,12 @@ CANCELED_NAMES = {"canceled", "cancelled", "duplicate"}             # cut from t
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
 STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
+# The forms of the one `Free slots:` line under `In flight` (the idle-slots Fix prints them).
+FREE_FORMS = ("`Free slots: <n>, every ready ticket shares files with <ticket ids>`",
+              "`Free slots: <n>, nothing dispatchable: <ticket> <why>, ...` (every ready ticket named)",
+              "`Free slots: <n>, draining for <ticket>, which changes a contract`",
+              "`Free slots: <n>, <ticket> changes a contract and runs alone`",
+              "`Free slots: none` (every slot full)")
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
 ENDED = re.compile(r"^\W*(ended|done|stopped|stalled|closed|dead)\b", re.I)
 COUNT = re.compile(r"^\d[\d,._]*\s*[km]?$", re.I)
@@ -603,7 +609,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
                             f"{shown}{why}. Fix: start them now, claimed ones waiting for a slot first, then by Linear priority, "
-                            "skipping any that share files with a claimed ticket; or write the Free slots line that names them")
+                            "skipping any that share files with a claimed ticket; or write the one Free slots line under In flight "
+                            "that names them, in one of these forms: " + ", ".join(FREE_FORMS))
         # Tickets held back on purpose (an open blocker, agent-blocked; follow-up lists are never in
         # `work`) are not waiting for a fold.
         backlog = [i["id"] for i in sorted(work, key=lambda i: i["priority"]) if i["open"] and not i["assigned"]
