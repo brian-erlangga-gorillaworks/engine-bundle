@@ -125,6 +125,8 @@ cut:
   tasks_max: 5                # tests-first tasks a builder may need for one ticket; more means the ticket is cut again
   setup_overrun: 2            # setup tickets a run may add for one ticket's proof before it asks the owner
   growth_ask: 0.25            # tickets added to a milestone after the plan gate, as a share of its planned ones, before the owner is asked
+  pr_lines_max: 600           # counted changed lines (added + deleted) a PR may have before review; over means split (scripts/engine-pr-size.sh); 0 = off
+  not_counted: [test, fixture, generated, translation]   # classes (or glob patterns) the limit ignores; generated files are codebase.file_lines_ignore
 
 design:
   source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
