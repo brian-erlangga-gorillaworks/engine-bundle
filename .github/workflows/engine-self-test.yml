@@ -65,9 +65,12 @@ jobs:
           npm install --prefix "$deps" --no-save --no-audit --no-fund playwright@1.63.0 axe-core@4.14.1
           # --with-deps runs apt through sudo. A Linux runner without passwordless sudo must
           # have Chromium's system libraries installed already (see the runner notes at the top).
-          if [ "$RUNNER_OS" = "Linux" ] && sudo -n true 2>/dev/null; then
+          if [ "$RUNNER_OS" = "Linux" ] && { [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; }; then
             (cd "$deps" && npx playwright install --with-deps chromium)
           else
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              echo "No passwordless sudo: skipping --with-deps. Chromium's system libraries must already be on this runner (see the header); a launch error in the next step means they are not."
+            fi
             (cd "$deps" && npx playwright install chromium)
           fi
       - name: ui-check and verify-app tests
