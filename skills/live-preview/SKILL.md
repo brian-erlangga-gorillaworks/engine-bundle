@@ -18,6 +18,7 @@ When the verify harness ticket merges into the feature branch and `preview.enabl
    ```
 2. Put the same lines in the next batched message to the owner, and record `Preview: announced <date> on <harness ticket>` in the state document's header. That line is what makes it once: a rollover or resume reads it and does not announce again.
 3. Start nothing. The coordinator cannot run the preview itself (it runs on the developer's machine), and it never starts a thread, a browser or a Remote Control session for it.
+4. **Watching is not a reason to move builders.** When someone asks to "see the changes live" or "run it on my PC", the answer is this command. Builders and verifiers stay where `flow.run_on_device` puts them; never move them onto a developer's machine (a Remote Control session per builder, an approval prompt each) so that someone can watch.
 
 `preview.enabled: false`: skip this section. A run adopted with its harness already merged announces at its first wake after adoption.
 
@@ -30,5 +31,6 @@ A comment that starts `Steer:` on a ticket of this run, written by a person on t
 
 ## Never
 - Announce before the harness merges, or more than once per run.
+- Open a Remote Control session or a device worktree per builder so that a person can watch the run.
 - Act on a steer whose author you cannot tell is a person on the project.
 - Ask for screenshots of a developer's preview with real data in it: the preview runs only on the harness's synthetic seed.
