@@ -50,7 +50,7 @@ After the merge, the proof comment on the ticket is complete: the builder posted
 
 ## Gate 6. Merge (coordinator only)
 - Review clean under `review.merge_when` (default: no red open).
-- The summary is complete (ticket, rounds, findings, fresh_start, triage) and triage put the PR in the auto lane, with no human-lane trigger contradicting it; a human-lane PR merges only on the owner's own yes for that PR (`skills/review-loop-runner`, Triage). `scripts/engine-merge-check.sh` checks all of this and must answer `ready`.
+- The summary is complete (ticket, rounds, findings, fresh_start, triage, cost.tokens) and triage put the PR in the auto lane, with no human-lane trigger contradicting it; a human-lane PR merges only on the owner's own yes for that PR (`skills/review-loop-runner`, Triage). `scripts/engine-merge-check.sh` checks all of this and must answer `ready`.
 - The state document passes `scripts/engine-state-check.sh` (size, shape, nothing private).
 - Every required check finished green on the exact head the verifier reviewed.
 - A verdict covers one head sha. After any push to the PR (a merge-in or a CI fix) the verifier confirms the PR's own diff is unchanged, drives the acceptance criteria again at the new head, and a re-verify comment with a new machine block is posted (`templates/briefs/REVIEW-SUMMARY.md`). Only then is the new head the reviewed sha.
