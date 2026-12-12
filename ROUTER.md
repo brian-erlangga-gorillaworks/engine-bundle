@@ -75,6 +75,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | The owner asks why | `skills/explain` |
 | `intake.enabled` is true and this wake runs bug intake | `skills/bug-intake` |
 | `flow.run_on_device` is true | `skills/worktree-cleanup` |
+| Harness ticket merged, a `Steer:` comment, or a request to watch live | `skills/live-preview` |
 
 ## Leaf format (read this only to add or change a leaf)
 

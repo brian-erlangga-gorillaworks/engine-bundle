@@ -7,6 +7,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Phase:** <plan | adopt | design | plan gate | adoption gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
 **Ledger:** <last line of scripts/engine-ledger.sh>, <time>
+**Preview:** announced <date> on <harness ticket> (only once it is announced, `skills/live-preview`)
 
 ## Workers
 At triage, fill the run fields first, then move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line, its `At` time); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.

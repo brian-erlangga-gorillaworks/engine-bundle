@@ -7,6 +7,11 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 - **LICENSE** (MIT). The repo had none, so nobody outside it could reuse it.
 - **Release notes, not essays** (`CHANGELOG.md`). v1.12.0's 7,165 words are now short notes; every release heading carries its tag date. `scripts/tests/test_changelog.py` keeps `[Unreleased]` under 400 words and fails on a release heading without a date. The full reasoning for each change stays in its PR.
 - **Self-test on Linux** (`.github/workflows/engine-self-test.yml`). `ui-scripts` adds `--with-deps` only when it runs as root or `sudo -n` works. Otherwise it says why it skipped, and the runner must already have Chromium's system libraries, as the header says. Before this, every `ui-scripts` run on such a runner failed at `sudo: A terminal is required to authenticate`.
+- **Live preview** (`templates/engine/verify/preview.mjs`, `skills/live-preview`). From the harness merge, a developer runs two posted lines (PowerShell, cmd or bash; their own branch untouched) and sees the feature branch at `http://preview.localhost:4400`, each merge swapped in only once healthy, with a notice and a `/__preview` change log. `--ticket <ID>` shows an unmerged branch beside it. It refuses a harness whose `env` does not pin the app's connection strings to `{run}` (reads appsettings, user-secret and launch-profile names, never values; `previewSharedConnections` exempts a cache) or that uses a fixed port. Builders stay in the cloud.
+- **Steer** (coordinator leaf, one `ROUTER.md` row): a person's `Steer:` comment is folded into an unmerged ticket's text, or becomes a child ticket (`Origin: steer <ticket>`, under `cut.growth_ask`); tickets built on it are re-folded before dispatch. `**Preview:**` is an optional state header.
+- **`verify-app up --no-browser`**; stops never signal a process id that is no longer the run's (start times on every OS; Windows paths unit-tested only).
+- **Upgrade:** a `harness` ticket copies `preview.mjs` and `verify-app.mjs`, pins connection strings to `{run}` in `env`; then the coordinator posts the command once. Move builders put on a developer's machine only to watch back to the cloud.
+- Evals (live-preview, 4 cases): 13/28 to 28/28 on Opus, 12/28 to 28/28 on Sonnet (`evals/RESULTS.md`).
 
 ## [v1.12.0] - 2026-12-12
 

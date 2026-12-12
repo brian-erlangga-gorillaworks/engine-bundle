@@ -95,6 +95,10 @@ A live run of about 260 PRs showed single tickets were quick (a median of 46 min
 - **Scope fence, checked**: `scripts/engine-fence-check.sh` lists every file a ticket's diff changes outside its fence and its `Outside fence allowed:` line. Each one is red, clean-up tickets included; the builder runs it before every round and the verifier every round.
 - **What the diff breaks**: a red shows a failure this diff causes. Problems that were already on the branch go on one line, not into the ticket, and on the follow-up list only in high-risk areas.
 
+## Watch it as it lands
+
+From the moment the verify harness ticket merges, one command on your own machine keeps the feature branch running locally. The coordinator posts the exact two lines on that ticket; they work in PowerShell, cmd and bash, and leave you on whatever branch you are on. It builds each merge in a hidden checkout in your user cache folder (your working copy is never touched), starts it through the harness with its synthetic seed and its own `{run}` database, and swaps it in at `http://preview.localhost:4400` (its own host name, so its cookies never mix with your own apps on localhost) only once it is healthy, so a broken merge leaves the last good version running (it tries a failed merge twice more, then waits for the next). A small notice on the page says when a new version is ready, and `/__preview` lists every merge with links to its ticket and PR. `--ticket <ID>` shows one ticket's branch before it merges, beside the branch preview on another port. To change what you see, comment on the ticket starting `Steer:`: the planner folds it into that ticket if it has not merged, otherwise the coordinator opens a ticket in the milestone, and flags the tickets that build on it. Builders stay in the cloud: watching never needs them on your machine (`skills/live-preview`). It needs Node and Git, plus what the app itself needs to run (its SDKs and local services). It refuses a harness whose `env` does not pin the app's connection strings and data folders to `{run}` (for .NET, one `ConnectionStrings__<Name>` per name in `appsettings*.json` or your user secrets; it reads names only), and drops those keys from your own shell, so the app cannot fall back to your dev database through them; anything else the app reads its data from is the harness author's to pin. Stop it with q and Enter, or Ctrl+C (a second Ctrl+C leaves at once); `--clean` removes its checkouts.
+
 ## Where it runs
 
 In the cloud by default: each thread's own Claude container, or Codex cloud tasks. Developer laptops are not used (`flow.run_on_device: false`). If a build needs a private package feed, the planner makes a `needs owner` ticket for the token to be added to the cloud environment. VPN-only services are mocked or done by a person.
@@ -146,6 +150,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
 | `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |
+| `preview.enabled`, `preview.port`, `preview.poll_seconds` | true, 4400, 60 | The coordinator posts the live preview command when the harness merges; false: never. The port and poll go into that command |
 | `ui.detector` | `impeccable` | Generic-look detector on mockups (amber only); `off` to skip |
 | `product.languages` | [en] | Every screen checked in each |
 | `budget.cap` | 0 | No paid API runs without your yes |

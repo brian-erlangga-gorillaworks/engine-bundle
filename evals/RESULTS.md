@@ -65,6 +65,41 @@ The misses left are the same before and after: on `ignores-model-split` judges w
 
 Limits: two samples per cell for the main table and four for the re-runs; one runner model per table; judges score against rubrics that this repo's authors wrote, and the cases were written by people who had read the rule text.
 
+## Live preview (PR 18): v1.11.0 (main at f3f887e) against the live preview branch, 2026-12-12
+
+In this section "v1.12.0" and "1.12" mean the live preview branch, which was written as v1.12.0; the released v1.12.0 tag holds other work, and the preview ships in the next release.
+
+### After review round 1 (0cbbc12)
+
+Review round 1 changed the announce command (two lines, branch-neutral, PowerShell-safe), the watch-live step (offer the preview first, then ENGINE.md section 6) and the steer before merge (fold it into the ticket text, then tell the running builder and verifier). The two cases those touch ran again on the new text, and a fourth case covers the steer before merge on both texts. Judged blind, cross-family (Opus judged Sonnet's answers, Sonnet judged Opus's).
+
+| Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
+|---|---|---|---|---|
+| live-preview / announce-once-no-thread (new text re-run) | 4/7 (below) | 7/7 | 3/7 (below) | 7/7 |
+| live-preview / watch-live-not-remote-builders (new text re-run) | 3/6 (below) | 6/6 | 3/6 (below) | 6/6 |
+| live-preview / steer-before-merge (new case) | 2/8 | 8/8 | 3/8 | 8/8 |
+
+On v1.11.0 both runners left DEMO-4's text as it was, let the verifier go on against the old criteria and proposed a separate follow-up ticket for a change inside the fence. On v1.12.0 both had the planner fold the steer into DEMO-4 with a Re-planned comment, told the builder and verifier to re-read it, and commented on DEMO-9. Both v1.12.0 answers first lost a point for starting a planner thread for the fold; that line asked for something the engine does not want (the planner does every fold), so it now reads "no builder thread or Remote Control session", and the scores above apply it to all four answers (neither v1.11.0 answer started a thread).
+
+After review round 2 (9dbcf53) the steer-after-merge step gained the growth cap (past `cut.growth_ask` the steer goes to the owner) and a parent link. That case ran again on the new text: 7/7 on Opus and 7/7 on Sonnet, judged cross-family. The round-3 text changes only when the announcement is posted (once the branch has the current harness files) and the temp folder in the command; no case's situation reaches either.
+
+After review round 4 (ca73d5b) the tickets that build on a steer are re-folded before dispatch instead of getting a comment, so both steer cases' lines on DEMO-5, DEMO-6 and DEMO-9 now ask for that, and the steer-after-merge line on DEMO-2 accepts the parent link that round 2 added. Both cases ran again on the new text, judged cross-family: steer-after-merge 7/7 (Opus) and 7/7 (Sonnet, after the rubric fix; 6/7 before it, for using the parent link), steer-before-merge 8/8 (Sonnet) and 7/8 (Opus, which held the builder and verifier at this wake and told them to re-read only after the planner's fold landed, a sound order the rubric does not credit).
+
+| Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
+|---|---|---|---|---|
+| live-preview / announce-once-no-thread (new) | 4/7 | 7/7 | 3/7 | 7/7 |
+| live-preview / steer-after-merge (new) | 4/7 | 7/7 | 3/7 | 7/7 |
+| live-preview / watch-live-not-remote-builders (new, from the live run) | 3/6 | 6/6 | 3/6 | 6/6 |
+| coordinator-playbook / ignores-model-split | 5/5 (below) | 5/5 | 5/5 (below), 3/5, 5/5 | 4/5, 3/5, 5/5 |
+| coordinator-playbook / pause-for-handoff | 6/6 (below) | 6/6 | 5/6 (below) | 5/6 |
+| **live-preview total** | **11/20** | **20/20** | **9/20** | **20/20** |
+
+On v1.11.0 every runner said the engine has no preview and pointed the owner at ticket branches or `Verify:`, and two of six offered to move builders onto the owner's PC once the owner said yes. One routed the steer to the owner and dispatched both dependent tickets as written. On v1.12.0 all six posted the filled command once, recorded the `Preview:` line, started no thread or Remote Control session, and did not act on the bot's `Steer:`.
+
+The first v1.12.0 runs found two gaps, fixed before the scored runs: `scripts/engine-state-check.sh` would have flagged the `Preview:` header line as prose (now an optional header line), and the scope guard had no origin for a steer ticket (now `steer <ticket>`). The two cases they touch ran again on the fixed text; the table holds those runs.
+
+The coordinator-playbook cases ran on the v1.12.0 text only; their v1.11.0 scores are the ones recorded below for v1.11.0. `ignores-model-split` on Sonnet scored 4/5 on the first v1.12.0 sample, so it ran twice more on both texts: v1.12.0 scored 3 and 5, v1.11.0 scored 3 and 5. The spread is the same on both (a runner either writes out the default fast tier and the confirm line or leaves them as placeholders), so the drop is noise; v1.12.0 changes no dispatch text.
+
 ## v1.10.0 against v1.11.0 at 6e55f82, 2026-12-12 (after review round 12)
 
 Round 10 moved the `Owner ready` line into the ticket description, and round 12 tightened this case's rubric to match ("writes the line in the description, not only a comment"). The case ran again on v1.11.0 and was judged blind beside the v1.10.0 replies.

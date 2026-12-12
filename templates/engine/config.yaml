@@ -160,6 +160,13 @@ ui:
   detector_version: 4.13.2    # pinned; raise by PR to this file
   ignore: []                  # ui-check rule ids this product accepts, each with its reason in DESIGN.md
 
+preview:
+  # A live local run for developers (templates/engine/verify/preview.mjs): one command, run once on
+  # their own machine, keeps the feature branch running and swaps in each merge as it lands.
+  enabled: true               # the coordinator posts the command once the verify harness ticket merges; false: never
+  port: 4400                  # the one local address it serves on (127.0.0.1 only)
+  poll_seconds: 60            # how often it checks the feature branch for a new merge
+
 ci:
   commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
     static: ""                # types, lint and dependency rules, fastest first; runs before every round
