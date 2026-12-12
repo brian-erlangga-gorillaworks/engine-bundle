@@ -78,7 +78,7 @@ FIX = {
     "failing-checks": "Run scripts/engine-ci-triage.sh <owner/repo> <n> and act on its exit (review-loop-runner section 5).",
     "pending-checks": "Wait for the checks and run again; if DECISIONS.md says the repo has no CI and none have reported, run again now with --no-ci.",
     "behind": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
-    "blocked": "A draft engine PR: mark it ready (an adopted one: skills/adopt-project section 4); an Intake: draft is the person's, never merge it; else send the owner the reason.",
+    "blocked": "A draft engine PR whose latest round is clean at this head, with its summary posted: mark it ready yourself now (an adopted one too: skills/adopt-project section 4) and run this check again in the same wake; a clean draft never waits. An Intake: draft is the person's, never merge it; else send the owner the reason.",
     "incomplete-summary": "Fill triage and cost.tokens yourself (the ticket's Workers rows plus its Engine threads comment, or \"unknown: <reason>\"); take other missing keys from the verifier's summary and round lines, or start a short verifier thread.",
     "human-lane": "Wait for the owner: they merge it, or you run again with --owner-yes <link to their yes>.",
     "triage-mismatch": "Do what the reason says: human triage, the needs-human-review label, and the owner asked.",

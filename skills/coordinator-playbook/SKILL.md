@@ -48,7 +48,7 @@ Each fact's home is in `ENGINE.md` section 1. Never copy the plan or progress in
 - Model mismatch between a dispatch line and the `Running on` line a thread reports (Checklist note, review summary) is a process finding: note it in the state document's `Model mismatches` table and in the text board's Need you list.
 
 ## 5. Merges
-Merge by `skills/review-loop-runner` section 5. Before each merge, save the state document's markdown to a scratch file outside the repo, and beside it a denylist written fresh from Linear (the full names and display names of the project's members and the owner, one per line); run `scripts/engine-state-check.sh <file> --deny <denylist> --run .engine/runs/<feature-slug>/run.yaml`, fix every finding in the document first (it is yours), and delete both scratch files. The ticket's rows move and go as the state document's guidance lines say.
+Merge by `skills/review-loop-runner` section 5. Before each merge, save the state document's markdown to a scratch file outside the repo, and beside it a denylist written fresh from Linear (the full names and display names of the project's members and the owner, one per line); run `scripts/engine-state-check.sh <file> --deny <denylist> --run .engine/runs/<feature-slug>/run.yaml`, fix every finding in the document first (it is yours), and delete both scratch files. The ticket's rows move and go as the state document's guidance lines say. Your own record commits to the feature branch (`.engine/` files) go in at most one commit per wake, after that wake's merges: each one moves the base under every open PR.
 
 ## 6. Talking to the owner
 - Only decisions, blockers and finished results. Batched, one plain line each, with your recommendation. Never relay progress: the board does that.
