@@ -149,6 +149,7 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"))
         for key in ("rounds", "findings.red", "fresh_start", "triage"):
             self.assertIn(key, res["reason"])
+        self.assertEqual(sorted(res["missing"]), ["findings.red", "fresh_start", "rounds", "triage"])
 
     def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
         for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),
