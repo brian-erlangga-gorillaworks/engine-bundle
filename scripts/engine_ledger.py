@@ -15,9 +15,12 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 `description`. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving (a row whose next-step cell has no `waiting:`), its
-`Free slots:` line explains an empty slot, and its `**Phase:**` line says whether builds may
-start at all: slots are checked only in `build` (or when the line is missing). During a plan
-or adoption gate, or a checkpoint, nothing new is dispatched, so a free slot is no finding.
+`Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
+in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
+milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
+Slots are not checked while the coordinator is rolling over (`**Active coordinator:**` says so)
+or while `## Paused for handoff` lists tickets. A draft whose branch is in `In flight` (an
+adopted PR under review) is never stale.
 <prs.json> is the open PRs as `gh api --paginate 'repos/<owner>/<repo>/pulls?state=open&per_page=100'`
 writes them, pages back to back (`number`, `draft`, `created_at`, `head.ref`, `base.ref`). Only PRs into the run's
 feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
@@ -29,8 +32,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   over-slots     more tickets moving than `flow.max_parallel_tickets`
   growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
                  `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
-                 --accept-growth <milestone> once the owner has decided (their answer is in
-                 DECISIONS.md)
+                 --accept-growth <milestone>=<count> once the owner has accepted that many
+                 (DECISIONS.md), and it is flagged again when more are added
   stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
                  (0: not checked). The engine opens ready PRs there, so a draft there is a
                  leftover: it goes to the owner, who decides; the coordinator never marks it
@@ -104,6 +107,7 @@ def normalise(raw: dict) -> dict:
         "milestone": milestone,
         "origin": origin.group(1).strip() if origin else "",
         "intake": bool(INTAKE.search(desc)),
+        "has_description": "description" in raw,
         "root": bool(ROOT.search(desc)),
     }
 
@@ -135,9 +139,9 @@ def load_issues(path: str) -> list[dict]:
     return [normalise(x) for x in data]
 
 
-def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None]:
-    """(ticket, moving) per In flight row, and the Free slots line's reason."""
-    rows, free, inside, header = [], None, False, None
+def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None, set[str]]:
+    """(ticket, moving) per In flight row, the Free slots line's reason, and the rows' branches."""
+    rows, free, inside, header, branches = [], None, False, None, set()
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("#"):
@@ -163,7 +167,21 @@ def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None]:
         ticket = found.group(0)
         last = cells[-1].lower()
         rows.append((ticket, "waiting:" not in last))
-    return rows, free
+        col = next((k for k, h in enumerate(header) if h.strip().lower() == "branch"), None)
+        if col is not None and col < len(cells):
+            branches.update(b.strip("` ") for b in re.split(r"[\s,]+", cells[col]) if b.strip("` "))
+    return rows, free, branches
+
+
+def paused(text: str) -> str:
+    """Why this coordinator must not dispatch: a rollover or a pause in progress, else ''."""
+    m = re.search(r"^\*\*Active coordinator:\*\*\s*(.+?)\s*$", text, re.M)
+    if m and "rolling over" in m.group(1).lower():
+        return "the coordinator is rolling over"
+    sec = re.search(r"^##\s+Paused for handoff\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S | re.I)
+    if sec and re.search(r"^\s*[-*]\s+\S+-\d+", sec.group(1), re.M):
+        return "the run is paused for handoff"
+    return ""
 
 
 def phase_of(text: str) -> str:
@@ -179,7 +197,7 @@ def parse_time(s: str) -> datetime:
 
 
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
-           accepted: set[str], now: datetime, branch: str | None = None) -> dict:
+           accepted: dict[str, int], now: datetime, branch: str | None = None) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -196,22 +214,28 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # Slots
     moving = waiting = 0
     rows: list[tuple[str, bool]] = []
+    branches: set[str] = set()
     if state is None:
         skipped.append("slots: not checked, no --state")
     else:
-        rows, free_line = in_flight(state)
+        rows, free_line, branches = in_flight(state)
         phase = phase_of(state)
+        stop = paused(state)
         claimed = {t for t, _ in rows}
         moving = sum(1 for _, m in rows if m)
         waiting = len(rows) - moving
+        checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
         queue = [i["id"] for i in work if ready_label in i["labels"] and i["open"]
-                 and not i["assigned"] and i["id"] not in claimed]
+                 and not i["assigned"] and i["id"] not in claimed
+                 and (checkpoint is None or i["milestone"].lower() == checkpoint)]
         free = max(0, slots - moving)
         if moving > slots:
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
                             "Fix: start nothing new until one finishes")
         reason = (free_line or "").lower()
-        if phase and phase != "build":
+        if stop:
+            skipped.append(f"idle slots: not checked, {stop}")
+        elif phase and phase != "build" and checkpoint is None:
             skipped.append(f"idle slots: not checked, phase is {phase}")
         elif free and queue and not any(k in reason for k in ACCEPTED_FREE):
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
@@ -233,18 +257,25 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         else:
             m["planned"] += 1
     for name, m in sorted(per.items()):
-        if name in accepted or not m["added"]:
+        if not m["added"] or (name in accepted and m["added"] <= accepted[name]):
+            continue
+        if name in accepted:
+            findings.append(f"growth-over: milestone {name} has {m['added']} added tickets, past the {accepted[name]} the owner "
+                            "accepted. Fix: add nothing more to it but what its checkpoint needs, and put the new ones to the owner")
             continue
         if not m["planned"]:
             findings.append(f"growth-over: milestone {name} holds only tickets added after the plan gate ({m['added']}). "
-                            "Fix: put it to the owner (accept, cut or move); once they decide, pass --accept-growth for it")
+                            "Fix: put it to the owner (accept, cut or move); once they decide, pass --accept-growth <milestone>=<count> for it")
             continue
         if m["added"] > growth_ask * m["planned"]:
             by = ", ".join(f"{k} {v}" for k, v in sorted(m["origins"].items(), key=lambda kv: -kv[1]))
             findings.append(f"growth-over: milestone {name} planned {m['planned']}, added {m['added']} "
                             f"(+{round(100 * m['added'] / m['planned'])}%, ask at {round(100 * growth_ask)}%), by origin: {by}. "
                             "Fix: add nothing more to it but what its checkpoint needs, and put it to the owner "
-                            "(cut, accept or move); once they decide, pass --accept-growth for it")
+                            "(cut, accept or move); once they decide, pass --accept-growth <milestone>=<count> for it")
+    if issues and not any(i["has_description"] for i in issues):
+        skipped.append("growth: not checked, no issue has a description (save the issues with their descriptions)")
+        findings = [f for f in findings if not f.startswith("growth-over")]
     planned = sum(m["planned"] for m in per.values())
     added = sum(m["added"] for m in per.values())
 
@@ -262,12 +293,14 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
             if str(base.get("ref") or "") != branch:
                 continue
+            head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+            if str(head.get("ref") or "") in branches:          # an adopted draft under review (skills/adopt-project 4)
+                continue
             try:
                 age = (now - parse_time(pr["created_at"])).total_seconds() / 3600
             except ValueError:
                 continue
             if age > stale_hours:
-                head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
                 ref = str(head.get("ref") or "")
                 findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) into {branch} has been a draft "
                                 f"for {int(age)} h, over {int(stale_hours)}. Fix: put it in the next batched message with your "
@@ -340,7 +373,13 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.prs, encoding="utf-8") as fh:
                 prs = json_pages(fh.read(), args.prs)
         now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
-        out = ledger(issues, cfg, state, prs, set(args.accept_growth), now, args.branch or run_branch(args.run))
+        accepted = {}
+        for item in args.accept_growth:
+            name, sep, count = item.rpartition("=")
+            if not sep or not name or not count.isdigit():
+                raise ValueError(f"--accept-growth {item}: expected <milestone>=<added count the owner accepted>")
+            accepted[name] = int(count)
+        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2

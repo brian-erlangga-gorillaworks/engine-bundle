@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Load: `ENGINE.md`, `PRINCIPLES.md`, `roles/auditor.md`, `gates/QUALITY-GATES.md`, `skills/independent-audit`.
+Engine: <engine repo> at <version>. Load: `ENGINE.md`, `PRINCIPLES.md`, `roles/auditor.md`, `gates/QUALITY-GATES.md`, `skills/independent-audit`, `.engine/RULES.md`.
 Checkpoint: <milestone> in <Linear project link>
 Feature branch: <branch> at <sha>
 Merged tickets in this milestone: <ids>

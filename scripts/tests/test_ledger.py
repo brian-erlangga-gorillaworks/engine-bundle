@@ -106,7 +106,7 @@ class Ledger(unittest.TestCase):
 
     def test_no_idle_finding_outside_build(self):
         issues = [issue("DEMO-2", labels=["agent-ready"])]
-        for phase in ("plan gate", "checkpoint M1", "adoption gate"):
+        for phase in ("plan gate", "adoption gate", "release"):
             code, out, _ = self.run_ledger(issues, state([], phase=phase))
             self.assertEqual(code, 0, out)
             self.assertIn(f"idle slots: not checked, phase is {phase.lower()}", out)
@@ -128,6 +128,40 @@ class Ledger(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(lg.main(["--help"]), 0)
 
+    def test_checkpoint_checks_only_its_milestone(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"], milestone="M2")]
+        self.assertEqual(self.run_ledger(issues, state([], phase="checkpoint M1"))[0], 0)
+        issues.append(issue("DEMO-3", labels=["agent-ready"], milestone="M1", origin="qa M1"))
+        code, out, _ = self.run_ledger(issues, state([], phase="checkpoint M1"), extra=["--accept-growth", "M1=1"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("wait: DEMO-3 (", out)
+
+    def test_rollover_and_pause_skip_slots(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"])]
+        roll = "**Active coordinator:** claude, rolling over since 10:00\n" + state([])
+        code, out, _ = self.run_ledger(issues, roll)
+        self.assertEqual(code, 0, out)
+        self.assertIn("rolling over", out)
+        pause = state([]) + "\n## Paused for handoff\n- DEMO-1: branch x, sha y\n"
+        code, out, _ = self.run_ledger(issues, pause)
+        self.assertEqual(code, 0, out)
+        self.assertIn("paused for handoff", out)
+        empty = state([]) + "\n## Paused for handoff\nEmpty unless paused.\n"
+        self.assertEqual(self.run_ledger(issues, empty)[0], 1)
+
+    def test_adopted_draft_in_flight_is_not_stale(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"},
+                "head": {"ref": "feat--DEMO-1"}}]
+        st = state([]).replace("| <id> |", "| DEMO-1 | b | v | feat--DEMO-1 | a | 1 | 0/0 | review |\n| <id> |", 1)
+        code, out, _ = self.run_ledger([issue("DEMO-1", "In Progress", assignee="a")], st, prs, extra=["--branch", "feat"])
+        self.assertEqual(code, 0, out)
+
+    def test_no_descriptions_skips_growth(self):
+        raw = [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1"} for n in (1, 2)]
+        code, out, _ = self.run_ledger(raw)
+        self.assertEqual(code, 0, out)
+        self.assertIn("growth: not checked, no issue has a description", out)
+
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows))
@@ -144,14 +178,18 @@ class Ledger(unittest.TestCase):
         self.assertIn("growth-over: milestone M1 planned 4, added 2 (+50%, ask at 25%), by origin:", out)
         self.assertIn("review 1", out)
         self.assertIn("slots: not checked, no --state", out)
-        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M1"])[0], 0)
+        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M1=2"])[0], 0)
+        code, out, _ = self.run_ledger(issues, extra=["--accept-growth", "M1=1"])
+        self.assertEqual(code, 1)
+        self.assertIn("past the 1 the owner accepted", out)
+        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M1"])[0], 2)
 
     def test_milestone_of_only_added_tickets(self):
         issues = [issue("DEMO-1")] + [issue(f"DEMO-{n}", milestone="M2", origin="split DEMO-1") for n in (2, 3)]
         code, out, _ = self.run_ledger(issues)
         self.assertEqual(code, 1)
         self.assertIn("growth-over: milestone M2 holds only tickets added after the plan gate (2)", out)
-        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M2"])[0], 0)
+        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M2=2"])[0], 0)
 
     def test_growth_at_the_line_passes(self):
         issues = [issue(f"DEMO-{n}") for n in range(1, 5)] + [issue("DEMO-10", origin="qa M1")]

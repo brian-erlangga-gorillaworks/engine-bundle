@@ -41,11 +41,12 @@ The entry file. Every session that works for the engine (coordinator, bootstrap,
 | Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
 | The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
 
-If two sources disagree: Linear and the repo win over chat, memory and the state document. The spec wins over everything about product behaviour.
 
 ### 2. Precedence
 
-Highest first:
+If two sources disagree: Linear and the repo win over chat, memory and the state document. The spec wins over everything about product behaviour.
+
+For rules, highest first:
 
 1. The owner's own words (a message they typed, or a card they tapped).
 2. The run's `DECISIONS.md`.

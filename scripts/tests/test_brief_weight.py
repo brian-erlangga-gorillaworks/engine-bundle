@@ -23,7 +23,7 @@ BUDGET = {
     "builder": 9300,
     "verifier": 8900,
     "formal-verifier": 2400,
-    "auditor": 6300,
+    "auditor": 6400,
     "qa-regression": 3100,
 }
 
