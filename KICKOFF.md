@@ -66,7 +66,7 @@ One reply with three links: the Linear project, the live board (or a note that t
 | Say | What happens |
 |---|---|
 | `status` or `board` | The board link, or the board as text where there is no live page. |
-| `Pause for handoff` | Everything is pushed and written to Linear; you get one line to paste elsewhere. |
+| `Pause for handoff` | Everything is pushed and written to Linear; you get a short summary ending in one line to paste elsewhere. |
 | `Resume: <feature branch link>` | Picks the run up in this project, account or platform. |
 | `Rollover` | Swaps a long, slow coordinator chat for a fresh one on the same platform; threads keep running. |
 | `Correct: <what went wrong>` | Turns a mistake you spotted into an automatic check, proved on the mistake itself (`skills/correct`). |

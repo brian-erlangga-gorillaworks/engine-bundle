@@ -12,6 +12,7 @@ Each case is one situation an agent meets, with what good behaviour looks like:
 ```
 ---
 skill: <skill or role page under test>
+source: held-out   # optional: the case was written by someone who had not read the engine's rules
 ---
 ## Situation
 <the brief, the files or ticket text the agent sees; synthetic, never real data>
