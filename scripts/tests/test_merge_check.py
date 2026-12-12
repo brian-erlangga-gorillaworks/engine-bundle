@@ -139,6 +139,13 @@ class MergeCheckTest(unittest.TestCase):
         code, res = run(fake(pr={"draft": True}))
         self.assertEqual((code, res["fix"]), (17, mc.FIX["blocked"]))
 
+    def test_blocked_fix_guards_intake_and_dependencies(self) -> None:
+        fix = mc.FIX["blocked"]
+        self.assertIn("never mark it ready or merge it", fix)
+        self.assertLess(fix.index("Intake"), fix.index("mark it ready yourself"))
+        for words in ("needs no other open PR merged first", "in the same wake", "goes back to its review loop"):
+            self.assertIn(words, fix)
+
     def test_fixes_match_the_gates(self) -> None:
         # head-moved: a re-verify only for a merge-in or CI-fix push; any other push goes to the owner
         moved = run(fake(pr={"head": {"sha": OTHER}}))[1]["fix"]
