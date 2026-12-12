@@ -1,0 +1,12 @@
+2026-12-01T10:00:00.0000000Z Current runner version: '2.320.0'
+2026-12-01T10:00:00.0000000Z Runner name: 'runner-2'
+2026-12-01T10:00:00.0000000Z Runner group name: 'Default'
+2026-12-01T10:00:01.0000000Z ##[group]Run actions/checkout@v4
+2026-12-01T10:00:01.0000000Z with:
+2026-12-01T10:00:01.0000000Z ##[endgroup]
+2026-12-01T10:00:02.0000000Z Deleting the contents of '/opt/runner/_work/app/app'
+2026-12-01T10:00:02.0000000Z ##[error]fatal: not a git repository (or any of the parent directories): .git
+2026-12-01T10:00:02.0000000Z ##[error]fatal: --local can only be used inside a git repository
+2026-12-01T10:00:02.0000000Z ##[error]The process '/usr/bin/git' failed with exit code 128
+2026-12-01T10:00:03.0000000Z Post job cleanup.
+2026-12-01T10:00:03.0000000Z Cleaning up orphan processes

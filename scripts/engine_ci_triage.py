@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Sort a PR's failed checks into infra (the runner broke) and code (a real red).
+
+  engine-ci-triage.sh <owner/repo> <pr number> [--sha <sha>]
+
+Reads the check runs on the PR head (or --sha) and, for each failed one, its job log. A
+failure is `infra` only when every failing part of the log is a runner-level message, or an
+infra pattern inside a setup, checkout or cleanup step (`INFRA` below, the one list). A
+failing test or build step is `code` even when its output holds such a pattern. A check
+whose app is not github-actions, and a failed commit status, is `unknown` and counts as code.
+
+Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
+runner}], "rerun": [run ids], "suspect_runners": [names]}. `rerun` holds the runs of infra
+failures still on their first attempt: re-run each once with
+`gh api -X POST repos/<owner/repo>/actions/runs/<run_id>/rerun-failed-jobs`. An infra
+failure already on attempt 2 or later is not listed again. `suspect_runners` names each
+runner with 2 or more infra failures in this output.
+
+Exit codes:
+  0  no failed checks
+  30 infra failures only (re-run them)
+  31 at least one code or unknown failure (a real red)
+  2  error: bad input or the API could not be read
+Reads only; it never re-runs anything. Uses `gh api` (REST).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from typing import Any, Callable
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_merge_check import GOOD, Fetch, gh_fetch, pages  # noqa: E402
+
+# (pattern, scope). "runner" counts in any step; "step" only in a setup, checkout or cleanup step.
+INFRA = [
+    (r"The runner has received a shutdown signal", "runner"),
+    (r"lost communication with the server", "runner"),
+    (r"not a git repository", "step"),
+    (r"--local can only be used inside a git repository", "step"),
+    (r"/git' failed with exit code 128|git\S* failed with exit code 128", "step"),
+    (r"No space left on device", "step"),
+    (r"Permission denied|EACCES", "step"),
+    (r"Could not resolve host|getaddrinfo|Failed to download action|unable to access 'https?://", "step"),
+]
+INFRA_STEP = re.compile(r"checkout|clean|chown|actions/(setup-|cache)|^set up job$|^post job cleanup", re.I)
+STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ")
+
+
+def gh_text(path: str) -> str:
+    res = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"gh api {path}: {res.stderr.strip()[:300]}")
+    return res.stdout
+
+
+def segments(log: str) -> list[tuple[str, list[str]]]:
+    """The log cut into (step, lines): `set up job` until the first `##[group]Run`, then one per step."""
+    out: list[tuple[str, list[str]]] = [("set up job", [])]
+    for raw in log.splitlines():
+        line = STAMP.sub("", raw)
+        m = re.match(r"##\[group\]Run (.+)", line)
+        if m:
+            out.append((m.group(1).strip(), []))
+        elif line.startswith("Post job cleanup"):
+            out.append(("post job cleanup", []))
+        out[-1][1].append(line)
+    return out
+
+
+def classify(log: str, notes: list[str]) -> tuple[str, str | None]:
+    """(class, pattern) for one failed job's log and its annotation messages."""
+    for text in notes:
+        for pat, scope in INFRA:
+            if scope == "runner" and re.search(pat, text):
+                return "infra", pat
+    failing = [(step, lines) for step, lines in segments(log) if any("##[error]" in x for x in lines)]
+    if not failing:
+        return "code", None
+    found = None
+    for step, lines in failing:
+        text = "\n".join(lines)
+        hit = next((pat for pat, scope in INFRA if re.search(pat, text)
+                    and (scope == "runner" or INFRA_STEP.search(step))), None)
+        if hit is None:
+            return "code", None
+        found = found or hit
+    return "infra", found
+
+
+def triage(repo: str, number: int, sha: str | None, fetch: Fetch, text: Callable[[str], str]) -> dict:
+    head = sha or fetch(f"repos/{repo}/pulls/{number}")["head"]["sha"]
+    runs = pages(fetch, f"repos/{repo}/commits/{head}/check-runs", "check_runs")
+    status = fetch(f"repos/{repo}/commits/{head}/status")
+    failed: list[dict[str, Any]] = []
+    for run in runs:
+        if run.get("status") != "completed" or run.get("conclusion") in GOOD:
+            continue
+        row: dict[str, Any] = {"name": run.get("name"), "job_id": None, "run_id": None, "attempt": None,
+                               "class": "unknown", "pattern": None, "runner": None}
+        if (run.get("app") or {}).get("slug") == "github-actions":
+            job = fetch(f"repos/{repo}/actions/jobs/{run['id']}")
+            try:
+                log = text(f"repos/{repo}/actions/jobs/{run['id']}/logs")
+            except RuntimeError:
+                log = ""        # an expired or missing log never makes a failure infra by itself
+            notes = [a.get("message") or "" for a in fetch(f"repos/{repo}/check-runs/{run['id']}/annotations")]
+            m = re.search(r"Runner name: '([^']*)'", log)
+            row.update(job_id=run["id"], run_id=job.get("run_id"), attempt=job.get("run_attempt"),
+                       runner=m.group(1) if m else job.get("runner_name"))
+            row["class"], row["pattern"] = classify(log, notes)
+        failed.append(row)
+    failed += [{"name": s.get("context"), "job_id": None, "run_id": None, "attempt": None,
+                "class": "unknown", "pattern": None, "runner": None}
+               for s in status.get("statuses", []) if s.get("state") in ("failure", "error")]
+    infra = [f for f in failed if f["class"] == "infra"]
+    counts: dict[str, int] = {}
+    for f in infra:
+        if f["runner"]:
+            counts[f["runner"]] = counts.get(f["runner"], 0) + 1
+    rerun = sorted({f["run_id"] for f in infra if f["run_id"] and (f["attempt"] or 1) < 2})
+    return {"head": head, "failed": failed, "rerun": rerun,
+            "suspect_runners": sorted(r for r, n in counts.items() if n >= 2)}
+
+
+def main(argv: list[str], fetch: Fetch = gh_fetch, text: Callable[[str], str] = gh_text) -> int:
+    sha = None
+    if "--sha" in argv:
+        i = argv.index("--sha")
+        sha = argv[i + 1] if i + 1 < len(argv) else ""
+        argv = argv[:i] + argv[i + 2:]
+        if not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+            argv = []
+    if len(argv) != 2 or "/" not in argv[0] or not argv[1].isdigit():
+        print("usage: engine-ci-triage.sh <owner/repo> <pr number> [--sha <sha>]", file=sys.stderr)
+        return 2
+    try:
+        result = triage(argv[0], int(argv[1]), sha, fetch, text)
+    except (RuntimeError, KeyError, TypeError, ValueError) as err:
+        print(f"engine-ci-triage: {err}", file=sys.stderr)
+        return 2
+    print(json.dumps(result))
+    if not result["failed"]:
+        return 0
+    return 30 if all(f["class"] == "infra" for f in result["failed"]) else 31
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
