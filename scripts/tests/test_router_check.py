@@ -41,18 +41,23 @@ Intro.
 """
 
 
-def fake_root(load: str, leaf: str, baseline: list[str]) -> str:
+def fake_root(load: str, leaf: str, baseline: list[str], skill: str = SKILL) -> str:
+    """A tiny engine root. The baseline specs are frozen against SKILL (the "v1.10" text);
+    `skill` is the text the check then runs on."""
     root = tempfile.mkdtemp()
     for d in ("templates/briefs", "skills/thing", "scripts"):
         os.makedirs(os.path.join(root, d), exist_ok=True)
     with open(os.path.join(root, "skills/thing/SKILL.md"), "w") as fh:
         fh.write(SKILL)
+    units = sorted(set().union(*(rc.spec_units(b, root) for b in baseline)))
+    with open(os.path.join(root, "skills/thing/SKILL.md"), "w") as fh:
+        fh.write(skill)
     with open(os.path.join(root, "templates/briefs/BUILDER.md"), "w") as fh:
         fh.write(f"# Brief: builder\n\nLoad: {load}. Then work.\n")
     with open(os.path.join(root, "ROUTER.md"), "w") as fh:
         fh.write(ROUTER.format(leaf=leaf))
     with open(os.path.join(root, "scripts/router-baseline.json"), "w") as fh:
-        json.dump({"roles": {"builder": baseline}}, fh)
+        json.dump({"units": {"builder": units}}, fh)
     return root
 
 
@@ -79,6 +84,26 @@ class RouterCheck(unittest.TestCase):
         root = fake_root("`ROUTER.md#builder`, `skills/thing#1,never`", "`skills/thing#2a`", ["skills/thing"])
         problems = rc.check(root)["problems"]
         self.assertEqual(problems, ["builder: lost skills/thing/SKILL.md section '2. Sometimes' (loaded in v1.10.0; add it to the core or a leaf)"])
+
+    def test_a_deleted_section_is_named(self):
+        # The section and its Load selector both go: nothing in the core or leaves points at it any
+        # more, yet the frozen baseline still names it.
+        gone = SKILL.replace("## Never\nnever words\n", "")
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1`", "`skills/thing#2`", ["skills/thing"], skill=gone)
+        problems = rc.check(root)["problems"]
+        self.assertEqual(len(problems), 1)
+        self.assertIn("section 'Never' (loaded in v1.10.0) is gone from its file", problems[0])
+
+    def test_a_heading_merged_into_a_leaf_is_named(self):
+        # Only the heading line goes: its text now sits under section 2, a leaf. Still reported.
+        merged = SKILL.replace("## Never\n", "")
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1`", "`skills/thing#2`", ["skills/thing"], skill=merged)
+        self.assertTrue(any("'Never' (loaded in v1.10.0) is gone" in p for p in rc.check(root)["problems"]))
+
+    def test_a_new_section_is_not_a_loss(self):
+        grown = SKILL + "\n## Brand new\nnew words\n"
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1,never`", "`skills/thing#2`", ["skills/thing"], skill=grown)
+        self.assertEqual(rc.check(root)["problems"], [])
 
     def test_a_leaf_with_a_missing_section_fails(self):
         root = fake_root("`ROUTER.md#builder`, `skills/thing`", "`skills/thing#9`", ["skills/thing"])

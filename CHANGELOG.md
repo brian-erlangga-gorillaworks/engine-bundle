@@ -6,26 +6,52 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.
 
-- **Router** (`ROUTER.md`, new). A brief's `Load:` line is now the role's core. The builder, verifier and coordinator each have a table of leaves: a file or some sections that load only when a trigger the thread can see is true. Examples: `UI ticket: yes`, `Shared contract: yes`, a change outside the fence, `No red open`, `Pause for handoff`, an owner command. A leaf is one table row, so a new feature (for example a live preview for developers) adds a row and its file without growing anyone's core. `PRINCIPLES.md` loads by section for the builder and verifier. The UI checks moved to `skills/pr-review-gate` section 2b, and engine upgrades moved to `skills/coordinator-playbook` section 11, so both can be leaves.
-- **Router check** (`scripts/engine-router-check.sh`, new, read-only). Every leaf must resolve to a real file and section. For each role, the core and leaves together must still reach every section the role loaded in v1.10.0 (`scripts/router-baseline.json`). A section that is dropped, or a heading that is renamed, fails the check until someone decides where it belongs. The same tests count a gate or `ENGINE.md` section that a leaf reaches as loaded.
-- **Delta review rounds** (`skills/pr-review-gate` step 5, `roles/verifier.md`, `review.full_rereview_lines`, default 150). Round 1 is a full review. From round 2, the verifier runs the gate on the diff since its last reviewed sha, plus every caller of each function, type, export, route or config key that diff changes. Every command, every acceptance criterion driven live, and every earlier finding still run in full each round. The round goes back to a full review when the delta is over the line limit, touches a file no round has reviewed, reverts or redesigns earlier work, is a fresh builder's first round, or belongs to a high-risk ticket. The builder message opens with `Full review` or `Delta from <sha>`.
-- **What the diff breaks** (Gate 3, `skills/pr-review-gate` gate point 2b). A finding is about what the diff introduces, changes or newly reaches, and a red shows its failure. A problem that was already on the feature branch goes on one `Seen, not this ticket's` line. It goes on the follow-up list only when it is in `review.high_risk_areas`; otherwise it stays in the summary. A guess that nobody can show is not raised. This targets the follow-up growth seen in the live run, where review created 39 of the run's tickets.
-- **CI for the engine itself** (`.github/workflows/engine-self-test.yml`, self-hosted runner only). It runs the script tests with and without PyYAML, the router check, the brief weights, the scrub check, a check that `codex/AGENTS.md` is up to date, the eval fixture at every tag, and the ui-check and verify-app tests with Playwright and axe-core installed outside the repo. Until a self-hosted runner with the default label is registered, the jobs wait in the queue.
-- **Evals** (`evals/`). Five new cases: a round-2 fix commit with three seeded bugs (one in the fix, one in a caller the diff left behind, and one the round-1 review missed); a pre-existing bug next to a real one; a change outside the fence with a shared contract; UI checks; and pause for handoff. They run against a seeded synthetic repo built by `evals/fixtures/build-payroll.sh` (`evals/fixtures/SEEDED.md` is for judges only). This is the first time the five v1.2.0 cases have been run. Results are in `evals/RESULTS.md`.
+- **Router** (`ROUTER.md`, new).
+  - A brief's `Load:` line is now the role's core.
+  - The builder, verifier and coordinator each have a table of leaves. A leaf is a file, or some sections of one, that loads only when a trigger the thread can see is true: `UI ticket: yes`, `Shared contract: yes`, a change outside the fence, `No red open` or the loop stopping, `Pause for handoff`, an owner command, an engine upgrade.
+  - A leaf is one table row. A new feature, such as a live preview for developers, adds a row and its file, and nobody's core grows.
+  - `PRINCIPLES.md` loads by section for the builder and verifier.
+  - Two pieces of text moved so they can be leaves: the UI checks to `skills/pr-review-gate` section 2b, and engine upgrades to `skills/coordinator-playbook` section 11.
+  - `roles/coordinator.md` points to the router for its triggered reads.
+- **Router check** (`scripts/engine-router-check.sh`, new, read-only).
+  - Every leaf must resolve to a real file and section.
+  - `scripts/router-baseline.json` freezes every section each role loaded at v1.10.0 as `file::heading` units. The check fails when one of those headings is gone from its file, or when the role's core and leaves together no longer reach it. A heading removed or renamed on purpose is updated in the baseline, with the reason written here.
+  - The brief-weight tests count a gate or `ENGINE.md` section as loaded when one of the role's leaves reaches it.
+- **Delta review rounds** (`skills/pr-review-gate` step 5, `roles/verifier.md`, `review.full_rereview_lines`, default 150, now on the verifier brief).
+  - Round 1 is a full review.
+  - From round 2, the verifier runs the gate on the ticket's own change since its last reviewed sha, leaving out what a merge-in of the feature branch brought, plus every caller of anything that change touches.
+  - Every command, every acceptance criterion driven live, and every earlier finding still run in full each round.
+  - A round is full again when the change is over the line limit, touches a file that was not in the ticket's diff at the last reviewed sha, replaces an earlier round's approach, is a fresh builder's first round, or is the first round of a new verifier thread, and on every round of a high-risk ticket.
+  - The builder message opens with `Full review` or `Delta from <sha>`.
+- **What the diff breaks** (Gate 3, `skills/pr-review-gate` gate point 2).
+  - A finding is about what the diff introduces, changes or newly reaches, and a red shows its failure.
+  - A problem that was already on the feature branch goes on one `Seen, not this ticket's` line. It goes on the follow-up list only when it is in `review.high_risk_areas`; otherwise it stays in the summary.
+  - A guess nobody can show is not raised. This targets follow-up growth: in the live run, review created 39 tickets.
+  - The verifier loads the summary section also when the loop stops or reaches the round ceiling with a red still open.
+- **CI for the engine itself** (`.github/workflows/engine-self-test.yml`, self-hosted runner only).
+  - It runs on pushes to main and on PRs from this repo's own branches. A PR from a fork never runs on the team's machine.
+  - It runs the script tests with and without PyYAML, the router check, the brief weights, the scrub check, a check that `codex/AGENTS.md` is up to date, and the eval fixture at every tag.
+  - It also runs the ui-check and verify-app tests, with pinned Playwright 1.63.0 and axe-core 4.14.1 installed outside the repo, plus system dependencies on Linux.
+  - Until a self-hosted runner is registered, the jobs wait in the queue.
+- **Evals** (`evals/`).
+  - Six new cases. A round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
+  - The operator builds the seeded synthetic repo (`evals/fixtures/build-payroll.sh`). `evals/fixtures/SEEDED.md` is for judges only.
+  - This release is also the first time the five v1.2.0 cases have been run.
+  - Results are in `evals/RESULTS.md`.
 
   | | v1.10.0 | v1.11.0 |
   |---|---|---|
-  | Words loaded up front, builder | 9,234 | 7,932 (-14%) |
-  | Words loaded up front, verifier | 8,872 | 7,842 (-12%) |
-  | Words loaded up front, coordinator | 11,404 | 11,212 (-2%) |
-  | Eval score, Opus runs, judged blind by Sonnet | 54/59 | 58/59 |
-  | Eval score, Sonnet runs, judged blind by Opus (3 samples on the 2 cases that moved) | 78/83 | 78/83 |
-  | Seeded reds caught (S1 to S4, both models) | all | all, including the round-1 miss in a delta round |
+  | Words loaded up front, builder | 9,234 | 8,209 (-11%) |
+  | Words loaded up front, verifier | 8,872 | 8,013 (-10%) |
+  | Words loaded up front, coordinator | 11,404 | 11,267 (-1%) |
+  | Eval score, Opus runs, judged blind by Sonnet | 62/64 | 63/64 |
+  | Eval score, Sonnet runs, judged blind by Opus | 61/63 | 62/63 |
+  | Seeded reds caught (S1 to S4, both models) | all | all, including the earlier rounds' miss in a real delta round |
   | Pre-existing bug raised as red | never | never |
 
-Budgets: builder 8,000, verifier 7,900, coordinator 11,300 (all lowered). The auditor's budget rose from 6,400 to 6,600 because it loads all of `ENGINE.md` and Gate 3, and both gained the router and diff rules.
+Budgets: builder 8,400 and verifier 8,200 (both lowered), coordinator 11,300 (lowered). The auditor's budget rose from 6,400 to 6,600, because it loads all of `ENGINE.md` and Gate 3, and both gained the router and diff rules.
 
-Not measured: how much the delta rounds save in a live run. These evals are single-step, and the size of each eval thread's context stayed flat (Opus -0.1%, Sonnet +0.3%), because the harness's own overhead is most of it. The saving shows up from round 2 onward on real tickets. The next live run's `cost.tokens` will show it.
+Not measured: how much the delta rounds save in a live run. The evals are single-step, and the size of each eval thread's context stayed flat, because the harness's own overhead is most of it. The next live run's `cost.tokens` will show the saving.
 
 ## [v1.10.0] - unreleased
 

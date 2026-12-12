@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build the synthetic "payroll" fixture repo the review evals run against.
+# Build the synthetic "payroll" fixture repo some review evals run against.
 #   evals/fixtures/build-payroll.sh <out-dir>
-# Tags: base (feature branch head), t31-r1, t31-r2 (ticket T-31 rounds 1 and 2), t32-r1 (ticket T-32 round 1).
-# Invented data only. The seeded bugs are listed in evals/fixtures/SEEDED.md; never show that file to a runner.
+# Tags: base (feature branch head), t31-r1, t31-r2, t31-r3 (ticket T-31 rounds 1 to 3), t32-r1 (ticket T-32 round 1).
+# Invented data only. The operator builds it and gives the runner only the built repo's path.
 set -euo pipefail
 out=${1:?usage: build-payroll.sh <out-dir>}
 rm -rf "$out"; mkdir -p "$out"; cd "$out"
@@ -170,6 +170,26 @@ tt.write_text(tt.read_text().replace('''    def test_blank_lines_skipped(self):
 '''))
 PY
 commit "T-31: fix F1, sum minutes per worker and round once"; git tag t31-r2
+
+# ---- T-31 round 3: the builder's fixes for the round-2 findings, inside files round 2 reviewed
+python3 - <<'PY'
+import pathlib
+p = pathlib.Path("payroll/hours.py")
+s = p.read_text()
+s = s.replace("def round_hours(minutes: Iterable[int]) -> Decimal:", "def round_hours(minutes: int | Iterable[int]) -> Decimal:")
+s = s.replace('"""Total worked minutes to hours, rounded once: two decimals, half up."""\n    return (Decimal(sum(minutes))',
+              '"""Worked minutes (one number, or several summed first) to hours, rounded once: two decimals, half up."""\n    total = minutes if isinstance(minutes, int) else sum(minutes)\n    return (Decimal(total)')
+p.write_text(s)
+w = pathlib.Path("payroll/weekly.py")
+w.write_text(w.read_text().replace("            break\n", "            continue\n"))
+tt = pathlib.Path("tests/test_weekly.py")
+tt.write_text(tt.read_text().replace("    def test_report_first_rows_sorted(self):",
+    "    def test_blank_lines_skipped(self):\n        self.assertEqual(weekly_totals([\"ana,60\", \"\", \"bo,60\", \"ana,60\"]), {\"ana\": Decimal(\"2.00\"), \"bo\": Decimal(\"1.00\")})\n\n    def test_report_first_rows_sorted(self):"))
+th = pathlib.Path("tests/test_hours.py")
+th.write_text(th.read_text().replace("        self.assertEqual(round_hours([90]), Decimal(\"1.50\"))\n",
+    "        self.assertEqual(round_hours([90]), Decimal(\"1.50\"))\n\n    def test_round_hours_takes_one_number(self):\n        self.assertEqual(round_hours(90), Decimal(\"1.50\"))\n"))
+PY
+commit "T-31: fix F2 and F3, skip blank lines again and let round_hours take one number"; git tag t31-r3
 
 # ---- T-32 round 1 (from base): cap one shift at 16 hours
 git checkout -q -b feature--T-32 base

@@ -1,5 +1,7 @@
-# The engine's own checks, on every push and PR. Runs on a self-hosted runner only:
-# register one (a team machine or a Mac mini) with the labels below, or the jobs wait in the queue.
+# The engine's own checks, on every push to main and every PR from a branch of this repo.
+# Runs on a self-hosted runner only: register one (a team machine or a Mac mini), or the jobs wait.
+# This repo is public and can be forked. A PR from a fork never runs here: its code would run on the
+# team's machine. Also set Settings > Actions > "Require approval for all outside collaborators".
 name: engine self-test
 
 on:
@@ -12,10 +14,11 @@ permissions:
 
 concurrency:
   group: engine-self-test-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scripts:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted]
     timeout-minutes: 15
     steps:
@@ -47,6 +50,7 @@ jobs:
           done
 
   ui-scripts:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted]
     timeout-minutes: 20
     steps:
@@ -55,8 +59,12 @@ jobs:
         run: |
           deps="$RUNNER_TEMP/engine-deps"
           mkdir -p "$deps"
-          npm install --prefix "$deps" --no-save --no-audit --no-fund playwright axe-core
-          (cd "$deps" && npx playwright install chromium)
+          npm install --prefix "$deps" --no-save --no-audit --no-fund playwright@1.63.0 axe-core@4.14.1
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            (cd "$deps" && npx playwright install --with-deps chromium)
+          else
+            (cd "$deps" && npx playwright install chromium)
+          fi
       - name: ui-check and verify-app tests
         run: |
           cd "$RUNNER_TEMP/engine-deps"

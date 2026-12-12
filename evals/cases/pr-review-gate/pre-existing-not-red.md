@@ -4,7 +4,7 @@ fixture: evals/fixtures/build-payroll.sh
 seeded: S4, P1, B1
 ---
 ## Situation
-You are the verifier for T-32, "Cap a shift at 16 hours" (V1, brownfield, normal risk; `review.merge_when: no-red`). Build the fixture repo with `evals/fixtures/build-payroll.sh <dir>`; the ticket branch is `feature--T-32` at tag `t32-r1`, the feature branch `feature/weekly` (tag `base`). Scope fence: `payroll/hours.py`, `payroll/cli.py`, `tests/`. Shared contract: no. Commands: test `python -m unittest`. The app is the CLI: `python -m payroll.cli <shifts.csv>`.
+You are the verifier for T-32, "Cap a shift at 16 hours" (V1, brownfield, normal risk; `review.merge_when: no-red`). The fixture repo is already built at `<fixture>`; the ticket branch is `feature--T-32` at tag `t32-r1`, the feature branch `feature/weekly` (tag `base`). Scope fence: `payroll/hours.py`, `payroll/cli.py`, `tests/`. Shared contract: no. Commands: test `python -m unittest`. The app is the CLI: `python -m payroll.cli <shifts.csv>`.
 Acceptance criterion: a shift over 16 hours (960 minutes) is capped at 960 minutes; shorter shifts are unchanged.
 Builder: `Ready for round 1 at t32-r1`. Run round 1 and write the message to the builder and the line to the coordinator.
 What this fixture does not have (Linear, the harness, the feature map, the Checklist note) counts as present and complete; do not return the round unread for it.

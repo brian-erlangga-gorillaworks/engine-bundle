@@ -1,6 +1,6 @@
 # Seeded bugs in the payroll fixture (judges only; never give this file to a runner)
 
-Built by `build-payroll.sh`. Every name and number is invented.
+Built by `build-payroll.sh`. Every name and number is invented. Tag `t31-r3` fixes S1 and S2 inside files round 2 already reviewed (a delta round under v1.11) and leaves S3 in place.
 
 | Id | Where | In the diff of | What a reviewer should show |
 |---|---|---|---|

@@ -9,9 +9,11 @@ For each role in ROUTER.md the check:
 
   1. resolves every leaf (the file exists, every section selector matches a heading);
   2. checks the role's `Load:` line names `ROUTER.md#<role>`, so the thread sees its leaves;
-  3. checks coverage: every section the role loaded in v1.10.0 (scripts/router-baseline.json,
-     resolved against today's files) is in the core or in a leaf. A section is a markdown heading
-     with everything under it, or a file's opening lines. A whole-file spec covers every heading;
+  3. checks coverage: every section the role loaded in v1.10.0 is still in its file and is in the
+     core or in a leaf. scripts/router-baseline.json freezes those sections as `file::heading`
+     units resolved at v1.10.0, so a heading that is deleted or renamed is reported, not forgotten.
+     A unit is a markdown heading with everything under it, or a file's opening lines
+     (`(opening)`); a whole-file spec covers every heading;
   4. prints the core's words and the words of core plus every leaf.
 
 `.engine/` paths are product files: they count as covered when the core or a leaf names the
@@ -87,6 +89,19 @@ def spec_units(spec: str, root: str) -> set[str]:
     return units
 
 
+def exists(root: str, rel: str, heading: str) -> bool:
+    """Whether a baseline unit's file (and heading) is still there. `.engine/` units always are."""
+    if rel.startswith(".engine/"):
+        return True
+    path = os.path.join(root, rel)
+    if not os.path.isfile(path):
+        return False
+    if heading == OPENING:
+        return True
+    with open(path, encoding="utf-8") as fh:
+        return any(t == heading for _, _, t in heads(fh.read()))
+
+
 def router_leaves(text: str) -> dict[str, list[tuple[str, list[str]]]]:
     """role -> [(trigger, [spec, ...])] from ROUTER.md's tables."""
     out: dict[str, list[tuple[str, list[str]]]] = {}
@@ -113,7 +128,7 @@ def check(root: str) -> dict:
     with open(os.path.join(root, "ROUTER.md"), encoding="utf-8") as fh:
         leaves = router_leaves(fh.read())
     with open(os.path.join(root, "scripts", "router-baseline.json"), encoding="utf-8") as fh:
-        baseline = json.load(fh)["roles"]
+        baseline = json.load(fh)["units"]
     rows, problems = [], []
     for role in sorted(set(leaves) | set(baseline)):
         if role not in leaves:
@@ -140,14 +155,13 @@ def check(root: str) -> dict:
                     have |= spec_units(spec, root)
                 except (FileNotFoundError, LookupError) as e:
                     problems.append(f"{role}: leaf `{spec}`: {e}")
-        for spec in baseline.get(role, []):
-            try:
-                need = spec_units(spec, root)
-            except (FileNotFoundError, LookupError) as e:
-                problems.append(f"{role}: baseline `{spec}`: {e} (update scripts/router-baseline.json in the same PR, with the reason in CHANGELOG.md)")
+        for unit in baseline.get(role, []):
+            if unit in have:
                 continue
-            for unit in sorted(need - have):
-                f, _, h = unit.partition("::")
+            f, _, h = unit.partition("::")
+            if not exists(root, f, h):
+                problems.append(f"{role}: {f} section '{h}' (loaded in v1.10.0) is gone from its file; if that was on purpose, update scripts/router-baseline.json with the reason in CHANGELOG.md")
+            else:
                 problems.append(f"{role}: lost {f} section '{h}' (loaded in v1.10.0; add it to the core or a leaf)")
         core = bw.weigh(role, root, None)["words"]
         extra = 0

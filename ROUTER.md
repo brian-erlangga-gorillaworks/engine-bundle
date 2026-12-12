@@ -8,7 +8,6 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 |---|---|
 | Two rules disagree (a repo file, `.engine/RULES.md`, the overlay, the engine) | `ENGINE.md#2` |
 | `Architect: yes`, or the ticket adds a module, a type other code will import, or a boundary | `PRINCIPLES.md#architecture`, `skills/architect` |
-| The pre-start check finds the ticket not folded, without a milestone, or with a fence that does not fit the work | `gates/QUALITY-GATES.md#1` |
 | You are about to change a file outside the scope fence | `gates/QUALITY-GATES.md#4` |
 | `Shared contract: yes` | `skills/blast-radius` |
 | `Codebase mode: greenfield`, or you touch a path in `Greenfield paths` | `skills/codebase-mode#greenfield` |
@@ -31,7 +30,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `Codebase mode: greenfield`, or the diff touches a path in `Greenfield paths` | `skills/codebase-mode#greenfield` |
 | The `Codebase mode` line is missing, or the code does not match it | `skills/codebase-mode#which mode` |
 | `codebase.folder_notes` is on, and the diff adds or changes a `NOTES.md` | `skills/codebase-mode#folder notes` |
-| No red is open at this head, so you write the summary | `skills/pr-review-gate#4` |
+| No red is open at this head, so you write the summary; or the coordinator stops the loop, or this round is the ticket's round ceiling | `skills/pr-review-gate#4` |
 
 ## coordinator
 
@@ -51,6 +50,6 @@ Each leaf is one row: `| <trigger> | <load spec> |`.
 
 - **Trigger.** A trigger is something the thread can see for itself: a brief line (`UI ticket: yes`), a config key, a message it receives (`No red open at <sha>`), or a step it is about to take ("you change a file outside the scope fence"). A trigger is never a judgment about whether the leaf might help.
 - **Load spec.** One or more code spans, written the same way as on a `Load:` line (`file#section,section`). A new leaf may be a new file. Put it under `skills/<name>/`, or add it as a section of an existing file.
-- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0, and that no core is over its word budget (`scripts/tests/test_brief_weight.py`). CI runs the check on every PR.
+- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0, CI runs it on every PR. The word budget per core is held by `scripts/tests/test_brief_weight.py`, which CI also runs.
 
 A role with no section here has no leaves: its brief's `Load:` line is everything it reads.
