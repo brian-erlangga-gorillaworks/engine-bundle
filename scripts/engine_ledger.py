@@ -48,8 +48,9 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  named with it (`shares files with T-1`, `blocker T-9 open`)
   over-slots     more tickets moving than `flow.max_parallel_tickets`
   override-below-team  run.yaml's overrides set `flow.max_parallel_tickets` below the team
-                 config's, and no line of the DECISIONS.md beside it names the key and the owner
-                 (`, owner:` or `by owner`): the owner's reason
+                 config's, and no line of the DECISIONS.md beside it names the key and is the
+                 owner's own entry (starts `- <date>, owner:` or says `by owner`; a line that
+                 puts it to the owner is not one): the owner's reason
   thin-queue     fewer dispatchable tickets (`agent-ready`, unclaimed, no reason against them
                  from the Free slots line or a blocker) than the free slots, or than
                  `flow.ready_queue_min` (unset: `flow.max_parallel_tickets`), while open tickets
@@ -64,7 +65,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  leftover: it goes to the owner, who decides; the coordinator never marks it
                  ready or closes it on the ledger's word
 Skipped checks are named (`slots: not checked, no --state`). A note is not a finding: a team
-config still at the old default of 4 slots, with no owner's reason in DECISIONS.md, gets one.
+config still at the old default of 4 slots, with no owner's reason in DECISIONS.md, gets one; the
+coordinator relays a note like an owner finding: one row, once, in the next batched message.
 
 Last line, always:
   engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, working <t>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
@@ -98,7 +100,10 @@ ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
 ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b")
 BOTH = re.compile(r"\W*(?:[\w-]+\s+)?(builder|verifier)s?\s*(?:and|&|\+)\s*(?:the\s+)?(?:[\w-]+\s+)?(?!\1)(builder|verifier)")
 ACTOR = re.compile(r"\b(builder|verifier)")
-OWNER = re.compile(r"\b(?:by (?:the )?owner|owner\s*:)", re.I)
+# The owner's own entry in DECISIONS.md (templates/engine/run/DECISIONS.md): `- <date>, owner: "..."` or
+# `..., by owner, because ...`; a line that puts something to the owner is not their entry.
+OWNER = re.compile(r"^\s*[-*]?\s*\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?Z?)?\s*,\s*owner\s*:|\bby (?:the )?owner\b", re.I)
+OWNER_LINE = "a line naming flow.max_parallel_tickets that starts `- <date>, owner:` or says `by owner`"
 OLD_DEFAULT = 4                                                      # flow.max_parallel_tickets before 10
 
 
@@ -157,7 +162,7 @@ def normalise(raw: dict) -> dict:
         "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
         "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
-        "blocked_by": [_name(b) or str(b.get("identifier") or "") if isinstance(b, dict) else str(b)
+        "blocked_by": [str(b.get("identifier") or b.get("id") or "") if isinstance(b, dict) else str(b)
                        for b in (raw.get("blockedBy") or [])],
     }
 
@@ -245,23 +250,24 @@ def reasons(line: str, queue: list[str], by_id: dict) -> dict[str, str]:
         open_b = [b for b in (by_id.get(i) or {}).get("blocked_by", []) if b in by_id and not by_id[b]["done"]]
         if open_b:
             out[i] = f"blocker {', '.join(open_b)} open"
+    body = re.sub(r"^\s*\d+\s*,\s*", "", line)                  # the free count
     if "every ready ticket shares files" in low or "draining for" in low:
-        why = line.split(",", 1)[1].strip() if "," in line else line
-        return {i: out.get(i, why.replace("every ready ticket ", "")) for i in queue}
-    # Clauses split on `,` or `;`: one that starts with a queued id gives its reason; one that is
-    # only ids carries on the clause before it (`DEMO-2 shares files with DEMO-3, DEMO-4`).
-    upper, last = {q.upper(): q for q in queue}, None
-    for clause in re.split(r"[,;]", line.split(":", 1)[1] if ":" in line else line):
-        m = re.match(r"\s*([A-Za-z][A-Za-z0-9]*-\d+)\b\s*(.*?)[\s.]*$", clause)
-        if m and m.group(2) and m.group(1).upper() in upper:
+        return {i: out.get(i, body.strip().replace("every ready ticket ", "")) for i in queue}
+    body = re.sub(r"(?i)^nothing dispatchable\s*:\s*", "", body)
+    # A clause (split on `,` or `;`) that starts with a queued id and says something opens its reason;
+    # every other clause, prose or a trailing id list, carries on the reason before it
+    # (`DEMO-2 waits on the PO, who has the spec, and DEMO-3`).
+    upper, last, parts = {q.upper(): q for q in queue}, None, re.split(r"([,;])", body)
+    for k in range(0, len(parts), 2):
+        clause = parts[k]
+        m = re.match(r"\s*([A-Za-z][A-Za-z0-9]*-\d+)\b\s*(\S.*)$", clause)
+        if m and m.group(1).upper() in upper:
             last = upper[m.group(1).upper()] if upper[m.group(1).upper()] not in out else None
             if last:
                 out[last] = m.group(2)
-        elif last and ID.fullmatch(clause.strip(" .")):
-            out[last] += ", " + clause.strip(" .")
-        else:
-            last = None
-    return out
+        elif last:
+            out[last] += parts[k - 1] + clause
+    return {i: r.strip(" .") for i, r in out.items()}
 
 
 def branch_names(cell: str) -> set[str]:
@@ -418,12 +424,11 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                             "tickets where the plan allows; list the parts only the owner or a PO can give in the next batched message")
     if team_slots is not None and slots < team_slots and not recorded:
         findings.append(f"override-below-team: run.yaml sets flow.max_parallel_tickets to {slots}, below the team config's "
-                        f"{team_slots}. Fix: raise it in run.yaml, or record the owner's reason for it in DECISIONS.md "
-                        "(a line naming flow.max_parallel_tickets)")
+                        f"{team_slots}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
     if team_slots == OLD_DEFAULT and not recorded:
         notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
-                     "(now 10). Fix: raise it by PR to .engine/config.yaml (CHANGELOG, Unreleased), unless the owner's "
-                     "reason is in DECISIONS.md")
+                     f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
+                     f"(CHANGELOG, Unreleased), or record their reason in DECISIONS.md: {OWNER_LINE}")
     ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone

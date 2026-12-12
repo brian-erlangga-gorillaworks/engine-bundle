@@ -503,13 +503,36 @@ class Ledger(unittest.TestCase):
         held[2]["labels"] = ["follow-up"]
         st = state([(f"DEMO-{n}", "build") for n in (1, 2, 3, 4)], free="none")
         code, out, _ = self.run_ledger(moving + held, st, [])
-        self.assertNotIn("thin-queue", out)                                # every slot full, nothing to fold
+        self.assertNotIn("thin-queue", out)                                # each open ticket is held back on purpose
         self.assertEqual(code, 0, out)
         ready = [issue(f"DEMO-{n}", labels=["agent-ready"]) for n in (10, 11, 12, 13)]
         cfg = "flow:\n  max_parallel_tickets: 4\n  ready_queue_min: 3\n"
         _, out, _ = self.run_ledger(moving[:2] + ready + [issue("DEMO-8")], state([("DEMO-1", "build"), ("DEMO-2", "build")]),
                                     [], cfg_text=cfg)
         self.assertNotIn("thin-queue", out)                                # 4 ready: fills 2 free slots, over the minimum 3
+
+    def test_thin_queue_with_every_slot_full_and_one_ticket_to_fold(self):
+        # Documented: fewer dispatchable tickets than flow.ready_queue_min (unset: the slots) is thin,
+        # full slots or not, so the planner folds ahead of the next free slot.
+        moving = [issue(f"DEMO-{n}", "In Progress", assignee="a") for n in (1, 2, 3, 4)]
+        st = state([(f"DEMO-{n}", "build") for n in (1, 2, 3, 4)], free="none")
+        code, out, _ = self.run_ledger(moving + [issue("DEMO-6")], st, [])
+        self.assertIn("thin-queue: 0 dispatchable tickets for 0 free slots, want 4", out)
+        self.assertIn("lack agent-ready: DEMO-6.", out)
+        self.assertEqual(code, 1, out)
+
+    def test_free_slots_reason_keeps_its_prose_whole(self):
+        issues = [issue("DEMO-3", labels=["agent-ready"]), issue("DEMO-4", labels=["agent-ready"])]
+        st = state([], free="2, nothing dispatchable: DEMO-3 waits on the PO, who has the spec: due Friday; "
+                             "DEMO-4 shares files with DEMO-9, DEMO-10.")
+        _, out, _ = self.run_ledger(issues, st, [])
+        self.assertIn("DEMO-3 (waits on the PO, who has the spec: due Friday), DEMO-4 (shares files with DEMO-9, DEMO-10)", out)
+
+    def test_blocker_object_is_read_by_identifier_not_title(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"]), issue("DEMO-7", "In Progress")]
+        issues[0]["blockedBy"] = [{"id": "u7", "identifier": "DEMO-7", "title": "Add export"}]
+        _, out, _ = self.run_ledger(issues, state([]), [])
+        self.assertIn("DEMO-2 (blocker DEMO-7 open)", out)
 
     def test_free_slots_reason_keeps_the_ids_it_names(self):
         issues = [issue("DEMO-2", labels=["agent-ready"]), issue("DEMO-3", labels=["agent-ready"])]
@@ -520,6 +543,9 @@ class Ledger(unittest.TestCase):
     def test_team_config_at_the_old_default_gets_a_note(self):
         code, out, _ = self.run_ledger([issue("DEMO-1", "Done")])
         self.assertIn("note: the team config sets flow.max_parallel_tickets to 4, the old default (now 10)", out)
+        self.assertIn("put it to the owner once, in the next batched message", out)
+        with open(os.path.join(ROOT, "skills", "coordinator-playbook", "SKILL.md")) as fh:
+            self.assertIn("`override-below-team` and `note:` lines each get one `Waiting on the owner` row", fh.read())
         self.assertEqual(code, 0, out)
         _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], cfg_text="flow:\n  max_parallel_tickets: 6\n")
         self.assertNotIn("note:", out)
@@ -549,6 +575,26 @@ class Ledger(unittest.TestCase):
                 fh.write("- 2026-12-01, owner: flow.max_parallel_tickets 4 while the runner pool is small\n")
             code, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
             self.assertEqual(code, 0, out)
+
+    def test_only_the_owners_own_entry_silences_override_below_team(self):
+        with tempfile.TemporaryDirectory() as d:
+            team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
+            with open(team, "w") as fh:
+                fh.write("flow:\n  max_parallel_tickets: 6\n")
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  flow:\n    max_parallel_tickets: 4\n")
+            for line, silenced in [
+                    ("- 2026-12-01: flow.max_parallel_tickets 4, put to owner: pending\n", False),
+                    ("- 2026-12-01: flow.max_parallel_tickets 4, owner: asked, no answer\n", False),
+                    ("- 2026-12-01: flow.max_parallel_tickets 4, by Sam, because the pool is small\n", False),
+                    ("- 2026-12-01: flow.max_parallel_tickets 4, by owner, because the pool is small\n", True),
+                    ("- 2026-12-01T09:30Z, owner: \"keep flow.max_parallel_tickets at 4\"\n", True)]:
+                with open(os.path.join(d, "DECISIONS.md"), "w") as fh:
+                    fh.write(line)
+                code, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+                self.assertEqual(code == 0, silenced, (line, out))
+                if not silenced:
+                    self.assertIn("a line naming flow.max_parallel_tickets that starts `- <date>, owner:` or says `by owner`", out)
 
 
 if __name__ == "__main__":
