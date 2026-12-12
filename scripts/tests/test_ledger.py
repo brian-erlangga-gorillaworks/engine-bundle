@@ -815,6 +815,16 @@ class StaleClaim(unittest.TestCase):
         self.assertNotIn("claim: DEMO-5", out)                # its push counts
         self.assertIn("silent-claim: DEMO-6 has had no sign of life for 180 min", out)   # the zone-less push does not
 
+    def test_dead_continue_pair_on_an_engine_draft_restarts_as_a_pair(self):
+        # An engine draft still in its rounds is not a finished PR: a dead Continue pair restarts as a pair.
+        pr = {"number": 4, "draft": True, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}
+        st = full_state([("DEMO-4", "br4", "Continue: 4 more rounds, builder round 10")], [("DEMO-4", "ended", "unknown")],
+                        [("DEMO-4", "2026-12-12T09:00:00Z")])
+        _, out, _ = self.run_ledger(self.issues("DEMO-4"), st, [pr], extra=["--slots-only", "--branch", "feat"])
+        self.assertIn("restarts later as a new pair", out)
+        _, out, _ = self.run_ledger(self.issues("DEMO-4"), st, [dict(pr, draft=False)], extra=["--slots-only", "--branch", "feat"])
+        self.assertIn("on its open PR, not a new pair", out)
+
     def test_stale_rework_builder_restarts_on_its_open_pr(self):
         # A CI-fix builder on an open PR died: it restarts on that PR, never as a new pair.
         prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]

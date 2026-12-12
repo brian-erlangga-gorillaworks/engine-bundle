@@ -502,19 +502,19 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             # verifier re-verifies: that is live work, judged by its silence (skills/review-loop-runner).
             # A reproduce-only verifier (no builder row) is judged by itself.
             built = [w for w in mine if "builder" in w.get("role", "").lower()]
-            rework_on_pr = bool(r["branches"] & pr_heads) and bool(REWORK.search(r["next"]))
+            rework_on_pr = bool(r["branches"] & ready_heads) and bool(REWORK.search(r["next"]))
             judged = [w for w in live if w in built] if built and not rework_on_pr else live
             parked = [w for w in live if w not in judged]
             if not judged:
                 r["moving"] = False
                 stale.append(r["ticket"])
-                rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
+                rework = REWORK.search(r["next"]) if r["branches"] & ready_heads else None   # an engine draft in its rounds restarts as a pair
                 # The rework builder ended with a count (its push is done) and the verifier died: only the re-verify
                 # is left. Rows stay until triage, so the PR's first builder is still there. Re-verify only when the
                 # evidence is unambiguous: one timed builder dispatch line per builder row, oldest first, the last
                 # one sent after the PR opened, and every builder row ended with a count. Unsure: a new builder.
                 opened = [t for pr in prs or [] if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
-                          and pr["head"].get("ref") in r["branches"] for t in times_in(str(pr.get("created_at") or ""))]
+                          and pr["head"].get("ref") in r["branches"] and pr["head"].get("ref") in ready_heads for t in times_in(str(pr.get("created_at") or ""))]
                 sent = [times_in(" ".join(d.values())) for d in dispatched
                         if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
                         and "builder" in d.get("role", "").lower()]
