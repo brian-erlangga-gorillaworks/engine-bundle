@@ -5,7 +5,7 @@ The one message that starts a run. Send it as your first message in a Claude pro
 ## The message
 
 ```
-Run engine-bundle (<engine repo URL>) at v1.0.0.
+Run engine-bundle (<engine repo URL>) at <tag>.
 Spec: <link to the spec, or paste it below this block>
 Linear: <Linear project link, or the feature's root issue>
 GitHub: <feature branch link>
@@ -15,7 +15,7 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 - **Spec**: a doc link, a Linear document, a file in the repo, or plain text pasted under the block. One line is enough to start ("a note-taking app"); the planner asks up to three questions in the plan gate and plans on its own recommendations meanwhile.
 - **Linear**: an existing project, empty or not; or the feature's root issue (`skills/issue-standard` section 7), whose `## Spec` is then the spec. From a root issue the engine creates one project for the feature, named after it, in the root's team, and links the two. It never creates any other project, and never a second one for the same root (a root that already links a project uses that one).
 - **GitHub**: a link to the feature branch (`https://github.com/<org>/<repo>/tree/<branch>`). Create the branch first, from main. More than one repo: one `GitHub:` line each.
-- **The version**: a release tag such as `v1.0.0`. Before the first tag exists, name the branch instead (`at main`).
+- **The version**: a release tag that passes the check at the top of [QUICKSTART.md](QUICKSTART.md). None yet? Ask the engine's owner; name the branch instead (`at main`) only if they say so.
 - **Mode** (optional): add `Mode: greenfield` or `Mode: brownfield` on its own line. Without it the engine picks: greenfield for a repo with no app code yet, brownfield for one with code (and for `Adopt`). Greenfield sets up and enforces a design contract from day one; brownfield adds new code beside the old and never refactors what the ticket does not need (`skills/codebase-mode`).
 - **The last line** is your standing yes. It covers exactly what it says, and only this feature branch. Leave it out and every push and merge waits for you. Change the words to give less (for example drop the merge part: you then merge each PR yourself).
 
@@ -24,7 +24,7 @@ Agents may commit engine run files to this feature branch, push ticket branches 
 For a project that already has a Linear plan, merged work and open PRs. Nothing is re-planned and nothing finished or running is touched. Start the message with `Adopt` instead of `Run`:
 
 ```
-Adopt this project into engine-bundle (<engine repo URL>) at v1.0.0.
+Adopt this project into engine-bundle (<engine repo URL>) at <tag>.
 Spec: <link to the spec, or "the Linear project description">
 Linear: <Linear project link>
 GitHub: <feature branch link>
@@ -41,9 +41,9 @@ Nothing to change. The engine never touches the project's instructions: it saves
 
 1. In the Codex cloud environment for your product repo, add this line to the setup script, so every task has the engine at the same version:
    ```
-   git clone --depth 1 --branch v1.0.0 <engine repo URL> "$HOME/engine-bundle"
+   git clone --depth 1 --branch <tag> <engine repo URL> "$HOME/engine-bundle"
    ```
-   (Before the first tag, use `--branch main`.)
+   (No tag passes the quick start's check yet? Ask the engine's owner; use `--branch main` only if they say so.)
 2. Give Codex access to Linear (its Linear integration or the Linear MCP server). Linear is required here too.
 3. Start a task on the product repo with:
    ```

@@ -99,7 +99,7 @@ examples/feature-map/ a filled-in feature map file
 
 ## Pin a version
 
-Pin a release tag: name it in the kickoff message (`at v1.0.0`, [KICKOFF.md](KICKOFF.md)), and setup writes it to `run.yaml` as `engine.version`, the tag every thread checks out, so the engine cannot change mid-run. Moving a run to a newer tag: `skills/coordinator-playbook` section 11 (Engine upgrades). [CHANGELOG.md](CHANGELOG.md) says what each tag changed.
+Pin a release tag that passes the check at the top of [QUICKSTART.md](QUICKSTART.md) (none yet: ask the engine's owner): name it in the kickoff message (`at <tag>`, [KICKOFF.md](KICKOFF.md)), and setup writes it to `run.yaml` as `engine.version`, the tag every thread checks out, so the engine cannot change mid-run. Moving a run to a newer tag: `skills/coordinator-playbook` section 11 (Engine upgrades). [CHANGELOG.md](CHANGELOG.md) says what each tag changed.
 
 ## This repo
 
