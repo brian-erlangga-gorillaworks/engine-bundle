@@ -2,7 +2,7 @@
 
 The verifier writes it; the builder posts it; the coordinator fills `triage`, `ci_run` and the run fields below. The machine block's keys never change, so the coordinator, the board, the auditor and `scripts/engine-report.sh` can read it.
 
-**Run fields** (the coordinator fills them when it writes `triage`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess):
+**Run fields** (the coordinator fills them when it writes `triage`; they are the run's numbers, so a value nobody measured is `unknown`, never a guess; for `cost.tokens` write `"unknown: <reason>"`, below):
 - `engine_version`: `engine.version` from `run.yaml`, so numbers from different engine versions are never mixed up.
 - `milestone`: the ticket's Linear milestone name. For a QA fix, the milestone where QA raised it, even if the re-plan moved the ticket.
 - `dispatched_at`: when the ticket's first builder was dispatched, ISO-8601 in UTC (`2026-03-02T10:00:00Z`): copy the `At` cell of its first builder dispatch line in the state document, which was taken from the clock at dispatch. Never the time you are filling this in. The report measures wall time from it (or from the PR's opening on GitHub, when it is missing or later) to the merge, split into before the PR, draft, closed and ready to merge, for every merged PR, with or without a summary.
