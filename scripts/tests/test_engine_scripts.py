@@ -105,10 +105,10 @@ class DispatchTest(unittest.TestCase):
         _, out, _ = self.run_dispatch("T-1", "builder", "--risk", "high", "--lines", "80")
         self.assertIn("tier=coding model=model-code effort=high", out)
 
-    def test_small_low_risk_builder_uses_fast_tier(self) -> None:
+    def test_small_normal_risk_builder_uses_fast_tier(self) -> None:
         _, small, _ = self.run_dispatch("T-1", "builder", "--lines", "150")
         self.assertIn("tier=fast model=claude-sonnet-5-5 effort=medium", small)
-        self.assertIn("150 lines, low-risk -> fast/medium", small)
+        self.assertIn("150 lines, not high-risk -> fast/medium", small)
         _, bigger, _ = self.run_dispatch("T-1", "builder", "--lines", "151")
         self.assertIn("tier=coding", bigger)
         _, unknown, _ = self.run_dispatch("T-1", "builder")

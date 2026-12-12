@@ -46,7 +46,7 @@ def decide(cfg: dict, role: str, risk: str, lines: int, red: bool, failed: int =
         if small_effort not in EFFORTS:
             raise ValueError(f"models.roles.{role}.small_effort must be one of {EFFORTS}")
         effort = small_effort
-        why.append(f"{lines} lines, low-risk -> {tier}/{effort}")
+        why.append(f"{lines} lines, not high-risk -> {tier}/{effort}")
 
     if risk == "high" and spec.get("high_risk_tier"):
         tier = spec["high_risk_tier"]
