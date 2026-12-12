@@ -19,13 +19,15 @@ The coordinator reads half as much before it starts (builder and verifier a quar
 
 **Checks that run themselves**
 - `scripts/engine-pr-size.sh` measures a PR's real diff; builders run it before review, and the merge check flags an under-reported size.
-- `templates/ci/engine-checks.yml` runs the size, file-size and summary checks on every PR into the feature branch, with stable job names to make required. It reads `engine.version` from the feature branch's `run.yaml` (empty fails). Use it on private repos only (self-hosted runners run fork PRs' code), with CODEOWNERS on `.github/` and a ruleset requiring the workflow. Actions are pinned to a full sha.
+- `templates/ci/engine-checks.yml` runs the size, file-size and summary checks on every PR into the feature branch, with stable job names to make required. It reads `engine.version` from the feature branch's `run.yaml` (empty fails). Use it on private repos only (self-hosted runners run fork PRs' code), with CODEOWNERS on `.github/` and a ruleset requiring the workflow and code-owner review. A `Size exception:` line in the PR body only adds a notice: the size job stays red and the owner merges past it. Actions are pinned to a full sha.
 - No tokens, no merge: `cost.tokens` must be a number or a stated `unknown: <reason>`. `scripts/engine-report.sh` gives every merged PR a wall time split by phase, plus median and p90 cost per PR.
 - Each merge-check verdict prints a `fix:` line saying what to do next.
 
 **Rules that changed**
 - A merge-in conflict that changes the PR's own diff goes to the owner (human lane), where it was a new review round.
 - `head-moved` gets a re-verify only after an engine merge-in or CI fix; any other push goes to the owner, and `--owner-yes` does not clear it.
+- `changes-requested` goes to the owner with the review's link.
+- The stall count resets on each round line, not on `Ready for round N`.
 - A pause starts no new merge; a merge already running finishes its after-merge steps.
 
 **Less to read up front** (words, before and after)
@@ -36,7 +38,7 @@ The coordinator reads half as much before it starts (builder and verifier a quar
 - Tag examples use a placeholder and name the quick start's check.
 
 **Evals**
-- The load cuts were run blind on Sonnet runners with Opus judges: 177/180 before and after for 14 cases; two wordings the run caught are fixed (the fast tier is "not high-risk and 150 lines or fewer").
+- The load cuts were run blind on Sonnet runners with Opus judges: 177/180 before and after for 14 cases; two wordings the run caught are fixed (the fast tier is for a ticket that is not high-risk and is 150 lines or fewer).
 - Six held-out cases written by a thread that never read the rules. They caught a pause reply that left the owner not knowing what was paused; it now lists each ticket and its paused sha.
 
 Not run for this release: the new CI workflow, the CI triage, the report and the PR-size check on a live product repo or run; the ledger on a live state document; eval cases for `engine-setup` and `engine-handoff`.
