@@ -486,6 +486,14 @@ Hard stops: none
         self.assertIn("the PO writes them", err.getvalue())
         self.assertNotIn("planner fixes", err.getvalue())
 
+    def test_a_fence_that_excludes_in_words_blocks(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace("Scope fence: `src/export/`",
+                                                          "Scope fence: `src/export/` only, never `src/shared/`")
+        code, out = run(data, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("loop-scope-fence", [m["part"] for m in json.loads(out)["missing"]])
+
     def test_tier_problems_shapes(self) -> None:
         from engine_config import tier_problems
         roles = {"builder": {"tier": "coding"}}
@@ -495,6 +503,8 @@ Hard stops: none
         self.assertTrue(tier_problems(bad))                      # a number is not a model id
         blank = {"models": {"platforms": ["claude"], "tiers": {"claude": {"coding": "  "}}, "roles": roles}}
         self.assertTrue(tier_problems(blank))
+        empty = {"models": {"platforms": [], "tiers": {"claude": {}}, "roles": roles}}
+        self.assertTrue(tier_problems(empty))                    # no platforms named means claude, not none
 
     def test_a_root_is_never_owner_ready(self) -> None:
         # Both labels on a root missing only the PO's spec: the override is for tickets, never a root.

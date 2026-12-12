@@ -13,9 +13,10 @@ A path that ends in `/`, or names a folder, allows everything under it. In a glo
 inside one folder name and `**` spans any number of folders. Three engine paths are always allowed: the ticket's own
 `.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and
 `.engine/verify/properties.ts` (V2 tickets add their properties there). A ticket that maintains the
-rest of the harness carries `.engine/verify/` on its allow line. A code span after "not", "never",
-"except" and the like on the fence line is excluded: it never widens the fence, and a file under it
-is outside even inside a fenced folder.
+rest of the harness carries `.engine/verify/` on its allow line. A span that starts with `!` on
+the fence line (`!web/src/shared/`) is excluded: a file under it is outside even inside a fenced
+folder. A fence line that says "not", "never", "except", "excluding", "avoid" or "n't" in words is
+bad input: prose never changes a fence, so the planner writes the excluded path as `!path`.
 
 The changed files are `git diff --name-only --no-renames <base>...<head>` (head defaults to
 HEAD): the three dots leave out what a merge-in of the base brought, and a rename counts as
@@ -29,7 +30,7 @@ clean-up, lint or format ticket gets no exception: its fence names what it may t
 Output: one `outside fence: <path>` line per file, then
 `engine-fence-check: <ticket> <n> files changed, <k> outside the fence`.
 Exit 0 none outside, 1 some outside (red, kind `outside-fence`), 2 bad input: no `Scope fence`
-line, a fence with no path in backticks, a fence entry that allows the whole repo (`*`, `**`, `.`,
+line, a fence with no path in backticks, a fence line that excludes in words, a fence entry that allows the whole repo (`*`, `**`, `.`,
 `*/**` and the like), or a .md ticket file not named <id>.md and no --ticket. Read-only.
 """
 from __future__ import annotations
@@ -55,31 +56,28 @@ PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"),
           ("a.x", "a/b.y", ".g/w/c.yml", "d/e/f/g.md"))
 
 
-NEGATION = re.compile(r"\b(?:not|never|except|excluding|without|outside|but not)\b", re.I)
-BOUNDARY = re.compile(r"[,;.()]")
+# Words that say "keep out" in prose. Prose never changes a fence, so a fence line that uses them is
+# ambiguous ("`web/` only, never `web/shared/`" reads as two paths): it is bad input until the planner
+# writes the excluded path as `!path` or drops the words.
+NEGATION = re.compile(r"\b(?:not|never|except|excluding|avoid)\b|n't\b", re.I)
 
 
 def entries(value: str | None) -> tuple[list[str], list[str]]:
     """(named, excluded) paths of a fence-like value. A path is the first word of a code span
     after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
-    names src/pay/rate.py); words outside code spans never count. A span after "not", "never",
-    "except" and the like, in the same clause, is excluded, so "`web/` only, never `web/shared/`"
-    allows web/ but not web/shared/: an excluded path never widens a fence, and it narrows one.
+    names src/pay/rate.py); words outside code spans never count. A span that starts with `!`
+    (`!web/src/shared/`) is excluded: it never widens a fence, and it narrows a fenced folder.
     """
-    named, excluded, neg, last = [], [], False, 0
-    value = value or ""
-    for m in CODE.finditer(value):
-        between = value[last:m.start()]
-        last = m.end()
-        parts = BOUNDARY.split(between)
-        neg = bool(NEGATION.search(parts[-1])) if len(parts) > 1 else (neg or bool(NEGATION.search(between)))
-        word = re.split(r"[\s,;]+", PREFIXES.sub("", m.group(1).strip()), maxsplit=1)[0].strip()
+    named, excluded = [], []
+    for span in CODE.findall(value or ""):
+        span = span.strip()
+        target = named
+        if span.startswith("!"):
+            target, span = excluded, span[1:].strip()
+        word = re.split(r"[\s,;]+", PREFIXES.sub("", span), maxsplit=1)[0].strip()
         while word.startswith("./"):
             word = word[2:]
-        if not word:
-            continue
-        target = excluded if neg else named
-        if word not in target:
+        if word and word not in target:
             target.append(word)
     return named, excluded
 
@@ -178,6 +176,10 @@ def fence_problem(description: str) -> tuple[str, list[str], str]:
     if fence_value is None:
         return "no `Scope fence:` line in its Loop section", [], loop
     # Only code spans count: words like "not web/" never widen it, and a bare fence names nothing.
+    prose = NEGATION.search(CODE.sub(" ", fence_value))
+    if prose:
+        return (f"the scope fence says {prose.group(0)!r} in words, which never changes a fence; write each path "
+                "the ticket must not touch as `!path` in backticks, or drop the words"), [], loop
     fence = paths_in(fence_value)
     if not fence:
         return (f"the scope fence has no path in backticks ({fence_value.replace(TICK, '`')!r}); "

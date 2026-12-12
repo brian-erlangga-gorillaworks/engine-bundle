@@ -140,32 +140,36 @@ class FenceCheckTest(unittest.TestCase):
                 self.assertEqual(fc.main([issue, "--files", lst, "--ticket", "DEMO-7"]), 0)
 
     def test_prose_on_a_fence_line_with_code_spans_never_widens_it(self):
-        for fence, path in (("`src/pay/rate.py` only; nothing else under src/", "src/auth/login.py"),
-                            ("`src/pay/`, not web/ (other features)", "web/app.ts")):
-            code, out, _ = run(ticket(fence), [path])
-            self.assertEqual(code, 1, (fence, out))
+        code, out, _ = run(ticket("`src/pay/rate.py` only; nothing else under src/"), ["src/auth/login.py"])
+        self.assertEqual(code, 1, out)
+        self.assertEqual(run(ticket("`src/pay/`, not web/ (other features)"), ["web/app.ts"])[0], 2)
         # A fence with no code span names nothing, so its "never" can't widen it: the planner fixes it.
         self.assertEqual(run(ticket("web/src/features/import/ only; never web/src/shared/"), ["web/src/shared/B.tsx"])[0], 2)
 
-    def test_a_path_the_fence_excludes_in_backticks_stays_outside(self):
-        spill = ["web/src/features/import/a.tsx", "web/src/shared/ui/Button.tsx"]
-        for fence in ("`web/src/features/import/` only, never `web/src/shared/`",
-                      "`web/src/features/import/`; not `web/src/shared/` or `web/src/app/`",
-                      "`web/src/features/import/` (except `web/src/shared/`)"):
-            code, out, _ = run(ticket(fence), spill)
-            self.assertEqual(code, 1, fence)
-            self.assertIn("outside fence: web/src/shared/ui/Button.tsx", out)
-        self.assertEqual(run(ticket("`web/src/features/import/`, not `web/src/app/`"), ["web/src/app/x.ts"])[0], 1)
-        # "not `a` or `b`" excludes both.
-        self.assertEqual(run(ticket("`web/src/`; not `web/src/shared/` or `web/src/app/`"), ["web/src/app/x.ts"])[0], 1)
-        # An exclusion narrows a fenced folder too; only the allow line lets the file back in.
-        fence = "`web/src/`, never `web/src/shared/`"
-        self.assertEqual(run(ticket(fence), ["web/src/a.ts", "web/src/shared/b.ts"])[0], 1)
+    def test_an_excluded_path_is_written_with_a_bang(self):
+        fence = "`web/src/`, `!web/src/shared/`"
+        self.assertEqual(run(ticket(fence), ["web/src/a.ts"])[0], 0)
+        code, out, _ = run(ticket(fence), ["web/src/a.ts", "web/src/shared/b.ts"])
+        self.assertEqual(code, 1)
+        self.assertIn("outside fence: web/src/shared/b.ts", out)
+        # Only the allow line lets an excluded file back in.
         allow = "Outside fence allowed: `web/src/shared/b.ts`, the one export it needs\n"
         self.assertEqual(run(ticket(fence, extra=allow), ["web/src/a.ts", "web/src/shared/b.ts"])[0], 0)
-        # A clause boundary ends the exclusion; a fence of exclusions only names nothing.
-        self.assertEqual(run(ticket("never `web/src/shared/`, `web/src/import/`"), ["web/src/import/a.ts"])[0], 0)
-        self.assertEqual(run(ticket("not `web/src/shared/`"), ["a.ts"])[0], 2)
+        # An exclusion never names a path: a fence of exclusions only names nothing.
+        self.assertEqual(run(ticket("`!web/src/shared/`"), ["a.ts"])[0], 2)
+        self.assertEqual(fc.entries(fc.coded("`a/`, `! b/`, `hook:`")), (["a/"], ["b/"]))
+
+    def test_keep_out_words_on_the_fence_line_are_bad_input(self):
+        spill = ["web/src/features/import/a.tsx", "web/src/shared/ui/Button.tsx"]
+        for words in ("only, never", "; not", "(except", ", excluding", ", don't touch", ", avoid"):
+            code, _, err = run(ticket(f"`web/src/features/import/` {words} `web/src/shared/`"), spill)
+            self.assertEqual(code, 2, words)
+            self.assertIn("`!path`", err)
+        # Naming words that merely sound like it are fine.
+        for fence in ("`web/src/features/import/` and the one hook outside the folder: `web/src/app/routes.ts`",
+                      "`src/pay/`, without the UI, and the API route `src/api/pay.ts`",
+                      "`src/notebook/`, `src/another/`", "the knot parser `src/knot/`"):
+            self.assertEqual(run(ticket(fence), [])[0], 0, fence)
 
     def test_bad_arguments_are_bad_input(self):
         with tempfile.TemporaryDirectory() as tmp:
