@@ -66,6 +66,14 @@ class ParseBlockTest(unittest.TestCase):
         self.assertEqual(bad, ["cost"])
         self.assertNotIn("cost", data)
 
+    def test_unknown_with_a_reason_reads_only_quoted(self) -> None:
+        data, bad = engine_report.parse_block('ticket: DEMO-1\ncost: { builders: 1, tokens: "unknown: no count shown" }\n')
+        self.assertEqual((data["cost"]["tokens"], bad), ("unknown: no count shown", []))
+        data, bad = engine_report.parse_block("ticket: DEMO-1\ncost: { builders: 1, tokens: unknown: no count shown }\n")
+        self.assertEqual(bad, ["cost"])        # PyYAML rejects it, so the fallback loader must too
+        data, bad = engine_report.parse_block("ticket: DEMO-1\ncost: { at: 2026-03-02T10:00:00Z, tokens: 5 }\n")
+        self.assertEqual(bad, [])              # a time's colons are not a second key
+
     def test_later_blocks_win_but_placeholders_never_erase(self) -> None:
         first = engine_report.parse_block(
             "ticket: DEMO-1\nmilestone: M1\ntriage: human: high-risk\ndispatched_at: 2026-03-02T10:00:00Z\n"
@@ -323,6 +331,9 @@ class CostPerPrTest(unittest.TestCase):
         naive = engine_report.cost_row(self.pr(3, "10:00", "11:00"), {"dispatched_at": "2026-03-02T08:00:00"})
         self.assertEqual(naive["wall_minutes"], 60)              # no time zone: never a guess, PR open instead
         self.assertEqual(engine_report.cost_row(self.pr(4, "10:00", "11:00"), {"cost": {"tokens": "unknown"}})["tokens"], "unknown")
+        for value, tokens in (("unknown: no count shown", "unknown"), ("unknown:", None), ("unknownish", None),
+                              ("unknown: <reason>", None)):
+            self.assertEqual(engine_report.cost_row(self.pr(4, "10:00", "11:00"), {"cost": {"tokens": value}})["tokens"], tokens, value)
         self.assertIsNone(engine_report.cost_row({"number": 5, "merged_at": None}, {})["wall_minutes"])
 
     def test_draft_intervals_are_summed(self) -> None:
@@ -342,6 +353,25 @@ class CostPerPrTest(unittest.TestCase):
                                       "events": [{"event": "convert_to_draft", "created_at": "2026-03-02T11:00:00Z"},
                                                  {"event": "ready_for_review", "created_at": "2026-03-02T11:45:00Z"}]}, {})
         self.assertEqual(row["phases"], {"draft": 45, "ready_to_merge": 75})
+        closed = engine_report.cost_row({"number": 7, "created_at": "2026-03-02T10:00:00Z", "merged_at": "2026-03-02T14:00:00Z",
+                                         "events": [{"event": "closed", "created_at": "2026-03-02T11:00:00Z"},
+                                                    {"event": "reopened", "created_at": "2026-03-02T13:00:00Z"}]}, {})
+        self.assertEqual((closed["wall_minutes"], closed["phases"]), (240, {"ready_to_merge": 120, "closed": 120}))
+        both = engine_report.cost_row({"number": 8, "created_at": "2026-03-02T10:00:00Z", "merged_at": "2026-03-02T14:00:00Z",
+                                       "events": [{"event": "convert_to_draft", "created_at": "2026-03-02T10:30:00Z"},
+                                                  {"event": "closed", "created_at": "2026-03-02T11:00:00Z"},
+                                                  {"event": "reopened", "created_at": "2026-03-02T12:00:00Z"},
+                                                  {"event": "ready_for_review", "created_at": "2026-03-02T12:15:00Z"}]}, {})
+        self.assertEqual(both["phases"], {"draft": 45, "closed": 60, "ready_to_merge": 135})
+        self.assertIn("| 7 | – | – | 240 | – | – | 120 | 120 |", engine_report.render(engine_report.build_report(
+            [{"number": 7, "created_at": "2026-03-02T10:00:00Z", "merged_at": "2026-03-02T14:00:00Z", "texts": [],
+              "events": [{"event": "closed", "created_at": "2026-03-02T11:00:00Z"},
+                         {"event": "reopened", "created_at": "2026-03-02T13:00:00Z"}]}])))
+
+    def test_unknown_with_a_reason_counts_as_unknown(self) -> None:
+        report = engine_report.build_report([self.pr(1, "10:00", "11:00", summary='cost: { tokens: "unknown: verifier saw no count" }\n')])
+        self.assertEqual((report["cost"]["tokens_unknown"], report["cost"]["tokens_covered"]), (1, 0))
+        self.assertEqual((report["tickets"][0]["unknown_fields"], report["tickets"][0]["unreadable_fields"]), (["cost.tokens"], []))
 
     def test_coverage_median_p90_and_slowest(self) -> None:
         prs = [self.pr(n, "10:00", f"{10 + n:02d}:00", summary=f"cost: {{ tokens: {n * 1000} }}\n") for n in range(1, 10)]

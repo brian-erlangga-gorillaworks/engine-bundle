@@ -21,8 +21,9 @@ login (the same rule as the merge check), and prints:
 Wall time per PR is never self-reported: it runs from the first dispatch (the summary's
 `dispatched_at`, when it is earlier than the PR) or else the PR's opening, to its merge, in
 phases: before the PR, draft (from GitHub's events: each `convert_to_draft`, or the opening of a
-PR opened as draft, to the next `ready_for_review`, leaving out time it was closed) and ready to
-merge (the rest of its open time). A PR never in draft has no draft phase.
+PR opened as draft, to the next `ready_for_review`, leaving out time it was closed), closed (each
+`closed` to the next `reopened`) and ready to merge (the rest of its open time). A PR never in
+draft has no draft phase. `cost.tokens` written `"unknown: <reason>"` counts as `unknown`.
 
 When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,
 but a `<placeholder>` copied from the template never replaces a value an earlier block filled.
@@ -111,6 +112,11 @@ def _placeholder(value: Any) -> bool:
     return False
 
 
+def tokens_unknown(value: Any) -> bool:
+    """`cost.tokens` left `unknown`, or stated so on purpose by the coordinator: `"unknown: <reason>"`."""
+    return re.fullmatch(r"unknown(:\s*\S.*)?", str(value).strip(), re.I | re.S) is not None and not _placeholder(value)
+
+
 def _keys_ok(value: Any) -> bool:
     """False for a map that read wrongly: a key with no value, such as `{ red: 1, amber }`, or a
     number key, such as `{ tokens: 1,234 }` read as {tokens: 1, 234: None}."""
@@ -138,8 +144,10 @@ def parse_block(block: str) -> tuple[dict, list[str]]:
         if raw.startswith(("{", "[")):
             unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", "", raw)
             balanced = all(unquoted.count(a) == unquoted.count(b) for a, b in ("{}", "[]"))
-            if not balanced or not unquoted.rstrip().endswith(("}", "]")) or re.search(r"\d,\d{3}(?!\d)", unquoted):
-                # unclosed, or an unquoted thousands separator that would split the map: never guess
+            if not balanced or not unquoted.rstrip().endswith(("}", "]")) or re.search(r"\d,\d{3}(?!\d)", unquoted) \
+                    or re.search(r"[{,][^,{}\[\]]*:\s[^,{}\[\]]*:\s", unquoted):
+                # unclosed, an unquoted thousands separator that would split the map, or an unquoted
+                # `unknown: <reason>` that PyYAML rejects and the fallback loader would not: never guess
                 bad.append(key)
                 continue
             try:
@@ -294,7 +302,8 @@ def ticket_row(pr: dict, block: dict) -> dict:
               "findings.red": (findings.get("red"), _num), "cost.tokens": (cost.get("tokens"), _num),
               "dispatched_at": (block.get("dispatched_at"), _time)}
     garbled = [k for k, (v, read) in checks.items()
-               if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None]
+               if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None
+               and not (k == "cost.tokens" and tokens_unknown(v))]
     if dispatched is not None and dispatched.tzinfo is None:
         garbled.append("dispatched_at")     # no time zone: wall time would be a guess
     for key in ("findings", "cost"):         # written in another shape, such as a block map
@@ -333,13 +342,21 @@ def draft_minutes(opened: datetime | None, merged: datetime | None, events: list
     """Minutes the PR sat open as a draft: each convert_to_draft (or an open as draft, seen as a
     ready_for_review with no convert_to_draft before it) to the next ready_for_review, leaving out
     time it was closed."""
+    return open_minutes_by_state(opened, merged, events)[0]
+
+
+def open_minutes_by_state(opened: datetime | None, merged: datetime | None, events: list[dict]) -> tuple[int, int]:
+    """Draft minutes (as draft_minutes says) and closed minutes, from `closed` to the next `reopened`."""
     timed = sorted((t, e.get("event")) for e in events if (t := _time(e.get("created_at"))) and opened
                    and (t.tzinfo is None) == (opened.tzinfo is None))
     kinds = [k for _, k in timed if k in ("convert_to_draft", "ready_for_review")]
-    draft, closed, since, total = bool(kinds) and kinds[0] == "ready_for_review", False, opened, 0
+    draft, closed, since, total, shut = bool(kinds) and kinds[0] == "ready_for_review", False, opened, 0, 0
     for when, kind in timed + [(merged, "merged")] if merged else timed:
-        if draft and not closed and since:
-            total += _minutes(since, when) or 0
+        if since and (closed or draft):
+            if closed:
+                shut += _minutes(since, when) or 0
+            else:
+                total += _minutes(since, when) or 0
         since = when
         if kind == "convert_to_draft":
             draft = True
@@ -347,30 +364,31 @@ def draft_minutes(opened: datetime | None, merged: datetime | None, events: list
             draft = False
         elif kind in ("closed", "reopened"):
             closed = kind == "closed"
-    return total
+    return total, shut
 
 
 def cost_row(pr: dict, block: dict) -> dict:
     """One merged PR's tokens and its wall time from GitHub's own times, split into phases."""
     raw = block["cost"].get("tokens") if isinstance(block.get("cost"), dict) else None
     tokens = _num(raw)
-    if tokens is None and str(raw).strip().lower() == "unknown":
+    if tokens is None and tokens_unknown(raw):
         tokens = "unknown"
     opened, merged = _time(pr.get("created_at")), _time(pr.get("merged_at"))
-    draft = draft_minutes(opened, merged, pr.get("events") or [])
+    draft, closed = open_minutes_by_state(opened, merged, pr.get("events") or [])
     dispatched = _time(block.get("dispatched_at"))
     early = dispatched is not None and opened is not None and (_minutes(dispatched, opened) or 0) > 0
     start = dispatched if early else opened
     open_minutes = _minutes(opened, merged)
     phases = {"before_pr": _minutes(start, opened) if early else None, "draft": draft or None,
-              "ready_to_merge": None if open_minutes is None else max(open_minutes - draft, 0)}
+              "ready_to_merge": None if open_minutes is None else max(open_minutes - draft - closed, 0),
+              "closed": closed or None}
     phases = {k: v for k, v in phases.items() if v is not None}
     return {"pr": pr["number"], "ticket": str(block.get("ticket") or "–"), "milestone": _label(block.get("milestone")),
             "tokens": tokens, "wall_minutes": _minutes(start, merged), "phases": phases,
             "slowest_phase": max(phases, key=lambda k: phases[k]) if phases else None}
 
 
-PHASES = {"before_pr": "before the PR", "draft": "draft", "ready_to_merge": "ready to merge"}
+PHASES = {"before_pr": "before the PR", "draft": "draft", "ready_to_merge": "ready to merge", "closed": "closed"}
 
 
 def _p90(values: list[float]) -> float | None:
@@ -468,7 +486,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
             if isinstance(data.get(parent), dict) and (child not in data[parent] or _placeholder(data[parent][child])):
                 row["missing_keys"].append(f"{parent}.{child}")
         row["unknown_fields"] = [k for k in RUN_KEYS if str(data.get(k, "")).strip().lower() == "unknown"]
-        if str((data.get("cost") or {}).get("tokens", "") if isinstance(data.get("cost"), dict) else "").lower() == "unknown":
+        if isinstance(data.get("cost"), dict) and tokens_unknown(data["cost"].get("tokens", "")):
             row["unknown_fields"].append("cost.tokens")
         rows.append(row)
 
@@ -586,7 +604,7 @@ def render(report: dict) -> str:
                   "", "Slowest PRs: " + "; ".join(f"PR {s['pr']} ({s['ticket']}) {s['wall_minutes']} min, most in "
                                                   f"{PHASES.get(s['phase'], '–')} ({_fmt(s['phase_minutes'])})"
                                                   for s in cost["slowest"]) if cost["slowest"] else "Slowest PRs: –",
-                  "", "| PR | Ticket | Tokens | Wall min | Before PR | Draft | Ready to merge |", "|---|---|---|---|---|---|---|"]
+                  "", "| PR | Ticket | Tokens | Wall min | Before PR | Draft | Ready to merge | Closed |", "|---|---|---|---|---|---|---|---|"]
         lines += [f"| {c['pr']} | {c['ticket']} | {_fmt(c['tokens'])} | {_fmt(c['wall_minutes'])} | "
                   + " | ".join(_fmt(c["phases"].get(k)) for k in PHASES) + " |"
                   for c in cost["per_pr"]]

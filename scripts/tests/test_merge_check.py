@@ -172,6 +172,12 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(replaced)]))[1]["verdict"], "ready")
         self.assertEqual(run(fake(comments=[bot(copy), bot(copy)]))[1]["verdict"], "ready")    # never counted
         self.assertEqual(run(fake(comments=[bot(copy), bot(SUMMARY)]))[1]["verdict"], "ready")
+        # a sum the coordinator knows is unknown is stated with its reason; a bare or unquoted one is still a gap
+        stated = SUMMARY.replace("tokens: 5000", 'tokens: "unknown: the re-verify thread could not read its count"')
+        self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(stated)]))[1]["verdict"], "ready")
+        for value in ('"unknown:"', '"unknown: <reason>"', "unknown: no count", '"unknownish"'):
+            res = run(fake(comments=[bot(SUMMARY), bot(SUMMARY.replace("tokens: 5000", f"tokens: {value}"))]))[1]
+            self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]), value)
 
     def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
         for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),
