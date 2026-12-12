@@ -143,7 +143,7 @@ class MergeCheckTest(unittest.TestCase):
         fix = mc.FIX["blocked"]
         self.assertIn("never mark it ready or merge it", fix)
         self.assertLess(fix.index("Intake"), fix.index("mark it ready yourself"))
-        for words in ("needs nothing not yet on the feature branch", "open PR or not", "in the same wake", "waiting: <that PR or ticket>", "goes back to its review loop"):
+        for words in ("needs nothing not yet on the feature branch", "open PR or not", "in the same wake", "waiting: <that PR or ticket>, since <time>", "no new pair", "goes back to its review loop"):
             self.assertIn(words, fix)
 
     def test_fixes_match_the_gates(self) -> None:
