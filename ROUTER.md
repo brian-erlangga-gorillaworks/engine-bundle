@@ -1,6 +1,6 @@
 # ROUTER.md
 
-Your brief's `Load:` line is your core. Your section below lists your leaves: a leaf loads only when its trigger is true, once, before the step that needs it. A step that points into a file you have not loaded still means you read that part when you reach the step (`ENGINE.md` section 6).
+Your brief's `Load:` line is your core. Your section below lists your leaves: a leaf loads only when its trigger is true, once, before the step that needs it.
 
 ## builder
 
@@ -50,6 +50,6 @@ Each leaf is one row: `| <trigger> | <load spec> |`.
 
 - **Trigger.** A trigger is something the thread can see for itself: a brief line (`UI ticket: yes`), a config key, a message it receives (`No red open at <sha>`), or a step it is about to take ("you change a file outside the scope fence"). A trigger is never a judgment about whether the leaf might help.
 - **Load spec.** One or more code spans, written the same way as on a `Load:` line (`file#section,section`). A new leaf may be a new file. Put it under `skills/<name>/`, or add it as a section of an existing file.
-- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0 (and every section v1.11.0 moved text into). CI runs it on every push to main and every PR from a branch of this repo; PRs from forks are skipped on purpose. The word budget per core is held by `scripts/tests/test_brief_weight.py`, which CI also runs.
+- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0 (and every section v1.11.0 moved text into). CI runs it on every push to main and every PR from a branch of this repo; PRs from forks are skipped on purpose. The word budget per core is held by `scripts/tests/test_brief_weight.py`, which CI also runs; `scripts/engine-brief-weight.sh` prints each role's count.
 
 A role with no section here has no leaves: its brief's `Load:` line is everything it reads.
