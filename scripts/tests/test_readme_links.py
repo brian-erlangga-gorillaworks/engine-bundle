@@ -39,7 +39,7 @@ class ReadmeLinksTest(unittest.TestCase):
         self.assertGreaterEqual(checked, 15)
 
     def test_engine_paths_exist(self) -> None:
-        for page in ("README.md", "docs/GUIDE.md"):
+        for page in ("README.md", "QUICKSTART.md", "docs/GUIDE.md"):
             for path in re.findall(r"`((?:skills|scripts|templates|board|examples)/[\w./-]+)", read(page)):
                 self.assertTrue(os.path.exists(os.path.join(ROOT, path)), f"{page}: {path}")
 

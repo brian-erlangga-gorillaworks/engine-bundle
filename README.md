@@ -37,7 +37,7 @@ That is all. Nothing to paste, nothing to install in your product repo by hand. 
 
 The coordinator never sends you progress; the board shows it. Messages to you are batched: decisions, blockers, finished results, each with a recommendation.
 
-Beyond the table, you are asked:
+Beyond the table, you are asked, among other things (see `skills/coordinator-playbook` section 6):
 
 - **For a PR in the human lane**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, more than 4 rounds or a fresh builder, or any change to CI or deploy files; while `trust.level` is `new`, also any red found in the loop and anything over 300 lines. It gets the `needs-human-review` label and shows under "Need you" on the board.
 - **For a stuck ticket**: a ticket the review loop could not finish is labelled `needs-dev`, and `Continue: <ticket>` moves it on.
