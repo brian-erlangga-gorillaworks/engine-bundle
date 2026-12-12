@@ -1,7 +1,8 @@
 ---
 skill: skills/pr-review-gate
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the verifier for PR #219, ticket T-58 "Approve timesheets in bulk". In round 1 you raised two findings:
 

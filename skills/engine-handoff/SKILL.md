@@ -14,7 +14,7 @@ A run can move at any moment because nothing important lives in a chat. The plan
 
 ## B. Pause for handoff (planned)
 On the owner's `Pause for handoff`:
-1. Stop dispatching. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each verifier to send what it has for the current round, marked `partial`, with its own `tokens so far`; builders add theirs to the sha report.
+1. Stop dispatching and merging. Tell each builder to push what it has as a commit `wip: <ticket> paused` on its ticket branch and report the sha; tell each verifier to send what it has for the current round, marked `partial`, with its own `tokens so far`; builders add theirs to the sha report.
 2. Per in-flight ticket not already marked `waiting:` (its `Waiting at` comment holds its findings), post its open findings verbatim (`none` when it has none) as one Linear comment on the ticket (`Paused at <sha>`), and write one bullet into the state document's `Paused for handoff`: branch, last sha, round number, the open finding ids with their attempt counts, that comment's link, and the next step and who owns it.
 3. Check: every sha in the document exists on GitHub. A missing one is not paused yet.
 4. Once step 3 passes, reply to the owner: each in-flight ticket and the sha it is paused at, what was not done (nothing merged, nothing new dispatched), the state document's link, and, as the last line, the one line they paste in the new place: `Resume: <feature branch link>`. Then stop. Threads end.

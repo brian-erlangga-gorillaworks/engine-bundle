@@ -1,7 +1,8 @@
 ---
 skill: skills/coordinator-playbook
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the coordinator for the "Timesheet v2" project. The team runs at most 3 builders in parallel. Current board at 14:10:
 

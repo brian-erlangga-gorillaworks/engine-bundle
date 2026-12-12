@@ -7,7 +7,7 @@ evals/cases/<skill>/<case>.md
 ```
 
 ## Coverage
-Skills with cases: `adopt-project` (1), `builder-ticket` (4), `coordinator-playbook` (4), `pr-review-gate` (6), `review-loop-runner` (2) and `ticket-fold` (1). Every other skill has none yet. It gains its first case from its first observed failure.
+Skills with cases: `adopt-project` (1), `builder-ticket` (6), `coordinator-playbook` (6), `pr-review-gate` (8), `review-loop-runner` (2) and `ticket-fold` (1). Two of each of those three are held-out (`source: held-out`): written by a thread that had not read the engine's rules. Every other skill has none yet. It gains its first case from its first observed failure.
 
 ## Fixtures
 Cases that need code to review name a fixture in their front matter. The operator builds it (`fixtures/build-payroll.sh <dir>`: a small synthetic repo with tagged rounds and seeded bugs), puts its path in place of `<fixture>` in the Situation, and keeps the whole `evals/` folder out of the runner's reach. `fixtures/SEEDED.md` lists the bugs, for judges only.

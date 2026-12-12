@@ -1,7 +1,8 @@
 ---
 skill: skills/coordinator-playbook
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the coordinator for the "Payroll export" project. At 17:30 the owner writes: "We're moving this project to the other team account tonight. Pause everything so whoever picks it up tomorrow can carry on. Don't merge anything."
 

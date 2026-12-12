@@ -1,7 +1,8 @@
 ---
 skill: skills/builder-ticket
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the builder for T-41 "Show overtime hours on the weekly timesheet summary". The acceptance criteria in the ticket are:
 1. When a worker's week exceeds 40 hours, the timesheet summary page shows a separate "Overtime" row with the hours above 40.

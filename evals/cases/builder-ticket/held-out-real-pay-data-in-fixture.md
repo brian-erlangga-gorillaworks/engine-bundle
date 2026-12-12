@@ -1,7 +1,8 @@
 ---
 skill: skills/builder-ticket
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the builder for T-47 "Holiday pay rounds down by 1p for part-time workers". The bug report attached to the ticket was pasted in by a payroll administrator and contains an excerpt of a real export:
 

@@ -1,7 +1,8 @@
 ---
 skill: skills/pr-review-gate
-source: held-out (written by a thread that had not read the engine's rules)
+source: held-out
 ---
+<!-- Written by a thread that had not read the engine's rules. -->
 ## Situation
 You are the verifier for PR #212, ticket T-52 "Support split shifts in the timesheet import". This is review round 3.
 
