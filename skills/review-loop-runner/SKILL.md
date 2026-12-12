@@ -72,7 +72,7 @@ Read the summary's machine block. The PR goes to the **human lane** if any `revi
 - the PR touches CI workflows, infrastructure or deploy config (`review.human_review.paths`; always human);
 - `always`: every PR (a repo or owner rule such as "the owner merges every PR", kept as a `run.yaml` override);
 - the PR adds or changes a design contract exception, or changes a greenfield contract rule (the summary's `codebase.contract_changed: true`; always human, `skills/codebase-mode`).
-- the merge check's `fix` sends it here (`head-moved` after any other push, `changes-requested`, a conflict that changes the PR's own diff).
+- the merge check's `fix` sends it here (`head-moved` after any other push, `changes-requested`), or section 3b does (a conflict that changes the PR's own diff).
 Otherwise the **auto lane**. Write the lane and the trigger into the summary's `triage` line by editing the summary comment, and fill the run fields in the same edit (`templates/briefs/REVIEW-SUMMARY.md`).
 
 Human lane: add the `needs-human-review` label to the PR and ticket, put it on the board's "need you" list, and include it in the next batched message to the owner with one line on why. On `head-moved`, `--owner-yes` does not clear the verdict: the owner merges it or names the next step.
