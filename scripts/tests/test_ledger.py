@@ -263,6 +263,24 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("growth-over: milestone M1 planned 4, added 2", out)
 
+    def test_split_parts_replace_their_canceled_parent(self):
+        raw = [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                "createdAt": "2026-12-01T00:00:00Z"} for n in range(1, 9)]
+        raw[0]["status"] = "Canceled"                                     # DEMO-1 split into DEMO-20 and DEMO-21
+        raw += [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                 "createdAt": "2026-12-05T00:00:00Z", "parentId": "DEMO-1"} for n in (20, 21)]
+        code, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertNotIn("growth-over", out)
+        raw[-1]["parentId"] = "DEMO-2"                                    # a child of an open ticket is still growth
+        raw.append({"identifier": "DEMO-22", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                    "createdAt": "2026-12-05T00:00:00Z", "parentId": "DEMO-3"})
+        code, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertIn("planned 8, added 2 (+25%)", out)
+        issues = [issue(f"DEMO-{n}") for n in range(1, 6)] + [issue("DEMO-9", origin="split DEMO-1")]
+        issues[0]["status"] = "Canceled"                                  # by Origin line, no parent link
+        _, out, _ = self.run_ledger(issues)
+        self.assertIn("planned 5, added 0", out)
+
     def test_done_rows_and_merge_into_hold_no_slot(self):
         issues = [issue("DEMO-1", "In Review", assignee="a"), issue("DEMO-2", "Done"), issue("DEMO-3", "In Progress", assignee="a"),
                   issue("DEMO-4", labels=["agent-ready"])]

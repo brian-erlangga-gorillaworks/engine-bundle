@@ -16,13 +16,13 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run; mo
 
 | Role | Tier | Claude | Codex | Effort |
 |---|---|---|---|---|
-| coordinator | strongest | Opus 5.5 | `gpt-6.2-astra` | medium |
-| planner | strongest | Opus 5.5 | `gpt-6.2-astra` | high |
-| designer | design | Opus 5.5 (Fable 5.2 only when the team config names it) | `gpt-6.2-astra` | high |
+| coordinator | strongest | Opus 5.5 | `gpt-6.3-astra` | medium |
+| planner | strongest | Opus 5.5 | `gpt-6.3-astra` | high |
+| designer | design | Opus 5.5 (Fable 5.2 only when the team config names it) | `gpt-6.3-astra` | high |
 | builder | coding | Opus 5.5 | `gpt-6.2-sol` | high; on a ticket that is not high-risk and is 150 lines or fewer, the fast tier (Sonnet 5.5 or Sol) at medium |
 | verifier | coding | Opus 5.5 | `gpt-6.2-sol` | medium; high on high-risk or over 400 lines; on the other platform when both are listed |
-| formal-verifier | strongest | Opus 5.5 | `gpt-6.2-astra` | high (V3 tickets only) |
-| auditor | strongest | Opus 5.5 | `gpt-6.2-astra` | high |
+| formal-verifier | strongest | Opus 5.5 | `gpt-6.3-astra` | high (V3 tickets only) |
+| auditor | strongest | Opus 5.5 | `gpt-6.3-astra` | high |
 | qa-regression | fast | Sonnet 5.5 | `gpt-6.2-sol` | medium |
 | clerical (ticket edits, merges-in, state writes) | small | Haiku 5.5 | `gpt-6-luna` | low |
 
@@ -34,7 +34,7 @@ Why it is split this way:
 
 **Effort level** (`models.effort_level`): `lean` lowers every effort one step (never below low; never lowers a verifier or formal verifier that is high-risk or was raised (over 400 lines, red found)), `max` raises every effort one step, `normal` leaves them. One switch for when usage is tight or a release is close.
 
-**Profile** (`profile`, top of `.engine/config.yaml` or in `run.yaml` `overrides:`): `full` (default) or `lite`. `lite` lays `templates/engine/profiles/lite.yaml` over the team config; only the run's own overrides beat it. It puts builders and verifiers on the fast tier at medium, an Opus verifier at high on high-risk (a Sonnet one raised to high over 400 lines), and a fresh Opus builder after one failed fix or stall; 3 rounds then `needs-dev`; 4 slots; heartbeat 60 minutes; rollover after 12 merges; no separate comment pass. Gates, reds, `verify.*` checks, CI, the human lane and the safety floor are the same in both. Every dispatch line already shows the result. Switch at a safe point (`skills/coordinator-playbook` section 11) with a dated owner line in `DECISIONS.md` naming `profile` (the ledger reads it as the reason for the lower slot count).
+**Profile** (`profile`, top of `.engine/config.yaml` or in `run.yaml` `overrides:`): `full` (default) or `lite`. `lite` lays `templates/engine/profiles/lite.yaml` over the team config; only the run's own overrides beat it. It puts builders and verifiers on the fast tier at medium, an Opus verifier at high on high-risk (a Sonnet one raised to high over 400 lines), and a fresh Opus builder after one failed fix or stall; 3 rounds then `needs-dev`; 4 slots; heartbeat 60 minutes; rollover after 12 merges; no separate comment pass. Gates, reds, `verify.*` checks, CI, the human lane and the safety floor are the same in both. Every dispatch line already shows the result. Lite names tiers, not models, so it works on every platform: on Codex the fast tier is `gpt-6.2-sol`, the same model as coding, so there lite saves through effort, rounds, slots and wakes only, unless the team sets a cheaper `models.tiers.codex.fast`. Switch at a safe point (`skills/coordinator-playbook` section 11) with a dated owner line in `DECISIONS.md` naming `profile` (the ledger reads it as the reason for the lower slot count).
 
 The bootstrap thread is the one exception: it runs on the coordinator's own model with no dispatch line, and it checks that every default id is offered on the platforms in use.
 
