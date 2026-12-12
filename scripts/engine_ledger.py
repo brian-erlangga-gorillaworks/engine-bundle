@@ -23,8 +23,7 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no ready PR on its branch (a draft into another branch, such as an intake draft, counts as
-ready) (unless the next step names a CI-fix, merge-in or
-Continue builder); its
+ready; a ready PR whose next step names a CI-fix, merge-in or Continue builder still moves); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
 milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
@@ -459,8 +458,6 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # (an intake draft, into intake.target_branch) ends it, as does any draft when no feature branch is known.
     # Only the primary repo's feature branch is known here: in a multi-repo run, a draft into another
     # repo's differently named feature branch frees its slot early.
-    pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
-                if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
     ready_heads = {str(pr["head"].get("ref") or "") for pr in (prs or [])
                    if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
                    and not (pr.get("draft") and branch
