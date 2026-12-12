@@ -2,7 +2,7 @@
 
 One page for a team lead putting the engine on a real repo and Linear project. Full story: [README.md](README.md).
 
-This page describes **v1.11.0**, the first release after v1.10.0. Pin that tag. Until it is tagged, ask the engine's owner for it; do not run on v1.10.0 with this page.
+This page describes the first release containing it and `templates/ci/`. For a tag, `git ls-tree <tag> QUICKSTART.md templates/ci/engine-checks.yml` must print both. None yet? Ask the engine's owner; don't use an earlier tag.
 
 ## What it does
 
@@ -39,5 +39,5 @@ The coordinator (the agent running the run) sends no progress messages. Send `st
 - **Open the state document** in Linear. Its `Waiting on the owner` table holds owner rows: decisions only you can make, each with a recommendation.
 - **Read its `Ledger:` line.** The ledger (`scripts/engine-ledger.sh`) checks that every slot is in use; each finding ends in `Fix:`. `idle-slots`: a slot is free with work waiting. `stale-claim`: a ticket is held by an agent that died. `silent-claim`: one has gone quiet. The coordinator fixes most itself; the rest become owner rows.
 - **CI red on many PRs at once?** Often a broken runner. The coordinator re-runs such a failure once, then adds an owner row naming the runner. Clean it, or add the hygiene steps.
-- **A ticket labelled `needs-dev`** stopped: two builders failed at one red, or it reached `review.round_cap` (9) rounds. Send `Continue: <ticket> [<n> rounds]` for more rounds, or `Continue: <ticket>, <direction>` (one line) for a fresh builder.
+- **A ticket labelled `needs-dev`** stopped: the builders could not close a red, or it reached `review.round_cap` (9) rounds. Send `Continue: <ticket> [<n> rounds]` for more rounds, or `Continue: <ticket>, <direction>` (one line) for a fresh builder.
 - **To pause everything**, send `Stop`; `Go` starts again.

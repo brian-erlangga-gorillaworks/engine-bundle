@@ -84,13 +84,14 @@ class QuickstartTest(unittest.TestCase):
             self.assertIn(commit, read("skills/engine-setup/SKILL.md"), commit)
             self.assertIn(f"`{commit}", TEXT, commit)
 
-    def test_it_names_the_newest_changelog_version(self) -> None:
+    def test_it_names_only_releases_that_contain_it(self) -> None:
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as fh:
-            newest = re.search(r"^## \[(v\d+\.\d+\.\d+)\]", fh.read(), re.M)
-        named = re.search(r"This page describes \*\*(v\d+\.\d+\.\d+)\*\*", TEXT)
-        self.assertIsNotNone(newest)
-        self.assertIsNotNone(named)
-        self.assertEqual(named.group(1), newest.group(1))
+            parts = re.split(r"^## \[([^\]]+)\]", fh.read(), flags=re.M)
+        sections = dict(zip(parts[1::2], parts[2::2]))
+        self.assertIn("QUICKSTART.md", sections.get("Unreleased", ""))
+        for version in set(re.findall(r"\bv\d+\.\d+\.\d+\b", TEXT)):
+            self.assertIn("QUICKSTART.md", sections.get(version, ""), version)
+        self.assertIn("`git ls-tree <tag> QUICKSTART.md templates/ci/engine-checks.yml`", TEXT)
 
     def test_readme_links_it_once_at_the_top(self) -> None:
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
