@@ -29,6 +29,8 @@
 # Fill in: the feature branch below. Optional secret ENGINE_REPO_TOKEN when the engine repo is private.
 # The runner needs git, python3, gh and Docker (Docker only for the two hygiene steps,
 # templates/ci/runner-hygiene.md; a runner without Docker drops both).
+# Each action is pinned to a full commit sha, its tag in the comment, so a moved tag cannot change
+# what runs on your runner. To update one, take the sha its new release tag points to.
 name: engine-checks
 
 on:
@@ -58,7 +60,7 @@ jobs:
     steps:
       - name: Give the work folder back to the runner user
         run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -88,7 +90,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "run=$dir/runs/x/run.yaml" >> "$GITHUB_OUTPUT"
           echo "config=$dir/config.yaml" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           repository: ${{ steps.pin.outputs.repo }}
           ref: ${{ steps.pin.outputs.version }}
@@ -121,14 +123,14 @@ jobs:
     steps:
       - name: Give the work folder back to the runner user
         run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: Read the run from the feature branch
         id: pin
         run: *pin
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           repository: ${{ steps.pin.outputs.repo }}
           ref: ${{ steps.pin.outputs.version }}
@@ -149,14 +151,14 @@ jobs:
     steps:
       - name: Give the work folder back to the runner user
         run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - name: Read the run from the feature branch
         id: pin
         run: *pin
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           repository: ${{ steps.pin.outputs.repo }}
           ref: ${{ steps.pin.outputs.version }}

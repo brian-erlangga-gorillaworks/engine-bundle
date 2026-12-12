@@ -1,5 +1,7 @@
 # engine-bundle
 
+New here? [QUICKSTART.md](QUICKSTART.md) is the one-page start.
+
 Send one message, get a feature built. You give a spec, a Linear project and a feature branch. The engine plans the work as Linear tickets, mocks up the screens, gets your one approval, then builds every ticket with a builder and a separate verifier, merges what passes into your feature branch, checks itself at every milestone, and tells you only when it needs you.
 
 It works in any Claude project, and carries on in another Claude account, Codex or ChatGPT when your usage runs out.
