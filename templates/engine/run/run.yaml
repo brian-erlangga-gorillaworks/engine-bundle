@@ -4,7 +4,7 @@
 
 engine:
   repo: <engine-bundle repo URL>
-  version: <tag>              # setup writes the kickoff's tag here; a branch only on the engine owner's say-so
+  version: <release tag>      # setup writes the kickoff's tag here (one that passes QUICKSTART.md's check); a branch only on the engine owner's say-so
 
 feature:
   slug: <feature-slug>

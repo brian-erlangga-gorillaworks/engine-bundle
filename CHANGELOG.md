@@ -6,7 +6,7 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 Tag examples now match the quick start.
 
-- **Tag examples** (`README.md` Pin a version, `KICKOFF.md`, `examples/notes-app/README.md`, `templates/engine/run/run.yaml`). They showed `v1.0.0`, a tag without the quick start; they now show `<tag>` and point to the check at the top of `QUICKSTART.md`. KICKOFF's "name `main` before the first tag" (kickoff and Codex clone) and the run.yaml comment now need the engine owner's say-so, as the quick start already did.
+- **Tag examples** (`README.md` Pin a version, `KICKOFF.md`, `examples/notes-app/README.md`, `templates/engine/run/run.yaml`). They showed `v1.0.0`, a tag without the quick start; they now show a placeholder tag and name the check at the top of `QUICKSTART.md`. KICKOFF's "name `main` before the first tag" (kickoff and Codex clone) and the run.yaml comment now need the engine owner's say-so, as the quick start already did.
 
 Six eval cases written without the rules, and the pause reply they showed was too thin.
 
