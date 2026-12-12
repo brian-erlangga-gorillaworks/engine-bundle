@@ -21,13 +21,30 @@ def log(name: str) -> str:
         return fh.read()
 
 
+# The step that failed in each fixture, as the job's `steps` list names it.
+FAILED = {"checkout-infra.log": "Run actions/checkout@v4", "shutdown-infra.log": "Run npm run e2e",
+          "test-step-code.log": "Run npm test", "lost-text-code.log": "Run npm test",
+          "make-clean-code.log": "Run make clean test", "cleanup-test-code.log": "Run pytest tests/test_cleanup_job.py",
+          "checkout-spec-code.log": "Run npx playwright test e2e/checkout.spec.ts",
+          "complete-job-code.log": "Run npm test", "post-checkout-infra.log": "Post Run actions/checkout@v4"}
+
+
+def steps(*failed):
+    return {"steps": [{"name": "Set up job", "conclusion": "success"}]
+            + [{"name": n, "conclusion": "failure"} for n in failed]
+            + [{"name": "Complete job", "conclusion": "success"}]}
+
+
 def check(job_id, name, conclusion="failure", app="github-actions"):
     return {"id": job_id, "name": name, "status": "completed", "conclusion": conclusion, "app": {"slug": app}}
 
 
 def run(runs, logs=None, jobs=None, notes=None, statuses=None, argv=None):
-    """main() over fake GitHub data; returns (exit code, parsed output)."""
-    logs, jobs, notes = logs or {}, jobs or {}, notes or {}
+    """main() over fake GitHub data; returns (exit code, parsed output). `logs` maps job id to
+    a fixture name (or a (name, text) pair); its failed step comes from FAILED unless `jobs` gives `steps`."""
+    logs = {j: v if isinstance(v, tuple) else (v, log(v)) for j, v in (logs or {}).items()}
+    jobs = {**{j: steps(FAILED[n]) for j, (n, _) in logs.items()}, **(jobs or {})}
+    logs, notes = {j: t for j, (_, t) in logs.items()}, notes or {}
     calls: list[str] = []
 
     def fetch(path: str):
@@ -60,7 +77,7 @@ def run(runs, logs=None, jobs=None, notes=None, statuses=None, argv=None):
 
 class Triage(unittest.TestCase):
     def test_checkout_step_failure_is_infra_and_rerun(self):
-        code, out, calls = run([check(1, "build")], logs={1: log("checkout-infra.log")})
+        code, out, calls = run([check(1, "build")], logs={1: "checkout-infra.log"})
         self.assertEqual(code, 30)
         row = out["failed"][0]
         self.assertEqual((row["class"], row["runner"], row["run_id"]), ("infra", "runner-2", 901))
@@ -69,14 +86,14 @@ class Triage(unittest.TestCase):
         self.assertFalse(any("POST" in c or "rerun" in c for c in calls))   # never re-runs itself
 
     def test_test_step_output_with_pattern_is_code(self):
-        code, out, _ = run([check(1, "test")], logs={1: log("test-step-code.log")})
+        code, out, _ = run([check(1, "test")], logs={1: "test-step-code.log"})
         self.assertEqual(code, 31)
         self.assertEqual(out["failed"][0]["class"], "code")
         self.assertEqual(out["rerun"], [])
 
     def test_mixed_infra_and_code_is_a_red(self):
         code, out, _ = run([check(1, "build"), check(2, "test")],
-                           logs={1: log("checkout-infra.log"), 2: log("test-step-code.log")})
+                           logs={1: "checkout-infra.log", 2: "test-step-code.log"})
         self.assertEqual(code, 31)
         self.assertEqual([f["class"] for f in out["failed"]], ["infra", "code"])
         self.assertEqual(out["rerun"], [901])
@@ -90,17 +107,17 @@ class Triage(unittest.TestCase):
 
     def test_runner_with_two_infra_failures_is_suspect(self):
         code, out, _ = run([check(1, "build"), check(2, "e2e"), check(3, "lint")],
-                           logs={1: log("checkout-infra.log"), 2: log("shutdown-infra.log"),
-                                 3: log("checkout-infra.log").replace("runner-2", "runner-9")})
+                           logs={1: "checkout-infra.log", 2: "shutdown-infra.log",
+                                 3: ("checkout-infra.log", log("checkout-infra.log").replace("runner-2", "runner-9"))})
         self.assertEqual(code, 30)
         self.assertEqual(out["failed"][1]["runner"], "runner-7")
         self.assertEqual(out["suspect_runners"], [])
         code, out, _ = run([check(1, "build"), check(3, "lint")],
-                           logs={1: log("checkout-infra.log"), 3: log("checkout-infra.log")})
+                           logs={1: "checkout-infra.log", 3: "checkout-infra.log"})
         self.assertEqual(out["suspect_runners"], ["runner-2"])
 
     def test_second_attempt_is_not_rerun_again(self):
-        code, out, _ = run([check(1, "build")], logs={1: log("checkout-infra.log")}, jobs={1: {"run_attempt": 2}})
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: {"run_attempt": 2, **steps("Run actions/checkout@v4")}})
         self.assertEqual((code, out["rerun"]), (30, []))
 
     def test_lost_runner_from_annotation_without_log(self):
@@ -111,19 +128,42 @@ class Triage(unittest.TestCase):
     def test_run_step_named_like_setup_is_code(self):
         # A `run:` command holding "clean", "checkout" or "cleanup", or test output with runner words.
         for name in ("make-clean-code.log", "checkout-spec-code.log", "cleanup-test-code.log", "lost-text-code.log"):
-            code, out, _ = run([check(1, "test")], logs={1: log(name)})
+            code, out, _ = run([check(1, "test")], logs={1: name})
             self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []), name)
 
     def test_annotation_never_overrides_a_failing_step(self):
-        code, out, _ = run([check(1, "test")], logs={1: log("test-step-code.log")},
+        code, out, _ = run([check(1, "test")], logs={1: "test-step-code.log"},
                            notes={1: ["The self-hosted runner: runner-3 lost communication with the server."]})
         self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
 
     def test_setup_actions_and_job_phases_are_setup_steps(self):
-        for step in ("actions/setup-node@v4", "actions/cache@v4", "set up job", "post job cleanup", "complete job"):
+        for step in ("Run actions/setup-node@v4", "Run actions/cache@v4", "Post Run actions/checkout@v4",
+                     "Set up job", "Complete job"):
             self.assertTrue(ct.INFRA_STEP.search(step), step)
-        for step in ("make clean test", "npm run checkout", "echo actions/checkout@v4"):
+        for step in ("Run make clean test", "Run npm run checkout", "Run echo actions/checkout@v4", "Checkout"):
             self.assertFalse(ct.INFRA_STEP.search(step), step)
+
+    def test_run_step_printing_a_phase_line_is_code(self):
+        # A test prints "Complete job." then fails: its own red never moves into a setup phase.
+        code, out, _ = run([check(1, "test")], logs={1: "complete-job-code.log"})
+        self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []))
+
+    def test_failed_step_comes_from_the_job_not_the_log(self):
+        # The checkout log alone says infra; the job says a test step failed.
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: steps("Run npm test")})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: steps("Checkout")})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))   # a named step has no part
+
+    def test_post_checkout_failure_is_infra(self):
+        code, out, _ = run([check(1, "build")], logs={1: "post-checkout-infra.log"})
+        self.assertEqual((code, out["failed"][0]["class"]), (30, "infra"))
+        self.assertIn("Permission denied", out["failed"][0]["pattern"])
+
+    def test_github_hosted_lost_runner_is_infra(self):
+        code, out, _ = run([check(4, "build", conclusion="failure")],
+                           notes={4: ["The hosted runner: GitHub Actions 12 lost communication with the server."]})
+        self.assertEqual((code, out["failed"][0]["class"]), (30, "infra"))
 
     def test_missing_log_is_code(self):
         code, out, _ = run([check(1, "build")])

@@ -3,10 +3,14 @@
 
   engine-ci-triage.sh <owner/repo> <pr number> [--sha <sha>]
 
-Reads the check runs on the PR head (or --sha) and, for each failed one, its job log. A
-failure is `infra` only when every failing step of the log shows GitHub's own runner message, or
-an infra pattern inside a setup step (`INFRA` below, the one list). A `run:` step is `code`
-even when its command or output holds such a pattern. A check
+Reads the check runs on the PR head (or --sha) and, for each failed one, its job and job log.
+The failed steps come from the job's `steps` list (name and conclusion), never from the log. A
+failure is `infra` only when every failed step's part of the log shows GitHub's own runner
+message, or an infra pattern inside a setup step (`INFRA` below, the one list). A `run:` step is
+`code` even when its command or output holds such a pattern. A step's part of the log starts at
+GitHub's `##[group]Run <step>` marker; `Set up job` is the part before the first marker; `Post`
+steps and `Complete job` are the part from the first `Post job cleanup`/`Complete job` line after
+the last marker. A failed step with no such part is `code`. A check
 whose app is not github-actions, and a failed commit status, is `unknown` and counts as code.
 
 Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
@@ -36,11 +40,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine_merge_check import GOOD, Fetch, gh_fetch, pages  # noqa: E402
 
 # (pattern, scope). "runner" is GitHub's own wording, at a line start, in any step; "step" counts
-# only in a setup step: an `actions/checkout`, `actions/setup-*` or `actions/cache` step, or
-# GitHub's own "Set up job" and "Post job cleanup" phases. A `run:` script is never a setup step.
+# only in a setup step, by its name in the job's `steps`: an `actions/checkout`, `actions/setup-*`
+# or `actions/cache` step (or its Post step), or GitHub's own "Set up job" and "Complete job".
 INFRA = [
     (r"^##\[error\]The runner has received a shutdown signal", "runner"),
-    (r"^(##\[error\])?The self-hosted runner: \S+ lost communication with the server", "runner"),
+    (r"^(##\[error\])?The (self-)?hosted runner: .+? lost communication with the server", "runner"),
     (r"not a git repository", "step"),
     (r"--local can only be used inside a git repository", "step"),
     (r"/git' failed with exit code 128|git\S* failed with exit code 128", "step"),
@@ -48,7 +52,7 @@ INFRA = [
     (r"Permission denied|EACCES", "step"),
     (r"Could not resolve host|getaddrinfo|Failed to download action|unable to access 'https?://", "step"),
 ]
-INFRA_STEP = re.compile(r"^(actions/checkout|actions/setup-[\w-]+|actions/cache)@|^(set up job|post job cleanup|complete job)$")
+INFRA_STEP = re.compile(r"^(Post )?Run (actions/checkout|actions/setup-[\w-]+|actions/cache)@|^(Set up job|Complete job)$")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ")
 
 
@@ -60,34 +64,44 @@ def gh_text(path: str) -> str:
 
 
 def segments(log: str) -> list[tuple[str, list[str]]]:
-    """The log cut into (step, lines): `set up job` until the first `##[group]Run`, then one per step."""
-    out: list[tuple[str, list[str]]] = [("set up job", [])]
+    """The log cut into (step name, lines) at GitHub's `##[group]Run` markers only.
+
+    The first part is `Set up job`. A bare line, which any step can print, never starts a part."""
+    out: list[tuple[str, list[str]]] = [("Set up job", [])]
     for raw in log.splitlines():
         line = STAMP.sub("", raw)
-        m = re.match(r"##\[group\]Run (.+)", line)
+        m = re.match(r"##\[group\](Run .+)", line)
         if m:
             out.append((m.group(1).strip(), []))
-        elif line.startswith(("Post job cleanup", "Complete job")):
-            out.append((line.rstrip(".").lower(), []))
         out[-1][1].append(line)
     return out
 
 
-def classify(log: str, notes: list[str]) -> tuple[str, str | None]:
-    """(class, pattern) for one failed job's log and its annotation messages.
+def step_lines(name: str, parts: list[tuple[str, list[str]]]) -> list[str]:
+    """The log lines of one step by its name in the job's `steps`."""
+    if name.startswith("Post ") or name == "Complete job":
+        tail = parts[-1][1] if len(parts) > 1 else []
+        start = next((i for i, x in enumerate(tail) if x.startswith(("Post job cleanup", "Complete job"))), None)
+        return [] if start is None else tail[start:]
+    return [x for step, lines in parts if step == name for x in lines]
 
-    Annotations count only when the log shows no failing step (a lost runner often leaves no
-    log): a problem matcher turns test output into annotations, so they never override a step."""
-    failing = [(step, lines) for step, lines in segments(log) if any("##[error]" in x for x in lines)]
-    if not failing:
+
+def classify(log: str, notes: list[str], steps: list[dict]) -> tuple[str, str | None]:
+    """(class, pattern) for one failed job's log, its annotation messages and its `steps`.
+
+    Annotations count only when no step failed (a lost runner often leaves no log): a problem
+    matcher turns test output into annotations, so they never override a step."""
+    failed = [s.get("name") or "" for s in steps
+              if s.get("conclusion") in ("failure", "cancelled", "timed_out")]
+    if not failed:
         hit = next((pat for text in notes for pat, scope in INFRA
                     if scope == "runner" and re.search(pat, text, re.M)), None)
         return ("infra", hit) if hit else ("code", None)
-    found = None
-    for step, lines in failing:
-        text = "\n".join(lines)
+    parts, found = segments(log), None
+    for name in failed:
+        text = "\n".join(step_lines(name, parts))
         hit = next((pat for pat, scope in INFRA if re.search(pat, text, re.M)
-                    and (scope == "runner" or INFRA_STEP.search(step))), None)
+                    and (scope == "runner" or INFRA_STEP.search(name))), None)
         if hit is None:
             return "code", None
         found = found or hit
@@ -114,7 +128,7 @@ def triage(repo: str, number: int, sha: str | None, fetch: Fetch, text: Callable
             m = re.search(r"Runner name: '([^']*)'", log)
             row.update(job_id=run["id"], run_id=job.get("run_id"), attempt=job.get("run_attempt"),
                        runner=m.group(1) if m else job.get("runner_name"))
-            row["class"], row["pattern"] = classify(log, notes)
+            row["class"], row["pattern"] = classify(log, notes, job.get("steps") or [])
         failed.append(row)
     failed += [{"name": s.get("context"), "job_id": None, "run_id": None, "attempt": None,
                 "class": "unknown", "pattern": None, "runner": None}
