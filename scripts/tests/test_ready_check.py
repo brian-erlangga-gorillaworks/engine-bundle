@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import sys
 import tempfile
@@ -36,7 +37,7 @@ none
 ## Loop
 Type: {kind}
 Repo: demo/notes, base feature/export
-Scope fence: src/export/
+Scope fence: `src/export/`
 Verify: V1
 Design: none, one module
 Hard stops: none
@@ -444,6 +445,75 @@ Hard stops: none
         code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2})
         self.assertEqual(out.strip(), "engine-ready-check: DEMO-1 root-ready")
 
+    def test_a_root_fence_is_never_checked(self) -> None:
+        root = TOP.split("## Done check")[0] + ("## Spec\nhttps://example.test/spec\n\n## Loop\nType: root\n"
+                                                "Repo: demo/notes, base main\nScope fence: the whole payroll feature\nHard stops: none\n")
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2}, "--json")
+        self.assertEqual((code, json.loads(out)["verdict"]), (0, "root-ready"), out)
+
+    def test_the_owner_ready_line_carries_the_yes_after_the_claim(self) -> None:
+        claimed = issue("ui", labels=["ui"])
+        code, out = run(claimed, "--json", "--claimed")
+        self.assertEqual((code, json.loads(out)["verdict"]), (1, "agent-blocked"))    # no line: blocked
+        claimed["description"] += "\nOwner ready 2026-12-01: builds as it stands; still missing screenshot\n"
+        code, out = run(claimed, "--json", "--claimed")
+        data = json.loads(out)
+        self.assertEqual((code, data["verdict"]), (0, "owner-ready"), out)
+        self.assertNotIn("agent-blocked", data["labels"]["add"])
+        self.assertEqual(run(claimed, "--json")[0], 1)          # unclaimed, the labels decide
+        # Only a line that starts with it counts: prose that mentions it never overrides a block.
+        prose = issue("ui", labels=["ui"])
+        prose["description"] += "\nThe PO said this is not Owner ready until the screenshot lands: see thread.\n"
+        self.assertEqual(json.loads(run(prose, "--json", "--claimed")[1])["verdict"], "agent-blocked")
+        for line in ("> **Owner ready 2026-12-01:** builds as it stands", "- Owner ready 2026-12-01: builds as it stands"):
+            marked = issue("ui", labels=["ui"])
+            marked["description"] += "\n" + line + "\n"
+            self.assertEqual(json.loads(run(marked, "--json", "--claimed")[1])["verdict"], "owner-ready", line)
+        stop = issue(labels=[])
+        stop["description"] = stop["description"].replace("Hard stops: none", "Hard stops: a person's account") + \
+            "\nOwner ready 2026-12-01: builds as it stands\n"
+        self.assertEqual(run(stop, "--json", "--claimed")[0], 1)   # never over a hard stop
+
+    def test_the_override_never_covers_the_goal_or_criteria(self) -> None:
+        bare = issue(labels=["agent-ready", "agent-blocked"])
+        bare["description"] = "## Done check\n" + bare["description"].split("## Done check", 1)[1]
+        code, out = run(bare, "--json")
+        self.assertEqual((code, json.loads(out)["verdict"]), (1, "agent-blocked"), out)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            run(bare)
+        self.assertIn("cannot override goal, acceptance", err.getvalue())
+        self.assertIn("the PO writes them", err.getvalue())
+        self.assertNotIn("planner fixes", err.getvalue())
+
+    def test_a_fence_that_excludes_in_words_blocks(self) -> None:
+        data = issue()
+        data["description"] = data["description"].replace("Scope fence: `src/export/`",
+                                                          "Scope fence: `src/export/` only, never `src/shared/`")
+        code, out = run(data, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("loop-scope-fence", [m["part"] for m in json.loads(out)["missing"]])
+
+    def test_tier_problems_shapes(self) -> None:
+        from engine_config import tier_problems
+        roles = {"builder": {"tier": "coding"}}
+        ok = {"models": {"platforms": "claude", "tiers": {"claude": {"coding": "claude-opus-5-5"}}, "roles": roles}}
+        self.assertEqual(tier_problems(ok), [])                  # a single platform written as a string
+        bad = {"models": {"platforms": ["claude"], "tiers": {"claude": {"coding": 1.0}}, "roles": roles}}
+        self.assertTrue(tier_problems(bad))                      # a number is not a model id
+        blank = {"models": {"platforms": ["claude"], "tiers": {"claude": {"coding": "  "}}, "roles": roles}}
+        self.assertTrue(tier_problems(blank))
+        empty = {"models": {"platforms": [], "tiers": {"claude": {}}, "roles": roles}}
+        self.assertTrue(tier_problems(empty))                    # no platforms named means claude, not none
+
+    def test_a_root_is_never_owner_ready(self) -> None:
+        # Both labels on a root missing only the PO's spec: the override is for tickets, never a root.
+        root = TOP.split("## Done check")[0] + "## Loop\nType: root\nRepo: demo/notes, base main\nHard stops: none\n"
+        data = {"identifier": "DEMO-1", "description": root, "labels": ["agent-ready", "agent-blocked"], "priority": 2}
+        code, out = run(data, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertNotEqual(json.loads(out)["verdict"], "owner-ready")
+
     def test_misshaped_config_is_bad_input(self) -> None:
         for cfg in ("issues:\n  labels: [agent-ready]\n", "design: po\n", "issues: x\n", "issues:\n  po: 5\n"):
             self.assertEqual(run(issue("ui"), "cfg=" + cfg)[0], 2, cfg)
@@ -502,6 +572,70 @@ Hard stops: none
             data = issue()
             data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
             self.assertEqual(run(data)[0], 0, text)
+
+    def test_owner_ready_after_review_overrides_a_block(self) -> None:
+        blocked = issue("ui", labels=["ui", "agent-blocked", "agent-ready"])
+        code, out = run(blocked, "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["verdict"], "owner-ready")
+        self.assertTrue(data["missing"])                       # still listed, never hidden
+        self.assertEqual(data["labels"], {"add": [], "remove": []})   # both stay until the claim
+        # A later wake, or the first-dispatch check, sees the same labels and gives the same answer.
+        self.assertEqual(json.loads(run(blocked, "--json")[1])["verdict"], "owner-ready")
+        code, out = run(blocked)
+        self.assertIn("owner-ready", out.splitlines()[-1])
+        code, out = run(blocked, "--json", "--claimed")
+        self.assertEqual(json.loads(out)["labels"], {"add": [], "remove": ["agent-blocked", "agent-ready"]})
+        code, out = run(blocked, "--comment", "--lead", "lead")
+        self.assertIn("on the owner's word", out)
+        code, out = run(blocked, "--comment")          # nobody to tag: the override needs no one
+        self.assertEqual(code, 0)
+        # Blocked alone stays blocked; agent-ready alone on an incomplete issue is the engine's stale label.
+        self.assertEqual(run(issue("ui", labels=["ui", "agent-blocked"]))[0], 1)
+        self.assertEqual(run(issue("ui", labels=["ui", "agent-ready"]))[0], 1)
+
+    def test_owner_override_never_covers_a_hard_stop_or_an_engine_part(self):
+        stop = issue(labels=["agent-blocked", "agent-ready"])
+        stop["description"] = stop["description"].replace("Hard stops: none", "Hard stops: yes, 3 payments")
+        nofence = issue(labels=["agent-blocked", "agent-ready"])
+        nofence["description"] = re.sub(r"Scope fence:.*", "Scope fence: the whole front end", nofence["description"])
+        for data in (stop, nofence):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code, out = run(data)
+            self.assertEqual(code, 1, out)
+            self.assertIn("agent-blocked", out.splitlines()[-1])
+            self.assertIn("cannot override", err.getvalue())
+            self.assertEqual(json.loads(run(data, "--json")[1])["labels"], {"add": ["agent-blocked"], "remove": ["agent-ready"]})
+
+    def test_a_checkpoint_with_both_labels_is_still_exempt(self):
+        code, out = run(issue(labels=["checkpoint", "agent-blocked", "agent-ready"]), "--comment", "--lead", "lead")
+        self.assertEqual(code, 0)
+        self.assertNotIn("owner's word", out)
+
+    def test_model_tiers_must_resolve(self) -> None:
+        # v1.0 configs carry "" placeholders: empty means unset, so the defaults apply.
+        old = 'models:\n  tiers:\n    claude:\n      strongest: ""\n      coding: ""\n      small: ""\n      design: ""\n'
+        self.assertEqual(run(issue(), "cfg=" + old)[0], 0)
+        for cfg in ('models:\n  platforms: [claude, gemini]\n',
+                    'models:\n  roles:\n    builder: { tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, small_tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, high_risk_tier: turbo, effort: high }\n',
+                    'models:\n  roles:\n    builder: { tier: coding, escalate_tier: turbo, effort: high }\n'):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(run(issue(), "cfg=" + cfg)[0], 2, cfg)
+            self.assertIn("has no model id", err.getvalue())
+
+    def test_default_tiers_are_real_and_never_fable(self) -> None:
+        from engine_config import load_merged, tier_problems
+        cfg = load_merged(None, None)
+        self.assertEqual(tier_problems(cfg), [])
+        claude = cfg["models"]["tiers"]["claude"]
+        self.assertTrue(all(v.startswith("claude-") for v in claude.values()))
+        self.assertFalse([k for k, v in claude.items() if "fable" in v])
+        self.assertTrue(claude["strongest"].startswith("claude-opus") and claude["coding"].startswith("claude-opus"))
 
     def test_claimed_ticket_never_gets_agent_ready(self) -> None:
         code, out = run(issue(), "--json", "--claimed")

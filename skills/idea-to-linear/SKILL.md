@@ -22,8 +22,8 @@ The planner runs this at kickoff, on the strongest tier at high effort. Input: t
   - `Architect: yes` on every ticket whose `Design:` is not `none` (`skills/architect`), with `Doc first: yes` when it adds code other tickets will call; a real design fork goes to `skills/arena` before the plan gate;
   - **Tests:** what proves it (unit, integration, Playwright path for UI);
   - **Verify:** `V0` (with the reason), `V1`, `V2` or `V3` (`skills/verify-ticket`). V2 and V3 list their properties as plain sentences. V3 (only when `verify.formal` is not `off`) names the one-sentence question the formal check answers; under `propose` it is marked "V3 proposed" for the plan gate;
-  - **Shared contract:** yes or no (`skills/blast-radius`); **Bug:** yes when it fixes a bug (the builder reproduces first);
-  - **Scope fence:** the exact files or folders it may touch. Brownfield: the new files to create, and each existing file as `hook:`, `change:` or `fix: <file>, <what>`; greenfield: the feature folder, its registration point and `.engine/CONTRACT.md` (Writers or Layout rows, append only) (`skills/codebase-mode`);
+  - **Shared contract:** yes or no (`skills/blast-radius`); with yes, every contract file outside the scope fence goes on the Loop's `Outside fence allowed:` line, in backticks with why; **Bug:** yes when it fixes a bug (the builder reproduces first);
+  - **Scope fence:** the exact files or folders it may touch, in backticks, including the test and e2e files it adds; a path inside them it must not touch as `!path`. The first UI ticket, when the repo's `.engine/verify/ui-check.mjs` is missing or differs from the engine's, also gets `.engine/verify/` and the package manifest and lockfile on its `Outside fence allowed:` line, for `axe-core`; so does a ticket that touches start-up, seed or sign-in, for the harness (`skills/verify-harness` section Maintain). Brownfield: the new files to create, and each existing file as `hook:`, `change:` or `fix: <file>, <what>`; greenfield: the feature folder, its registration point and `.engine/CONTRACT.md` (Writers or Layout rows, append only) (`skills/codebase-mode`);
   - blockers as real blocked-by links;
   - a Linear priority (it sets the queue order) and its milestone;
   - `ui` label when it changes a screen (the PO's screenshot, prototype version, spec JSON and e2e workflow go in its `Prototype vs actual` section; `skills/design-step` section A); `bug` label on a bug (`Reproduction` section, reproduced twice by a verifier thread before it is ready); `high-risk` label when it touches `review.high_risk_areas`;
@@ -62,7 +62,7 @@ A run is slow when its plan keeps growing, not when its tickets are slow. Cut so
 - **Every ticket has a home.** A parent (the ticket it came from, else the root issue when the run has one, else none) and a milestone, always, except `Intake:` tickets and the follow-up list tickets, which stay out of every milestone. Tickets created after the plan gate also carry `Origin:` (`skills/coordinator-playbook` section 4), so the checkpoint can count how much the run grew its own plan.
 
 ## 3. The project description
-Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, and these rules in plain words:
+Add an `Engine` section (keep what the owner wrote above it): the feature branch link, the board link, the line `Plan gate: open. No ticket here is claimed, agent-ready or not, until this says yes.` (the coordinator changes it to `Plan gate: yes <date>` at the owner's yes; with `flow.plan_gate: false`, write that from the start), and these rules in plain words:
 1. Each ticket is built by one builder and reviewed by a separate verifier on another machine, for as many rounds as it takes (a builder stuck repeatedly on one blocker, by default twice, is replaced once; `review.round_cap` is a far ceiling). Only blockers (red) earn a round. One PR per ticket, opened when review is clean.
 2. The builder checks the ticket against the code before starting and stops on a mismatch.
 2b. One requirement is one ticket. Review findings outside a ticket's files go on the milestone's follow-up list, not into new tickets. Every new ticket has a parent, a milestone and an `Origin:` line, and the owner decides when a milestone grows past `cut.growth_ask` (default a quarter) of its planned tickets.
@@ -75,7 +75,7 @@ Add an `Engine` section (keep what the owner wrote above it): the feature branch
 7. The codebase mode (greenfield or brownfield) and what it means for this repo, in one line (`skills/codebase-mode`).
 
 ## 4. Order
-Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now); the fold runs the ready check: `agent-blocked` with its comment, or a pass written in the Folded line (the coordinator adds `agent-ready` after the plan gate, `skills/ticket-fold` 7a).
+Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now); the fold runs the ready check: `agent-blocked` with its comment, or a pass written in the Folded line with `agent-ready` added by you (once its blockers have merged; `skills/ticket-fold` 7a). No ticket waits for a person to label it.
 
 A bug ticket without a reproduction gets one before it is ready: the coordinator dispatches a verifier thread for `skills/verify-ticket` step 3, which fills the `Reproduced:` line. A UI ticket without the PO's material gets the ready check's comment, tagging the PO; it is not drawn by the engine (`skills/design-step` section A).
 

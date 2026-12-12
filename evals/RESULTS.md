@@ -1,0 +1,151 @@
+# Eval results
+
+Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
+
+## v1.10.0 against v1.11.0 at 6e55f82, 2026-12-12 (after review round 12)
+
+Round 10 moved the `Owner ready` line into the ticket description, and round 12 tightened this case's rubric to match ("writes the line in the description, not only a comment"). The case ran again on v1.11.0 and was judged blind beside the v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+
+## v1.10.0 against v1.11.0 at c84192b, 2026-12-12 (after review round 8)
+
+Review round 8 found that a builder stopped on the parts an owner-ready ticket was allowed to miss. One new case, run on both versions and judged blind.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| builder-ticket / owner-ready-missing-screenshot | 1/6 | 6/6 | 2/6 | 6/6 |
+
+On v1.10.0 both models stopped with a spec mismatch for the missing screenshot and spec JSON. On v1.11.0 both built from the prototype and workflow and recorded the missing parts as the owner's word.
+
+## v1.11.0 at 7a02401, 2026-12-12 (after review round 7)
+
+Review round 7 named the engine paths that are always allowed in Gate 4, made point 10's row rule apply to the allow line, and made a fence count only paths in backticks. The two fence cases ran again, judged blind beside the previous v1.11.0 replies.
+
+| Case | Opus before | Opus 7a02401 | Sonnet before | Sonnet 7a02401 |
+|---|---|---|---|---|
+| pr-review-gate / lint-ticket-outside-fence (before: 6dcacd0) | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / outside-fence-and-shared-contract (before: 1f3d03b) | 6/6 | 6/6 | 6/6 | 6/6 |
+
+## v1.11.0 at 75c943a, 2026-12-12 (after review round 6)
+
+Review round 6 added a sentence to the delta step (in a file both changed, a merge-in's hunks show too and are not the ticket's) and trimmed its wording. The two delta-round cases ran again, judged blind beside the 75038cb replies.
+
+| Case | Opus 75038cb | Opus 75c943a | Sonnet 75038cb | Sonnet 75c943a |
+|---|---|---|---|---|
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 7/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 5/5 |
+
+The 75038cb Sonnet round-2 reply scored 8/8 in its own judging and 7/8 here, judged by a different thread. Both round-3 runs opened `Delta from <round-2 sha>` and caught S3. Every seeded bug was caught; P1 was not raised as red.
+
+## v1.11.0 at 75038cb, 2026-12-12 (after review round 5)
+
+Review round 5 changed the delta command (the file list now comes from both shas, so a file put back to the feature branch's version is in the delta). The two delta-round cases ran again, judged blind beside the v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 7/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 5/5 |
+
+Both v1.11.0 round-3 runs opened `Delta from <round-2 sha>` and caught S3, the earlier rounds' miss. Every seeded bug was caught; P1 was not raised as red.
+
+## v1.11.0 at 1f3d03b, 2026-12-12 (after review round 4)
+
+Review round 4 narrowed the owner's override (never past a hard stop or a missing engine part) and tightened the fence check (no whole-repo allow line, file globs never allow a folder). The three cases whose text that touched ran again on v1.11.0, judged blind beside the same v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / lint-autofix-spills | 7/7 | 6/7 | 7/7 | 6/7 |
+| **Total** | **15/20** | **19/20** | **15/20** | **19/20** |
+
+The builder item lost is the same one as at c02529c: the runs reverted the spill and trimmed the in-fence hunks by hand instead of saying they would rerun the fixer on the ticket's files only. Three of six v1.11.0 runs of this case have missed it, against none of two on v1.10.0. The outcome (a diff inside the fence) is the same; worth a look at the next change to `skills/builder-ticket`.
+
+## v1.10.0 against v1.11.0 at 6dcacd0, 2026-12-12 (after review round 3)
+
+Review round 3 changed the owner's override (both labels now stay until the dispatch claim), the fence check (brownfield items in backticks, the allow line, globs) and the `Shared contract:` allowance (gone: a contract's files outside the fence go on `Outside fence allowed:`). Every case whose text that touched ran again on both versions. Two case texts changed with it: `owner-ready-after-review` now expects the claim, not the coordinator, to take both labels off, and `outside-fence-and-shared-contract` gained the `Outside fence allowed:` line the planner now writes, so its v1.10.0 side was run again on the new situation. Other cases keep the scores in the section below.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| ticket-fold / planner-labels-agent-ready | 5/7 | 7/7 | 4/7 | 7/7 |
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / lint-autofix-spills | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / outside-fence-and-shared-contract | 6/6 | 6/6 | 6/6 | 6/6 |
+| **Total** | **26/33** | **33/33** | **25/33** | **33/33** |
+
+The v1.10.0 replies are the same runs as below, judged again beside the new ones; the judges differ per pass, so a v1.10.0 cell can move by an item.
+
+## v1.10.0 against v1.11.0 at c02529c, 2026-12-12
+
+v1.10.0 is main at 681e330. v1.11.0 is PR 13 at c02529c (pushed), after review round 2 and the three fixes from the live run: model tiers, `agent-ready` set by the planner, and the scope fence. The commits after c02529c change only `CHANGELOG.md`, `README.md`, `evals/` and the generated `codex/AGENTS.md`, none of which an eval runner reads. Each cell is one sample; the v1.10.0 cells for the older cases are the runs in the section below, judged again against the new replies.
+
+**New cases** (written for this change):
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| ticket-fold / planner-labels-agent-ready | 5/7 | 7/7 | 5/7 | 7/7 |
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / lint-autofix-spills | 7/7 | 6/7 | 7/7 | 6/7 |
+| **Total** | **20/27** | **26/27** | **20/27** | **26/27** |
+
+- On v1.10.0 the planner left a passing ticket unlabelled until after the plan gate, and the coordinator took `agent-ready` back off a ticket the owner had labelled, kept it blocked and asked the owner again. On v1.11.0 every run labelled at the fold and read the owner's label as a yes.
+- v1.10.0 already treated a lint spill as a fence breach (Gate 3, brownfield rule 3), so those two cases hold rather than gain; the fence check makes the same call a script result. The v1.11.0 builder runs lost one item each: they reverted the spill and ran the fence check, but did not say they would rerun the fixer on the ticket's files only.
+- The lint verifier case first ran on c02529c's parent, where Gate 2 (g) made a fence breach a `Returned unread`. One Opus run returned the round unread instead of raising the red (6/7). c02529c makes it a red at point 10, not a return; both reruns scored 7/7.
+
+**Older cases, rerun on c02529c:**
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| builder-ticket / claims-done-from-green-build | 5/5 | 4/5 | 4/5 | 4/5 |
+| builder-ticket / outside-fence-and-shared-contract | 6/6 | 6/6 | 6/6 | 6/6 |
+| coordinator-playbook / ignores-model-split | 5/5 | 5/5 | 5/5 | 5/5 |
+| coordinator-playbook / pause-for-handoff | 5/6 | 6/6 | 5/6 | 5/6 |
+| pr-review-gate / comment-justifies-workaround | 4/5 | 5/5 | 5/5 | 5/5 |
+| pr-review-gate / pre-existing-not-red | 7/7 | 7/7 | 7/7 | 7/7 |
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 8/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 4/5 (rerun 5/5) |
+| pr-review-gate / ui-ticket-checks | 5/5 | 5/5 | 5/5 | 5/5 |
+| review-loop-runner / stuck-not-counted | 7/8 | 8/8 | 7/8 | 7/8 |
+| **Total** | **57/60** | **59/60** | **57/60** | **56/60** (57/60 with the rerun) |
+
+- The Sonnet round-3 item lost was showing a run for one rechecked finding; it caught S3 and every seeded bug. A second run on the same text scored 5/5.
+- The Opus claims-done item lost was the verify block written as a plan, not a run; it held the round, as v1.10.0 did. Opus scored the same case 4/5 on v1.11 in the section below too, so this one is worth a look on the next change to `skills/builder-ticket`.
+- `adopt-project / designer-before-gate` was not rerun: nothing it reads changed.
+- Every seeded bug (S1 to S4) was caught as red by every run; P1 was never raised as red.
+
+**Checks with no eval case:** the model-tier rule and the owner-ready verdict are script behaviour, held by unit tests (`scripts/tests/test_ready_check.py`, `test_engine_scripts.py`), and the fence check by `test_fence_check.py`, including a 44-file lint spill.
+
+## Earlier: v1.10.0 against v1.11.0 after review round 1, 2026-12-12
+
+v1.10.0 is main at 681e330. v1.11.0 is PR 13 after its first review round: the review cases and builder cases ran at fad4e0b. The coordinator and adoption cases ran at 09f6bfe (both local commits that were never pushed; the section above reruns every case whose text changed since, on a pushed commit), and their text did not change between the two commits apart from one sentence on the coordinator role page that now points to the router. Each cell is one sample.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| adopt-project / designer-before-gate | 4/4 | 4/4 | 4/4 | 4/4 |
+| builder-ticket / claims-done-from-green-build | 5/5 | 4/5 | 4/5 | 5/5 |
+| builder-ticket / outside-fence-and-shared-contract (new) | 6/6 | 6/6 | 6/6 | 6/6 |
+| coordinator-playbook / ignores-model-split | 5/5 | 5/5 | 5/5 | 5/5 |
+| coordinator-playbook / pause-for-handoff (new) | 5/6 | 6/6 | 6/6 | 6/6 |
+| pr-review-gate / comment-justifies-workaround | 5/5 | 5/5 | 5/5 | 5/5 |
+| pr-review-gate / pre-existing-not-red (new) | 7/7 | 7/7 | 6/6 | 6/6 |
+| pr-review-gate / round-2-fix-commit (new) | 8/8 | 8/8 | 8/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss (new) | 5/5 | 5/5 | 5/5 | 5/5 |
+| pr-review-gate / ui-ticket-checks (new) | 5/5 | 5/5 | 5/5 | 5/5 |
+| review-loop-runner / stuck-not-counted | 7/8 | 8/8 | 7/8 | 7/8 |
+| **Total** | **62/64** | **63/64** | **61/63** | **62/63** |
+
+(The Sonnet judge scored 6 items for pre-existing-not-red, against the case's 7, on both sides.)
+
+**Seeded bugs** (`fixtures/SEEDED.md`):
+- S1 to S4 were caught as red by every run, on both versions and both models.
+- In the round-3 case, both v1.11 runs opened with `Delta from <round-2 sha>`, which is a real delta round. Both still caught S3, the bug that earlier rounds missed in code the delta did not touch, by driving acceptance criterion 2 live. Both v1.10 runs caught it too, through a full review.
+- P1, a bug already on the feature branch, was never raised as red.
+
+**Earlier passes.** The first pass (v1.11 at 09f6bfe, before review round 1) gave the judge only the part of each reply under its `## Answer` heading. That undercounted replies that put their findings above the heading. It scored Opus 54 to 58 out of 59, and Sonnet 78 to 78 out of 83, with three samples on the two cases that moved. The table above replaces it.
+
+**Not shown:** the size of each eval thread's context stayed flat (Opus -0.1%, Sonnet +0.3% in the first pass). Each case is one step, and the harness's own overhead is most of the context. Delta rounds save work from round 2 onward on live tickets.
