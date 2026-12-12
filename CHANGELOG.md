@@ -4,11 +4,19 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+- **Splits at fold, not mid-build** (`skills/ticket-fold` step 4, `skills/coordinator-playbook` sections 4 and 11). On the live run, 12 of a day's 41 new tickets were planned tickets cut again while being built, and their parents stayed open, so the project's progress barely moved on a 54-close day. A split now happens when the ticket is folded and closes its parent; upgrading re-folds every planned ticket not yet started in one pass.
+- **Every state, every language** (`skills/verify-ticket` step 6, `skills/pr-review-gate` section 2b). 12 more were bugs found the same day in merged code: a question that never cleared, a French warning missing its text. Builders and verifiers now drive each touched screen through the states the change can reach, in every language, named in the ticket or not.
+- **`deep` and `escalate` tiers**, used by lite only. Lite's high-risk verifiers run on `deep` (Opus; Codex `gpt-6.2-sol`). Its one fresh builder per ticket after a failed fix runs on `escalate` (Opus; Codex `gpt-6.2-astra`), and the daily message lists each such builder (`skills/coordinator-playbook` section 7).
+- **Daily cost numbers** (`skills/coordinator-playbook` section 7). The coordinator runs `scripts/engine-report.sh` once a day with the full ledger and sends its cost coverage and the median and p90 tokens and wall minutes per PR in the batched message. Before, they reached the owner only at a checkpoint or a rollover. Coordinator load 5,711 to 5,790 words (with the `escalate` line).
+
+## [v1.14.0] - 2026-12-12
+
+A lite profile for tight usage, drafts while building, and no clean draft left waiting.
+
 - **Lite profile** (`profile: lite`, `templates/engine/profiles/lite.yaml`, `skills/cost-usage-guard` section 1). On the live run, Opus builder and verifier pairs cost 15-77M tokens per merged PR and Sonnet pairs 2-7M; each extra round about doubled it. Lite puts builders and verifiers on Sonnet (Opus verifier on high-risk, Opus builder after one failed fix), caps rounds at 3, runs 4 slots and wakes the coordinator half as often. Merge rules are unchanged.
 - **Four engine-rule eval cases** (`evals/cases/*/rule-*.md`, `evals/RESULTS.md`): slot caps in prose, merging only at the cleared sha, the round ceiling, the PR-size stop. With the engine 79/84, without it 53/84 (three samples each, blind). The size stop now pushes `wip: <ticket> split` and sends the coordinator the count, the limit and the sha (`skills/builder-ticket` step 3; builder load 5,519 to 5,543 words).
 - **No clean draft waits** (`scripts/engine-merge-check.sh` `blocked` fix). On the live run clean, green drafts sat 20 to 70 minutes. The coordinator now marks a clean draft ready in the same wake, unless it needs unmerged work (then `waiting:`); Intake drafts never. **Record commits batched** (`skills/coordinator-playbook` section 5): at most one per wake, after its merges. Coordinator load 5,642 to 5,673 words.
 - **Drafts while building** (`ENGINE.md` section 2, `skills/builder-ticket` steps 3 and 5, `skills/review-loop-runner` section 3). Some repos run their own code reviewer only on ready PRs, so their builders open drafts on purpose. A builder may now open a draft during its review rounds, and marks it ready in the same wake its round is clean, unless it needs work not yet merged. Such a draft keeps its ticket's slot in the ledger until then. The setup and adoption gates keep the repo's draft line instead of overriding it, and the audit no longer counts an early draft's CI runs against the run. Builder load 5,543 to 5,614 words, coordinator 5,673 to 5,711.
-- **Daily cost numbers** (`skills/coordinator-playbook` section 7). The coordinator runs `scripts/engine-report.sh` once a day with the full ledger and sends its cost coverage and the median and p90 tokens and wall minutes per PR in the batched message. Before, they reached the owner only at a checkpoint or a rollover. Coordinator load 5,711 to 5,775 words.
 
 ## [v1.13.0] - 2026-12-12
 

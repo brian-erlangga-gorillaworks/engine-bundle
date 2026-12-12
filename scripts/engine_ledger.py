@@ -19,7 +19,7 @@ With --plan-gate (the UTC time of the owner's plan-gate yes, from DECISIONS.md; 
 after it counts as added, so no description is needed; without it only an `Origin:` line in a
 saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
-`createdAt`, `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
+`createdAt`, `parentId` (or `parent`), `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no ready PR on its branch (a draft into another branch, such as an intake draft, counts as
@@ -193,6 +193,9 @@ def normalise(raw: dict) -> dict:
         "intake": bool(INTAKE.search(desc)),
         "has_description": "description" in raw,
         "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
+        "parent": (str(raw["parent"].get("identifier") or raw["parent"].get("id") or "") if isinstance(raw.get("parent"), dict)
+                   else str(raw.get("parentId") or raw.get("parent") or "")),
+        "uuid": str(raw.get("id") or ""),
         "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
         "blocked_by": [str(b.get("identifier") or b.get("id") or "") if isinstance(b, dict) else str(b)
@@ -647,6 +650,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     per: dict[str, dict] = {}
     if slots_only:
         skipped.append("growth and drafts: not checked, --slots-only")
+    # A split closes its parent (Canceled) and its parts take the parent's place in the plan, so a
+    # part of a Canceled parent counts as planned, not added (skills/ticket-fold step 4).
+    canceled_ids = {k for i in issues if i["canceled"] for k in (i["id"], i["uuid"]) if k}
     for i in ([] if slots_only else work):
         if not i["milestone"]:
             continue
@@ -657,7 +663,10 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 late = parse_time(i["created"]) > plan_gate
             except ValueError:
                 late = False
-        if i["origin"] or late:
+        words = i["origin"].split()
+        split_of = words[1] if len(words) > 1 and words[0].lower() == "split" else i["parent"]
+        split_part = bool(split_of) and split_of in canceled_ids
+        if (i["origin"] or late) and not split_part:
             m["added"] += 1
             kind = i["origin"].split()[0].lower() if i["origin"] else "unknown"
             m["origins"][kind] = m["origins"].get(kind, 0) + 1
