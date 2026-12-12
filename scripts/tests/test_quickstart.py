@@ -65,18 +65,32 @@ class QuickstartTest(unittest.TestCase):
         kickoff, playbook = read("KICKOFF.md"), read("skills/coordinator-playbook/SKILL.md")
         for command in ("`Continue: <ticket> [<n> rounds]`", "`Continue: <ticket>, <direction>`", "`Stop`", "`Go`", "`status`"):
             self.assertIn(command, kickoff + playbook, command)
+            self.assertIn(command, TEXT, command)
         self.assertIn("`Pause for handoff`", read("HANDOFF.md"))
         self.assertIn("`Adopt`", kickoff)
+        for name in ("`Pause for handoff`", "`Adopt`"):
+            self.assertIn(name, TEXT, name)
         config = read("templates/engine/config.yaml")
         for label in ("agent-ready", "agent-blocked", "needs-dev"):
             self.assertIn(f"`{label}`", TEXT)
             self.assertIn(label, config, label)
         self.assertIn("\n## Settings you will want to know\n", read("README.md"))
+        self.assertIn('"Settings you will want to know"', TEXT)
         state = read("templates/briefs/STATE.md")
         for heading in ("Waiting on the owner", "Ledger:"):
             self.assertIn(heading, state, heading)
+            self.assertIn(f"`{heading}`", TEXT, heading)
         for commit in ("engine: add team overlay", "engine: start run <feature"):
             self.assertIn(commit, read("skills/engine-setup/SKILL.md"), commit)
+            self.assertIn(f"`{commit}", TEXT, commit)
+
+    def test_it_names_the_newest_changelog_version(self) -> None:
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as fh:
+            newest = re.search(r"^## \[(v\d+\.\d+\.\d+)\]", fh.read(), re.M)
+        named = re.search(r"This page describes \*\*(v\d+\.\d+\.\d+)\*\*", TEXT)
+        self.assertIsNotNone(newest)
+        self.assertIsNotNone(named)
+        self.assertEqual(named.group(1), newest.group(1))
 
     def test_readme_links_it_once_at_the_top(self) -> None:
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
