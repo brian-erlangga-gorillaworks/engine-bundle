@@ -11,12 +11,26 @@ login (the same rule as the merge check), and prints:
   - per milestone and for the whole run: the same, as rates and averages
   - what could not be counted: PRs with no summary or an unreadable one (with their merge time),
     keys missing from a summary, values that will not parse, and values left `unknown`
+  - cost per PR, for every merged PR, summary or not: tokens (`cost.tokens`), wall time worked
+    out from GitHub (below), their median and p90, the slowest 5 PRs and the phase that took the
+    most of each, and one `Cost coverage:` line (says `below 90%` when tokens or wall time cover
+    fewer than 90% of the merged PRs; the coordinator sends that to the owner as a note). Under
+    --milestone, PRs with no milestone (no summary, or none named) stay in it, counted as
+    `with no milestone`, so coverage is never overstated
+
+Wall time per PR runs from the first dispatch (the summary's `dispatched_at`, when it is
+earlier than the PR) or else the PR's opening, to its merge, in phases: before the PR (from the
+coordinator's `dispatched_at`, the one phase an agent writes), draft (from GitHub's events: each `convert_to_draft`, or the opening of a
+PR opened as draft, to the next `ready_for_review`, leaving out time it was closed), closed (each
+`closed` to the next `reopened`) and ready to merge (the rest of its open time). A PR never in
+draft has no draft phase. `cost.tokens` written `"unknown: <reason>"`, or a bare `unknown` from an
+older engine version, counts as `unknown`; the merge check takes only the first.
 
 When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,
 but a `<placeholder>` copied from the template never replaces a value an earlier block filled.
 
 --from-dir reads saved PRs instead: one JSON file each, {"number", "merged_at", "body",
-"comments": [<text>, ...]}, or a .md file holding the PR body alone. The tests use it, and so
+"comments": [<text>, ...], optional "created_at" and "events" [{"event", "created_at"}] or "ready_at"}, or a .md file holding the PR body alone. The tests use it, and so
 can a run on a platform without gh.
 
 Metrics (the machine block fields in templates/briefs/REVIEW-SUMMARY.md):
@@ -99,6 +113,14 @@ def _placeholder(value: Any) -> bool:
     return False
 
 
+def tokens_unknown(value: Any, reason: bool = False) -> bool:
+    """`cost.tokens` stated unknown by the coordinator, `"unknown: <reason>"`, or (unless reason is
+    set) a bare `unknown`, which engine versions before the reason rule wrote. The report counts both
+    as `unknown`; the merge check takes only the reason form (a bare one may be a copy not yet summed)."""
+    pattern = r"unknown:\s*\S.*" if reason else r"unknown(:\s*\S.*)?"
+    return re.fullmatch(pattern, str(value).strip(), re.I | re.S) is not None and not _placeholder(value)
+
+
 def _keys_ok(value: Any) -> bool:
     """False for a map that read wrongly: a key with no value, such as `{ red: 1, amber }`, or a
     number key, such as `{ tokens: 1,234 }` read as {tokens: 1, 234: None}."""
@@ -126,8 +148,10 @@ def parse_block(block: str) -> tuple[dict, list[str]]:
         if raw.startswith(("{", "[")):
             unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", "", raw)
             balanced = all(unquoted.count(a) == unquoted.count(b) for a, b in ("{}", "[]"))
-            if not balanced or not unquoted.rstrip().endswith(("}", "]")) or re.search(r"\d,\d{3}(?!\d)", unquoted):
-                # unclosed, or an unquoted thousands separator that would split the map: never guess
+            if not balanced or not unquoted.rstrip().endswith(("}", "]")) or re.search(r"\d,\d{3}(?!\d)", unquoted) \
+                    or re.search(r"[{,][^,{}\[\]]*:\s[^,{}\[\]]*:\s", unquoted):
+                # unclosed, an unquoted thousands separator that would split the map, or an unquoted
+                # `unknown: <reason>` that PyYAML rejects and the fallback loader would not: never guess
                 bad.append(key)
                 continue
             try:
@@ -184,8 +208,10 @@ def prs_from_github(repo: str, branch: str, fetch: Fetch, trusted: frozenset[str
         allowed = set(trusted) | ({author} if author else set())
         comments = [c.get("body") or "" for c in pages(fetch, f"repos/{repo}/issues/{pr['number']}/comments")
                     if (c.get("user") or {}).get("login") in allowed]
+        events = [{"event": e.get("event"), "created_at": e.get("created_at")}
+                  for e in pages(fetch, f"repos/{repo}/issues/{pr['number']}/events") if e.get("event") in DRAFT_EVENTS]
         out.append({"number": pr["number"], "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
-                    "texts": [pr.get("body") or ""] + comments})
+                    "events": events, "texts": [pr.get("body") or ""] + comments})
     return out
 
 
@@ -208,7 +234,8 @@ def prs_from_dir(folder: str) -> list[dict]:
             raise RuntimeError(f"{name}: expected a JSON object with number, merged_at, body, comments")
         comments = pr.get("comments") or []
         out.append({"number": pr.get("number", name), "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
-                    "texts": [pr.get("body") or ""] + [c if isinstance(c, str) else (c.get("body") or "")
+                    "events": pr.get("events") or ([{"event": "ready_for_review", "created_at": pr["ready_at"]}]
+                                                   if pr.get("ready_at") else []), "texts": [pr.get("body") or ""] + [c if isinstance(c, str) else (c.get("body") or "")
                                                        for c in comments]})
     return out
 
@@ -279,7 +306,8 @@ def ticket_row(pr: dict, block: dict) -> dict:
               "findings.red": (findings.get("red"), _num), "cost.tokens": (cost.get("tokens"), _num),
               "dispatched_at": (block.get("dispatched_at"), _time)}
     garbled = [k for k, (v, read) in checks.items()
-               if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None]
+               if v not in (None, "") and not _placeholder(v) and str(v).strip().lower() != "unknown" and read(v) is None
+               and not (k == "cost.tokens" and tokens_unknown(v))]
     if dispatched is not None and dispatched.tzinfo is None:
         garbled.append("dispatched_at")     # no time zone: wall time would be a guess
     for key in ("findings", "cost"):         # written in another shape, such as a block map
@@ -309,6 +337,87 @@ def ticket_row(pr: dict, block: dict) -> dict:
         "pr_open_minutes": _minutes(_time(pr.get("created_at")), merged),
         "owner_interventions": int(interventions) if interventions is not None else None,
     }
+
+
+DRAFT_EVENTS = ("convert_to_draft", "ready_for_review", "closed", "reopened")
+
+
+def draft_minutes(opened: datetime | None, merged: datetime | None, events: list[dict]) -> int:
+    """Minutes the PR sat open as a draft: each convert_to_draft (or an open as draft, seen as a
+    ready_for_review with no convert_to_draft before it) to the next ready_for_review, leaving out
+    time it was closed."""
+    return open_minutes_by_state(opened, merged, events)[0]
+
+
+def open_minutes_by_state(opened: datetime | None, merged: datetime | None, events: list[dict]) -> tuple[int, int]:
+    """Draft minutes (as draft_minutes says) and closed minutes, from `closed` to the next `reopened`."""
+    timed = sorted((t, e.get("event")) for e in events if (t := _time(e.get("created_at"))) and opened
+                   and (t.tzinfo is None) == (opened.tzinfo is None))
+    kinds = [k for _, k in timed if k in ("convert_to_draft", "ready_for_review")]
+    draft, closed, since, total, shut = bool(kinds) and kinds[0] == "ready_for_review", False, opened, 0, 0
+    for when, kind in timed + [(merged, "merged")] if merged else timed:
+        if since and (closed or draft):
+            if closed:
+                shut += _minutes(since, when) or 0
+            else:
+                total += _minutes(since, when) or 0
+        since = when
+        if kind == "convert_to_draft":
+            draft = True
+        elif kind == "ready_for_review":
+            draft = False
+        elif kind in ("closed", "reopened"):
+            closed = kind == "closed"
+    return total, shut
+
+
+def cost_row(pr: dict, block: dict) -> dict:
+    """One merged PR's tokens and its wall time from GitHub's own times, split into phases."""
+    raw = block["cost"].get("tokens") if isinstance(block.get("cost"), dict) else None
+    tokens = _num(raw)
+    if tokens is None and tokens_unknown(raw):
+        tokens = "unknown"
+    opened, merged = _time(pr.get("created_at")), _time(pr.get("merged_at"))
+    draft, closed = open_minutes_by_state(opened, merged, pr.get("events") or [])
+    dispatched = _time(block.get("dispatched_at"))
+    early = dispatched is not None and opened is not None and (_minutes(dispatched, opened) or 0) > 0
+    start = dispatched if early else opened
+    open_minutes = _minutes(opened, merged)
+    phases = {"before_pr": _minutes(start, opened) if early else None, "draft": draft or None,
+              "ready_to_merge": None if open_minutes is None else max(open_minutes - draft - closed, 0),
+              "closed": closed or None}
+    phases = {k: v for k, v in phases.items() if v is not None}
+    return {"pr": pr["number"], "ticket": str(block.get("ticket") or "–"), "milestone": _label(block.get("milestone")),
+            "tokens": tokens, "wall_minutes": _minutes(start, merged), "phases": phases,
+            "slowest_phase": max(phases, key=lambda k: phases[k]) if phases else None}
+
+
+PHASES = {"before_pr": "before the PR", "draft": "draft", "ready_to_merge": "ready to merge", "closed": "closed"}
+
+
+def _p90(values: list[float]) -> float | None:
+    """Nearest rank: the value 90% of the PRs are at or under."""
+    return sorted(values)[math.ceil(0.9 * len(values)) - 1] if values else None
+
+
+def cost_summary(rows: list[dict], milestone: str | None = None) -> dict:
+    n = len(rows)
+    unplaced = sum(1 for r in rows if r["milestone"] == "unknown") if milestone not in (None, "unknown") else 0
+    tokens = [r["tokens"] for r in rows if r["tokens"] not in (None, "unknown")]
+    walls = [r["wall_minutes"] for r in rows if r["wall_minutes"] is not None]
+    unknown = sum(1 for r in rows if r["tokens"] == "unknown")
+    low = n and min(len(tokens), len(walls)) < 0.9 * n
+    line = (f"Cost coverage: tokens on {len(tokens)} of {n} merged PRs ({unknown} unknown), "
+            f"wall time on {len(walls)} of {n}" + (f", {unplaced} of them with no milestone" if unplaced else "")
+            + (", below 90%" if low else ""))
+    slowest = sorted((r for r in rows if r["wall_minutes"] is not None), key=lambda r: -r["wall_minutes"])[:5]
+    return {"prs": n, "no_milestone": unplaced, "tokens_covered": len(tokens), "tokens_unknown": unknown, "wall_covered": len(walls),
+            "below_90": bool(low), "line": line,
+            "tokens": {"median": _median(tokens), "p90": _p90(tokens)},
+            "wall_minutes": {"median": _median(walls), "p90": _p90(walls)},
+            "slowest": [{"pr": r["pr"], "ticket": r["ticket"], "wall_minutes": r["wall_minutes"],
+                         "phase": r["slowest_phase"], "phase_minutes": r["phases"].get(r["slowest_phase"])} for r in slowest],
+            "per_pr": rows}
 
 
 # ---------------------------------------------------------------- the numbers
@@ -354,11 +463,12 @@ def summarise(rows: list[dict]) -> dict:
 
 
 def build_report(prs: list[dict], milestone: str | None = None) -> dict:
-    rows, missing, unreadable = [], [], []
+    rows, missing, unreadable, costs = [], [], [], []
     for pr in prs:
         found = blocks(pr["texts"])
         if not found:
             missing.append({"pr": pr["number"], "merged_at": pr.get("merged_at")})
+            costs.append(cost_row(pr, {}))
             continue
         parsed, reasons = [], []
         for block in found:
@@ -368,8 +478,10 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
                 reasons.append(str(exc)[:200])
         if not parsed:
             unreadable.append({"pr": pr["number"], "merged_at": pr.get("merged_at"), "reason": reasons[-1]})
+            costs.append(cost_row(pr, {}))
             continue
         data, bad = merge_blocks(parsed)
+        costs.append(cost_row(pr, data))
         row = ticket_row(pr, data)
         row["merged_at"] = pr.get("merged_at")
         row["unreadable_fields"] = bad + row.pop("garbled")
@@ -378,7 +490,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
             if isinstance(data.get(parent), dict) and (child not in data[parent] or _placeholder(data[parent][child])):
                 row["missing_keys"].append(f"{parent}.{child}")
         row["unknown_fields"] = [k for k in RUN_KEYS if str(data.get(k, "")).strip().lower() == "unknown"]
-        if str((data.get("cost") or {}).get("tokens", "") if isinstance(data.get("cost"), dict) else "").lower() == "unknown":
+        if isinstance(data.get("cost"), dict) and tokens_unknown(data["cost"].get("tokens", "")):
             row["unknown_fields"].append("cost.tokens")
         rows.append(row)
 
@@ -400,6 +512,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         unplaced = [{"ticket": r["ticket"], "pr": r["pr"], "merged_at": r["merged_at"]}
                     for r in rows if r["milestone"] == "unknown" and milestone != "unknown"]
         rows = [r for r in rows if r["milestone"] == milestone]
+        costs = [c for c in costs if c["milestone"] in (milestone, "unknown")]   # kept: may belong here
 
     def by(key: str) -> dict:
         return {v: summarise([r for r in rows if r[key] == v]) for v in sorted({r[key] for r in rows})}
@@ -413,6 +526,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         "by_engine_version": by("engine_version"),
         "by_trust": by("trust"),
         "tickets": rows,
+        "cost": cost_summary(costs, milestone),
         "not_counted": {"no_summary": missing, "unreadable": unreadable, "no_milestone": unplaced},
     }
 
@@ -448,6 +562,8 @@ def render(report: dict) -> str:
     if report["milestone_filter"]:
         lines.append(f"Milestone: {report['milestone_filter']}")
     lines.append(f"Engine versions: {', '.join(report['engine_versions']) or '–'}")
+    cost = report["cost"]
+    lines.append(cost["line"])
     lines += ["", "| Metric | Value |", "|---|---|",
               f"| Merged tickets with a summary | {n} |",
               f"| Rounds per ticket (mean, median, max) | {_fmt(run['rounds']['mean'])}, {_fmt(run['rounds']['median'])}, {_fmt(run['rounds']['max'])}{_cov(run['rounds'], n)} |",
@@ -485,6 +601,17 @@ def render(report: dict) -> str:
                          f"{_yes(r['fresh_start'], 'yes', 'no')} | {_yes(r['human_lane'], 'human', 'auto')} | "
                          f"{', '.join(r['escapes']) or '–'} | {', '.join(r['escaped_from']) or '–'} | "
                          f"{_fmt(r['tokens'])} | {_fmt(r['wall_minutes'])} | {_fmt(r['owner_interventions'])} |")
+    if cost["per_pr"]:
+        lines += ["", "## Cost per PR", "", "| | Median | p90 |", "|---|---|---|",
+                  f"| Tokens | {_fmt(cost['tokens']['median'])} | {_fmt(cost['tokens']['p90'])} |",
+                  f"| Wall minutes | {_fmt(cost['wall_minutes']['median'])} | {_fmt(cost['wall_minutes']['p90'])} |",
+                  "", "Slowest PRs: " + "; ".join(f"PR {s['pr']} ({s['ticket']}) {s['wall_minutes']} min, most in "
+                                                  f"{PHASES.get(s['phase'], '–')} ({_fmt(s['phase_minutes'])})"
+                                                  for s in cost["slowest"]) if cost["slowest"] else "Slowest PRs: –",
+                  "", "| PR | Ticket | Tokens | Wall min | Before PR | Draft | Ready to merge | Closed |", "|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {c['pr']} | {c['ticket']} | {_fmt(c['tokens'])} | {_fmt(c['wall_minutes'])} | "
+                  + " | ".join(_fmt(c["phases"].get(k)) for k in PHASES) + " |"
+                  for c in cost["per_pr"]]
     nc = report["not_counted"]
     if nc["no_milestone"]:
         lines += ["", "## Not in this milestone's figures (no milestone named)", ""]
