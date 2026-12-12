@@ -2,6 +2,7 @@
 Run: python3 -m unittest discover -s scripts/tests"""
 from __future__ import annotations
 
+import glob
 import os
 import re
 import shutil
@@ -21,6 +22,16 @@ except ImportError:  # pragma: no cover
 
 with open(WORKFLOW, encoding="utf-8") as _fh:
     TEXT = _fh.read()
+
+# Every workflow a team copies, and the repo's own: each action is pinned to a full commit sha.
+PINNED_FILES = sorted(glob.glob(os.path.join(ROOT, "templates", "**", "*.yml"), recursive=True)
+                      + glob.glob(os.path.join(ROOT, ".github", "workflows", "*.yml")))
+PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+#\s*v\d+\.\d+\.\d+\b")
+
+
+def uses_lines(text: str) -> list[str]:
+    """The value of every `uses:` key, with its comment, as written."""
+    return [m.group(1).strip() for m in re.finditer(r"^\s*(?:-\s+)?uses:\s*(.+)$", text, re.M)]
 
 
 class CiTemplateTextTest(unittest.TestCase):
@@ -57,6 +68,25 @@ class CiTemplateTextTest(unittest.TestCase):
         with open(os.path.join(ROOT, "skills", "review-loop-runner", "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
         self.assertRegex(text, r"31 goes to the builder, except a red `engine-pr-size` under the owner's size exception: owner, human-lane")
+
+    def test_every_action_is_pinned_to_a_sha(self) -> None:
+        self.assertIn(WORKFLOW, PINNED_FILES)
+        for path in PINNED_FILES:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            for value in uses_lines(text):
+                with self.subTest(file=os.path.relpath(path, ROOT), uses=value):
+                    self.assertRegex(value, PINNED, "pin to a full commit sha with a `# vX.Y.Z` comment")
+        self.assertEqual(len(uses_lines(TEXT)), 6)   # two checkouts per job
+
+    def test_pin_check_rejects_tags_and_short_shas(self) -> None:
+        sha = "11bd71901bbe5b1630ceea73d27597364c9af683"
+        bad = ["actions/checkout@v4", "actions/checkout@v4.2.2", f"actions/checkout@{sha}",
+               f"actions/checkout@{sha[:7]}  # v4.2.2", f"actions/checkout@main  # {sha}"]
+        for line in bad:
+            self.assertEqual(len(uses_lines(f"      - uses: {line}\n")), 1)
+            self.assertNotRegex(uses_lines(f"      - uses: {line}\n")[0], PINNED, line)
+        self.assertRegex(uses_lines(f"    uses: actions/checkout@{sha}  # v4.2.2\n")[0], PINNED)
 
     def test_setup_proposes_it(self) -> None:
         with open(os.path.join(ROOT, "skills", "engine-setup", "SKILL.md"), encoding="utf-8") as fh:
@@ -95,6 +125,9 @@ class CiTemplateYamlTest(unittest.TestCase):
             engine = [s for s in steps if s.get("with", {}).get("path") == ".engine-src"]
             self.assertEqual(len(engine), 1, jid)
             self.assertEqual(engine[0]["with"]["ref"], "${{ steps.pin.outputs.version }}")
+            for s in steps:   # the YAML parser drops comments, so the `# vX.Y.Z` is the text test's
+                if "uses" in s:
+                    self.assertRegex(s["uses"], r"^actions/checkout@[0-9a-f]{40}$", jid)
 
     def step(self, job: str, name: str) -> str:
         found = [s["run"] for s in self.wf["jobs"][job]["steps"] if s.get("name") == name]
