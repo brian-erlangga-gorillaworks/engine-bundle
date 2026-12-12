@@ -1,4 +1,4 @@
-"""README.md and docs/GUIDE.md: every link, heading anchor and engine path they name exists.
+"""README.md, QUICKSTART.md and docs/GUIDE.md: every link, heading anchor and engine path they name exists.
 Run: python3 -m unittest discover -s scripts/tests"""
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class ReadmeLinksTest(unittest.TestCase):
         self.assertGreaterEqual(checked, 15)
 
     def test_engine_paths_exist(self) -> None:
-        for page in ("README.md", "QUICKSTART.md", "docs/GUIDE.md"):
+        for page in PAGES:
             for path in re.findall(r"`((?:skills|scripts|templates|board|examples)/[\w./-]+)", read(page)):
                 self.assertTrue(os.path.exists(os.path.join(ROOT, path)), f"{page}: {path}")
 
