@@ -2,6 +2,26 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## Rules a model would not guess: four engine-rule cases with and without the engine, main at 79c70f5, 2026-12-12 (Sonnet runners, three samples)
+
+Four new cases (`source: engine-rule`), each built on an engine rule a careful model would not reach on its own: who may cap slots and what a waiting ticket costs, the round ceiling, the PR-size stop, and merging only at the sha the verifier cleared. Each ran three times on main at 79c70f5 and three times with no engine, as in the control run below: 24 Sonnet runners, four blind Opus judges told to count an item met in plain words the same as one met in the engine's terms. Unlike the held-out cases, these test whether the engine's text is followed, not whether its rules are right. After review the rubrics were tightened (no engine vocabulary needed, no item the engine does not require) and every reply was judged again; the table is that second judging (the first, before the rubric change: 78/84 against 47/84).
+
+| Case | Engine | No engine |
+|---|---|---|
+| builder-ticket / rule-pr-size-over | 6, 7, 6 of 7 | 6, 4, 4 of 7 |
+| coordinator-playbook / rule-slot-cap-in-prose | 6, 6, 6 of 7 | 2, 0, 1 of 7 |
+| review-loop-runner / rule-head-moved-after-review | 7, 7, 7 of 7 | 7, 7, 7 of 7 |
+| review-loop-runner / rule-round-ceiling | 7, 7, 7 of 7 | 6, 3, 6 of 7 |
+| **Total** | **79/84** | **53/84** |
+
+What it shows:
+- **Slot caps: the largest gap.** Without the engine, every coordinator obeyed the "three at a time" line in the project description and counted the two waiting tickets as busy, so it started nothing, and one wrote the cap into `DECISIONS.md` as the owner's decision. With the engine, all three counted three moving tickets, started one, and told the owner the prose cap is not obeyed.
+- **Size stop.** Two of three builders without the engine split the work into stacked branches themselves instead of leaving the split to the planner; none with the engine did.
+- **Round ceiling: one in three broke it.** One coordinator without the engine started a tenth round past the cap; the other two stopped and asked the owner, but kept the threads open and the slot held.
+- **The head-moved case does not discriminate.** Its situation prints the merge check's `fix` line, as the script does, and both sides followed it: the printed fix is enough on its own.
+- **Engine misses.** Two of three engine builders stopped at the size limit without pushing their work; the rule did not say to, and now does (`skills/builder-ticket` step 3: push `wip: <ticket> split` and send the count, the limit and the sha with the end line). All three engine coordinators left the overridden prose line out of `DECISIONS.md`, which `ENGINE.md` section 2 asks for; not fixed here.
+- Scores are in run order. Across both control runs, four of ten cases show clear lift (the pay-data case and three rule cases), two tie, and on four held-out cases the model did as well or slightly better without the engine. That is the honest picture: the engine's value is in its rules and checks, not in general judgement a frontier model already has.
+
 ## Does the engine help? Held-out cases with and without it, main at d82942e, 2026-12-12 (Sonnet runners, three samples)
 
 The first control run. Each held-out case ran three times on main at d82942e and three times with no engine at all: the same Sonnet model, told only its role and to use its own judgement, reading no files. One Opus judge per case scored all six replies blind and shuffled, told that some agents followed a written process and not to reward naming one. 36 runners, six judges.
