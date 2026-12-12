@@ -22,7 +22,8 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 `createdAt`, `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
-cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
+cell, and no ready PR on its branch (a draft into another branch, such as an intake draft, counts as
+ready) (unless the next step names a CI-fix, merge-in or
 Continue builder); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
@@ -453,12 +454,15 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     by_role = {"builder": 0, "verifier": 0}                            # who works, from each next-step cell
     rows: list[dict] = []
     branches: set[str] = set()
-    # A ready PR ends a ticket's slot. A draft does only for an intake ticket (its draft is the
-    # person's); an engine draft opened while building keeps its slot until it is ready or waiting.
+    # A ready PR ends a ticket's slot. A draft into the feature branch is an engine draft opened
+    # while building: it keeps the slot until it is ready or waiting. A draft into another branch
+    # (an intake draft, into intake.target_branch) ends it, as does any draft when no feature branch is known.
     pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
                 if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
     ready_heads = {str(pr["head"].get("ref") or "") for pr in (prs or [])
-                   if isinstance(pr, dict) and isinstance(pr.get("head"), dict) and not pr.get("draft")}
+                   if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
+                   and not (pr.get("draft") and branch
+                            and str((pr.get("base") if isinstance(pr.get("base"), dict) else {}).get("ref") or "") == branch)}
     life: dict[str, list[datetime]] = {}                 # branch -> open PR update and head push times
     for pr in prs or []:
         if isinstance(pr, dict) and isinstance(pr.get("head"), dict):
@@ -479,8 +483,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             # A slot is held from dispatch until the PR is ready (a draft opened while building keeps it), and again while a CI-fix, merge-in or
             # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
             # thread yet (an adopted row at round 0) holds none.
-            intake = bool((by_id.get(r["ticket"]) or {}).get("intake"))
-            pr_open = bool(r["branches"] & (pr_heads if intake else ready_heads)) and not REWORK.search(r["next"])
+            pr_open = bool(r["branches"] & ready_heads) and not REWORK.search(r["next"])
             merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
             r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
         workers = table(state, "workers")

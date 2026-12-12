@@ -178,7 +178,7 @@ The fold goes stale once any later merge touches the ticket's files. A ticket bu
 A review round starts only when all of these hold:
 - (a) the latest feature branch (for an `Intake:` ticket, its target branch: `skills/bug-intake`) is merged into the ticket branch, and the static, test, lint and build commands pass on the pushed head (`ci.commands.static` runs first when `verify.static` is on);
 - (b) a Checklist note answers every line of the builder checklist (`.engine/lessons/` plus the core list in `skills/builder-ticket`) with evidence: a test name, a probe and its result, or "n/a because ...";
-- (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No PR exists during review rounds.)
+- (c) the ticket branch's commit messages and the Checklist note say each claim exactly as the code does it. (No ready PR exists during review rounds; a draft may, where the repo opens drafts.)
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
 - (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line. The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.

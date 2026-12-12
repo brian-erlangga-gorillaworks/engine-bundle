@@ -55,7 +55,7 @@ Nothing to change. The engine never touches the project's instructions: it saves
    ```
 Codex places cloud tasks outside any Codex desktop project and does not let you move them in. The coordinator titles every worker `[<run tag>] <Role> <ticket>` and lists it with a link in the state document's Workers table (after triage, in the ticket's `Engine threads` comment), so search for the tag or open the table to find them.
 
-For a project already under way, start the task with `Adopt this project into engine-bundle from ~/engine-bundle.` instead of the first line. Nothing is copied into your repo's own `AGENTS.md`; it keeps applying to how code is written, while its workflow lines (drafts, PR timing, CI) give way to the engine's for the run (`ENGINE.md` section 2). `codex/AGENTS.md` ships in this repo and is regenerated on every tag.
+For a project already under way, start the task with `Adopt this project into engine-bundle from ~/engine-bundle.` instead of the first line. Nothing is copied into your repo's own `AGENTS.md`; it keeps applying to how code is written, while its workflow lines (PR timing, CI) give way to the engine's for the run (`ENGINE.md` section 2); a line that opens PRs as drafts is kept, and each draft goes ready when its review is clean. `codex/AGENTS.md` ships in this repo and is regenerated on every tag.
 
 ## What you get back
 

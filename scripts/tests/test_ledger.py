@@ -346,7 +346,7 @@ class Ledger(unittest.TestCase):
         st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build"), ("DEMO-3", "build")])
         st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | intake-1 |")
         prs = [{"number": 8, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "intake-1"}, "base": {"ref": "hotfix"}}]
-        code, out, _ = self.run_ledger([issue("DEMO-1", desc="Intake: from chat")], st, prs,
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, prs, extra=["--branch", "feat"],
                                        cfg_text="flow:\n  max_parallel_tickets: 2\n")
         self.assertNotIn("over-slots", out)
         self.assertIn("moving 2/2", out)
@@ -359,10 +359,10 @@ class Ledger(unittest.TestCase):
         issues = [issue("DEMO-1"), issue("DEMO-2"), issue("DEMO-3", labels=["agent-ready"])]
         cfg = "flow:\n  max_parallel_tickets: 2\n"
         pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
-        code, out, _ = self.run_ledger(issues, st, [pr], cfg_text=cfg)
+        code, out, _ = self.run_ledger(issues, st, [pr], extra=["--branch", "feat"], cfg_text=cfg)
         self.assertIn("moving 2/2", out)
         self.assertNotIn("idle-slots", out)
-        code, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], cfg_text=cfg)
+        code, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--branch", "feat"], cfg_text=cfg)
         self.assertIn("moving 1/2", out)
 
     def test_over_slots(self):
