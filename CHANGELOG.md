@@ -19,6 +19,14 @@ Not run for this release: the triage against a live repo's logs (tests use fixtu
 
 Not run for this release: eval cases for `builder-ticket`, and the check inside a live run.
 
+The engine's checks can now be required by GitHub. Until now the size, file-size and summary checks ran only when a builder or the coordinator chose to run them; nothing stopped a PR that skipped them.
+
+- **Engine checks workflow** (`templates/ci/engine-checks.yml`, new). A workflow for the product repo, on pull requests into the feature branch (opened, synchronize, reopened, edited, labeled). Three jobs with stable names, so the owner can make them required status checks: `engine-pr-size` (over `cut.pr_lines_max` fails, unless the PR body has `Size exception: <link to the owner's own yes>`), `engine-file-size` (a file new over the limit fails) and `engine-summary` (fails only on `incomplete-summary` or `triage-mismatch`; a head with no summary verified at it passes with a warning, because the merge check reads the summary only at the verified sha, and the coordinator's own merge check still stops it). Each job checks out the engine at the run's pinned `engine.version`, and reads `run.yaml` and `.engine/config.yaml` from the feature branch, not from the PR, so a PR cannot loosen its own checks. The token only reads. `runs-on` is `[self-hosted]`, and every job carries the two runner-hygiene steps. The fence check stays out: the fence lives in the Linear ticket, not the repo. No step calls a model.
+- **Setup proposes it** (`skills/engine-setup` step 3) as a setup ticket, like runner hygiene: CI paths are human-lane, and the owner adds the job names as required checks. Bootstrap's load went from 3,538 to 3,567 words, under its 3,600 budget.
+- **A test** (`scripts/tests/test_ci_template.py`) checks that every script the workflow calls exists, the job names match the ones documented, permissions only read and every job runs self-hosted.
+
+Not run for this release: the workflow in a live product repo.
+
 ## [v1.11.0] - unreleased
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.

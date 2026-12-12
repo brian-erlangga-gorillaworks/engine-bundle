@@ -33,6 +33,9 @@ Output: one JSON line {"verdict": "within" | "over" | "off", "counted", "limit",
 Exit 0 within the limit (or off), 22 over it (split the ticket, skills/builder-ticket step 3),
 2 bad input or the diff could not be read (also when GitHub lists fewer files than the PR changed: it
 stops at 3000; use --base then). Read-only.
+
+In CI (templates/ci/engine-checks.yml, job engine-pr-size) a PR over the limit passes only when its
+body has a line `Size exception: <link to the owner's own yes>`, the owner's exception for this ticket.
 """
 from __future__ import annotations
 
