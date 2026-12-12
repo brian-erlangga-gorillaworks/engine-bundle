@@ -28,7 +28,8 @@ FAILED = {"checkout-infra.log": "Run actions/checkout@v4", "shutdown-infra.log":
           "make-clean-code.log": "Run make clean test", "cleanup-test-code.log": "Run pytest tests/test_cleanup_job.py",
           "checkout-spec-code.log": "Run npx playwright test e2e/checkout.spec.ts",
           "complete-job-code.log": "Run npm test", "post-checkout-infra.log": "Post Run actions/checkout@v4",
-          "lost-runner-line-code.log": "Run npm test", "shutdown-echo-code.log": "Run npm test"}
+          "lost-runner-line-code.log": "Run npm test", "shutdown-echo-code.log": "Run npm test",
+          "services-composite-code.log": "Run npm test"}
 CANCELLED = {"shutdown-infra.log"}
 
 
@@ -188,6 +189,43 @@ class Triage(unittest.TestCase):
         code, out, _ = run([check(2, "e2e")], logs={2: "shutdown-infra.log"},
                            jobs={2: job_steps(log("shutdown-infra.log"), "Run npm run e2e")})
         self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
+
+    def test_services_and_composite_action_do_not_shift_steps(self):
+        # Container steps have no marker and a composite adds inner ones: the totals once cancelled
+        # out and handed `npm test` the cache part with its EACCES warning.
+        steps = [{"name": n, "conclusion": c} for n, c in (
+            ("Set up job", "success"), ("Initialize containers", "success"), ("Setup", "success"),
+            ("Run npm test", "failure"), ("Stop containers", "success"), ("Complete job", "success"))]
+        code, out, _ = run([check(1, "test")], logs={1: "services-composite-code.log"},
+                           jobs={1: {"steps": steps}})
+        self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []))
+        # Equal counts but a `Run ...` step off its own header: code.
+        parts = ct.segments(log("services-composite-code.log"))
+        steps = [{"name": n, "conclusion": "success"} for n in ("Setup", "Run x", "Run actions/cache@v4")]
+        self.assertIsNone(ct.step_parts(steps + [{"name": "Run npm test", "conclusion": "failure"}], parts))
+
+    def test_named_step_between_named_steps_is_code(self):
+        # `Checkout` fails with a named step after it (an always() step): its part is not pinned.
+        names = {"Run actions/checkout@v4": "Checkout"}
+        steps = job_steps(log("checkout-infra.log"), "Checkout", names=names)["steps"]
+        steps.insert(-1, {"name": "Upload report", "conclusion": "success"})
+        text = log("checkout-infra.log").replace("Post job cleanup", "##[group]Run actions/upload-artifact@v4\nPost job cleanup")
+        code, out, _ = run([check(1, "build")], logs={1: ("checkout-infra.log", text)}, jobs={1: {"steps": steps}})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
+
+    def test_check_with_no_job_is_unknown(self):
+        def fetch(path):
+            if "/check-runs?" in path:
+                return {"check_runs": [check(1404, "Test report")]}
+            if path.endswith("/status"):
+                return {"statuses": []}
+            if "/actions/jobs/" in path:
+                raise RuntimeError(f"gh api {path}: gh: Not Found (HTTP 404)")
+            return {"head": {"sha": SHA}}
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = ct.main(["o/r", "7"], fetch, lambda p: "")
+        self.assertEqual((code, json.loads(out.getvalue())["failed"][0]["class"]), (31, "unknown"))
 
     def test_post_checkout_failure_is_infra(self):
         code, out, _ = run([check(1, "build")], logs={1: "post-checkout-infra.log"})

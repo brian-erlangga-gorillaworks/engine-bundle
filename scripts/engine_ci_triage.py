@@ -10,12 +10,16 @@ setup step (`INFRA` below, the one list), or a cancelled step shows GitHub's shu
 `run:` step is `code` even when its command or output holds such a pattern. GitHub's "lost
 communication" message counts only from the check run's annotations, and only when no step failed.
 The job's steps meet the log by position: the n-th step that ran (not `Set up job`, `Complete
-job`, `Post` or skipped) owns the n-th `##[group]Run` part, and its setup test reads that part's
-`Run <action>@` header, so a step with its own `name:` still counts. If the counts differ, the
-failure is `code`. `Set up job` is the part before the first marker; `Post` steps and `Complete
-job` are the part from the first `Post job cleanup`/`Complete job` line after the last marker.
-A check
-whose app is not github-actions, and a failed commit status, is `unknown` and counts as code.
+job`, `Initialize containers`, `Stop containers`, `Post` or skipped) owns the n-th `##[group]Run`
+part, and its setup test reads that part's `Run <action>@` header, so a step with its own `name:`
+still counts. If the counts differ, or a step named `Run ...` (GitHub's name for a step without
+`name:`) is not its part's header, the failure is `code`. A step with its own `name:` counts as
+matched only when the steps that ran just before and after it (if any) are `Run ...` steps; a
+composite action's inner steps add parts, so an unmatched step is `code`. `Set up job` is the part
+before the first marker; `Post` steps and `Complete job` are the part from the first `Post job
+cleanup`/`Complete job` line after the last marker. A check whose app is not github-actions, a
+failed check run with no Actions job behind it (an action's own check, the jobs API says 404),
+and a failed commit status, is `unknown` and counts as code.
 
 Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
 runner}], "rerun": [run ids], "suspect_runners": [names]}. `rerun` holds the runs of infra
@@ -83,30 +87,41 @@ def segments(log: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def step_parts(steps: list[dict], parts: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]] | None:
-    """(log header, lines) for each of the job's `steps`, matched by position; None if counts differ."""
-    ran = [i for i, s in enumerate(steps) if (s.get("name") or "") not in ("Set up job", "Complete job")
-           and not (s.get("name") or "").startswith("Post ") and s.get("conclusion") not in (None, "skipped")]
+NO_MARKER = ("Set up job", "Complete job", "Initialize containers", "Stop containers")
+
+
+def step_parts(steps: list[dict], parts: list[tuple[str, list[str]]]) -> list[tuple[str, list[str], bool]] | None:
+    """(log header, lines, matched) for each of the job's `steps`, by position; None if the counts
+    differ or a `Run ...` step is not its part's header."""
+    names = [s.get("name") or "" for s in steps]
+    ran = [i for i, s in enumerate(steps) if names[i] not in NO_MARKER and not names[i].startswith("Post ")
+           and s.get("conclusion") not in (None, "skipped")]
     if len(ran) != len(parts) - 1:
         return None
     head = {i: parts[k + 1] for k, i in enumerate(ran)}
+    if any(names[i].startswith("Run ") and names[i] != head[i][0] for i in ran):
+        return None
+
+    def pinned(k: int) -> bool:     # a job edge, or a `Run ...` step matched by its header
+        return k < 0 or k >= len(ran) or names[ran[k]].startswith("Run ")
+    ok = {i: names[i].startswith("Run ") or (pinned(k - 1) and pinned(k + 1)) for k, i in enumerate(ran)}
     tail = parts[-1][1] if len(parts) > 1 else []
     start = next((i for i, x in enumerate(tail) if x.startswith(("Post job cleanup", "Complete job"))), None)
     tail = [] if start is None else tail[start:]
-    out: list[tuple[str, list[str]]] = []
-    for i, s in enumerate(steps):
-        name = s.get("name") or ""
+    out: list[tuple[str, list[str], bool]] = []
+    for i, name in enumerate(names):
         if i in head:
-            out.append(head[i])
+            out.append((*head[i], ok[i]))
         elif name == "Set up job":
-            out.append((name, parts[0][1]))
+            out.append((name, parts[0][1], True))
         elif name == "Complete job":
-            out.append((name, tail))
+            out.append((name, tail, True))
         elif name.startswith("Post "):
-            main = [head[j][0] for j in ran if steps[j].get("name") == name[5:]]
-            out.append(("Post " + main[0] if len(main) == 1 else "", tail))
+            main = [j for j in ran if names[j] == name[5:]]
+            one = len(main) == 1
+            out.append(("Post " + head[main[0]][0] if one else "", tail, one and ok[main[0]]))
         else:
-            out.append(("", []))
+            out.append(("", [], False))
     return out
 
 
@@ -124,7 +139,9 @@ def classify(log: str, notes: list[str], steps: list[dict]) -> tuple[str, str | 
     if mapped is None:
         return "code", None
     for i in failed:
-        header, lines = mapped[i]
+        header, lines, matched = mapped[i]
+        if not matched:
+            return "code", None
         text, cancelled = "\n".join(lines), steps[i].get("conclusion") == "cancelled"
         hit = next((pat for pat, scope in INFRA if re.search(pat, text, re.M)
                     and ((scope == "step" and INFRA_STEP.search(header)) or (scope == "cancelled" and cancelled))),
@@ -146,7 +163,13 @@ def triage(repo: str, number: int, sha: str | None, fetch: Fetch, text: Callable
         row: dict[str, Any] = {"name": run.get("name"), "job_id": None, "run_id": None, "attempt": None,
                                "class": "unknown", "pattern": None, "runner": None}
         if (run.get("app") or {}).get("slug") == "github-actions":
-            job = fetch(f"repos/{repo}/actions/jobs/{run['id']}")
+            try:
+                job = fetch(f"repos/{repo}/actions/jobs/{run['id']}")
+            except RuntimeError as err:
+                if not re.search(r"HTTP 404|Not Found", str(err)):
+                    raise
+                failed.append(row)      # an action's own check (e.g. a test reporter): no job
+                continue
             try:
                 log = text(f"repos/{repo}/actions/jobs/{run['id']}/logs")
             except RuntimeError:
