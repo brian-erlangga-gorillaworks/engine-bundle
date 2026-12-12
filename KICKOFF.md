@@ -43,7 +43,7 @@ Nothing to change. The engine never touches the project's instructions: it saves
    ```
    git clone --depth 1 --branch <tag> <engine repo URL> "$HOME/engine-bundle"
    ```
-   (Before the first tag, use `--branch main`.)
+   (No tag passes the quick start's check yet? Ask the engine's owner; use `--branch main` only if they say so.)
 2. Give Codex access to Linear (its Linear integration or the Linear MCP server). Linear is required here too.
 3. Start a task on the product repo with:
    ```
