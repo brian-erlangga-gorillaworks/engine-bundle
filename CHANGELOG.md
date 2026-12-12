@@ -2,6 +2,30 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.10.0] - unreleased
+
+Faster runs and lighter threads. The live run behind v1.9 had quick tickets (a median of 46 minutes from first push to a clean review) but a slow run: a median of one ticket moving, nothing moving for 31% of the time, and 81 of 186 hours in stops of more than an hour. v1.9 made the slots count tickets; this release makes the coordinator keep them full and stay awake, and cuts what every thread reads before it starts.
+
+- **Ledger** (`scripts/engine-ledger.sh`, new, read-only; a teammate's ledger idea). From the project's issues, the state document and the open PRs it prints `idle-slots` (a slot free while `agent-ready` tickets wait, with no accepted `Free slots:` reason), `over-slots`, `growth-over` (a milestone past `cut.growth_ask`; `--accept-growth` once the owner has answered) and `stale-draft` (`flow.stale_draft_hours`, default 24), then one total line. The coordinator runs it at every wake before it dispatches and acts on each finding first; the total goes in the state document's new `**Ledger:**` header line (optional for `scripts/engine-state-check.sh`, so older documents still pass).
+- **Heartbeat** (`flow.heartbeat_minutes`, default 30). The coordinator never ends a turn with a ticket moving, or a free slot and an `agent-ready` ticket, without scheduling its own next wake. With nothing able to move it schedules none and says why in the batched message. A platform that cannot wake it is named once at bootstrap.
+- **Rollover by count** (`flow.rollover_after_merges`, default 25). A coordinator session hands over to a fresh one after that many merges, besides the old triggers (`skills/engine-handoff` G). Every turn re-reads the whole session, so a long one costs more on every turn.
+- **Load lists** (`ENGINE.md` section 6). Every brief, and the coordinator's role page, has one `Load:` line, and it is all the thread reads up front. `` `file#3,6` `` loads only those sections; the rest is read when a step points there. `skills/builder-ticket` and `skills/pr-review-gate` no longer carry their own longer read lists (both also told threads to read the whole of `skills/codebase-mode`, about 3,000 words); a thread now loads only its codebase mode's section. `PRINCIPLES.md` stays with the coordinator, planner, builder, verifier and auditor. The coordinator reads handoff, board, findings-log, explain, intake and worktree skills only when triggered.
+- **Brief weight** (`scripts/engine-brief-weight.sh`, new). Counts the words each role loads from its `Load:` line (`--repo` adds a product repo's `.engine/` files; `--max` fails over a limit). This repo's tests hold every role under a budget, so the lists cannot creep back. Before and after, engine files only (product `.engine/` files come on top of both):
+
+  | Role | v1.9.0 | v1.10.0 |
+  |---|---|---|
+  | builder | about 11,300 | 8,158 (-28%) |
+  | verifier | about 11,400 | 8,029 (-29%) |
+  | coordinator (with the skills it runs) | about 13,300 | 11,019 (-17%) |
+  | QA regression | about 5,100 | 2,707 |
+  | formal verifier | about 3,800 | 2,016 |
+
+  The v1.9.0 figures add what the old brief, `ENGINE.md` section 6 and the skills' own read lists named.
+
+Not changed, on purpose: review depth already scales with risk (one verifier at medium effort; high effort, mutation checks, a swarm and the human lane only on high-risk or large tickets), and the designer is already off by default (`design.source: po`) and costs nothing when off. The review loop is unchanged: only a red earns a round, up to `review.round_cap`.
+
+Not run for this release: eval cases for the changed skills (`coordinator-playbook`, `builder-ticket`, `pr-review-gate`, `engine-handoff`), and the ledger against a live Linear project.
+
 ## [v1.9.0] - unreleased
 
 Keep the plan from growing and keep the slots full. A read-only look at a live run (about 260 PRs over eight days) found single tickets were quick: a median of 46 minutes from first push to a clean review, CI about 11 minutes. The run was slow for three other reasons. It more than doubled its own plan (131 planned tickets, 181 added mid-run, many of them one review finding each, one control group each, or setup for a single proof). Most of the time only one ticket was moving, because the slot count counted threads, and waiting tickets held slots for days.

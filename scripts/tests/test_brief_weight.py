@@ -1,0 +1,147 @@
+"""Tests for scripts/engine_brief_weight.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_brief_weight as bw  # noqa: E402
+
+# Words each role may load up front. A brief edit that passes one fails here: trim, or raise
+# the budget in the same PR with the reason in CHANGELOG.md.
+BUDGET = {
+    "coordinator": 11300,
+    "bootstrap": 3600,
+    "planner": 3300,
+    "designer": 4300,
+    "builder": 8300,
+    "verifier": 8200,
+    "formal-verifier": 2100,
+    "auditor": 6300,
+    "qa-regression": 2800,
+}
+
+DOC = """# Title
+Intro words here.
+
+## 1. One
+one one
+
+## 2. Two
+two
+### 2a. Inner
+inner
+
+```
+## 3. Not a heading
+```
+
+## Gate 4. Four
+four
+
+## Levels
+levels text
+"""
+
+
+class Sections(unittest.TestCase):
+    def test_numbers_gates_and_words(self):
+        out = bw.sections(DOC, ["2", "4", "levels"])
+        self.assertIn("Intro words here.", out)
+        self.assertIn("inner", out)          # a subsection goes with its section
+        self.assertIn("four", out)
+        self.assertIn("levels text", out)
+        self.assertNotIn("one one", out)
+
+    def test_fenced_heading_is_not_a_section(self):
+        with self.assertRaises(LookupError):
+            bw.sections(DOC, ["3"])
+
+    def test_a_number_never_matches_by_prefix(self):
+        with self.assertRaises(LookupError):
+            bw.sections("# T\n## 10. Ten\nx\n", ["1"])
+
+    def test_unknown_word(self):
+        with self.assertRaises(LookupError):
+            bw.sections(DOC, ["nope"])
+
+
+class LoadLine(unittest.TestCase):
+    def test_load_wins_and_ends_at_the_sentence(self):
+        text = "Read `A.md`.\nEngine: x. Load: `B.md#1`, `skills/c`. Then `D.md` later.\n"
+        self.assertEqual(bw.specs(bw.load_line(text)), ["B.md#1", "skills/c"])
+
+    def test_read_fallback(self):
+        self.assertEqual(bw.specs(bw.load_line("Engine: x. Read `A.md`, `b/c`.\n")), ["A.md", "b/c"])
+
+    def test_spaces_after_hash_are_selectors(self):
+        self.assertEqual(bw.specs("`skills/x#the steps,levels`"), ["skills/x#the steps,levels"])
+
+    def test_placeholders_are_skipped(self):
+        self.assertEqual(bw.specs("`<repo>`, `Ready for round N at <sha>`, `a.md`"), ["a.md"])
+
+
+class Repo(unittest.TestCase):
+    def test_every_role_has_a_load_line_that_resolves(self):
+        for role in bw.SOURCES:
+            row = bw.weigh(role, bw.ROOT, None)
+            allowed = {".engine/verify/SKILL.md"}
+            self.assertLessEqual(set(row["not_counted"]) - allowed, set(), role)
+
+    def test_budgets(self):
+        for role, cap in BUDGET.items():
+            words = bw.weigh(role, bw.ROOT, None)["words"]
+            self.assertLessEqual(words, cap, f"{role} loads {words} words, budget {cap}")
+
+    def test_every_role_has_a_budget(self):
+        self.assertEqual(set(BUDGET), set(bw.SOURCES))
+
+    def test_product_repo_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".engine", "lessons"))
+            os.makedirs(os.path.join(d, ".engine", "verify"))
+            for name, words in (("RULES.md", 10), ("lessons/a.md", 5), ("lessons/b.md", 5), ("verify/SKILL.md", 20)):
+                with open(os.path.join(d, ".engine", name), "w") as fh:
+                    fh.write("w " * words)
+            row = bw.weigh("builder", bw.ROOT, d)
+            self.assertEqual(row["not_counted"], [])
+            files = {p["file"]: p["words"] for p in row["parts"]}
+            self.assertEqual(files[os.path.join(".engine", "lessons", "a.md")], 5)
+            self.assertEqual(files[os.path.join(".engine", "verify", "SKILL.md")], 20)
+
+
+class Cli(unittest.TestCase):
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = bw.main(list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_max(self):
+        code, out, _ = self.run_cli("--role", "builder", "--max", "100")
+        self.assertEqual(code, 1)
+        self.assertIn("over 100 words: builder", out)
+        self.assertEqual(self.run_cli("--role", "builder", "--max", "100000")[0], 0)
+
+    def test_bad_repo(self):
+        self.assertEqual(self.run_cli("--repo", "/no/such/folder")[0], 2)
+
+    def test_bad_selector_is_input_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "roles"))
+            with open(os.path.join(d, "roles", "coordinator.md"), "w") as fh:
+                fh.write("Load: `x.md#9`.\n")
+            with open(os.path.join(d, "x.md"), "w") as fh:
+                fh.write("# X\n## 1. One\n")
+            code, _, err = self.run_cli("--root", d, "--role", "coordinator")
+        self.assertEqual(code, 2)
+        self.assertIn("no section '9'", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

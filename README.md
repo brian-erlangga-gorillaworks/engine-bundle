@@ -104,7 +104,7 @@ Reading a diff tells you what the code says. Driving the app tells you what it d
 
 Skills that load only when a ticket needs them, so they cost little per run:
 
-- **24 principles** (`PRINCIPLES.md`), read by every thread. Agents name the one that changed a decision, so a finding like "violates fix root causes" teaches as it blocks.
+- **24 principles** (`PRINCIPLES.md`), read by the coordinator, planner, builders, verifiers and auditor. Agents name the one that changed a decision, so a finding like "violates fix root causes" teaches as it blocks.
 - **Design before code:** `architect` settles types and signatures for tickets that cross a boundary; `arena` builds two or three prototypes of a real design fork and compares them; `interrogate` has reviewers on different models try to break a change, keeping only proven findings.
 - **Performance** (`performance-check`): baseline trace first, query large traces instead of reading them, the cheapest-first order of fixes, one change and one measurement at a time, and seven questions before trusting any number.
 - **Refactor and rewrite:** characterization tests and visual parity in `port-ticket`; an opt-in `rewrite` playbook that moves a fragile codebase into a strict shape in verified waves.
@@ -134,6 +134,15 @@ Only the coordinator merges: squash, pinned to the exact commit the verifier cle
 - If the repo has no test setup or verify harness, the first ticket adds them.
 - Every behaviour ticket is driven live by the builder and again by the verifier (see Verification).
 - At every checkpoint: the full suite and every e2e test on the feature branch, every feature in the map driven end to end, property runs on the touched screens, every formal model rerun, every screen in every language at each width, compared with the approved prototypes. Failures become tickets.
+
+## Speed and tokens
+
+A live run of about 260 PRs showed single tickets were quick (a median of 46 minutes from first push to a clean review) and the run was slow for other reasons: mostly one ticket moving at a time, and long stops with nothing moving. So the engine keeps the slots full and the coordinator awake, and keeps each thread's reading short:
+
+- **The ledger** (`scripts/engine-ledger.sh`): at every wake the coordinator checks, from Linear and the state document, that free slots are filled while `agent-ready` tickets wait, that no milestone has grown past `cut.growth_ask` without your answer, and that no draft PR is going stale. Every finding is acted on before anything else, and its one-line total sits at the top of the state document.
+- **The heartbeat** (`flow.heartbeat_minutes`, default 30): the coordinator never ends a turn with work moving, or a free slot and a ready ticket, without scheduling its own next wake.
+- **Rollover** (`flow.rollover_after_merges`, default 25): a long coordinator session hands over to a fresh one, since every turn re-reads the whole session.
+- **Load lists**: each brief's `Load:` line names the sections a role needs, not whole files (`ENGINE.md` section 6). `scripts/engine-brief-weight.sh` counts them, and this repo's tests hold every role under a word budget. A builder starts on about 8,200 words instead of about 11,300.
 
 ## Models and effort
 
@@ -226,8 +235,8 @@ templates/engine/    the .engine/ overlay copied into your repo
 templates/linear/    the issue template and the proof comment
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, ready check, merge check, state-document check, run report, file-size check, worktree audit, scrub check, Codex build, tests
-PRINCIPLES.md        the 24 shared rules every thread reads
+scripts/             dispatch lines, ready check, ledger, merge check, state-document check, run report, brief weight, file-size check, worktree audit, scrub check, Codex build, tests
+PRINCIPLES.md        the 24 shared rules (in the coordinator's, planner's, builder's, verifier's and auditor's load lists)
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it
 examples/feature-map/ a filled-in feature map file

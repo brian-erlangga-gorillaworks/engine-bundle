@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/qa-regression.md`, `skills/qa-findings-loop` part A, `skills/verify-harness` section Maintain, `.engine/verify/SKILL.md` and `.engine/feature-map/README.md`.
+Engine: <engine repo> at <version>. Load: `ENGINE.md#3,6`, `roles/qa-regression.md`, `skills/qa-findings-loop#a,properties,fuzz pass,rules`, `skills/verify-harness#maintain,never`, `.engine/verify/SKILL.md`, `.engine/feature-map/README.md`.
 Checkpoint: <milestone>. Feature branch <branch> at <sha>.
 UI tickets in this milestone: <ids, each with prototype version>
 Commands: static `<...>`  test `<...>`  lint `<...>`  build `<...>`  e2e `<...>`

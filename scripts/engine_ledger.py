@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""The run's ledger: are the slots full, is the plan growing, are drafts going stale.
+
+  engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json>]
+                   [--accept-growth MILESTONE ...] [--now ISO] [--json]
+                   [--run <run.yaml>] [--config FILE]
+
+Read-only. The coordinator runs it at every wake, after the ready check and before it
+dispatches (skills/coordinator-playbook section 3), and acts on every finding it prints.
+
+<issues.json> is every issue of the run's Linear project as the Linear connector returns it
+(all pages joined into one list, or one object holding `issues` or `nodes`), saved to a scratch
+file outside the repo. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
+and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
+`description`. Nothing else, and nothing from it is printed but ids and counts.
+<state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
+says which tickets are moving (a row whose next-step cell has no `waiting:`), and its
+`Free slots:` line explains an empty slot.
+<prs.json> is the open PRs as `gh api repos/<owner>/<repo>/pulls?state=open&per_page=100`
+returns them (`number`, `draft`, `created_at`, `head.ref`).
+
+Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
+  idle-slots     a slot is free while `agent-ready` tickets wait unclaimed, and no `Free slots:`
+                 line gives a reason the engine accepts (shared files, a contract ticket)
+  over-slots     more tickets moving than `flow.max_parallel_tickets`
+  growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
+                 `cut.growth_ask` of its planned ones; --accept-growth <milestone> once the
+                 owner has decided (their answer is in DECISIONS.md)
+  stale-draft    a draft PR open longer than `flow.stale_draft_hours`
+Skipped checks are named (`slots: not checked, no --state`).
+
+Last line, always:
+  engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
+
+Exit 0 with no finding, 1 with any, 2 on bad input. Team config: --config, else the one beside
+--run, else .engine/config.yaml in the current folder (as scripts/engine-ready-check.sh).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged  # noqa: E402
+
+DONE_TYPES = {"completed", "canceled", "cancelled"}
+DONE_NAMES = {"done", "canceled", "cancelled", "duplicate", "merged", "closed"}
+OPEN_TYPES = {"backlog", "unstarted", "triage"}
+ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
+ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
+INTAKE = re.compile(r"^\s*Intake:", re.M)
+ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
+ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
+
+
+def _name(v) -> str:
+    if isinstance(v, dict):
+        return str(v.get("name") or v.get("displayName") or v.get("title") or "")
+    return "" if v is None else str(v)
+
+
+def _labels(v) -> list[str]:
+    if isinstance(v, dict):
+        v = v.get("nodes") or []
+    if not isinstance(v, list):
+        return []
+    return [_name(x).strip().lower() for x in v if _name(x).strip()]
+
+
+def normalise(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError("each issue must be an object")
+    ident = str(raw.get("identifier") or raw.get("id") or "").strip()
+    if not ident:
+        raise ValueError("an issue has no identifier")
+    state = raw.get("state")
+    status = _name(raw.get("status") if raw.get("status") is not None else state).strip().lower()
+    stype = str(raw.get("statusType") or (state.get("type") if isinstance(state, dict) else "") or "").strip().lower()
+    milestone = _name(raw.get("projectMilestone") if raw.get("projectMilestone") is not None else raw.get("milestone")).strip()
+    desc = str(raw.get("description") or "")
+    origin = ORIGIN.search(desc)
+    return {
+        "id": ident,
+        "status": status,
+        "type": stype,
+        "done": stype in DONE_TYPES or status in DONE_NAMES,
+        "open": stype in OPEN_TYPES or (not stype and status in {"backlog", "todo", "triage", "unstarted"}),
+        "labels": _labels(raw.get("labels")),
+        "assigned": bool(_name(raw.get("assignee")) or raw.get("assigneeId")),
+        "milestone": milestone,
+        "origin": origin.group(1).strip() if origin else "",
+        "intake": bool(INTAKE.search(desc)),
+        "root": bool(ROOT.search(desc)),
+    }
+
+
+def load_issues(path: str) -> list[dict]:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, dict):
+        data = data.get("issues", data.get("nodes"))
+        if isinstance(data, dict):
+            data = data.get("nodes")
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a list of issues, or an object with `issues` or `nodes`")
+    return [normalise(x) for x in data]
+
+
+def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None]:
+    """(ticket, moving) per In flight row, and the Free slots line's reason."""
+    rows, free, inside, header = [], None, False, None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            inside = s.lstrip("#").strip().lower().startswith("in flight")
+            header = None
+            continue
+        if not inside:
+            continue
+        if s.lower().startswith("free slots:"):
+            free = s.split(":", 1)[1].strip()
+            continue
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if header is None:
+            header = cells
+            continue
+        if all(set(c) <= set("-: ") for c in cells):
+            continue
+        ticket = cells[0].strip("` ")
+        if not ID.match(ticket):
+            continue
+        last = cells[-1].lower()
+        rows.append((ticket, "waiting:" not in last))
+    return rows, free
+
+
+def parse_time(s: str) -> datetime:
+    t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
+           accepted: set[str], now: datetime) -> dict:
+    flow = cfg.get("flow") or {}
+    cut = cfg.get("cut") or {}
+    labels = (cfg.get("issues") or {}).get("labels") or {}
+    ready_label = str(labels.get("ready") or "agent-ready").lower()
+    follow_label = str(labels.get("follow_up") or "follow-up").lower()
+    slots = int(flow.get("max_parallel_tickets") or 4)
+    growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
+    stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
+
+    work = [i for i in issues if not i["root"] and not i["intake"] and follow_label not in i["labels"]]
+    findings, skipped = [], []
+    done = sum(1 for i in work if i["done"])
+
+    # Slots
+    moving = waiting = 0
+    rows: list[tuple[str, bool]] = []
+    if state is None:
+        skipped.append("slots: not checked, no --state")
+    else:
+        rows, free_line = in_flight(state)
+        claimed = {t for t, _ in rows}
+        moving = sum(1 for _, m in rows if m)
+        waiting = len(rows) - moving
+        queue = [i["id"] for i in work if ready_label in i["labels"] and not i["done"]
+                 and not i["assigned"] and i["id"] not in claimed]
+        free = max(0, slots - moving)
+        if moving > slots:
+            findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
+                            "Fix: start nothing new until one finishes")
+        reason = (free_line or "").lower()
+        if free and queue and not any(k in reason for k in ACCEPTED_FREE):
+            shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
+            why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
+            findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} agent-ready tickets wait: "
+                            f"{shown}{why}. Fix: dispatch them now, or write the Free slots line that names the shared files")
+    ready_count = sum(1 for i in work if ready_label in i["labels"] and not i["done"] and not i["assigned"])
+
+    # Plan growth per milestone
+    per: dict[str, dict] = {}
+    for i in work:
+        if not i["milestone"]:
+            continue
+        m = per.setdefault(i["milestone"], {"planned": 0, "added": 0, "origins": {}})
+        if i["origin"]:
+            m["added"] += 1
+            kind = i["origin"].split()[0].lower()
+            m["origins"][kind] = m["origins"].get(kind, 0) + 1
+        else:
+            m["planned"] += 1
+    for name, m in sorted(per.items()):
+        if m["planned"] and m["added"] > growth_ask * m["planned"] and name not in accepted:
+            by = ", ".join(f"{k} {v}" for k, v in sorted(m["origins"].items(), key=lambda kv: -kv[1]))
+            findings.append(f"growth-over: milestone {name} planned {m['planned']}, added {m['added']} "
+                            f"(+{round(100 * m['added'] / m['planned'])}%, ask at {round(100 * growth_ask)}%), by origin: {by}. "
+                            "Fix: add nothing more to it but what its checkpoint needs, and put it to the owner "
+                            "(cut, accept or move); once they decide, pass --accept-growth for it")
+    planned = sum(m["planned"] for m in per.values())
+    added = sum(m["added"] for m in per.values())
+
+    # Stale drafts
+    if prs is None:
+        skipped.append("drafts: not checked, no --prs")
+    else:
+        for pr in prs:
+            if not isinstance(pr, dict) or not pr.get("draft"):
+                continue
+            age = (now - parse_time(pr.get("created_at"))).total_seconds() / 3600
+            if age > stale_hours:
+                ref = _name((pr.get("head") or {}).get("ref") if isinstance(pr.get("head"), dict) else "")
+                findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) has been a draft for "
+                                f"{int(age)} h, over {int(stale_hours)}. Fix: mark it ready with its summary, "
+                                "or close it and free its ticket")
+
+    total = len(work)
+    summary = (f"engine-ledger: {done}/{total} done ({round(100 * done / total) if total else 0}%), "
+               f"moving {moving}/{slots}, ready {ready_count}, waiting {waiting}; "
+               f"planned {planned}, added {added} (+{round(100 * added / planned) if planned else 0}%); "
+               f"{len(findings)} finding{'s' if len(findings) != 1 else ''}")
+    return {"findings": findings, "skipped": skipped, "summary": summary, "done": done, "total": total,
+            "moving": moving, "slots": slots, "ready": ready_count, "waiting": waiting,
+            "planned": planned, "added": added, "milestones": per}
+
+
+def resolve_config(args) -> str:
+    if args.run and not os.path.isfile(args.run):
+        raise OSError(f"--run {args.run}: no such file")
+    config = args.config
+    if config is None and args.run:
+        config = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.run)))), "config.yaml")
+        if not os.path.isfile(config):
+            raise OSError(f"no team config at {config}; pass --config")
+    if config is None:
+        config = ".engine/config.yaml"
+        if not os.path.isfile(config):
+            raise OSError("no .engine/config.yaml here: run from the product repo root, or pass --run or --config")
+    elif not os.path.isfile(config):
+        raise OSError(f"--config {config}: no such file")
+    return config
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="engine-ledger.sh", description=__doc__.splitlines()[0])
+    ap.add_argument("--issues", required=True)
+    ap.add_argument("--state")
+    ap.add_argument("--prs")
+    ap.add_argument("--accept-growth", action="append", default=[])
+    ap.add_argument("--now")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--run")
+    ap.add_argument("--config")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit:
+        return 2
+    try:
+        cfg = load_merged(resolve_config(args), args.run)
+        issues = load_issues(args.issues)
+        state = None
+        if args.state:
+            with open(args.state, encoding="utf-8") as fh:
+                state = fh.read()
+        prs = None
+        if args.prs:
+            with open(args.prs, encoding="utf-8") as fh:
+                prs = json.load(fh)
+            if not isinstance(prs, list):
+                raise ValueError(f"{args.prs}: expected a list of PRs")
+        now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
+        out = ledger(issues, cfg, state, prs, set(args.accept_growth), now)
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+        print(f"engine-ledger: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        for line in out["findings"] + out["skipped"]:
+            print(line)
+        print(out["summary"])
+    return 1 if out["findings"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

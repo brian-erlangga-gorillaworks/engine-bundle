@@ -43,6 +43,7 @@ DEFAULT_MAX = 12000
 MAX_CELL = 200
 MAX_DISPATCH_CELL = 400                               # engine-dispatch.sh lines are copied verbatim
 HEADER = ("Active coordinator", "Run", "Phase", "Standing yes")
+OPTIONAL_HEADER = ("Ledger",)                          # written from v1.10; a document without it still passes
 FREE = {"paused for handoff": None, "adopted": 6}     # section -> most free lines (None: no limit)
 PAUSED_LINE = re.compile(r"^[-*]\s+\S+-\d+\b")          # paused: one bullet per ticket, led by its id
 FREE_SLOTS = re.compile(r"^Free slots: \S")             # one line under In flight explains an empty slot
@@ -131,7 +132,7 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
             if limit is not None and free_used > limit:
                 out.append(f"narrative: line {no}: more than {limit} lines under `{current}`. Fix: lane counts and the date only")
             continue
-        if stripped.startswith("**") and any(stripped.startswith(f"**{k}:**") for k in HEADER) and not current:
+        if stripped.startswith("**") and any(stripped.startswith(f"**{k}:**") for k in HEADER + OPTIONAL_HEADER) and not current:
             continue
         if norm(stripped) in guidance:
             continue

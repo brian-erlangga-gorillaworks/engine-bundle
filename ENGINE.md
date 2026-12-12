@@ -1,6 +1,6 @@
 # ENGINE.md
 
-The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, verifier, auditor, QA, specialist) reads this file first, then `PRINCIPLES.md` (one page, the 24 shared rules), then only what its role's load list names.
+The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, verifier, auditor, QA, specialist) reads what its `Load:` line names and nothing else up front: the line is in its brief (the coordinator's is on `roles/coordinator.md`). Most threads load only sections 3 and 6 of this file (section 6, Load lists).
 
 ## 1. Where things live
 
@@ -59,11 +59,11 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
 
-Every role also reads this file and `PRINCIPLES.md` first (section 6); the last column is what it loads beyond those two.
+Each role's exact load list is the `Load:` line of its brief (section 6); the last column is a summary. Skills in the third column are read when a step runs them, not up front.
 
-| Role | Page | Skills it runs | Loads (and nothing else) |
+| Role | Page | Skills it runs (read when a step runs them) | Loads up front (exact list: its `Load:` line) |
 |---|---|---|---|
-| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | this file, its role page, run.yaml, DECISIONS.md, the state document |
+| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | this file, `PRINCIPLES.md`, its role page, coordinator-playbook, review-loop-runner and cost-usage-guard (main sections), writing-standard, run.yaml, DECISIONS.md, the state document |
 | bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
 | planner | `roles/planner.md` | idea-to-linear or adopt-project, issue-standard, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
 | designer (only with `design.source: designer`) | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |
@@ -78,7 +78,8 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 
 ## 6. Thread rules (every thread)
 
-- First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read this file, `PRINCIPLES.md` and your load list.
+- First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read your `Load:` line.
+- **Load lists.** A brief's `Load:` line is everything the thread reads before it starts work. `` `file#3,6` `` means the file's opening lines (before its first `##` heading) and sections 3 and 6 only; a selector matches a heading that starts with that number (`3.`, `Gate 3.`) or, for a word, a heading that starts with it (`#levels`). A skill folder means its `SKILL.md`; a folder ending in `/` means every `.md` file in it. When a step you run points into a file or section you did not load, read that part then, not before. `scripts/engine-brief-weight.sh` counts the words each role loads; this repo's tests fail when a role passes its budget, so the lists cannot creep back up.
 - Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it, or when the owner asks, in their own words, for a step on a machine they name (`skills/worktree-cleanup`).
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.

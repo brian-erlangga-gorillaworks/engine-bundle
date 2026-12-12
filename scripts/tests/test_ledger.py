@@ -1,0 +1,171 @@
+"""Tests for scripts/engine_ledger.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_ledger as lg  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CONFIG = os.path.join(ROOT, "templates", "engine", "config.yaml")
+
+
+def issue(ident, status="Todo", labels=(), milestone="M1", origin=None, assignee=None, desc=""):
+    d = desc + (f"\nOrigin: {origin}\n" if origin else "")
+    return {"identifier": ident, "status": status, "labels": list(labels), "projectMilestone": {"name": milestone},
+            "assignee": assignee, "description": d}
+
+
+def state(rows, free=None):
+    lines = ["# Engine state: demo", "", "## In flight",
+             "| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |",
+             "|---|---|---|---|---|---|---|---|",
+             "| <id> | | | | | | | <placeholder> |"]
+    for ticket, nxt in rows:
+        lines.append(f"| {ticket} | b | v | br | abc | 1 | 0/0 | {nxt} |")
+    if free:
+        lines += ["", f"Free slots: {free}"]
+    lines += ["", "## Dispatch lines", "| DEMO-99 | x | | | | | | waiting: nobody |"]
+    return "\n".join(lines) + "\n"
+
+
+class Ledger(unittest.TestCase):
+    def run_ledger(self, issues, st=None, prs=None, extra=(), cfg_text=None):
+        with tempfile.TemporaryDirectory() as d:
+            ip = os.path.join(d, "issues.json")
+            with open(ip, "w") as fh:
+                json.dump(issues, fh)
+            args = ["--issues", ip, "--now", "2026-12-12T12:00:00Z"]
+            if cfg_text is None:
+                args += ["--config", CONFIG]
+            else:
+                cp = os.path.join(d, "config.yaml")
+                with open(cp, "w") as fh:
+                    fh.write(cfg_text)
+                args += ["--config", cp]
+            if st is not None:
+                sp = os.path.join(d, "state.md")
+                with open(sp, "w") as fh:
+                    fh.write(st)
+                args += ["--state", sp]
+            if prs is not None:
+                pp = os.path.join(d, "prs.json")
+                with open(pp, "w") as fh:
+                    json.dump(prs, fh)
+                args += ["--prs", pp]
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = lg.main(args + list(extra))
+            return code, out.getvalue(), err.getvalue()
+
+    def test_clean(self):
+        issues = [issue("DEMO-1", "In Progress", assignee="a"), issue("DEMO-2", "Done")]
+        code, out, _ = self.run_ledger(issues, state([("DEMO-1", "verifier round 2")]), [])
+        self.assertEqual(code, 0, out)
+        self.assertIn("engine-ledger: 1/2 done (50%), moving 1/4, ready 0, waiting 0", out)
+
+    def test_idle_slots(self):
+        issues = [issue("DEMO-1", "In Progress", assignee="a"), issue("DEMO-2", labels=["agent-ready"]),
+                  issue("DEMO-3", labels=["Agent-Ready"])]
+        code, out, _ = self.run_ledger(issues, state([("DEMO-1", "build")]))
+        self.assertEqual(code, 1)
+        self.assertIn("idle-slots: 3 of 4 slots free while 2 agent-ready tickets wait: DEMO-2, DEMO-3 (no Free slots line)", out)
+
+    def test_waiting_rows_free_their_slot(self):
+        issues = [issue("DEMO-1", "In Progress", assignee="a"), issue("DEMO-2", labels=["agent-ready"])]
+        st = state([("DEMO-1", "waiting: owner, since 10:00, link")] * 1)
+        code, out, _ = self.run_ledger(issues, st)
+        self.assertEqual(code, 1)
+        self.assertIn("moving 0/4", out)
+        self.assertIn("waiting 1", out)
+
+    def test_accepted_free_slots_reason(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([], free="3, every ready ticket shares files with DEMO-1"))
+        self.assertEqual(code, 0, out)
+
+    def test_nothing_dispatchable_with_ready_ticket_is_a_finding(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([], free="4, nothing dispatchable"))
+        self.assertEqual(code, 1)
+        self.assertIn("the Free slots line says: 4, nothing dispatchable", out)
+
+    def test_claimed_or_done_ready_tickets_do_not_count(self):
+        issues = [issue("DEMO-2", "In Progress", labels=["agent-ready"], assignee="a"),
+                  issue("DEMO-3", "Done", labels=["agent-ready"]),
+                  issue("DEMO-4", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([("DEMO-4", "waiting: PO, since x, link")]))
+        self.assertEqual(code, 0, out)
+
+    def test_over_slots(self):
+        rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows))
+        self.assertIn("over-slots: 5 tickets moving", out)
+        self.assertEqual(code, 1)
+
+    def test_growth(self):
+        issues = [issue(f"DEMO-{n}") for n in range(1, 5)]
+        issues += [issue("DEMO-10", origin="review DEMO-1 F2"), issue("DEMO-11", origin="setup for DEMO-2")]
+        issues += [issue("DEMO-12", labels=["follow-up"], origin="x")]                   # the list ticket is exempt
+        issues += [issue("DEMO-13", desc="Intake: from chat", origin="y")]               # intake is exempt
+        code, out, _ = self.run_ledger(issues)
+        self.assertEqual(code, 1)
+        self.assertIn("growth-over: milestone M1 planned 4, added 2 (+50%, ask at 25%), by origin:", out)
+        self.assertIn("review 1", out)
+        self.assertIn("slots: not checked, no --state", out)
+        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M1"])[0], 0)
+
+    def test_growth_at_the_line_passes(self):
+        issues = [issue(f"DEMO-{n}") for n in range(1, 5)] + [issue("DEMO-10", origin="qa M1")]
+        self.assertEqual(self.run_ledger(issues)[0], 0)
+
+    def test_growth_ask_from_config(self):
+        issues = [issue(f"DEMO-{n}") for n in range(1, 5)] + [issue("DEMO-10", origin="qa M1")]
+        code, out, _ = self.run_ledger(issues, cfg_text="cut:\n  growth_ask: 0.1\n")
+        self.assertEqual(code, 1, out)
+
+    def test_stale_draft(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-10T12:00:00Z", "head": {"ref": "feat--DEMO-1"}},
+               {"number": 8, "draft": True, "created_at": "2026-12-12T06:00:00Z", "head": {"ref": "feat--DEMO-2"}},
+               {"number": 9, "draft": False, "created_at": "2026-12-01T00:00:00Z", "head": {"ref": "feat--DEMO-3"}}]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs)
+        self.assertEqual(code, 1)
+        self.assertIn("stale-draft: PR #7 (feat--DEMO-1) has been a draft for 48 h, over 24", out)
+        self.assertNotIn("#8", out)
+        self.assertNotIn("#9", out)
+
+    def test_linear_shapes(self):
+        raw = {"nodes": [{"id": "DEMO-1", "state": {"name": "Started", "type": "started"},
+                          "labels": {"nodes": [{"name": "agent-ready"}]}, "milestone": "M1", "assigneeId": "u1"},
+                         {"identifier": "DEMO-2", "statusType": "canceled", "status": "Won't do", "labels": []}]}
+        n = [lg.normalise(x) for x in raw["nodes"]]
+        self.assertEqual(n[0]["labels"], ["agent-ready"])
+        self.assertTrue(n[0]["assigned"])
+        self.assertTrue(n[1]["done"])
+
+    def test_bad_input(self):
+        self.assertEqual(self.run_ledger({"issues": "nope"})[0], 2)
+        self.assertEqual(self.run_ledger([{"title": "no id"}])[0], 2)
+        with tempfile.TemporaryDirectory() as d:
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(lg.main(["--issues", os.path.join(d, "missing.json"), "--config", CONFIG]), 2)
+            with redirect_stderr(err):
+                self.assertEqual(lg.main(["--config", CONFIG]), 2)
+
+    def test_json(self):
+        code, out, _ = self.run_ledger([issue("DEMO-1")], extra=["--json"])
+        data = json.loads(out)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(code, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
