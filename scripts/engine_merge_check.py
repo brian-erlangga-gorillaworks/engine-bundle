@@ -27,7 +27,8 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
                      (the JSON lists them under "missing")
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`,
                      cost.tokens as a number, or `unknown` when a thread ended with no count, but not
-                     a re-verify copy's plain `unknown` or template text after an earlier block's number
+                     a re-verify copy's plain `unknown`, template text or no tokens after an earlier block's number
+                     (a `cost` map that will not read is listed as `cost`, like `findings`)
                      (a sum that is truly unknown is written `"unknown: <reason>"`);
                      on an auto triage also lines_non_test, shared_contract, high_risk and
                      codebase.contract_changed, which the triage recheck reads)
@@ -144,11 +145,14 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
     cost = data.get("cost")
     tokens = cost.get("tokens") if isinstance(cost, dict) else None
     each = [(b.get("cost") or {}).get("tokens") if isinstance(b.get("cost"), dict) else None for b, _ in parsed]
-    # A re-verify copy's plain `unknown` (or template text) after a number is a sum not yet written;
-    # the coordinator states a sum that is truly unknown as `"unknown: <reason>"`.
+    # A re-verify copy's plain `unknown`, template text or no tokens at all after a number is a sum
+    # not yet written; the coordinator states a sum that is truly unknown as `"unknown: <reason>"`.
     last = each[-1]
-    stale = (str(last).strip().lower() == "unknown" or _placeholder(last)) and any(_num(t) is not None for t in each[:-1])
-    if "cost" in bad or stale or (_num(tokens) is None and not tokens_unknown(tokens)):
+    stale = (last is None or str(last).strip().lower() == "unknown" or _placeholder(last)) \
+        and any(_num(t) is not None for t in each[:-1])
+    if "cost" in bad:
+        gaps.append("cost")           # the map will not read: rewrite it, as with findings
+    elif stale or (_num(tokens) is None and not tokens_unknown(tokens)):
         gaps.append("cost.tokens")    # the report's cost per PR reads it; `unknown` is counted there
     triage = str(data.get("triage") or "").strip()
     if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):

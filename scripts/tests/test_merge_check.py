@@ -158,10 +158,18 @@ class MergeCheckTest(unittest.TestCase):
             res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
             self.assertEqual(res["verdict"], verdict, value)
             self.assertEqual(res.get("missing", []), ["cost.tokens"] if verdict != "ready" else [], value)
-        for body in (SUMMARY.replace("cost: { tokens: 5000 }\n", ""),
-                     SUMMARY.replace("tokens: 5000", "tokens: 1,234")):     # no cost line; an unreadable map
+        res = run(fake(comments=[{"body": SUMMARY.replace("cost: { tokens: 5000 }\n", ""), "user": {"login": "engine-bot"}}]))[1]
+        self.assertEqual(res["missing"], ["cost.tokens"])     # no cost line
+
+    def test_unreadable_cost_is_named_cost_not_tokens(self) -> None:
+        # tokens may already hold a good number; naming cost.tokens would send the coordinator to the wrong field
+        for cost in ("cost: { builder_rounds: 2, builders: 2 (fresh start: stalled), tokens: 41000 }",
+                     "cost: { tokens: 1,234 }", "cost: { builders: 1, tokens: 41000"):
+            body = SUMMARY.replace("cost: { tokens: 5000 }", cost)
             res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
-            self.assertEqual(res["missing"], ["cost.tokens"])
+            self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost"]), cost)
+        fixed = SUMMARY.replace("tokens: 5000", "builders: 2, tokens: 41000")
+        self.assertEqual(run(fake(comments=[{"body": fixed, "user": {"login": "engine-bot"}}]))[1]["verdict"], "ready")
 
     def test_reverify_copy_unknown_must_be_replaced(self) -> None:
         bot = lambda body: {"body": body, "user": {"login": "engine-bot"}}  # noqa: E731
@@ -175,9 +183,15 @@ class MergeCheckTest(unittest.TestCase):
         # a sum the coordinator knows is unknown is stated with its reason; a bare or unquoted one is still a gap
         stated = SUMMARY.replace("tokens: 5000", 'tokens: "unknown: the re-verify thread could not read its count"')
         self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(stated)]))[1]["verdict"], "ready")
-        for value in ('"unknown:"', '"unknown: <reason>"', "unknown: no count", '"unknownish"'):
+        # a copy that drops tokens, or the whole cost line, would pass with the old sum
+        for dropped in (SUMMARY.replace("tokens: 5000", "builders: 1"), SUMMARY.replace("cost: { tokens: 5000 }\n", "")):
+            res = run(fake(comments=[bot(SUMMARY), bot(dropped)]))[1]
+            self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]), dropped)
+            self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(dropped), bot(replaced)]))[1]["verdict"], "ready")
+        for value, gap in (('"unknown:"', "cost.tokens"), ('"unknown: <reason>"', "cost.tokens"),
+                           ('"unknownish"', "cost.tokens"), ("unknown: no count", "cost")):   # unquoted: the map will not read
             res = run(fake(comments=[bot(SUMMARY), bot(SUMMARY.replace("tokens: 5000", f"tokens: {value}"))]))[1]
-            self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]), value)
+            self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", [gap]), value)
 
     def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
         for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),

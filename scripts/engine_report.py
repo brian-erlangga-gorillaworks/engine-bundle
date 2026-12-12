@@ -18,9 +18,9 @@ login (the same rule as the merge check), and prints:
     --milestone, PRs with no milestone (no summary, or none named) stay in it, counted as
     `with no milestone`, so coverage is never overstated
 
-Wall time per PR is never self-reported: it runs from the first dispatch (the summary's
-`dispatched_at`, when it is earlier than the PR) or else the PR's opening, to its merge, in
-phases: before the PR, draft (from GitHub's events: each `convert_to_draft`, or the opening of a
+Wall time per PR runs from the first dispatch (the summary's `dispatched_at`, when it is
+earlier than the PR) or else the PR's opening, to its merge, in phases: before the PR (from the
+coordinator's `dispatched_at`, the one phase an agent writes), draft (from GitHub's events: each `convert_to_draft`, or the opening of a
 PR opened as draft, to the next `ready_for_review`, leaving out time it was closed), closed (each
 `closed` to the next `reopened`) and ready to merge (the rest of its open time). A PR never in
 draft has no draft phase. `cost.tokens` written `"unknown: <reason>"` counts as `unknown`.

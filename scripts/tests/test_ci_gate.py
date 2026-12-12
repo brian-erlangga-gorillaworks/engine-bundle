@@ -33,6 +33,8 @@ class GateTest(unittest.TestCase):
             self.assertIn("cost.tokens", line)
         self.assertEqual(gate(18, out(missing=["cost.tokens", "rounds"]))[0], 18)
         self.assertEqual(gate(18, out(missing=[]))[0], 18)
+        for missing in (["cost"], ["triage", "cost"]):      # an unreadable cost map is the builder's to fix
+            self.assertEqual(gate(18, out(missing=missing))[0], 18, missing)
 
     def test_no_missing_list_never_passes(self) -> None:
         # An engine without the `missing` list is older than this workflow: its reason text is not parsed.
