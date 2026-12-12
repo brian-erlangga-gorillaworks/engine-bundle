@@ -88,7 +88,7 @@ class Ledger(unittest.TestCase):
 
     def test_accepted_free_slots_reason(self):
         issues = [issue("DEMO-2", labels=["agent-ready"])]
-        code, out, _ = self.run_ledger(issues, state([], free="3, every ready ticket shares files with DEMO-1"))
+        code, out, _ = self.run_ledger(issues, state([], free="4, every ready ticket shares files with DEMO-1"))
         self.assertEqual(code, 0, out)
 
     def test_nothing_dispatchable_with_ready_ticket_is_a_finding(self):
@@ -277,6 +277,32 @@ class Ledger(unittest.TestCase):
                 code = lg.main(["--issues", ip, "--prs", pp, "--branch", "feat", "--config", CONFIG, "--now", "2026-12-12T00:00:00Z"])
             self.assertEqual(code, 1)
             self.assertIn("stale-draft: PR #7", out.getvalue())
+
+    def test_stale_free_slots_count_is_no_reason(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([], free="3, every ready ticket shares files with DEMO-9"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("idle-slots: 4 of 4", out)
+
+    def test_plan_gate_needs_a_time(self):
+        code, _, err = self.run_ledger([issue("DEMO-1")], extra=["--plan-gate", "2026-12-01"])
+        self.assertEqual(code, 2)
+        self.assertIn("give the time too", err)
+
+    def test_slots_only(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"])] + [issue(f"DEMO-{n}", origin="qa M1") for n in (2, 3)]
+        code, out, _ = self.run_ledger(issues, state([]), extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("idle-slots", out)
+        self.assertNotIn("growth-over", out)
+        self.assertIn("growth and drafts: not checked, --slots-only", out)
+
+    def test_issues_without_milestone_are_in_no_count(self):
+        raw = [{"identifier": "DEMO-1", "status": "Todo", "labels": ["agent-ready"], "projectMilestone": None},
+               {"identifier": "DEMO-2", "status": "Done", "labels": [], "projectMilestone": {"name": "M1"}}]
+        code, out, _ = self.run_ledger(raw, state([]))
+        self.assertEqual(code, 0, out)
+        self.assertIn("engine-ledger: 1/1 done", out)
 
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]

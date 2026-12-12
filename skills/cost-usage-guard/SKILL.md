@@ -18,7 +18,7 @@ Default routing (`templates/engine/config.yaml`, overridable per team or run; mo
 |---|---|---|---|---|
 | coordinator | strongest | Opus 5.5 | `gpt-6.2-astra` | medium |
 | planner | strongest | Opus 5.5 | `gpt-6.2-astra` | high |
-| designer | design | Fable 5.2 | `gpt-6.2-astra` | high |
+| designer | design | Opus 5.5 (Fable 5.2 only when the team config names it) | `gpt-6.2-astra` | high |
 | builder | coding | Opus 5.5 | `gpt-6.2-sol` | high; on a low-risk ticket of 150 lines or fewer, the fast tier (Sonnet 5.5 or Sol) at medium |
 | verifier | coding | Opus 5.5 | `gpt-6.2-sol` | medium; high on high-risk or over 400 lines; on the other platform when both are listed |
 | formal-verifier | strongest | Opus 5.5 | `gpt-6.2-astra` | high (V3 tickets only) |

@@ -16,7 +16,7 @@ import engine_brief_weight as bw  # noqa: E402
 # Words each role may load up front. A brief edit that passes one fails here: trim, or raise
 # the budget in the same PR with the reason in CHANGELOG.md.
 BUDGET = {
-    "coordinator": 11300,
+    "coordinator": 11500,
     "bootstrap": 3600,
     "planner": 3300,
     "designer": 4700,

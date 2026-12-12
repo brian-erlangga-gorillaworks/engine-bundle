@@ -15,7 +15,7 @@ models:
       coding: claude-opus-5-5        # builders and verifiers
       fast: claude-sonnet-5-5        # QA, and builders on small low-risk tickets
       small: claude-haiku-5-5        # clerical work
-      design: claude-fable-5-2       # the designer only
+      design: claude-opus-5-5        # the designer only; Opus by default. Fable (claude-fable-5-2) only when a team sets it here
     codex:
       strongest: gpt-6.2-astra
       coding: gpt-6.2-sol

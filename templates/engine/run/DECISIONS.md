@@ -15,7 +15,7 @@ Workflow lines from the repo, the Linear project description or project instruct
 - <only when every thread runs on one device: verifier runs as <separate OS user | VM | container>, own clone, no push access; recorded <date>>
 
 ## Plan gate
-- <date>, owner: "<their approval>" for tickets <ids> and mockups <versions>.
+- <date and time of the yes, ISO-8601 UTC (`scripts/engine-ledger.sh --plan-gate` reads it)>, owner: "<their approval>" for tickets <ids> and mockups <versions>.
 
 ## Rulings
 - <date>: <decision>, by <owner | named person>, because <reason>.

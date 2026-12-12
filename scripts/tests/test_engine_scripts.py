@@ -42,7 +42,7 @@ class SubsetLoaderTest(unittest.TestCase):
         self.assertEqual(subset["ui"]["viewports"], [1440, 390])
         self.assertEqual(subset["flow"]["ticket_branch"], "{feature}--{ticket}")
         self.assertEqual(subset["models"]["roles"]["verifier"]["raise_when"], ["high-risk", "lines-over-400"])
-        self.assertEqual(subset["models"]["tiers"]["claude"]["design"], "claude-fable-5-2")
+        self.assertEqual(subset["models"]["tiers"]["claude"]["design"], "claude-opus-5-5")
         self.assertEqual(subset["models"]["platforms"], ["claude"])
         self.assertIs(subset["review"]["human_review"]["red_found_in_loop"], False)
         if engine_config.yaml is not None:

@@ -2,18 +2,20 @@
 """The run's ledger: are the slots full, is the plan growing, are drafts going stale.
 
   engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
-                   [--plan-gate ISO]
+                   [--plan-gate ISO] [--slots-only]
                    [--accept-growth MILESTONE ...] [--now ISO] [--json]
                    [--run <run.yaml>] [--config FILE]
 
-Read-only. The coordinator runs it on every heartbeat wake and after every merge, after the
-ready check and before it dispatches (skills/coordinator-playbook section 3), and acts on every finding it prints.
+Read-only. The coordinator runs it with --slots-only on every heartbeat wake, saving only the
+unclaimed `agent-ready` issues (a few lines); and in full, with every issue's status fields and
+the open PRs, once a day for the batched message and at each checkpoint
+(skills/coordinator-playbook section 3). It acts on every finding before anything else.
 
 <issues.json> is every issue of the run's Linear project as the Linear connector returns it
 (all pages joined into one list, or one object holding `issues` or `nodes`, and no `hasNextPage: true`), saved to a scratch
 file outside the repo. Save only the fields below, never the descriptions, where the connector
 lets you choose: a whole project's ticket text costs more than everything this script saves.
-With --plan-gate (the time of the owner's plan-gate yes, from DECISIONS.md) a ticket created
+With --plan-gate (the UTC time of the owner's plan-gate yes, from DECISIONS.md; a date alone is refused) a ticket created
 after it counts as added, so no description is needed; without it only an `Origin:` line in a
 saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
@@ -36,9 +38,10 @@ any other branch (main, another person's work, `intake.target_branch`) are never
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   idle-slots     a slot is free while tickets can start (claimed ones marked `waiting: slot` and
-                 adopted rows no thread has picked up, then unclaimed `agent-ready` ones), and no `Free slots:`
-                 line gives a reason the engine accepts (shared files, a contract ticket, or
-                 `nothing dispatchable` naming every waiting ticket and why)
+                 adopted rows no thread has picked up, then unclaimed `agent-ready` ones), and no
+                 current `Free slots:` line explains it: its count must be today's free count,
+                 and its reason shared files, a contract ticket, or `nothing dispatchable:`
+                 naming every ticket that could start and why
   over-slots     more tickets moving than `flow.max_parallel_tickets`
   growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
                  `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
@@ -229,6 +232,17 @@ def branch_names(cell: str) -> set[str]:
     return names
 
 
+def explained(reason: str, free: int, queue: list[str]) -> bool:
+    """A Free slots line explains the empty slots only if it is current: its count is today's
+    free count, and a `nothing dispatchable` line names every ticket that could start."""
+    m = re.match(r"\s*(\d+)\b", reason)
+    if not m or int(m.group(1)) != free:
+        return False
+    if "nothing dispatchable" in reason:
+        return all(q.lower() in reason for q in queue)
+    return any(k in reason for k in ACCEPTED_FREE)
+
+
 def paused(text: str) -> str:
     """Why this coordinator must not dispatch: a rollover or a pause in progress, else ''."""
     m = re.search(r"^\*\*Active coordinator:\*\*\s*(.+?)\s*$", text, re.M)
@@ -254,7 +268,7 @@ def parse_time(s: str) -> datetime:
 
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
-           plan_gate: datetime | None = None) -> dict:
+           plan_gate: datetime | None = None, slots_only: bool = False) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -264,8 +278,10 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
     stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
 
-    work = [i for i in issues if not i["root"] and not i["intake"] and follow_label not in i["labels"]
-            and not i["canceled"]]
+    # A run's tickets all sit in a milestone (no milestone, no dispatch); the root issue, intake
+    # tickets and the follow-up lists do not, so they stay out of every count without descriptions.
+    work = [i for i in issues if i["milestone"] and not i["root"] and not i["intake"]
+            and follow_label not in i["labels"] and not i["canceled"]]
     findings, skipped = [], []
     done = sum(1 for i in work if i["done"])
 
@@ -316,8 +332,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             skipped.append(f"idle slots: not checked, {stop}")
         elif phase and phase != "build" and checkpoint is None:
             skipped.append(f"idle slots: not checked, phase is {phase}")
-        elif free and queue and not any(k in reason for k in ACCEPTED_FREE) \
-                and not ("nothing dispatchable" in reason and all(q.lower() in reason for q in queue)):
+        elif free and queue and not explained(reason, free, queue):
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
@@ -327,7 +342,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
 
     # Plan growth per milestone
     per: dict[str, dict] = {}
-    for i in work:
+    if slots_only:
+        skipped.append("growth and drafts: not checked, --slots-only")
+    for i in ([] if slots_only else work):
         if not i["milestone"]:
             continue
         m = per.setdefault(i["milestone"], {"planned": 0, "added": 0, "origins": {}})
@@ -362,14 +379,16 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                             "Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct tickets "
                             "and a harness fix that blocks merges, and put it to the owner "
                             "(cut, accept or move); once they decide, pass --accept-growth <milestone>=<count> for it")
-    if issues and not plan_gate and not any(i["has_description"] for i in issues):
+    if issues and not slots_only and not plan_gate and not any(i["has_description"] for i in issues):
         skipped.append("growth: not checked, no --plan-gate and no issue has a description")
         findings = [f for f in findings if not f.startswith("growth-over")]
     planned = sum(m["planned"] for m in per.values())
     added = sum(m["added"] for m in per.values())
 
     # Stale drafts
-    if prs is None:
+    if slots_only:
+        pass
+    elif prs is None:
         skipped.append("drafts: not checked, no --prs")
     elif stale_hours <= 0:
         skipped.append("drafts: not checked, flow.stale_draft_hours is 0")
@@ -444,6 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prs")
     ap.add_argument("--branch")
     ap.add_argument("--plan-gate")
+    ap.add_argument("--slots-only", action="store_true")
     ap.add_argument("--accept-growth", action="append", default=[])
     ap.add_argument("--now")
     ap.add_argument("--json", action="store_true")
@@ -471,8 +491,11 @@ def main(argv: list[str] | None = None) -> int:
             if not sep or not name or not count.isdigit():
                 raise ValueError(f"--accept-growth {item}: expected <milestone>=<added count the owner accepted>")
             accepted[name] = int(count)
+        if args.plan_gate and not re.search(r"\d[T ]\d{1,2}:\d{2}", args.plan_gate):
+            raise ValueError(f"--plan-gate {args.plan_gate}: give the time too (ISO-8601, UTC), not only the date: "
+                             "a date alone would count the tickets cut that day as growth")
         gate = parse_time(args.plan_gate) if args.plan_gate else None
-        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate)
+        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2
