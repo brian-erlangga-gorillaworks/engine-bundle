@@ -31,6 +31,19 @@ Not run for this release: the workflow in a live product repo.
 
 Not run for this release: eval cases for `coordinator-playbook`, and the new finding against a live state document.
 
+More tickets move at once, and the ledger says why when they don't. On a live run the owner saw 3 to 4 threads working where he wanted 10 to 12. The run's `run.yaml` had set 4 slots, below the team's 6, without a word; a line in the Linear project description capped it further and the coordinator obeyed it; builder and verifier take turns, so a moving ticket shows about one working thread; and few tickets were both `agent-ready` and clear of the claimed tickets' files, with nothing flagging the thin queue.
+
+- **10 slots by default** (`flow.max_parallel_tickets`, was 4). More slots cost more tokens per hour, not per ticket: each ticket still gets one builder, one verifier and the same rounds. The verifier still parks between rounds; a verifier that prepares the next round in parallel is a later change.
+- **Upgrade:** a team config copied from an earlier version says `max_parallel_tickets: 4` itself, so the new default never reaches it. Raise it to 10 by PR to `.engine/config.yaml`, or keep 4 and record why. Until then the ledger prints a note (not a finding) when the team value is exactly 4 and no owner's line in `DECISIONS.md` names the key; the coordinator puts a `note:` line to the owner once, in the next batched message, like `override-below-team`.
+- **Who sets slots** (`ENGINE.md` section 2). How many tickets move at once joins the mechanics where the engine's rules win, over ticket text too. A slot cap is never "more care". The owner's own cap is obeyed: it goes in `run.yaml`, its reason in `DECISIONS.md`. A cap in other prose (ticket text, the project description, a brief) goes to the owner and is not obeyed meanwhile. The words were paid for in `ENGINE.md` section 5; no role's up-front load passed its budget (coordinator 11,271 to 11,282, auditor 6,700 to 6,696).
+- **Ledger** (`scripts/engine-ledger.sh`):
+  - The last line, and so the state document's `**Ledger:**` line, adds `working <n>`: one thread per moving ticket, the role its next-step cell names first (`builder fixes verifier F-1` is the builder), two only when the cell opens with both. `--json` splits it by role. A later report can average it.
+  - `override-below-team`: `run.yaml` sets fewer slots than the team config, and no line of the `DECISIONS.md` beside it names `flow.max_parallel_tickets` and is the owner's own entry (starts `- <date>, owner:` or says `by owner`, as the template writes them; a line that puts it to the owner is not one). Fix: raise it, or record the owner's reason. It goes to the owner like `growth-over`.
+  - `thin-queue`: fewer dispatchable tickets than the free slots, or than `flow.ready_queue_min` (new; unset means `flow.max_parallel_tickets`), while open tickets that could be made ready still lack `agent-ready`. A ticket the `Free slots:` line or an open blocker holds back does not count as dispatchable; one with an open blocker, `agent-blocked` or a follow-up list is held back on purpose and does not count as missing a fold. Fix: the planner folds and ready-checks the next tickets now (`skills/coordinator-playbook` section 3); parts only the owner or a PO can give go in the batched message.
+  - `idle-slots` names why each waiting ticket can't start where the input says: the `Free slots:` line's words for it (`shares files with T-1`, a contract drain) or an open `blockedBy` (the full run now saves it).
+
+Not run for this release: the ledger against a live run's state document (tests use fixtures), and eval cases for `coordinator-playbook`.
+
 ## [v1.11.0] - unreleased
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.

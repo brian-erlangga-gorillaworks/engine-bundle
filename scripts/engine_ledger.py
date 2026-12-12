@@ -19,7 +19,7 @@ With --plan-gate (the UTC time of the owner's plan-gate yes, from DECISIONS.md; 
 after it counts as added, so no description is needed; without it only an `Origin:` line in a
 saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
-`createdAt`, `priority`, and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
+`createdAt`, `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
@@ -27,7 +27,9 @@ Continue builder); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
 milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
-Slots are not checked while the coordinator is rolling over (`**Active coordinator:**` says so)
+The working count is one thread per moving ticket, the one its next-step cell names first
+(`builder fixes verifier F-1` is the builder's step), and two only when the cell opens with both
+(`builder and verifier pair on F-2`). Slots are not checked while the coordinator is rolling over (`**Active coordinator:**` says so)
 or while `## Paused for handoff` lists tickets. A draft whose branch is in `In flight` (an
 adopted PR under review) is never stale.
 <prs.json> is the open PRs as `gh api --paginate 'repos/<owner>/<repo>/pulls?state=open&per_page=100'`
@@ -47,7 +49,18 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  current `Free slots:` line explains it: its count must be today's free count,
                  and its reason shared files, a contract ticket, or `nothing dispatchable:`
                  naming every ticket that could start and why
+                 Each ticket the Free slots line or an open `blockedBy` gives a reason for is
+                 named with it (`shares files with T-1`, `blocker T-9 open`)
   over-slots     more tickets moving than `flow.max_parallel_tickets`
+  override-below-team  run.yaml's overrides set `flow.max_parallel_tickets` below the team
+                 config's, and no line of the DECISIONS.md beside it names the key and is the
+                 owner's own entry (starts `- <date>, owner:` or says `by owner`; a line that
+                 puts it to the owner is not one): the owner's reason
+  thin-queue     fewer dispatchable tickets (`agent-ready`, unclaimed, no reason against them
+                 from the Free slots line or a blocker) than the free slots, or than
+                 `flow.ready_queue_min` (unset: `flow.max_parallel_tickets`), while open tickets
+                 in scope that could be made ready (no open blocker, not `agent-blocked`) lack
+                 `agent-ready` (full run only: a heartbeat saves none)
   growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
                  `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
                  --accept-growth <milestone>=<count> once the owner has accepted that many
@@ -74,10 +87,12 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  if it stays silent. Silence is per live thread (the builders, not a parked
                  verifier; ended rows never count), and the finding names the silent one. Times are ISO-8601 with `Z` or an offset; one without is
                  ignored and named. Both run in --slots-only; with no `## Workers` table neither does
-Skipped checks are named (`slots: not checked, no --state`).
+Skipped checks are named (`slots: not checked, no --state`). A note is not a finding: a team
+config still at the old default of 4 slots, with no owner's reason in DECISIONS.md, gets one; the
+coordinator relays a note like an owner finding: one row, once, in the next batched message.
 
 Last line, always:
-  engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
+  engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, working <t>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
 
 Exit 0 with no finding, 1 with any, 2 on bad input. Team config: --config, else the one beside
 --run, else .engine/config.yaml in the current folder (as scripts/engine-ready-check.sh).
@@ -109,6 +124,13 @@ ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
 ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
 ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b")
+BOTH = re.compile(r"\W*(?:[\w-]+\s+)?(builder|verifier)s?\s*(?:and|&|\+)\s*(?:the\s+)?(?:[\w-]+\s+)?(?!\1)(builder|verifier)")
+ACTOR = re.compile(r"\b(builder|verifier)")
+# The owner's own entry in DECISIONS.md (templates/engine/run/DECISIONS.md): `- <date>, owner: "..."` or
+# `..., by owner, because ...`; a line that puts something to the owner is not their entry.
+OWNER = re.compile(r"^\s*[-*]?\s*\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?Z?)?\s*,\s*owner\s*:|\bby (?:the )?owner\b", re.I)
+OWNER_LINE = "a line naming flow.max_parallel_tickets that starts `- <date>, owner:` or says `by owner`"
+OLD_DEFAULT = 4                                                      # flow.max_parallel_tickets before 10
 
 
 def _name(v) -> str:
@@ -166,6 +188,8 @@ def normalise(raw: dict) -> dict:
         "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
         "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
+        "blocked_by": [str(b.get("identifier") or b.get("id") or "") if isinstance(b, dict) else str(b)
+                       for b in (raw.get("blockedBy") or [])],
     }
 
 
@@ -243,6 +267,33 @@ def in_flight(text: str) -> tuple[list[dict], str | None]:
             "branches": branch_names(cell("branch")),
         })
     return rows, free
+
+
+def reasons(line: str, queue: list[str], by_id: dict) -> dict[str, str]:
+    """Why each queued ticket can't start, where the Free slots line or an open blocker says."""
+    out, low = {}, line.lower()
+    for i in queue:
+        open_b = [b for b in (by_id.get(i) or {}).get("blocked_by", []) if b in by_id and not by_id[b]["done"]]
+        if open_b:
+            out[i] = f"blocker {', '.join(open_b)} open"
+    body = re.sub(r"^\s*\d+\s*,\s*", "", line)                  # the free count
+    if "every ready ticket shares files" in low or "draining for" in low:
+        return {i: out.get(i, body.strip().replace("every ready ticket ", "")) for i in queue}
+    body = re.sub(r"(?i)^nothing dispatchable\s*:\s*", "", body)
+    # A clause (split on `,` or `;`) that starts with a queued id and says something opens its reason;
+    # every other clause, prose or a trailing id list, carries on the reason before it
+    # (`DEMO-2 waits on the PO, who has the spec, and DEMO-3`).
+    upper, last, parts = {q.upper(): q for q in queue}, None, re.split(r"([,;])", body)
+    for k in range(0, len(parts), 2):
+        clause = parts[k]
+        m = re.match(r"\s*([A-Za-z][A-Za-z0-9]*-\d+)\b\s*(\S.*)$", clause)
+        if m and m.group(1).upper() in upper:
+            last = upper[m.group(1).upper()] if upper[m.group(1).upper()] not in out else None
+            if last:
+                out[last] = m.group(2)
+        elif last:
+            out[last] += parts[k - 1] + clause
+    return {i: r.strip(" .") for i, r in out.items()}
 
 
 def branch_names(cell: str) -> set[str]:
@@ -368,13 +419,17 @@ def parse_time(s: str) -> datetime:
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
            plan_gate: datetime | None = None, slots_only: bool = False,
+           team_slots: int | None = None, recorded: bool = False,
            heads: dict[str, datetime] | None = None) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
     ready_label = str(labels.get("ready") or "agent-ready").lower()
     follow_label = str(labels.get("follow_up") or "follow-up").lower()
-    slots = int(flow.get("max_parallel_tickets") or 4)
+    blocked_label = str(labels.get("blocked") or "agent-blocked").lower()
+    slots = int(flow.get("max_parallel_tickets") or 10)
+    qmin = flow.get("ready_queue_min")
+    qmin = slots if qmin in (None, "") else int(qmin)
     growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
     stall = float(flow.get("stall_minutes") if flow.get("stall_minutes") is not None else 45)
     stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
@@ -383,11 +438,12 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # tickets and the follow-up lists do not, so they stay out of every count without descriptions.
     work = [i for i in issues if i["milestone"] and not i["root"] and not i["intake"]
             and follow_label not in i["labels"] and not i["canceled"]]
-    findings, skipped = [], []
+    findings, skipped, notes = [], [], []
     done = sum(1 for i in work if i["done"])
 
     # Slots
-    moving = waiting = 0
+    moving = waiting = working = 0
+    by_role = {"builder": 0, "verifier": 0}                            # who works, from each next-step cell
     rows: list[dict] = []
     branches: set[str] = set()
     # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
@@ -504,6 +560,13 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         if naive_for:
             skipped.append(f"stale claims: times with no timezone ignored for {', '.join(naive_for)} (write them in UTC with Z)")
         moving = sum(1 for r in rows if r["moving"])
+        # One thread works per moving ticket: the role its next-step cell names first (none named: the
+        # builder, as before a PR); two only when the cell opens with both (`builder and verifier ...`).
+        for r in (r for r in rows if r["moving"]):
+            both, lead = BOTH.match(r["next"]), ACTOR.search(r["next"])
+            for role in both.group(1, 2) if both else [lead.group(1) if lead else "builder"]:
+                by_role[role] += 1
+        working = sum(by_role.values())
         waiting = sum(1 for r in rows if "waiting:" in r["next"])
         if prs is None:
             skipped.append("slots: rows with an open PR counted as moving, no --prs")
@@ -530,16 +593,38 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
                             "Fix: start nothing new until one finishes")
         reason = (free_line or "").lower()
+        why_not = reasons(free_line or "", queue, by_id)
         if stop:
             skipped.append(f"idle slots: not checked, {stop}")
         elif phase and phase != "build" and checkpoint is None:
             skipped.append(f"idle slots: not checked, phase is {phase}")
         elif free and queue and not explained(reason, free, queue):
-            shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
+            shown = ", ".join(q + (f" ({why_not[q]})" if q in why_not else "") for q in queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
                             f"{shown}{why}. Fix: start them now, claimed ones waiting for a slot first, then by Linear priority, "
                             "skipping any that share files with a claimed ticket; or write the Free slots line that names them")
+        # Tickets held back on purpose (an open blocker, agent-blocked; follow-up lists are never in
+        # `work`) are not waiting for a fold.
+        backlog = [i["id"] for i in sorted(work, key=lambda i: i["priority"]) if i["open"] and not i["assigned"]
+                   and ready_label not in i["labels"] and blocked_label not in i["labels"]
+                   and not any(b in by_id and not by_id[b]["done"] for b in i["blocked_by"])
+                   and i["id"] not in claimed and in_scope(i["id"])]
+        ready_now = [q for q in queue if q not in why_not]
+        if backlog and not stop and (not phase or phase == "build" or checkpoint is not None) \
+                and (len(ready_now) < free or len(ready_now) < qmin):
+            findings.append(f"thin-queue: {len(ready_now)} dispatchable tickets for {free} free slots, want {max(free, qmin)} "
+                            f"(the free slots, at least flow.ready_queue_min {qmin}); {len(backlog)} open tickets lack agent-ready: "
+                            f"{', '.join(backlog[:6])}{f' and {len(backlog) - 6} more' if len(backlog) > 6 else ''}. "
+                            "Fix: have the planner fold and ready-check the next ones now, files disjoint from the claimed "
+                            "tickets where the plan allows; list the parts only the owner or a PO can give in the next batched message")
+    if team_slots is not None and slots < team_slots and not recorded:
+        findings.append(f"override-below-team: run.yaml sets flow.max_parallel_tickets to {slots}, below the team config's "
+                        f"{team_slots}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
+    if team_slots == OLD_DEFAULT and not recorded:
+        notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
+                     f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
+                     f"(CHANGELOG, Unreleased), or record their reason in DECISIONS.md: {OWNER_LINE}")
     ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone
@@ -620,11 +705,11 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
 
     total = len(work)
     summary = (f"engine-ledger: {done}/{total} done ({round(100 * done / total) if total else 0}%), "
-               f"moving {moving}/{slots}, ready {ready_count}, waiting {waiting}; "
+               f"moving {moving}/{slots}, working {working}, ready {ready_count}, waiting {waiting}; "
                f"planned {planned}, added {added} (+{round(100 * added / planned) if planned else 0}%); "
                f"{len(findings)} finding{'s' if len(findings) != 1 else ''}")
-    return {"findings": findings, "skipped": skipped, "summary": summary, "done": done, "total": total,
-            "moving": moving, "slots": slots, "ready": ready_count, "waiting": waiting,
+    return {"findings": findings, "skipped": skipped, "notes": notes, "summary": summary, "done": done, "total": total,
+            "moving": moving, "working": working, "working_by_role": by_role, "slots": slots, "ready": ready_count, "waiting": waiting,
             "planned": planned, "added": added, "milestones": per}
 
 
@@ -677,7 +762,8 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return 0 if exc.code == 0 else 2
     try:
-        cfg = load_merged(resolve_config(args), args.run)
+        config = resolve_config(args)
+        cfg = load_merged(config, args.run)
         issues = load_issues(args.issues)
         state = None
         if args.state:
@@ -702,7 +788,15 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"--plan-gate {args.plan_gate}: give the time too (ISO-8601, UTC), not only the date: "
                              "a date alone would count the tickets cut that day as growth")
         gate = parse_time(args.plan_gate) if args.plan_gate else None
-        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only, heads)
+        team = int((load_merged(config, None).get("flow") or {}).get("max_parallel_tickets") or 10)
+        recorded = False
+        if args.run:
+            decisions = os.path.join(os.path.dirname(os.path.abspath(args.run)), "DECISIONS.md")
+            if os.path.isfile(decisions):
+                with open(decisions, encoding="utf-8") as fh:      # only the owner's own line counts
+                    recorded = any("max_parallel_tickets" in ln and OWNER.search(ln) for ln in fh)
+        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only,
+                     team, recorded, heads)
         out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
@@ -710,7 +804,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(out, indent=2))
     else:
-        for line in out["findings"] + out["skipped"]:
+        for line in out["findings"] + out["skipped"] + out["notes"]:
             print(line)
         print(out["summary"])
     return 1 if out["findings"] else 0
