@@ -16,11 +16,10 @@ Faster runs and lighter threads. The live run behind v1.9 had quick tickets (a m
   |---|---|---|
   | builder | about 11,300 | 9,116 (-19%) |
   | verifier | about 11,400 | 8,742 (-23%) |
-  | coordinator | about 13,300 | 11,043 (-17%) |
-  | QA regression | about 5,900 | 2,983 (-49%) |
+  | QA regression | about 3,750 | 2,983 (-21%) |
   | formal verifier | about 3,800 | 2,292 (-40%) |
 
-  The v1.9.0 builder, verifier, QA and formal-verifier figures add what the old brief, `ENGINE.md` section 6 (with `PRINCIPLES.md`) and the skills' own read lists named. The coordinator had no exact list: its v1.9.0 figure counts every skill the old `ENGINE.md` table said it runs, except the opt-in intake and worktree skills, read whole. Its main skills are still read whole up front; the saving is the handoff, board, explain and findings-log skills moving to on demand.
+  The v1.9.0 figures add what the old brief, `ENGINE.md` section 6 (with `PRINCIPLES.md`) and the skills' own read lists named. The coordinator is not in the table: it had no exact list before, so there is nothing honest to compare. It now loads 11,043 words up front, `review-loop-runner` included (the old table left it out, though the coordinator runs it at every dispatch and merge); the handoff, board, explain, findings-log, intake and worktree skills are read only when triggered. Its bigger saving is the rollover count, since every turn of a long session re-reads all of it.
 
 Not changed, on purpose: review depth already scales with risk (one verifier at medium effort; high effort, mutation checks, a swarm and the human lane only on high-risk or large tickets), and the designer is already off by default (`design.source: po`) and costs nothing when off. The review loop is unchanged: only a red earns a round, up to `review.round_cap`.
 

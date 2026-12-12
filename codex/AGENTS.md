@@ -85,19 +85,19 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
 
-Each role's exact load list is the `Load:` line of its brief (section 6); the last column is a summary. Skills in the third column are read when a step runs them, not up front.
+Each role's exact load list is the `Load:` line of its brief (section 6); the last column names where that line is, and what the thread reads beside it. Skills in the third column are read when a step runs them, not up front.
 
-| Role | Page | Skills it runs (read when a step runs them) | Loads up front (exact list: its `Load:` line) |
+| Role | Page | Skills it runs (read when a step runs them) | Loads up front: the `Load:` line in |
 |---|---|---|---|
-| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | this file, `PRINCIPLES.md`, its role page, coordinator-playbook, review-loop-runner and cost-usage-guard (main sections), writing-standard, run.yaml, DECISIONS.md, the state document |
-| bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | this file, engine-setup |
-| planner | `roles/planner.md` | idea-to-linear or adopt-project, issue-standard, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | its brief, the spec, the role page, those skills |
-| designer (only with `design.source: designer`) | `roles/designer.md` | design-step | its brief, the spec section, the role page, `skills/design-step/craft.md`, the direction file (`design.direction`) |
-| builder | `roles/builder.md` | builder-ticket, codebase-mode, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
-| verifier | `roles/verifier.md` | pr-review-gate, codebase-mode, verify-ticket, interrogate (swarm) | its brief, the ticket, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/lessons/`, `.engine/verify/SKILL.md`, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
-| formal-verifier | `roles/formal-verifier.md` | formal-check | its brief, the ticket, the code files the model covers |
-| auditor | `roles/auditor.md` | independent-audit | its brief, `gates/QUALITY-GATES.md`, `.engine/RULES.md`, `.engine/CONTRACT.md` (greenfield) |
-| qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | its brief, `ci.commands`, `.engine/verify/SKILL.md`, `.engine/feature-map/` |
+| coordinator | `roles/coordinator.md` | coordinator-playbook, engine-board, cost-usage-guard, engine-handoff, explain, writing-standard, bug-intake (opt-in), worktree-cleanup (developer-machine runs only) | the `Load:` line on `roles/coordinator.md`, then run.yaml, DECISIONS.md and the state document |
+| bootstrap | `roles/coordinator.md` (section Bootstrap) | engine-setup, project-profiles | `templates/briefs/BOOTSTRAP.md` |
+| planner | `roles/planner.md` | idea-to-linear or adopt-project, issue-standard, codebase-mode, ticket-fold, checkpoint-replan, port-ticket (plan part), arena, rewrite (plan) | `templates/briefs/PLANNER.md`, the spec, the skill its task names |
+| designer (only with `design.source: designer`) | `roles/designer.md` | design-step | `templates/briefs/DESIGNER.md`, the spec section, the direction file (`design.direction`) |
+| builder | `roles/builder.md` | builder-ticket, codebase-mode, verify-ticket, comment-pass, blast-radius, understand-code, explain, architect, type-rules, writing-standard, verify-harness (ticket 0 and upkeep), correct (correct tickets), port-ticket (build part), rewrite (opt-in), performance-check (perf tickets) | `templates/briefs/BUILDER.md`, the ticket, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
+| verifier | `roles/verifier.md` | pr-review-gate, codebase-mode, verify-ticket, interrogate (swarm) | `templates/briefs/VERIFIER.md`, the ticket, the feature map files it touches, `.engine/CONTRACT.md` (greenfield) |
+| formal-verifier | `roles/formal-verifier.md` | formal-check | `templates/briefs/FORMAL-VERIFIER.md`, the ticket, the code files the model covers |
+| auditor | `roles/auditor.md` | independent-audit | `templates/briefs/AUDITOR.md`, `.engine/RULES.md`, `.engine/CONTRACT.md` (greenfield) |
+| qa-regression | `roles/qa-regression.md` | qa-findings-loop, verify-harness (Maintain), formal-check (reruns) | `templates/briefs/QA.md`, `ci.commands` |
 | specialist | `.engine/roles/<name>.md` | as its page says | its brief |
 
 Engine-maintenance skills run in this repo only, never in a product run: `skill-evals`, `prose-prune`.

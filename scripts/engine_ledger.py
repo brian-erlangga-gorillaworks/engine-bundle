@@ -14,10 +14,12 @@ file outside the repo. Read per issue: `identifier` (or `id`), `status` (or `sta
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
 `description`. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
-says which tickets are moving (a row whose next-step cell has no `waiting:`), and its
-`Free slots:` line explains an empty slot.
-<prs.json> is the open PRs as `gh api repos/<owner>/<repo>/pulls?state=open&per_page=100`
-returns them (`number`, `draft`, `created_at`, `head.ref`, `base.ref`). Only PRs into the run's
+says which tickets are moving (a row whose next-step cell has no `waiting:`), its
+`Free slots:` line explains an empty slot, and its `**Phase:**` line says whether builds may
+start at all: slots are checked only in `build` (or when the line is missing). During a plan
+or adoption gate, or a checkpoint, nothing new is dispatched, so a free slot is no finding.
+<prs.json> is the open PRs as `gh api --paginate 'repos/<owner>/<repo>/pulls?state=open&per_page=100'`
+writes them, pages back to back (`number`, `draft`, `created_at`, `head.ref`, `base.ref`). Only PRs into the run's
 feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
 any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
 
@@ -30,8 +32,9 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  --accept-growth <milestone> once the owner has decided (their answer is in
                  DECISIONS.md)
   stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
-                 (0: not checked). The engine opens ready PRs there, so a draft is a leftover
-                 for the owner, never one to mark ready or close on the ledger's say-so
+                 (0: not checked). The engine opens ready PRs there, so a draft there is a
+                 leftover: it goes to the owner, who decides; the coordinator never marks it
+                 ready or closes it on the ledger's word
 Skipped checks are named (`slots: not checked, no --state`).
 
 Last line, always:
@@ -105,6 +108,21 @@ def normalise(raw: dict) -> dict:
     }
 
 
+def json_pages(text: str, path: str) -> list:
+    """One JSON list, or several back to back as `gh api --paginate` writes them, joined."""
+    out, dec, i = [], json.JSONDecoder(), 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        page, i = dec.raw_decode(text, i)
+        if not isinstance(page, list):
+            raise ValueError(f"{path}: expected a list of PRs")
+        out.extend(page)
+    return out
+
+
 def load_issues(path: str) -> list[dict]:
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
@@ -148,6 +166,13 @@ def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None]:
     return rows, free
 
 
+def phase_of(text: str) -> str:
+    m = re.search(r"^\*\*Phase:\*\*\s*(.+?)\s*$", text, re.M)
+    if not m or m.group(1).startswith("<"):
+        return ""
+    return m.group(1).strip().lower()
+
+
 def parse_time(s: str) -> datetime:
     t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
@@ -175,6 +200,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         skipped.append("slots: not checked, no --state")
     else:
         rows, free_line = in_flight(state)
+        phase = phase_of(state)
         claimed = {t for t, _ in rows}
         moving = sum(1 for _, m in rows if m)
         waiting = len(rows) - moving
@@ -185,7 +211,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
                             "Fix: start nothing new until one finishes")
         reason = (free_line or "").lower()
-        if free and queue and not any(k in reason for k in ACCEPTED_FREE):
+        if phase and phase != "build":
+            skipped.append(f"idle slots: not checked, phase is {phase}")
+        elif free and queue and not any(k in reason for k in ACCEPTED_FREE):
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} agent-ready tickets wait: "
@@ -243,7 +271,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 ref = str(head.get("ref") or "")
                 findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) into {branch} has been a draft "
                                 f"for {int(age)} h, over {int(stale_hours)}. Fix: put it in the next batched message with your "
-                                "pick; mark it ready only if its ticket's review is clean (no red open at its head), never close it yourself")
+                                "pick; the owner decides, never mark it ready or close it yourself")
 
     total = len(work)
     summary = (f"engine-ledger: {done}/{total} done ({round(100 * done / total) if total else 0}%), "
@@ -298,8 +326,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config")
     try:
         args = ap.parse_args(argv)
-    except SystemExit:
-        return 2
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 2
     try:
         cfg = load_merged(resolve_config(args), args.run)
         issues = load_issues(args.issues)
@@ -310,9 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         prs = None
         if args.prs:
             with open(args.prs, encoding="utf-8") as fh:
-                prs = json.load(fh)
-            if not isinstance(prs, list):
-                raise ValueError(f"{args.prs}: expected a list of PRs")
+                prs = json_pages(fh.read(), args.prs)
         now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
         out = ledger(issues, cfg, state, prs, set(args.accept_growth), now, args.branch or run_branch(args.run))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:

@@ -23,8 +23,8 @@ def issue(ident, status="Todo", labels=(), milestone="M1", origin=None, assignee
             "assignee": assignee, "description": d}
 
 
-def state(rows, free=None):
-    lines = ["# Engine state: demo", "", "## In flight",
+def state(rows, free=None, phase=None):
+    lines = ["# Engine state: demo", ""] + ([f"**Phase:** {phase}", ""] if phase else []) + ["## In flight",
              "| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |",
              "|---|---|---|---|---|---|---|---|",
              "| <id> | | | | | | | <placeholder> |"]
@@ -104,6 +104,30 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger(issues, state([("DEMO-4", "waiting: PO, since x, link")]))
         self.assertEqual(code, 0, out)
 
+    def test_no_idle_finding_outside_build(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"])]
+        for phase in ("plan gate", "checkpoint M1", "adoption gate"):
+            code, out, _ = self.run_ledger(issues, state([], phase=phase))
+            self.assertEqual(code, 0, out)
+            self.assertIn(f"idle slots: not checked, phase is {phase.lower()}", out)
+        self.assertEqual(self.run_ledger(issues, state([], phase="build"))[0], 1)
+
+    def test_paginated_prs_and_help(self):
+        with tempfile.TemporaryDirectory() as d:
+            ip, pp = os.path.join(d, "i.json"), os.path.join(d, "p.json")
+            with open(ip, "w") as fh:
+                json.dump([issue("DEMO-1")], fh)
+            old = {"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}
+            with open(pp, "w") as fh:
+                fh.write(json.dumps([]) + "\n" + json.dumps([old]))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = lg.main(["--issues", ip, "--prs", pp, "--branch", "feat", "--config", CONFIG, "--now", "2026-12-12T00:00:00Z"])
+            self.assertEqual(code, 1)
+            self.assertIn("stale-draft: PR #7", out.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(lg.main(["--help"]), 0)
+
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows))
@@ -151,7 +175,7 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs, extra=["--branch", "feat"])
         self.assertEqual(code, 1, out)
         self.assertIn("stale-draft: PR #7 (feat--DEMO-7) into feat has been a draft for 48 h, over 24", out)
-        self.assertIn("never close it yourself", out)
+        self.assertIn("the owner decides", out)
         for n in ("#8", "#9", "#10", "#11", "#12", "#13"):
             self.assertNotIn(n, out)
 
