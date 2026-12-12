@@ -716,6 +716,22 @@ class StaleClaim(unittest.TestCase):
         self.assertIn("restarts later as a new merge-in builder on its open PR", out)
         self.assertNotIn("re-verify after", out)
 
+    def test_unpaired_builder_rows_never_re_verify(self):
+        # Pairing lines to rows is only sure when there is one line per builder row, oldest first, and every
+        # builder row ended with a count. Rows newest first, or a builder row with no line of its own: a new builder.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        verifier = ("DEMO-4", "ended", "unknown", "verifier")
+        lines = [("DEMO-4", "2026-12-12T07:00:00Z"), ("DEMO-4", "2026-12-12T11:20:00Z")]
+        for rows, dispatched in (
+                ([("DEMO-4", "ended", "unknown"), ("DEMO-4", "ended", "200k"), verifier], lines),      # rows newest first
+                ([("DEMO-4", "ended", "200k"), ("DEMO-4", "ended", "30k"), verifier], lines[::-1]),    # lines newest first
+                ([("DEMO-4", "ended", "200k"), ("DEMO-4", "ended", "30k"), ("DEMO-4", "ended", "unknown"), verifier],
+                 lines)):                                                                              # a row with no line
+            st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")], rows, dispatched)
+            code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+            self.assertIn("restarts later as a new merge-in builder on its open PR", out)
+            self.assertNotIn("re-verify after", out)
+
     def test_untimed_live_row_beside_a_timed_one_is_named(self):
         st = full_state([("DEMO-2", "br2", "build")],
                         [("DEMO-2", "running, last report 2026-12-12T11:50Z", "unknown"), ("DEMO-2", "running", "unknown")])

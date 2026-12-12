@@ -24,6 +24,7 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable: <each ready ticket and why> | n, draining for <ticket>, which changes a contract | n, <ticket> changes a contract and runs alone | none (every slot full)>
 
 ## Dispatch lines
+A ticket's rows in `Workers` and here stay in the order their threads started, one line per thread, a Continue builder included.
 | Ticket | Role | Line | At (UTC, ISO-8601, from `date -u +%FT%TZ` when you dispatch; with no shell, the creation time of the dispatch comment on the Linear ticket; else `unknown`) |
 |---|---|---|---|
 
