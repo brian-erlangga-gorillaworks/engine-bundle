@@ -214,6 +214,9 @@
   ]
  },
  "moved": {
+  "builder": [
+   "skills/builder-ticket/SKILL.md::2b. UI tickets (`UI ticket: yes`)"
+  ],
   "verifier": [
    "skills/pr-review-gate/SKILL.md::2b. UI tickets (`UI ticket: yes`)"
   ],
