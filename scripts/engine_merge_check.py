@@ -26,10 +26,10 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
                      (the JSON lists them under "missing")
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`,
-                     cost.tokens as a number, or `unknown` when a thread ended with no count, but not
-                     a re-verify copy's plain `unknown`, template text or no tokens after an earlier block's number
-                     (a `cost` map that will not read is listed as `cost`, like `findings`)
-                     (a sum that is truly unknown is written `"unknown: <reason>"`);
+                     cost.tokens as a number, or `"unknown: <reason>"` when a sum is truly unknown;
+                     a bare `unknown` is always a gap, and so is a re-verify copy's template text
+                     or no tokens after an earlier block's number; the reason says what to write)
+                     (a `cost` map that will not read is listed as `cost`, like `findings`;
                      on an auto triage also lines_non_test, shared_contract, high_risk and
                      codebase.contract_changed, which the triage recheck reads)
   19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
@@ -119,6 +119,10 @@ def _filled(value: Any) -> bool:
     return value is not None and not _placeholder(value) and str(value).strip().lower() not in ("", "unknown")
 
 
+TOKENS_HOW = ("; cost.tokens is the sum of the Tokens cells of the ticket's Workers rows and its Engine threads"
+              " comment, or `\"unknown: <reason>\"` when a cell is unknown or the platform shows no counts")
+
+
 def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], dict]:
     """Keys the merge depends on that are missing or unreadable in the merged summary, and the summary."""
     parsed = []
@@ -145,14 +149,14 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
     cost = data.get("cost")
     tokens = cost.get("tokens") if isinstance(cost, dict) else None
     each = [(b.get("cost") or {}).get("tokens") if isinstance(b.get("cost"), dict) else None for b, _ in parsed]
-    # A re-verify copy's plain `unknown`, template text or no tokens at all after a number is a sum
-    # not yet written; the coordinator states a sum that is truly unknown as `"unknown: <reason>"`.
+    # A re-verify copy's template text or no tokens at all after a number is a sum not yet written
+    # (merge_blocks would keep the old number). A bare `unknown` may be a verifier's, or a copy's:
+    # only the coordinator states a sum that is truly unknown, as `"unknown: <reason>"`.
     last = each[-1]
-    stale = (last is None or str(last).strip().lower() == "unknown" or _placeholder(last)) \
-        and any(_num(t) is not None for t in each[:-1])
+    stale = (last is None or _placeholder(last)) and any(_num(t) is not None for t in each[:-1])
     if "cost" in bad:
         gaps.append("cost")           # the map will not read: rewrite it, as with findings
-    elif stale or (_num(tokens) is None and not tokens_unknown(tokens)):
+    elif stale or (_num(tokens) is None and not tokens_unknown(tokens, reason=True)):
         gaps.append("cost.tokens")    # the report's cost per PR reads it; `unknown` is counted there
     triage = str(data.get("triage") or "").strip()
     if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):
@@ -246,7 +250,8 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     gaps, data = summary_gaps(texts, cfg)
     if gaps:
         return {**base, "verdict": "incomplete-summary", "missing": gaps,
-                "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
+                "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)
+                + (TOKENS_HOW if "cost.tokens" in gaps else "")}
     triage = str(data["triage"]).strip()
     if triage.lower() == "auto":
         listed = complete(pages(fetch, f"repos/{repo}/pulls/{number}/files"), pr)

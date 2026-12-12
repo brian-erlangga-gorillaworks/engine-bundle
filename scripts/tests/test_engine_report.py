@@ -334,6 +334,11 @@ class CostPerPrTest(unittest.TestCase):
         for value, tokens in (("unknown: no count shown", "unknown"), ("unknown:", None), ("unknownish", None),
                               ("unknown: <reason>", None)):
             self.assertEqual(engine_report.cost_row(self.pr(4, "10:00", "11:00"), {"cost": {"tokens": value}})["tokens"], tokens, value)
+        # a bare `unknown` (an older engine version's) counts as unknown here; only the reason form merges
+        for value, any_form, stated in (("unknown", True, False), ("Unknown", True, False), ("unknown: no count", True, True),
+                                        ("unknown:", False, False), ("<n filled by the coordinator>", False, False)):
+            self.assertEqual((engine_report.tokens_unknown(value), engine_report.tokens_unknown(value, reason=True)),
+                             (any_form, stated), value)
         self.assertIsNone(engine_report.cost_row({"number": 5, "merged_at": None}, {})["wall_minutes"])
 
     def test_draft_intervals_are_summed(self) -> None:

@@ -23,7 +23,8 @@ earlier than the PR) or else the PR's opening, to its merge, in phases: before t
 coordinator's `dispatched_at`, the one phase an agent writes), draft (from GitHub's events: each `convert_to_draft`, or the opening of a
 PR opened as draft, to the next `ready_for_review`, leaving out time it was closed), closed (each
 `closed` to the next `reopened`) and ready to merge (the rest of its open time). A PR never in
-draft has no draft phase. `cost.tokens` written `"unknown: <reason>"` counts as `unknown`.
+draft has no draft phase. `cost.tokens` written `"unknown: <reason>"`, or a bare `unknown` from an
+older engine version, counts as `unknown`; the merge check takes only the first.
 
 When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,
 but a `<placeholder>` copied from the template never replaces a value an earlier block filled.
@@ -112,9 +113,12 @@ def _placeholder(value: Any) -> bool:
     return False
 
 
-def tokens_unknown(value: Any) -> bool:
-    """`cost.tokens` left `unknown`, or stated so on purpose by the coordinator: `"unknown: <reason>"`."""
-    return re.fullmatch(r"unknown(:\s*\S.*)?", str(value).strip(), re.I | re.S) is not None and not _placeholder(value)
+def tokens_unknown(value: Any, reason: bool = False) -> bool:
+    """`cost.tokens` stated unknown by the coordinator, `"unknown: <reason>"`, or (unless reason is
+    set) a bare `unknown`, which engine versions before the reason rule wrote. The report counts both
+    as `unknown`; the merge check takes only the reason form (a bare one may be a copy not yet summed)."""
+    pattern = r"unknown:\s*\S.*" if reason else r"unknown(:\s*\S.*)?"
+    return re.fullmatch(pattern, str(value).strip(), re.I | re.S) is not None and not _placeholder(value)
 
 
 def _keys_ok(value: Any) -> bool:

@@ -151,13 +151,21 @@ class MergeCheckTest(unittest.TestCase):
             self.assertIn(key, res["reason"])
         self.assertEqual(sorted(res["missing"]), ["cost.tokens", "findings.red", "fresh_start", "rounds", "triage"])
 
-    def test_tokens_must_be_a_number_or_unknown(self) -> None:
-        for value, verdict in (("<n | unknown>", "incomplete-summary"), ("many", "incomplete-summary"),
-                               ("unknown", "ready"), ("120000", "ready")):
+    def test_tokens_must_be_a_number_or_unknown_with_a_reason(self) -> None:
+        # the coordinator fills tokens: the template's slot, or a bare `unknown` a verifier or an older
+        # engine version wrote, is a gap whose reason says what to write
+        for value, verdict in (("<n filled by the coordinator>", "incomplete-summary"), ("many", "incomplete-summary"),
+                               ("unknown", "incomplete-summary"), ("UNKNOWN", "incomplete-summary"),
+                               ('"unknown: this platform shows no counts"', "ready"), ("120000", "ready")):
             body = SUMMARY.replace("tokens: 5000", f"tokens: {value}")
             res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
             self.assertEqual(res["verdict"], verdict, value)
             self.assertEqual(res.get("missing", []), ["cost.tokens"] if verdict != "ready" else [], value)
+            if verdict != "ready":
+                self.assertIn('`"unknown: <reason>"` when a cell is unknown or the platform shows no counts', res["reason"])
+                self.assertIn("Workers rows", res["reason"])
+        res = run(fake(comments=[{"body": SUMMARY.replace("rounds: 1", "rounds: <n>"), "user": {"login": "engine-bot"}}]))[1]
+        self.assertNotIn("Workers rows", res["reason"])      # the hint only with a cost.tokens gap
         res = run(fake(comments=[{"body": SUMMARY.replace("cost: { tokens: 5000 }\n", ""), "user": {"login": "engine-bot"}}]))[1]
         self.assertEqual(res["missing"], ["cost.tokens"])     # no cost line
 
@@ -178,9 +186,14 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]))
         replaced = SUMMARY.replace("tokens: 5000", "tokens: 9000")
         self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(replaced)]))[1]["verdict"], "ready")
-        self.assertEqual(run(fake(comments=[bot(copy), bot(copy)]))[1]["verdict"], "ready")    # never counted
         self.assertEqual(run(fake(comments=[bot(copy), bot(SUMMARY)]))[1]["verdict"], "ready")
-        # a sum the coordinator knows is unknown is stated with its reason; a bare or unquoted one is still a gap
+        for blocks in ([copy], [copy, copy], [SUMMARY, copy, copy]):       # a bare `unknown` is a gap always
+            self.assertEqual(run(fake(comments=[bot(b) for b in blocks]))[1]["missing"], ["cost.tokens"])
+        slot = SUMMARY.replace("tokens: 5000", "tokens: <n filled by the coordinator>")   # the template's re-verify copy
+        res = run(fake(comments=[bot(SUMMARY), bot(slot)]))[1]
+        self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]))
+        self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(slot), bot(replaced)]))[1]["verdict"], "ready")
+        # a sum the coordinator knows is unknown is stated with its reason; an unquoted one is still a gap
         stated = SUMMARY.replace("tokens: 5000", 'tokens: "unknown: the re-verify thread could not read its count"')
         self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(stated)]))[1]["verdict"], "ready")
         # a copy that drops tokens, or the whole cost line, would pass with the old sum

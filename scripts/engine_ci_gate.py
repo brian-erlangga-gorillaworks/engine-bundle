@@ -7,7 +7,8 @@ Used by templates/ci/engine-checks.yml, job engine-summary. The job runs on PR o
 coordinator fills in triage and cost.tokens, and editing a comment re-runs nothing, so a gap only in those, or no
 summary verified at the head, must not leave the PR red. The coordinator's own merge check (Gate 6)
 still stops a merge on both. A `cost` map that will not read (gap `cost`) fails here like `findings`:
-the builder writes that map at open, and a PR body edit re-runs the job once it is fixed.
+the builder writes that map at open. Fix it in both the summary comment and the PR body, the body
+last: the merge check reads every block, a comment edit re-runs nothing, and the body edit re-runs the job.
 
 Prints one GitHub annotation line. Exit:
   0   pass: merge-check exit 0, 10-17 or 19, or 18 when the only gaps are triage and cost.tokens
