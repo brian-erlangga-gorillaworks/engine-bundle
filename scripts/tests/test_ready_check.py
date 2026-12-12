@@ -445,6 +445,37 @@ Hard stops: none
         code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2})
         self.assertEqual(out.strip(), "engine-ready-check: DEMO-1 root-ready")
 
+    def test_a_root_fence_is_never_checked(self) -> None:
+        root = TOP.split("## Done check")[0] + ("## Spec\nhttps://example.test/spec\n\n## Loop\nType: root\n"
+                                                "Repo: demo/notes, base main\nScope fence: the whole payroll feature\nHard stops: none\n")
+        code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2}, "--json")
+        self.assertEqual((code, json.loads(out)["verdict"]), (0, "root-ready"), out)
+
+    def test_the_owner_ready_line_carries_the_yes_after_the_claim(self) -> None:
+        claimed = issue("ui", labels=["ui"])
+        code, out = run(claimed, "--json", "--claimed")
+        self.assertEqual((code, json.loads(out)["verdict"]), (1, "agent-blocked"))    # no line: blocked
+        claimed["description"] += "\nOwner ready 2026-12-01: builds as it stands; still missing screenshot\n"
+        code, out = run(claimed, "--json", "--claimed")
+        data = json.loads(out)
+        self.assertEqual((code, data["verdict"]), (0, "owner-ready"), out)
+        self.assertNotIn("agent-blocked", data["labels"]["add"])
+        self.assertEqual(run(claimed, "--json")[0], 1)          # unclaimed, the labels decide
+        stop = issue(labels=[])
+        stop["description"] = stop["description"].replace("Hard stops: none", "Hard stops: a person's account") + \
+            "\nOwner ready 2026-12-01: builds as it stands\n"
+        self.assertEqual(run(stop, "--json", "--claimed")[0], 1)   # never over a hard stop
+
+    def test_tier_problems_shapes(self) -> None:
+        from engine_config import tier_problems
+        roles = {"builder": {"tier": "coding"}}
+        ok = {"models": {"platforms": "claude", "tiers": {"claude": {"coding": "claude-opus-5-5"}}, "roles": roles}}
+        self.assertEqual(tier_problems(ok), [])                  # a single platform written as a string
+        bad = {"models": {"platforms": ["claude"], "tiers": {"claude": {"coding": 1.0}}, "roles": roles}}
+        self.assertTrue(tier_problems(bad))                      # a number is not a model id
+        blank = {"models": {"platforms": ["claude"], "tiers": {"claude": {"coding": "  "}}, "roles": roles}}
+        self.assertTrue(tier_problems(blank))
+
     def test_a_root_is_never_owner_ready(self) -> None:
         # Both labels on a root missing only the PO's spec: the override is for tickets, never a root.
         root = TOP.split("## Done check")[0] + "## Loop\nType: root\nRepo: demo/notes, base main\nHard stops: none\n"

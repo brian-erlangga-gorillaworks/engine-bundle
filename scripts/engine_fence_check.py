@@ -11,8 +11,9 @@ names src/pay/rate.py). Only code spans count, on both lines, so words like "not
 widen a fence; a fence line with no code span is bad input.
 A path that ends in `/`, or names a folder, allows everything under it. In a glob `*` and `?` stay
 inside one folder name and `**` spans any number of folders. Three engine paths are always allowed: the ticket's own
-`.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and `.engine/verify/properties.ts`
-(every V2 ticket adds its properties there).
+`.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and `.engine/verify/` (V2
+tickets add their properties there, and a ticket that touches start-up, seed, sign-in or the UI
+checks keeps the harness current: skills/verify-harness section Maintain).
 
 The changed files are `git diff --name-only --no-renames <base>...<head>` (head defaults to
 HEAD): the three dots leave out what a merge-in of the base brought, and a rename counts as
@@ -134,8 +135,9 @@ def ticket_parts(path: str, ticket: str | None = None) -> tuple[str, str]:
     return ticket or name, text
 
 
-# Engine files any ticket may change: V2 tickets add their properties here (skills/verify-ticket).
-ALWAYS = {".engine/verify/properties.ts"}
+# Engine folders any ticket may change: the feature map, and the verify harness (V2 properties,
+# ui-check.mjs, the harness files: skills/verify-harness section Maintain).
+ALWAYS = (".engine/feature-map/", ".engine/verify/")
 
 
 def changed_files(repo: str, base: str, head: str) -> list[str]:
@@ -180,7 +182,7 @@ def check(ticket: str, description: str, files: list[str]) -> dict:
     allowed = fence + paths_in(field(loop, "Outside fence allowed"))
     own = re.compile(rf"^\.engine/runs/[^/]+/shared-changes/{re.escape(ticket)}\.md$", re.I)
     outside = [f for f in files
-               if not own.match(f) and not f.startswith(".engine/feature-map/") and f not in ALWAYS
+               if not own.match(f) and not f.startswith(ALWAYS)
                and not any(allows(e, f) for e in allowed)]
     return {"ticket": ticket, "fence": fence, "allowed": allowed, "changed": len(files), "outside": outside}
 

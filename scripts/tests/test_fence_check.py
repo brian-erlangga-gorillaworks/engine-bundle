@@ -213,8 +213,12 @@ class FenceCheckTest(unittest.TestCase):
         files = ["web/src/features/import/Review.tsx", ".engine/verify/properties.ts", ".engine/feature-map/import.md"]
         code, out, _ = run(ticket("`web/src/features/import/`", extra="Outside fence allowed: none\n"), files)
         self.assertEqual(code, 0, out)
-        # Only that one file: the rest of .engine/verify/ stays outside.
-        self.assertEqual(run(ticket("`web/src/features/import/`"), [".engine/verify/harness.ts"])[0], 1)
+        # The harness is the engine's: bringing ui-check.mjs in is allowed, its axe-core dependency is not.
+        code, out, _ = run(ticket("`web/src/features/import/`"),
+                           [".engine/verify/ui-check.mjs", "package.json", ".engine/verifyx/a.ts"])
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("outside")),
+                         ["outside fence: .engine/verifyx/a.ts", "outside fence: package.json"])
 
     def test_a_ticket_saved_as_json_and_a_bad_base(self):
         with tempfile.TemporaryDirectory() as tmp:

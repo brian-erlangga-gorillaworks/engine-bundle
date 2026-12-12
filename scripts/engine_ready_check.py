@@ -246,6 +246,9 @@ def no_hard_stop(value: str) -> bool:
     return text in HARD_STOPS_NONE or text in ("all no", "all six no", "all six are no", "none apply")
 
 
+OWNER_LINE = re.compile(r"(?mi)^[\s>*_-]*Owner ready\b[^\n]*:")
+
+
 def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str, list[tuple[str, str, str]]]:
     """Return (verdict, findings); a finding is (part, who, fix)."""
     labels = issue["labels"]
@@ -471,6 +474,9 @@ def main(argv: list[str]) -> int:
     # the engine supplies itself (Loop fields, a usable fence), are never overridden: no agent may
     # take a hard stop, and the scripts the run depends on cannot work without the Loop.
     both = names["ready"] in issue["labels"] and names["blocked"] in issue["labels"]
+    # After the claim takes both labels off, the coordinator's `Owner ready <date>: ...` line on the
+    # ticket carries the owner's yes, so a re-fold of a claimed ticket never blocks it again.
+    both = both or bool(args.claimed and OWNER_LINE.search(issue["description"]))
     overridable = all(who == "po" for _, who, _ in miss)
     owner_ready = (verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and overridable)
     refused = verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and not overridable
