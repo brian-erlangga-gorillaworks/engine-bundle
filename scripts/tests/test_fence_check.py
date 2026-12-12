@@ -1,0 +1,141 @@
+"""Tests for scripts/engine_fence_check.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_fence_check as fc  # noqa: E402
+
+LOOP = """## Goal
+Fix the lint warnings in the timesheet import screens.
+
+## Loop
+Type: chore
+Repo: demo/app, base feature/import
+Scope fence: {fence}
+{extra}Verify: V1
+Design: none, a clean-up
+Hard stops: none
+"""
+
+
+def ticket(fence: str, extra: str = "", shared: str = "") -> str:
+    return LOOP.format(fence=fence, extra=extra) + (f"\nShared contract: {shared}\n" if shared else "")
+
+
+def run(description: str, files: list[str], *extra: str) -> tuple[int, str, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        issue = os.path.join(tmp, "DEMO-9.md")
+        with open(issue, "w", encoding="utf-8") as fh:
+            fh.write(description)
+        lst = os.path.join(tmp, "files.txt")
+        with open(lst, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(files) + "\n")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = fc.main([issue, "--files", lst, *extra])
+    return code, out.getvalue(), err.getvalue()
+
+
+class FenceCheckTest(unittest.TestCase):
+    def test_a_lint_ticket_that_spills_into_other_screens_is_caught(self):
+        files = [f"web/src/features/import/f{i}.tsx" for i in range(3)] + \
+                [f"web/src/features/vms/v{i}.tsx" for i in range(40)] + ["web/src/shared/ui/Button.tsx"]
+        code, out, _ = run(ticket("`web/src/features/import/`"), files)
+        self.assertEqual(code, 1)
+        self.assertEqual(sum(1 for l in out.splitlines() if l.startswith("outside fence: ")), 41)
+        self.assertIn("44 files changed, 41 outside the fence", out)
+
+    def test_inside_the_fence_passes(self):
+        code, out, _ = run(ticket("`web/src/features/import/`, hook: `web/src/app/routes.ts`, the import route"),
+                           ["web/src/features/import/a.ts", "web/src/app/routes.ts"])
+        self.assertEqual(code, 0, out)
+
+    def test_a_folder_without_a_slash_is_a_prefix_not_a_partial_name(self):
+        code, out, _ = run(ticket("`web/src/import`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
+        self.assertEqual(code, 1)
+        self.assertIn("outside fence: web/src/import-old/b.ts", out)
+
+    def test_globs_bare_paths_and_list_fences(self):
+        fence = "\n- `web/src/**/*.test.ts`\n- web/src/features/import/\n- package.json"
+        code, out, _ = run(ticket(fence), ["web/src/a/b.test.ts", "web/src/features/import/x.ts", "package.json"])
+        self.assertEqual(code, 0, out)
+
+    def test_the_ticket_can_allow_more_but_a_shared_changes_row_cannot(self):
+        files = ["web/src/features/import/a.ts", "web/src/shared/format.ts", "web/src/shared/dates.ts",
+                 ".engine/runs/import/shared-changes/DEMO-9.md", ".engine/feature-map/import.md",
+                 ".engine/runs/import/shared-changes/DEMO-8.md"]
+        code, out, _ = run(ticket("`web/src/features/import/`", extra="Outside fence allowed: `web/src/shared/format.ts`, the rounding fix\n"), files)
+        self.assertEqual(code, 1)
+        self.assertEqual([l for l in out.splitlines() if l.startswith("outside")],
+                         ["outside fence: web/src/shared/dates.ts", "outside fence: .engine/runs/import/shared-changes/DEMO-8.md"])
+        code, out, _ = run(ticket("`web/src/features/import/`", shared="yes, `web/src/shared/dates.ts` (formatDate)"),
+                           ["web/src/shared/dates.ts"])
+        self.assertEqual(code, 0, out)
+
+    def test_bad_fences_are_bad_input(self):
+        for fence in ("the import screens", "`*`", "`.`", "`**`"):
+            code, _, err = run(ticket(fence), ["a.ts"])
+            self.assertEqual(code, 2, fence)
+            self.assertIn("planner", err)
+        code, _, err = run("## Loop\nType: chore\n", ["a.ts"])
+        self.assertEqual(code, 2)
+
+    def test_git_diff_leaves_out_a_merge_in_and_counts_both_sides_of_a_rename(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*a):
+                subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)
+            git("init", "-q", "-b", "feature")
+            git("config", "user.email", "fixture")
+            git("config", "user.name", "fixture")
+            os.makedirs(os.path.join(repo, "src/import"))
+            os.makedirs(os.path.join(repo, "src/vms"))
+            for p in ("src/import/a.ts", "src/vms/old.ts"):
+                with open(os.path.join(repo, p), "w") as fh:
+                    fh.write("x\n")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            git("checkout", "-qb", "ticket")
+            with open(os.path.join(repo, "src/import/a.ts"), "w") as fh:
+                fh.write("y\n")
+            git("commit", "-qam", "ticket work")
+            git("checkout", "-q", "feature")
+            with open(os.path.join(repo, "src/vms/other.ts"), "w") as fh:
+                fh.write("z\n")
+            git("add", ".")
+            git("commit", "-qm", "another ticket")
+            git("checkout", "-q", "ticket")
+            git("merge", "-q", "--no-edit", "feature")
+            issue = os.path.join(repo, "..", os.path.basename(repo) + "-DEMO-9.md")
+            with open(issue, "w") as fh:
+                fh.write(ticket("`src/import/`"))
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo]), 0, out.getvalue())
+                git("mv", "src/vms/old.ts", "src/import/old.ts")
+                git("commit", "-qm", "move a vms file into the fence")
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--json"]), 1)
+                self.assertEqual(json.loads(out.getvalue())["outside"], ["src/vms/old.ts"])
+            finally:
+                os.remove(issue)
+
+    def test_ready_check_blocks_a_fence_that_names_nothing(self):
+        import engine_ready_check as rc
+        miss = rc.check({"labels": [], "description": ticket("the whole front end"), "priority": 2,
+                         "milestone": "M1", "id": "DEMO-9"}, {"ui": "ui", "bug": "bug"})[1]
+        self.assertIn("loop-scope-fence", [p for p, _, _ in miss])
+
+
+if __name__ == "__main__":
+    unittest.main()

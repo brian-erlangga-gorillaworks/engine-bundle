@@ -1,5 +1,6 @@
 # The engine's own checks, on every push to main and every PR from a branch of this repo.
 # Runs on a self-hosted runner only: register one (a team machine or a Mac mini), or the jobs wait.
+# The runner needs Python 3.10 or later and Node 18 or later.
 # This repo is public and can be forked. A PR from a fork never runs here: its code would run on the
 # team's machine. Also set Settings > Actions > "Require approval for all outside collaborators".
 name: engine self-test
@@ -22,7 +23,7 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2, pinned: this runs on the team's machine
       - name: Script tests
         run: python3 -m unittest discover -s scripts/tests
       - name: Script tests without PyYAML
@@ -44,7 +45,8 @@ jobs:
         run: |
           fx="$(mktemp -d)/payroll"
           evals/fixtures/build-payroll.sh "$fx"
-          for tag in base t31-r1 t31-r2 t32-r1; do
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10) and "the fixture needs Python 3.10 or later (t31-r3 uses int | Iterable[int] at run time)")'
+          for tag in base t31-r1 t31-r2 t31-r3 t32-r1; do
             git -C "$fx" checkout -q "$tag"
             (cd "$fx" && python3 -m unittest -q)
           done
@@ -54,7 +56,7 @@ jobs:
     runs-on: [self-hosted]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2, pinned: this runs on the team's machine
       - name: Install Playwright, Chromium and axe-core outside the repo
         run: |
           deps="$RUNNER_TEMP/engine-deps"

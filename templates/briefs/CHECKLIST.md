@@ -35,6 +35,7 @@ Contract (greenfield): <generator or example used; Writers rows added; no shared
 Blast radius (shared contract only): <n consumers, all proven | n/a: no shared contract>
 Feature map: <files updated | n/a: no user feature changed>
 File size: <the last line of scripts/engine-file-size.sh, with any file lines it printed>
+Fence: <the last line of scripts/engine-fence-check.sh at this head; anything but `0 outside the fence` is not ready>
 
 Verify <ticket> at <sha>, level V<n>   (skills/verify-ticket)
 Doctor: revision <sha>, identity <marker>

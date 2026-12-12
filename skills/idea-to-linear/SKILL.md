@@ -75,7 +75,7 @@ Add an `Engine` section (keep what the owner wrote above it): the feature branch
 7. The codebase mode (greenfield or brownfield) and what it means for this repo, in one line (`skills/codebase-mode`).
 
 ## 4. Order
-Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now); the fold runs the ready check: `agent-blocked` with its comment, or a pass written in the Folded line (the coordinator adds `agent-ready` after the plan gate, `skills/ticket-fold` 7a).
+Make the dependency chain explicit with blockers. Tickets that share no files run in parallel; contract changes run alone. Then run `skills/ticket-fold` on the first batch (the tickets that can start now); the fold runs the ready check: `agent-blocked` with its comment, or a pass written in the Folded line with `agent-ready` added by you (once its blockers have merged; `skills/ticket-fold` 7a). No ticket waits for a person to label it.
 
 A bug ticket without a reproduction gets one before it is ready: the coordinator dispatches a verifier thread for `skills/verify-ticket` step 3, which fills the `Reproduced:` line. A UI ticket without the PO's material gets the ready check's comment, tagging the PO; it is not drawn by the engine (`skills/design-step` section A).
 

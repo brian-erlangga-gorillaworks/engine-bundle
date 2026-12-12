@@ -6,20 +6,20 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 
 | When | Load |
 |---|---|
-| Two rules disagree (a repo file, `.engine/RULES.md`, the overlay, the engine) | `ENGINE.md#2` |
+| Two sources disagree: rules (a repo file, `.engine/RULES.md`, the overlay, the engine) or facts (Linear, the repo, the spec, chat, memory, the state document) | `ENGINE.md#2` |
 | `Architect: yes`, or the ticket adds a module, a type other code will import, or a boundary | `PRINCIPLES.md#architecture`, `skills/architect` |
 | You are about to change a file outside the scope fence | `gates/QUALITY-GATES.md#4` |
 | `Shared contract: yes` | `skills/blast-radius` |
 | `Codebase mode: greenfield`, or you touch a path in `Greenfield paths` | `skills/codebase-mode#greenfield` |
 | The `Codebase mode` line is missing, or the code does not match it | `skills/codebase-mode#which mode` |
-| `codebase.folder_notes` is on, and you add a folder or change one that has a `NOTES.md` | `skills/codebase-mode#folder notes` |
+| You add a folder, or change a file in a folder that has a `NOTES.md` | `skills/codebase-mode#folder notes` |
 | The verifier sends `No red open at <sha>` | `skills/builder-ticket#5` |
 
 ## verifier
 
 | When | Load |
 |---|---|
-| Two rules disagree (a repo file, `.engine/RULES.md`, the overlay, the engine) | `ENGINE.md#2` |
+| Two sources disagree: rules (a repo file, `.engine/RULES.md`, the overlay, the engine) or facts (Linear, the repo, the spec, chat, memory, the state document) | `ENGINE.md#2` |
 | `Architect: yes` | `roles/verifier.md#round 0`, `PRINCIPLES.md#architecture`, `skills/architect` |
 | A `Reproduce only` line | `roles/verifier.md#reproduce only` |
 | You run as one seat of a swarm | `roles/verifier.md#swarm` |
@@ -50,6 +50,6 @@ Each leaf is one row: `| <trigger> | <load spec> |`.
 
 - **Trigger.** A trigger is something the thread can see for itself: a brief line (`UI ticket: yes`), a config key, a message it receives (`No red open at <sha>`), or a step it is about to take ("you change a file outside the scope fence"). A trigger is never a judgment about whether the leaf might help.
 - **Load spec.** One or more code spans, written the same way as on a `Load:` line (`file#section,section`). A new leaf may be a new file. Put it under `skills/<name>/`, or add it as a section of an existing file.
-- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0, CI runs it on every PR. The word budget per core is held by `scripts/tests/test_brief_weight.py`, which CI also runs.
+- **Checks.** `scripts/engine-router-check.sh` checks that every path and section in this file exists, that every role's core plus its leaves still reaches every section the role loaded in v1.10.0 (and every section v1.11.0 moved text into). CI runs it on every push to main and every PR from a branch of this repo; PRs from forks are skipped on purpose. The word budget per core is held by `scripts/tests/test_brief_weight.py`, which CI also runs.
 
 A role with no section here has no leaves: its brief's `Load:` line is everything it reads.

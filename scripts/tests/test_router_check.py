@@ -138,6 +138,43 @@ class RouterCheck(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(rc.main(["--root", tempfile.mkdtemp()]), 2)
 
+    def _mutated_repo(self, edit):
+        """A copy of this repo's rule files with ROUTER.md changed by edit(text) -> text."""
+        import shutil
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        for name in os.listdir(REPO):
+            if name in (".git", "evals", "codex"):
+                continue
+            src = os.path.join(REPO, name)
+            (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, os.path.join(tmp, name))
+        path = os.path.join(tmp, "ROUTER.md")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(edit(text))
+        return tmp
+
+    def test_dropping_the_greenfield_leaf_fails(self):
+        root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if "codebase-mode#greenfield" not in l))
+        problems = rc.check(root)["problems"]
+        self.assertTrue(any(p.startswith("builder: lost skills/codebase-mode/SKILL.md section 'Greenfield") for p in problems), problems)
+        self.assertTrue(any(p.startswith("verifier: lost skills/codebase-mode/SKILL.md section 'Greenfield") for p in problems), problems)
+
+    def test_dropping_a_coordinator_triggered_read_fails(self):
+        root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if "cost-usage-guard#1b" not in l))
+        self.assertTrue(any("cost-usage-guard/SKILL.md section '1b." in p for p in rc.check(root)["problems"]))
+
+    def test_dropping_a_leaf_that_holds_moved_text_fails(self):
+        for spec, role in (("pr-review-gate#2b", "verifier"), ("coordinator-playbook#11", "coordinator")):
+            root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
+            problems = rc.check(root)["problems"]
+            self.assertTrue(any(p.startswith(f"{role}: lost") and "moved out of a v1.10.0 section" in p for p in problems), problems)
+
+    def test_a_table_under_another_heading_is_not_a_leaf(self):
+        text = ROUTER.format(leaf="`skills/x#1`") + "\n## Leaf format\n\n| When | Load |\n|---|---|\n| example | `skills/y` |\n"
+        self.assertEqual([s for _, s in rc.router_leaves(text)["builder"]], [["skills/x#1"]])
+
 
 if __name__ == "__main__":
     unittest.main()

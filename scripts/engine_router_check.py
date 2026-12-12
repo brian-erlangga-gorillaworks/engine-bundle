@@ -12,6 +12,7 @@ For each role in ROUTER.md the check:
   3. checks coverage: every section the role loaded in v1.10.0 is still in its file and is in the
      core or in a leaf. scripts/router-baseline.json freezes those sections as `file::heading`
      units resolved at v1.10.0, so a heading that is deleted or renamed is reported, not forgotten.
+     `moved` adds the sections v1.11.0 moved text into under a new heading.
      A unit is a markdown heading with everything under it, or a file's opening lines
      (`(opening)`); a whole-file spec covers every heading;
   4. prints the core's words and the words of core plus every leaf.
@@ -107,8 +108,9 @@ def router_leaves(text: str) -> dict[str, list[tuple[str, list[str]]]]:
     out: dict[str, list[tuple[str, list[str]]]] = {}
     role = None
     for line in text.splitlines():
-        m = re.match(r"^##\s+(\S+)\s*$", line)
+        m = re.match(r"^##\s+(.*?)\s*$", line)
         if m:
+            # Any other `##` heading (such as "Leaf format") ends the role's section.
             role = m.group(1) if m.group(1) in bw.SOURCES else None
             if role:
                 out[role] = []
@@ -128,9 +130,10 @@ def check(root: str) -> dict:
     with open(os.path.join(root, "ROUTER.md"), encoding="utf-8") as fh:
         leaves = router_leaves(fh.read())
     with open(os.path.join(root, "scripts", "router-baseline.json"), encoding="utf-8") as fh:
-        baseline = json.load(fh)["units"]
+        data = json.load(fh)
+    baseline, moved = data["units"], data.get("moved") or {}
     rows, problems = [], []
-    for role in sorted(set(leaves) | set(baseline)):
+    for role in sorted(set(leaves) | set(baseline) | set(moved)):
         if role not in leaves:
             problems.append(f"{role}: in router-baseline.json but has no section in ROUTER.md")
             continue
@@ -155,14 +158,15 @@ def check(root: str) -> dict:
                     have |= spec_units(spec, root)
                 except (FileNotFoundError, LookupError) as e:
                     problems.append(f"{role}: leaf `{spec}`: {e}")
-        for unit in baseline.get(role, []):
+        for unit, when in [(u, "loaded in v1.10.0") for u in baseline.get(role, [])] + \
+                [(u, "holds text v1.11.0 moved out of a v1.10.0 section") for u in moved.get(role, [])]:
             if unit in have:
                 continue
             f, _, h = unit.partition("::")
             if not exists(root, f, h):
-                problems.append(f"{role}: {f} section '{h}' (loaded in v1.10.0) is gone from its file; if that was on purpose, update scripts/router-baseline.json with the reason in CHANGELOG.md")
+                problems.append(f"{role}: {f} section '{h}' ({when}) is gone from its file; if that was on purpose, update scripts/router-baseline.json with the reason in CHANGELOG.md")
             else:
-                problems.append(f"{role}: lost {f} section '{h}' (loaded in v1.10.0; add it to the core or a leaf)")
+                problems.append(f"{role}: lost {f} section '{h}' ({when}; add it to the core or a leaf)")
         core = bw.weigh(role, root, None)["words"]
         extra = 0
         for _, specs in leaves[role]:

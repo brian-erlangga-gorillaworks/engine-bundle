@@ -503,6 +503,44 @@ Hard stops: none
             data["description"] = data["description"].replace("- [ ] A user without", f"- [ ] {text}\n- [ ] A user without")
             self.assertEqual(run(data)[0], 0, text)
 
+    def test_owner_ready_after_review_overrides_a_block(self) -> None:
+        blocked = issue("ui", labels=["ui", "agent-blocked", "agent-ready"])
+        code, out = run(blocked, "--json")
+        data = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertEqual(data["verdict"], "owner-ready")
+        self.assertTrue(data["missing"])                       # still listed, never hidden
+        self.assertEqual(data["labels"], {"add": [], "remove": ["agent-blocked"]})
+        code, out = run(blocked)
+        self.assertIn("owner-ready", out.splitlines()[-1])
+        code, out = run(blocked, "--json", "--claimed")
+        self.assertEqual(json.loads(out)["labels"], {"add": [], "remove": ["agent-blocked", "agent-ready"]})
+        code, out = run(blocked, "--comment", "--lead", "lead")
+        self.assertIn("on the owner's word", out)
+        # Blocked alone stays blocked; agent-ready alone on an incomplete issue is the engine's stale label.
+        self.assertEqual(run(issue("ui", labels=["ui", "agent-blocked"]))[0], 1)
+        self.assertEqual(run(issue("ui", labels=["ui", "agent-ready"]))[0], 1)
+
+    def test_model_tiers_must_resolve(self) -> None:
+        # v1.0 configs carry "" placeholders: empty means unset, so the defaults apply.
+        old = 'models:\n  tiers:\n    claude:\n      strongest: ""\n      coding: ""\n      small: ""\n      design: ""\n'
+        self.assertEqual(run(issue(), "cfg=" + old)[0], 0)
+        for cfg in ('models:\n  platforms: [claude, gemini]\n',
+                    'models:\n  roles:\n    builder: { tier: turbo, effort: high }\n'):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(run(issue(), "cfg=" + cfg)[0], 2, cfg)
+            self.assertIn("has no model id", err.getvalue())
+
+    def test_default_tiers_are_real_and_never_fable(self) -> None:
+        from engine_config import load_merged, tier_problems
+        cfg = load_merged(None, None)
+        self.assertEqual(tier_problems(cfg), [])
+        claude = cfg["models"]["tiers"]["claude"]
+        self.assertTrue(all(v.startswith("claude-") for v in claude.values()))
+        self.assertFalse([k for k, v in claude.items() if "fable" in v])
+        self.assertTrue(claude["strongest"].startswith("claude-opus") and claude["coding"].startswith("claude-opus"))
+
     def test_claimed_ticket_never_gets_agent_ready(self) -> None:
         code, out = run(issue(), "--json", "--claimed")
         self.assertEqual(json.loads(out)["labels"], {"add": [], "remove": ["agent-blocked"]})
