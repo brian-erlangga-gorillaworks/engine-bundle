@@ -2,7 +2,7 @@
 """The run's ledger: are the slots full, is the plan growing, are drafts going stale.
 
   engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
-                   [--plan-gate ISO] [--slots-only]
+                   [--branches <heads.json>] [--plan-gate ISO] [--slots-only]
                    [--accept-growth MILESTONE ...] [--now ISO] [--json]
                    [--run <run.yaml>] [--config FILE]
 
@@ -37,6 +37,11 @@ writes them, pages back to back or as one list of pages (`--slurp`) (`number`, `
 `head.ref`, `base.ref`). A run over several repos joins each repo's open PRs into the one file. Only PRs into the run's
 feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
 any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
+Each open PR's `updated_at` is also a sign of life for its ticket (stale-claim, below).
+<heads.json> (optional) is ticket branch head commit times, one object per branch back to back as
+`gh api repos/<owner>/<repo>/branches/<branch>` writes them (`name`, `commit.commit.committer.date`),
+or one object `{"<branch>": "<ISO time>"}`: a push is then a sign of life too. An error body (a
+branch not pushed yet), an object with no name or commit, and a time with no timezone are skipped and named.
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   idle-slots     a slot is free while tickets can start (claimed ones marked `waiting: slot` and
@@ -64,6 +69,24 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  (0: not checked). The engine opens ready PRs there, so a draft there is a
                  leftover: it goes to the owner, who decides; the coordinator never marks it
                  ready or closes it on the ledger's word
+  stale-claim    a moving `In flight` ticket that no live thread holds: its `Workers` rows all
+                 ended (State `ended`, or a number in Tokens) or it has none, or its builder rows
+                 all ended while only a verifier is live (Role column): a verifier parked between
+                 rounds does no work, so the builder is dead; it ends with the claim. A ticket with
+                 no builder row (a reproduce-only verifier) is judged by its verifier. It holds no slot:
+                 it is counted neither as moving nor against `idle-slots`, and is named first
+                 among the tickets waiting (a CI-fix, merge-in or Continue builder restarts on its
+                 open PR, so a `waiting: slot` row naming one with an open PR is queued; any other
+                 `waiting: slot` row with an open PR is not). A builder row ended with Tokens `unknown` (no end
+                 line) adds one to the ticket's stall count (skills/review-loop-runner 4c)
+  silent-claim   a moving ticket with a live thread but no sign of life for over
+                 `flow.stall_minutes` (0: off): no Workers report, dispatch (`Dispatch lines` At),
+                 open PR update or branch push since. Only a report: a builder sends the
+                 coordinator nothing between dispatch and its PR line, so silence is not death.
+                 It still holds its slot; the stall check asks the thread once and ends it only
+                 if it stays silent. Silence is per live thread (the builders, not a parked
+                 verifier; ended rows never count), and the finding names the silent one. Times are ISO-8601 with `Z` or an offset; one without is
+                 ignored and named. Both run in --slots-only; with no `## Workers` table neither does
 Skipped checks are named (`slots: not checked, no --state`). A note is not a finding: a team
 config still at the old default of 4 slots, with no owner's reason in DECISIONS.md, gets one; the
 coordinator relays a note like an owner finding: one row, once, in the next batched message.
@@ -93,6 +116,9 @@ CANCELED_NAMES = {"canceled", "cancelled", "duplicate"}             # cut from t
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
 STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
+ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
+ENDED = re.compile(r"^\W*(ended|done|stopped|stalled|closed|dead)\b", re.I)
+COUNT = re.compile(r"^\d[\d,._]*\s*[km]?$", re.I)
 REWORK = re.compile(r"\b(ci[- ]fix|merge[- ]in|continue)\b")       # next-step words for a builder back on an open PR
 ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
@@ -283,6 +309,79 @@ def branch_names(cell: str) -> set[str]:
     return names
 
 
+def table(text: str, section: str) -> list[dict] | None:
+    """A section's table rows as {lower-cased header: cell}, or None with no such section."""
+    rows, inside, header, seen = [], False, None, False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            inside = s.lstrip("#").strip().lower().startswith(section)
+            seen = seen or inside
+            header = None
+            continue
+        if not inside or not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if header is None:
+            header = [h.lower() for h in cells]
+        elif not all(set(c) <= set("-: ") for c in cells):
+            rows.append(dict(zip(header, cells)))
+    return rows if seen else None
+
+
+def times_in(*cells: str, naive: list | None = None) -> list[datetime]:
+    """Every time with a timezone in the cells; one without is skipped and added to `naive`."""
+    out = []
+    for cell in cells:
+        for t in ISO.findall(cell or ""):
+            if not re.search(r"(Z|[+-]\d{2}:?\d{2})$", t):
+                if naive is not None:
+                    naive.append(t)
+                continue
+            try:
+                out.append(parse_time(t.replace(" ", "T")))
+            except ValueError:
+                pass
+    return out
+
+
+def branch_heads(text: str, path: str, skipped: list | None = None) -> dict[str, datetime]:
+    """Branch head commit times: `gh api .../branches/<name>` objects back to back, or {name: time}.
+    An error body (a branch not pushed yet: `{"message": "Branch not found", ...}`), an object with
+    no name or commit, and a time with no timezone are skipped and named in `skipped`."""
+    out, dec, i, items, skip = {}, json.JSONDecoder(), 0, [], []
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        value, i = dec.raw_decode(text, i)
+        items.extend(value if isinstance(value, list) else [value])
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError(f"{path}: expected branch objects")
+        if "message" in item or "name" in item or "commit" in item:
+            if "message" in item or not item.get("name") or not isinstance(item.get("commit"), dict):
+                skip.append(f"{item.get('name') or 'an entry'} ({item.get('message') or 'no name or commit'})")
+                continue
+            c = item["commit"].get("commit") or {}
+            when = (c.get("committer") or {}).get("date") or (c.get("author") or {}).get("date")
+            pairs = [(item["name"], when)] if when else []
+        else:
+            pairs = list(item.items())
+        for name, when in pairs:
+            if not re.search(r"(Z|[+-]\d{2}:?\d{2})$", str(when)):
+                skip.append(f"{name} (no timezone in {when})")
+                continue
+            try:
+                out[str(name)] = parse_time(str(when))
+            except ValueError:
+                skip.append(f"{name} (bad time {when})")
+    if skip and skipped is not None:
+        skipped.append(f"branch heads: skipped {', '.join(skip)} in {path}")
+    return out
+
+
 def explained(reason: str, free: int, queue: list[str]) -> bool:
     """A Free slots line explains the empty slots only if it is current: its count is today's
     free count, and a `nothing dispatchable` line names every ticket that could start."""
@@ -320,7 +419,8 @@ def parse_time(s: str) -> datetime:
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
            plan_gate: datetime | None = None, slots_only: bool = False,
-           team_slots: int | None = None, recorded: bool = False) -> dict:
+           team_slots: int | None = None, recorded: bool = False,
+           heads: dict[str, datetime] | None = None) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -331,6 +431,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     qmin = flow.get("ready_queue_min")
     qmin = slots if qmin in (None, "") else int(qmin)
     growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
+    stall = float(flow.get("stall_minutes") if flow.get("stall_minutes") is not None else 45)
     stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
 
     # A run's tickets all sit in a milestone (no milestone, no dispatch); the root issue, intake
@@ -348,6 +449,13 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
     pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
                 if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
+    life: dict[str, list[datetime]] = {}                 # branch -> open PR update and head push times
+    for pr in prs or []:
+        if isinstance(pr, dict) and isinstance(pr.get("head"), dict):
+            life.setdefault(str(pr["head"].get("ref") or ""), []).extend(times_in(str(pr.get("updated_at") or "")))
+    for name, when in (heads or {}).items():
+        life.setdefault(name, []).append(when)
+    stale: list[str] = []
     if state is None:
         skipped.append("slots: not checked, no --state")
     else:
@@ -364,6 +472,93 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
             merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
             r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
+        workers = table(state, "workers")
+        dispatched = table(state, "dispatch lines") or []
+        untimed, naive_for = [], []
+        for r in rows if workers is not None else []:
+            if not r["moving"]:
+                continue
+            mine = [w for w in workers if (m := ID.search(w.get("ticket", ""))) and m.group(0) == r["ticket"]]
+            live = [w for w in mine if not ENDED.match(w.get("state", "")) and not COUNT.match(w.get("tokens", ""))]
+            # Before the PR opens, the builder does the work and its verifier parks beside it between rounds:
+            # a ticket with builder rows is judged by them alone, so a parked verifier keeps no dead builder's
+            # slot. On an open PR a short CI-fix, merge-in or Continue builder pushes and ends, then the
+            # verifier re-verifies: that is live work, judged by its silence (skills/review-loop-runner).
+            # A reproduce-only verifier (no builder row) is judged by itself.
+            built = [w for w in mine if "builder" in w.get("role", "").lower()]
+            rework_on_pr = bool(r["branches"] & pr_heads) and bool(REWORK.search(r["next"]))
+            judged = [w for w in live if w in built] if built and not rework_on_pr else live
+            parked = [w for w in live if w not in judged]
+            if not judged:
+                r["moving"] = False
+                stale.append(r["ticket"])
+                rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
+                # The rework builder ended with a count (its push is done) and the verifier died: only the re-verify
+                # is left. Rows stay until triage, so the PR's first builder is still there. Re-verify only when the
+                # evidence is unambiguous: one timed builder dispatch line per builder row, oldest first, the last
+                # one sent after the PR opened, and every builder row ended with a count. Unsure: a new builder.
+                opened = [t for pr in prs or [] if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
+                          and pr["head"].get("ref") in r["branches"] for t in times_in(str(pr.get("created_at") or ""))]
+                sent = [times_in(" ".join(d.values())) for d in dispatched
+                        if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
+                        and "builder" in d.get("role", "").lower()]
+                after = [i for i, ts in enumerate(sent) if opened and ts and max(ts) > min(opened)]
+                reverify = bool(rework and all(sent) and len(sent) == len(built) < len(mine)
+                                and after and after[-1] == len(sent) - 1
+                                and all(max(a) <= min(b) for a, b in zip(sent, sent[1:]))
+                                and all(COUNT.match(w.get("tokens", "")) for w in built))
+                again = ("restarts later as a re-verify on its open PR, not a new pair, " if reverify
+                         else f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
+                         if rework else "restarts later as a new pair ")
+                why = ("(every builder row ended; a parked verifier holds no slot)" if parked
+                       else "(every row ended)" if mine else "(no row)")
+                findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: no live thread in Workers "
+                                + why + ". Fix: mark its row `waiting: slot, "
+                                + (f"re-verify after {rework.group(0)}, " if reverify
+                                   else f"{rework.group(0)} builder, " if rework else "")
+                                + "stale claim since <time>` with a one-line comment on the ticket, "
+                                + ("end its parked verifier, " if parked else "") + "and fill the slot now; it "
+                                + again + "with every count carried over: never reset them or close its PR. "
+                                "A builder row ended with Tokens `unknown` adds one to its stall count (skills/review-loop-runner 4c)")
+                continue
+            # Silence per live thread: its own Workers times, its role's dispatch times, and the branch's
+            # PR updates and pushes. Ended rows and a parked verifier's reports are no sign of its life.
+            silent, bare = [], []
+            for w in judged:
+                role = w.get("role", "").lower().strip()
+                naive: list[str] = []
+                seen = times_in(" ".join(w.values()),
+                                *(" ".join(d.values()) for d in dispatched
+                                  if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
+                                  and (not role or not d.get("role") or d["role"].lower().strip() == role)),
+                                naive=naive)
+                if naive and r["ticket"] not in naive_for:
+                    naive_for.append(r["ticket"])
+                for b in r["branches"]:
+                    seen += life.get(b, [])
+                if not seen:
+                    bare.append(w)
+                if seen and stall > 0 and (now - max(seen)).total_seconds() > stall * 60:
+                    silent.append((w, max(seen)))
+            if bare and len(bare) == len(judged):
+                untimed.append(r["ticket"])
+            else:                       # one live row with no time beside a timed one is named on its own
+                untimed += [f"{r['ticket']} ({w.get('role', '').strip() or 'thread'} "
+                            f"{w.get('title', '').strip() or '(untitled)'})" for w in bare]
+            for w, last in silent:
+                who = f"its {w.get('role', '').strip() or 'thread'} {w.get('title', '').strip() or '(untitled)'}"
+                findings.append(f"silent-claim: {r['ticket']} has had no sign of life for "
+                                f"{int((now - last).total_seconds() // 60)} min, over flow.stall_minutes {int(stall)} "
+                                "(no Workers report, dispatch, open PR update or push since). Fix: it still holds its slot; "
+                                f"run the stall check on {who}, silent since {last.strftime('%Y-%m-%dT%H:%MZ')}: ask it once"
+                                + (" (a parked verifier is not asked)" if parked else "")
+                                + ", and end it only if it stays silent")
+        if workers is None and any(r["moving"] for r in rows):
+            skipped.append("stale claims: not checked, no Workers table")
+        if untimed:
+            skipped.append(f"stale claims: silence not checked for {', '.join(untimed)}, no time in their Workers or Dispatch lines rows")
+        if naive_for:
+            skipped.append(f"stale claims: times with no timezone ignored for {', '.join(naive_for)} (write them in UTC with Z)")
         moving = sum(1 for r in rows if r["moving"])
         # One thread works per moving ticket: the role its next-step cell names first (none named: the
         # builder, as before a PR); two only when the cell opens with both (`builder and verifier ...`).
@@ -383,8 +578,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             return (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
-        first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
-                 and not (r["branches"] & pr_heads)                 # one ticket, one PR: never a second pair
+        first = stale + [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
+                 and (not (r["branches"] & pr_heads)                # one ticket, one PR: never a second pair, but
+                      or ("waiting: slot" in r["next"] and REWORK.search(r["next"])))  # a stale CI-fix, merge-in or Continue builder restarts on it
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
         rest = [i for i in work if ready_label in i["labels"] and i["open"]
@@ -553,6 +749,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state")
     ap.add_argument("--prs")
     ap.add_argument("--branch")
+    ap.add_argument("--branches")
     ap.add_argument("--plan-gate")
     ap.add_argument("--slots-only", action="store_true")
     ap.add_argument("--accept-growth", action="append", default=[])
@@ -576,6 +773,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.prs:
             with open(args.prs, encoding="utf-8") as fh:
                 prs = json_pages(fh.read(), args.prs)
+        heads, heads_skipped = None, []
+        if args.branches:
+            with open(args.branches, encoding="utf-8") as fh:
+                heads = branch_heads(fh.read(), args.branches, heads_skipped)
         now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
         accepted = {}
         for item in args.accept_growth:
@@ -595,7 +796,8 @@ def main(argv: list[str] | None = None) -> int:
                 with open(decisions, encoding="utf-8") as fh:      # only the owner's own line counts
                     recorded = any("max_parallel_tickets" in ln and OWNER.search(ln) for ln in fh)
         out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only,
-                     team, recorded)
+                     team, recorded, heads)
+        out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2

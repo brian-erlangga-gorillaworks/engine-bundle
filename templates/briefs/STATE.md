@@ -10,6 +10,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 
 ## Workers
 At triage, fill the run fields first, then move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line, its `At` time); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.
+State: `running, last report <UTC time>` (update the time at each report it sends) or `ended` (its end line came, or it was ended or died); `scripts/engine-ledger.sh` reads both for stale claims.
 Tokens: the count on the thread's end line (`skills/coordinator-playbook` section 7); `unknown` until then, and for good if the thread ends without one. Never an earlier count from a Checklist note or a round line. A row stays when its thread ends, until triage moves it. One row per thread or task started, never reused (`skills/coordinator-playbook` section 7).
 
 | Title | Role | Ticket | Platform | Link | State | Tokens |
@@ -23,6 +24,7 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable: <each ready ticket and why> | n, draining for <ticket>, which changes a contract | n, <ticket> changes a contract and runs alone | none (every slot full)>
 
 ## Dispatch lines
+A ticket's rows in `Workers` and here stay in the order their threads started, one line per thread, a Continue builder included.
 | Ticket | Role | Line | At (UTC, ISO-8601, from `date -u +%FT%TZ` when you dispatch; with no shell, the creation time of the dispatch comment on the Linear ticket; else `unknown`) |
 |---|---|---|---|
 
