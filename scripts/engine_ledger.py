@@ -437,13 +437,18 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 r["moving"] = False
                 stale.append(r["ticket"])
                 rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
-                again = (f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
+                # Every builder row ended with a count (its push is done) and the verifier died: only the re-verify is left.
+                reverify = bool(rework and built and len(built) < len(mine)
+                                and all(COUNT.match(w.get("tokens", "")) for w in built))
+                again = ("restarts later as a re-verify on its open PR, not a new pair, " if reverify
+                         else f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
                          if rework else "restarts later as a new pair ")
                 why = ("(every builder row ended; a parked verifier holds no slot)" if parked
                        else "(every row ended)" if mine else "(no row)")
                 findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: no live thread in Workers "
                                 + why + ". Fix: mark its row `waiting: slot, "
-                                + (f"{rework.group(0)} builder, " if rework else "")
+                                + (f"re-verify after {rework.group(0)}, " if reverify
+                                   else f"{rework.group(0)} builder, " if rework else "")
                                 + "stale claim since <time>` with a one-line comment on the ticket, "
                                 + ("end its parked verifier, " if parked else "") + "and fill the slot now; it "
                                 + again + "with every count carried over: never reset them or close its PR. "

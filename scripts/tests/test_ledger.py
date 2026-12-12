@@ -666,6 +666,30 @@ class StaleClaim(unittest.TestCase):
                       "ask it once, and end it only if it stays silent", out)
         self.assertNotIn("stale-claim", out)
 
+    def test_dead_re_verifier_after_a_clean_merge_in_restarts_as_a_re_verify(self):
+        # The merge-in builder pushed and ended with its count; the verifier then died. Only the re-verify is left.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
+                        [("DEMO-4", "ended 2026-12-12T11:40Z", "30k"),
+                         ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("mark its row `waiting: slot, re-verify after merge-in, stale claim since <time>`", out)
+        self.assertIn("restarts later as a re-verify on its open PR, not a new pair", out)
+        self.assertNotIn("merge-in builder", out)
+        self.assertIn("wait: DEMO-4 (", out)
+        # A merge-in builder that died with no count still restarts as a builder.
+        st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
+                        [("DEMO-4", "ended 2026-12-12T11:40Z", "unknown"),
+                         ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("restarts later as a new merge-in builder on its open PR, not a new pair", out)
+        # Next run: the re-verify row waits and the PR is still open. It stays queued.
+        st = full_state([("DEMO-4", "br4", "waiting: slot, re-verify after merge-in, stale claim since 2026-12-12T12:00Z")],
+                        [("DEMO-4", "ended", "30k"), ("DEMO-4", "ended", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("1 dispatchable tickets wait: DEMO-4", out)
+
     def test_untimed_live_row_beside_a_timed_one_is_named(self):
         st = full_state([("DEMO-2", "br2", "build")],
                         [("DEMO-2", "running, last report 2026-12-12T11:50Z", "unknown"), ("DEMO-2", "running", "unknown")])
