@@ -142,16 +142,17 @@ class MergeCheckTest(unittest.TestCase):
     def test_fixes_match_the_gates(self) -> None:
         # head-moved: a re-verify only for a merge-in or CI-fix push; any other push goes to the owner
         moved = run(fake(pr={"head": {"sha": OTHER}}))[1]["fix"]
-        for words in ("re-verify comment names this head", "merge-in or a CI fix", "Any other push: human lane, to the owner"):
+        for words in ("re-verify comment names this head", "merge-in or a CI fix", "Any other push: human lane (label needs-human-review), to the owner"):
             self.assertIn(words, moved)
         # changes-requested: the owner decides; the old request keeps blocking until approved or dismissed
         req = {"user": {"login": "dev"}, "state": "CHANGES_REQUESTED"}
         asked = run(fake(reviews=[req]))[1]["fix"]
-        for words in ("human lane: to the owner with the review's link", "blocks until that reviewer approves or it is dismissed"):
+        for words in ("human lane (label needs-human-review): to the owner with the review's link", "blocks until that reviewer approves or it is dismissed"):
             self.assertIn(words, asked)
         for fix in (moved, asked):
             self.assertNotIn("review round", fix)
-        self.assertTrue(run(fake(runs=[]))[1]["fix"].startswith("No CI per DECISIONS.md: run again now with --no-ci"))
+        self.assertTrue(run(fake(runs=[]))[1]["fix"].startswith("Wait for the checks and run again; if DECISIONS.md says the repo has no CI"))
+        self.assertIn("run again now with --no-ci", run(fake(runs=[]))[1]["fix"])
 
     def test_no_ci_repo_needs_the_flag(self) -> None:
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")

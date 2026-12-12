@@ -36,7 +36,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 
 | When | Load |
 |---|---|
-| The bootstrap thread reports, a phase's planner, designer, QA or auditor thread reports, the state document's `**Phase:**` line is about to change, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
+| The bootstrap thread reports, a phase's planner, designer, QA or auditor thread reports, the state document's `**Phase:**` line is about to change, a session starts with `**Phase:**` at a checkpoint or release stage, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
 | A ticket is about to wait for anyone outside the run, or the `In flight` table has a `waiting:` row | `skills/coordinator-playbook#3a` |
 | The ready check lists `reproduced` missing on a bug ticket, or a reproduce-only verifier reports | `skills/coordinator-playbook#3b` |
 | After the plan gate you are about to create or edit a ticket, a thread reports a proof needs setup no ticket builds, or a finding names a change outside the scope fence | `skills/coordinator-playbook#4` |
@@ -47,7 +47,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | At triage, the summary's `Follow-ups` names an amber outside the ticket's files, or its `Seen, not this ticket's` line is not `none` | `skills/review-loop-runner#2` |
 | `verify.verifiers` is `swarm` and you dispatch a high-risk ticket (`--risk high`) | `skills/review-loop-runner#1b` |
 | A builder sends a PR link, or says its ticket needs a second PR | `skills/review-loop-runner#3` |
-| A builder sends a PR link, or the merge check says `incomplete-summary`, `triage-mismatch` or `human-lane` | `skills/review-loop-runner#4` |
+| A builder sends a PR link, or the merge check says `incomplete-summary`, `triage-mismatch`, `human-lane`, `head-moved` or `changes-requested` | `skills/review-loop-runner#4` |
 | The merge check says `behind` or `conflicts`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
