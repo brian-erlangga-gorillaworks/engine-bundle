@@ -19,6 +19,7 @@ Every issue (a `checkpoint` issue is exempt):
                                    Design and Hard stops
   A feature root issue (`Type: root`) needs ## Spec in place of the done check, only Type,
   Repo and Hard stops in its Loop, and no milestone: it is cut into a project, never built.
+  loop-scope-fence                 the Scope fence names no file or folder, or the whole repo
   hard-stop                        Hard stops is not `none`: not for an autonomous agent
   type-label                       Type ui or bug without its label, or the label without the Type
   priority                         set, and not "No priority"
@@ -41,6 +42,14 @@ Output: one `missing <part> (<who>): <fix>` line per finding, then always a summ
                     | root-ready (a complete root issue: cut it, never claim it; no label added)
 
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
+owner-ready: the issue carries agent-ready and agent-blocked together. Only a person makes that
+pair (the engine never does): the owner reviewed a blocked issue and said build it. The verdict is
+owner-ready, exit 0, the missing parts still listed, and both labels stay until the dispatch
+claim removes them in one update (with --claimed: remove both). So every later check gives the
+same answer until then.
+Exit 2 also when a tier a role runs on has no model id in models.tiers for a platform in
+models.platforms: no ticket is checked until it has one (an empty "" from a v1.0 config counts as
+unset, so the engine default applies).
 --claimed: the ticket is already claimed by a run; a pass then only removes agent-blocked and
 never adds agent-ready.
 --comment prints the Linear comment that asks for the missing parts instead, tagging the
@@ -60,7 +69,7 @@ import sys
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_merged  # noqa: E402
+from engine_config import load_merged, tier_problems  # noqa: E402
 
 TYPES = ("feature", "ui", "bug", "chore", "root")
 ROOT_FIELDS = ("type", "repo", "hard stops")       # a root issue is cut, never built: no fence, verify or design
@@ -237,6 +246,9 @@ def no_hard_stop(value: str) -> bool:
     return text in HARD_STOPS_NONE or text in ("all no", "all six no", "all six are no", "none apply")
 
 
+OWNER_LINE = re.compile(r"(?mi)^[\s>*_-]*Owner ready\b[^\n]*:")
+
+
 def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str, list[tuple[str, str, str]]]:
     """Return (verdict, findings); a finding is (part, who, fix)."""
     labels = issue["labels"]
@@ -279,6 +291,11 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
             need(filled(field(loop, name)), f"loop-{key.replace(' ', '-')}", "engine", f"fill `{name}:` in ## Loop: {what}")
         if filled(kind) and kind not in TYPES:
             miss.append(("loop-type", "engine", f"`Type: {kind}` is not one of {', '.join(TYPES)}"))
+        if kind != "root" and filled(field(loop, "Scope fence")):
+            from engine_fence_check import fence_problem   # here: that module imports this one
+            problem = fence_problem(desc)[0]
+            if problem:
+                miss.append(("loop-scope-fence", "engine", problem))
         stops = field(loop, "Hard stops") or ""
         if filled(stops) and not no_hard_stop(stops):
             miss.append(("hard-stop", "owner", f"hard stop applies ({stops}): a developer's session or a person takes it, not an autonomous agent"))
@@ -420,6 +437,14 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         print(f"engine-ready-check: {exc}", file=sys.stderr)
         return 2
+    tiers = tier_problems(cfg)
+    if tiers:
+        # Loud on purpose: a ready ticket in a run with no model ids would be dispatched on whatever
+        # model the platform picks, and the model split would be silently lost.
+        for line in tiers:
+            print(f"engine-ready-check: config: {line}", file=sys.stderr)
+        print("engine-ready-check: no ticket is checked until every tier has a model id", file=sys.stderr)
+        return 2
     issues_cfg, design_cfg = cfg.get("issues") or {}, cfg.get("design") or {}
     labels_cfg = issues_cfg.get("labels") or {} if isinstance(issues_cfg, dict) else None
     if not isinstance(issues_cfg, dict) or not isinstance(design_cfg, dict) or not isinstance(labels_cfg, dict):
@@ -445,8 +470,28 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # a shape the parser did not expect is bad input, never a verdict
         print(f"engine-ready-check: could not read the issue: {exc!r}", file=sys.stderr)
         return 2
+    # The owner's override covers what a person supplies (the PO's parts) except the goal and the
+    # acceptance criteria. A hard stop, and a part the engine supplies itself (Loop fields, a usable
+    # fence), are never overridden either: no agent may
+    # take a hard stop, and the scripts the run depends on cannot work without the Loop.
+    both = names["ready"] in issue["labels"] and names["blocked"] in issue["labels"]
+    # After the claim takes both labels off, the coordinator's `Owner ready <date>: ...` line on the
+    # ticket carries the owner's yes, so a re-fold of a claimed ticket never blocks it again.
+    both = both or bool(args.claimed and OWNER_LINE.search(issue["description"]))
+    # Goal and acceptance criteria are what the builder builds and the verifier drives: without them
+    # there is nothing to build to, so even the owner's yes cannot stand in for them.
+    overridable = all(who == "po" and key not in ("goal", "acceptance") for key, who, _ in miss)
+    owner_ready = (verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and overridable)
+    refused = verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and not overridable
     if verdict == "exempt":
         add, remove = [], []
+    elif owner_ready:
+        # Both labels at once never come from the engine: the owner reviewed a blocked ticket and
+        # added agent-ready. That is their yes to build it as it stands; the check never blocks it again.
+        verdict = "owner-ready"
+        # Both labels stay until the dispatch claim removes them in one update, so every later
+        # check (each wake, the first-dispatch check) still sees the owner's yes.
+        add, remove = [], ([names["blocked"], names["ready"]] if args.claimed else [])
     elif verdict == "agent-ready" and issue.get("kind") == "root":
         # A root is cut into a project, never built or claimed: it never carries agent-ready.
         verdict, add, remove = "root-ready", [], [names["ready"], names["blocked"]]
@@ -457,6 +502,15 @@ def main(argv: list[str]) -> int:
         add, remove = [names["ready"]], [names["blocked"]]
     else:
         add, remove = [names["blocked"]], [names["ready"]]
+    if refused and not args.json and not args.comment:
+        po_core = [p for p, who, _ in miss if who == "po" and p in ("goal", "acceptance")]
+        kept = [p for p, who, _ in miss if who != "po"]
+        if kept:
+            print(f"engine-ready-check: the owner's agent-ready cannot override {', '.join(kept)}: "
+                  "a hard stop or a part the engine supplies; the planner fixes the ticket", file=sys.stderr)
+        if po_core:
+            print(f"engine-ready-check: the owner's agent-ready cannot override {', '.join(po_core)}: "
+                  "there is nothing to build or check without them; the PO writes them", file=sys.stderr)
     if args.json:
         print(json.dumps({
             "issue": issue["id"], "verdict": verdict,
@@ -464,10 +518,13 @@ def main(argv: list[str]) -> int:
             "labels": {"add": add, "remove": remove},
         }, indent=2))
     elif args.comment:
-        if any(w == "po" for _, w, _ in miss) and not po:
+        if any(w == "po" for _, w, _ in miss) and not po and not owner_ready:
             print("engine-ready-check: no one to tag for the PO's parts: set issues.po or pass --lead <username>", file=sys.stderr)
             return 2
-        if miss:
+        if owner_ready:
+            print(f"**Ready for an agent on the owner's word: {issue['id']}** · built as it stands; "
+                  f"still missing by the issue standard: {', '.join(p for p, _, _ in miss)}")
+        elif miss:
             print(comment(issue["id"], miss, po, issue.get("kind", ""), args.claimed))
         elif verdict == "root-ready":
             print(f"**Root issue complete: {issue['id']}** · it is cut into a project, never claimed by a worker")
@@ -478,8 +535,10 @@ def main(argv: list[str]) -> int:
             print(f"missing {part} ({who}): {fix}")
         tail = "exempt: checkpoint" if verdict == "exempt" else (
             f"{verdict}, {len(miss)} missing" if miss else verdict)
+        if owner_ready:
+            tail += " (the owner added agent-ready after review: dispatch it; the claim removes both labels)"
         print(f"engine-ready-check: {issue['id']} {tail}")
-    return 1 if miss else 0
+    return 1 if miss and not owner_ready else 0
 
 
 if __name__ == "__main__":

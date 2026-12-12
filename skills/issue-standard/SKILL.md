@@ -48,13 +48,14 @@ A chore (tooling, dependency, docs) needs the every-issue parts only. A `checkpo
 ## Loop
 Type: feature | ui | bug | chore
 Repo: <owner/repo>, base <branch>
-Scope fence: <files or folders it may touch>
+Scope fence: <files or folders it may touch, each in backticks>
+Outside fence allowed: <files outside the fence it may also touch, each with why> | none   (optional)
 Verify: V0 <reason> | V1 | V2 | V3
 Design: none | architect | arena | interrogate, <why>
 Hard stops: none
 ```
 
-The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, proof boxes, `Tests:`, the Folded line) stay where `skills/idea-to-linear` puts them. The Loop lines above are the ones the ready check reads.
+The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, proof boxes, `Tests:`, the Folded line) stay where `skills/idea-to-linear` puts them. The Loop lines above are the ones the ready check reads. The scope fence names files or folders, never the whole repo (`*`, `.`): a clean-up, lint or format ticket names what it cleans, and the ready check blocks a fence that names nothing. Only paths in backticks count, so a note such as "not web/" never widens it; write a path the ticket must not touch as `` `!web/src/shared/` ``, which holds even inside a fenced folder; "not" or "never" in words makes the fence bad input. Write a brownfield item whole in backticks (`` `fix: src/pay/rate.py, the rounding` ``): the first word after `hook:`, `change:` or `fix:` is the path. `scripts/engine-fence-check.sh` holds every diff to the fence and the `Outside fence allowed` line, whose reasons outside backticks never count as paths (Gate 4).
 
 **Hard stops** are the cases an autonomous agent never takes, whatever else the issue says. Each answer is `no` or the issue says which one is `yes`:
 1. Needs a secret, a person's account or real data.
@@ -78,7 +79,9 @@ Run it:
 On a `blocked` result:
 1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread the coordinator starts, `skills/coordinator-playbook` section 3), the failing test's name. Then check again.
 2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO display names (@handles) in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part. With nobody to tag (no `issues.po` and no project lead), the check refuses the comment: put the PO's parts in the next owner message instead.
-3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check removes `agent-blocked`, and `agent-ready` follows as section 4 says. On a ticket a run already claimed, run it with `--claimed`: it never prints `agent-ready`.
+3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check swaps `agent-blocked` for `agent-ready` (once the ticket's blockers have merged, section 4). On a ticket a run already claimed, run it with `--claimed`: it never prints `agent-ready`.
+
+**The owner's override.** The owner may review an `agent-blocked` ticket and add `agent-ready` to it by hand: the two labels together are their yes to build it as it stands without the PO's missing parts (the engine never puts them together). It never overrides a hard stop, the goal or acceptance criteria, or a part the engine supplies (Loop fields, a fence that names files): the check stays `agent-blocked`, takes the owner's label off with a line saying why, and the planner fixes the ticket. The check answers `owner-ready` (exit 0, the missing parts still listed) every time it runs while both labels are on, so leave both: the coordinator writes `Owner ready <date>: builds as it stands; still missing <parts>` on its own line in the ticket description (not a comment) and dispatches it when a slot frees, and the dispatch claim removes both labels in one update; after it, that line carries the yes (a `--claimed` re-check reads it). This is the only time a person sets `agent-ready`.
 
 `agent-blocked` is the ready check's label only. A builder's stop is not: a spec mismatch goes to the planner, who fixes the text before the next check; a review loop that stops with a red open is `needs-dev` (section 4).
 
@@ -87,14 +90,14 @@ On a `blocked` result:
 | Label | Means | Set by | Cleared when |
 |---|---|---|---|
 | `agent-blocked` | A required part is missing or a hard stop applies; a comment says which | The ready check | The part is added and the check passes. On a ticket a run already claimed, the pass only removes `agent-blocked` (no `agent-ready`), and the run re-dispatches it |
-| `agent-ready` | Complete, approved and unclaimed: any worker may claim it. Never on a root issue (the check says `root-ready`: a root is cut into a project, never claimed) | The coordinator, on a passing check after the plan gate's yes and once its blockers have merged; never on a ticket a run has already claimed | A worker claims it (assignee set to the worker's Linear account, In Progress, label removed, in one update) |
+| `agent-ready` | Complete and unclaimed, its blockers merged: any worker may claim it once the project description's `Plan gate:` line says yes (`skills/idea-to-linear` section 3). Never on a root issue (the check says `root-ready`: a root is cut into a project, never claimed) | The planner, on a passing check as it folds the ticket (`skills/ticket-fold` 7a), when its blockers have merged; otherwise the coordinator, when the last blocker merges or a wake's re-check turns `agent-blocked` into a pass. Never waits for a person: the owner adds it only to a blocked ticket they reviewed (section 3, the owner's override). Never on a ticket a run has already claimed | A worker claims it (assignee set to the worker's Linear account, In Progress, label removed, in one update) |
 | `needs-po` | A business question; the agent built its best answer and wrote the assumption | The builder | The PO agrees (removes it), or a checkpoint opens a follow-up |
 | `needs-po-critical` | The same, on `review.high_risk_areas` (money, permissions, personal data) or anything hard to undo | The builder; the planner on a critical question's follow-up | The PO agrees (the planner removes it); on a follow-up, when it merges (the coordinator removes it, section 8). Until then the feature cannot merge into main or a release branch (`skills/release-readiness`) |
 | `po-followup` | The PO disagreed; a linked follow-up issue holds the change | The checkpoint | Never; it marks the issue as handled |
 | `follow-up` | The milestone's `Follow-ups: <milestone>` list of review findings outside their ticket's files; never built | The coordinator | The checkpoint empties the list and closes it (`skills/checkpoint-replan` step 5b) |
 | `needs-dev` | The review loop stopped with a red open (stuck, or at the round ceiling); the comment lists the reds and the ways on | The coordinator | A developer answers `Continue` or takes it over (`skills/review-loop-runner` step 5) |
 
-`agent-ready` and `agent-blocked` never sit on one issue together. `agent-blocked` means the issue is not ready to start; `needs-dev` means work is under way and a developer's word moves it on. Neither stops other tickets.
+`agent-ready` and `agent-blocked` never sit on one issue together, except when the owner overrides a block (section 3); both stay until the dispatch claim removes them. `agent-blocked` means the issue is not ready to start; `needs-dev` means work is under way and a developer's word moves it on. Neither stops other tickets.
 
 ## 5. Questions never stall the work
 
@@ -102,7 +105,7 @@ Questions are asked in Linear, on the issue. What happens next depends on who ca
 
 - **Business question** (only a PO can answer: a rule of the business, wording, what users expect). Build the best answer properly, as if it were final. Write it in the issue's `## Questions` section: `Q<n> (needs-po): <the question>. Built: <the answer>, because <why>. To change: <what a different answer would touch>.` Add `needs-po`, or `needs-po-critical` when it touches `review.high_risk_areas` or data that is hard to undo. Post one comment tagging the PO with a notifying mention. Carry on: the ticket reviews and merges into the feature branch as usual.
 - **Engineering question** (the engine can decide). Take the recommended solution. Write `Q<n> (engineering): <the question>. Chose: <option> over <the alternatives>, because <why>.` in `## Questions`; the proof comment repeats it. It stays on the ticket: the run's `DECISIONS.md` holds only the owner's words, and a builder never edits it. No label, no wait. The verifier checks the reasoning: a choice that breaks an acceptance criterion is red, a weak reason is amber.
-- **Not a question:** the ticket says something about the code that is false. That is a spec mismatch and still stops the builder (`skills/builder-ticket` step 1.4). A missing part found after claim (no screenshot after all) is the same: stop, and the ready check's comment goes back to the issue.
+- **Not a question:** the ticket says something about the code that is false. That is a spec mismatch and still stops the builder (`skills/builder-ticket` step 1.4). A missing part found after claim (no screenshot after all) is the same: stop, and the ready check's comment goes back to the issue; a part the `Owner ready` line already names is not a stop, and the builder works from what the ticket has.
 
 ## 6. The proof comment
 

@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Load: `ENGINE.md#2,3,6`, `PRINCIPLES.md`, `roles/builder.md`, `gates/QUALITY-GATES.md#1,2,3,4,9`, `skills/builder-ticket`, `skills/verify-ticket#levels,the steps,the evidence block,what counts as proof`, `skills/comment-pass`, `skills/codebase-mode#which mode,brownfield,file size,folder notes`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what you touch. Nothing else up front (`ENGINE.md` section 6, Load lists). In greenfield, the codebase-mode part is `#which mode,greenfield,file size,folder notes`; in brownfield with `codebase.greenfield_paths` set, add `greenfield` to it.
+Engine: <engine repo> at <version>. Load: `ROUTER.md#builder`, `ENGINE.md#3,6`, `PRINCIPLES.md#core,verification,delegation,meta`, `roles/builder.md`, `gates/QUALITY-GATES.md#1,2,3,9`, `skills/builder-ticket#0,1,2,3,4,report,never`, `skills/verify-ticket#levels,the steps,the evidence block,what counts as proof`, `skills/comment-pass`, `skills/codebase-mode#brownfield,file size`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what you touch. Nothing else up front: the router's builder table names each leaf and when it loads (`ENGINE.md` section 6, Load lists). In greenfield, the codebase-mode part is `#greenfield,file size` instead.
 
 Ticket: <id> <title> (<Linear link>)
 Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ticket_branch; default feature--id>
