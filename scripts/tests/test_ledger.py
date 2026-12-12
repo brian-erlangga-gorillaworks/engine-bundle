@@ -790,6 +790,7 @@ class StaleClaim(unittest.TestCase):
         self.assertIn("stale-claim: DEMO-1 is marked moving but holds no slot: no live thread in Workers "
                       "(every builder row ended; a parked verifier holds no slot)", out)
         self.assertIn("end its parked verifier, and fill the slot now", out)
+        self.assertIn("stopped on usage or credits: tell the owner in your next batched message", out)
         self.assertNotIn("silent-claim", out)
         self.assertIn("moving 0/4", out)
         # A reproduce-only verifier (no builder row) is judged by itself: live and recent, no finding.

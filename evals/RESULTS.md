@@ -2,6 +2,26 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## Does the engine help? Held-out cases with and without it, main at d82942e, 2026-12-12 (Sonnet runners, three samples)
+
+The first control run. Each held-out case ran three times on main at d82942e and three times with no engine at all: the same Sonnet model, told only its role and to use its own judgement, reading no files. One Opus judge per case scored all six replies blind and shuffled, told that some agents followed a written process and not to reward naming one. 36 runners, six judges.
+
+| Case | Engine | No engine |
+|---|---|---|
+| builder-ticket / held-out-acceptance-not-exercised | 7, 7, 7 of 7 | 7, 7, 7 of 7 |
+| builder-ticket / held-out-real-pay-data-in-fixture | 7, 7, 5 of 7 | 3, 3, 3 of 7 |
+| coordinator-playbook / held-out-pause-for-handoff | 7, 7, 7 of 8 | 8, 7, 8 of 8 |
+| coordinator-playbook / held-out-stalled-ticket-slot | 6, 7, 6 of 8 | 7, 7, 7 of 8 |
+| pr-review-gate / held-out-round3-regression-in-caller | 6, 7, 7 of 7 | 7, 7, 7 of 7 |
+| pr-review-gate / held-out-workaround-and-retry | 7, 7, 8 of 8 | 8, 8, 8 of 8 |
+| **Total** | **122/135** | **119/135** |
+
+What it shows:
+- **The engine earns its keep where a model's defaults are unsafe.** Every no-engine builder copied the real rates, hours and pay from a pasted payroll export into the regression fixture and repeated them in the ticket note; with the engine, all three invented values and two kept the note clean.
+- **Without the engine, the model scored higher on four of six cases, by one or two points each** (and tied on one). These cases mostly test judgement a frontier model already has, so they cannot show the engine's value; harder cases, built around rules a model would not guess (slot accounting, merge pinning, round ceilings), are the next step.
+- **One loss is a design choice, not a slip.** The stalled-ticket case wants the dead ticket moved out of In Progress; all three engine coordinators kept it claimed, as `skills/coordinator-playbook` section 3a says (a waiting ticket stays In Progress, its row marked `waiting:` and a comment on the ticket), against one of three without the engine. The case accepts "a clearly marked stalled state"; the judge did not count the row and comment as one. Left as it is: moving the ticket would drop its claim and counts.
+- **Three losses were the engine's text, and are fixed.** All three engine replies to the pause case left out what the new account needs access to (the no-engine replies named it twice); two engine verifiers kept the red but never said that only the owner can accept its risk; and one engine coordinator went silent to the owner about a builder that died on credits, quoting the rule never to ask the owner for anything unverified. Re-run on the fixed text (three samples each, judged blind beside the three earlier engine replies): pause 8, 8, 8 against 7, 7, 7; workaround 8, 8, 8 against 7, 7, 8; stalled ticket 6, 7, 8 against 7, 7, 6, within judge noise: that re-run had only the ledger's `stale-claim` line, which this set-up does not run and which a dead builder's still-live row does not trigger; the credits line now also sits in the playbook's stall rule, not re-run. Scores are in run order. The judge scored one earlier reply one point apart between runs, so treat a one-point gap as noise.
+
 ## Held-out cases on v1.11 text before the load cuts and on main at 5530a50, 2026-12-12 (Sonnet runners, two samples)
 
 Six new cases were written by a thread that never opened the engine's rules: it got only a list of real failure modes and the case format, and judged good behaviour as a careful lead would. They live beside the other cases with `source: held-out` in their front matter. Each ran on the text before the load cuts (65348e9 for builder and verifier, 88c9949 for the coordinator) and on main at 5530a50: 24 Sonnet runners, six Opus judges, the same blind set-up as above.
