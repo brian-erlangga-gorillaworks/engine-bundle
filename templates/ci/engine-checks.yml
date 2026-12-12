@@ -15,7 +15,7 @@
 # Each job checks out the engine at the tag the run pins (engine.version in .engine/runs/*/run.yaml)
 # and reads run.yaml and .engine/config.yaml from the feature branch, never from the PR. The
 # workflow file itself runs from the PR's merge commit, so a PR can still edit it: add CODEOWNERS
-# for .github/ and a ruleset that requires this workflow. No step calls a model. The token can only read.
+# for .github/ and a ruleset that requires this workflow and code-owner review. No step calls a model. The token can only read.
 # Self-hosted runners run fork PRs' code: use them on private repos only, or turn off fork PR workflows.
 #
 # Not here, on purpose:

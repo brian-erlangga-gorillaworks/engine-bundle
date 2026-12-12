@@ -49,6 +49,15 @@ class CiTemplateTextTest(unittest.TestCase):
         self.assertNotIn("triage holds", header)
         self.assertIn("authority on triage", header)
 
+    def test_header_asks_for_code_owner_review(self) -> None:
+        header = TEXT.split("\nname:", 1)[0]
+        self.assertIn("requires this workflow and code-owner review", header)
+
+    def test_excepted_size_red_goes_to_the_owner(self) -> None:
+        with open(os.path.join(ROOT, "skills", "review-loop-runner", "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertRegex(text, r"31 goes to the builder, except a red `engine-pr-size` under the owner's size exception: owner, human-lane")
+
     def test_setup_proposes_it(self) -> None:
         with open(os.path.join(ROOT, "skills", "engine-setup", "SKILL.md"), encoding="utf-8") as fh:
             self.assertIn("templates/ci/engine-checks.yml", fh.read())
