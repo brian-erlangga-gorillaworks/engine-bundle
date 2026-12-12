@@ -596,7 +596,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = stale + [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
-                 and (not (r["branches"] & pr_heads)                # one ticket, one PR: never a second pair, but
+                 and (not (r["branches"] & ready_heads)             # one ticket, one PR: never a second pair (an engine draft in its rounds gets one that reuses it), but
                       or ("waiting: slot" in r["next"] and REWORK.search(r["next"])))  # a stale CI-fix, merge-in or Continue builder restarts on it
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]

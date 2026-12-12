@@ -365,6 +365,18 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--branch", "feat"], cfg_text=cfg)
         self.assertIn("moving 1/2", out)
 
+    def test_waiting_slot_row_with_an_engine_draft_is_queued(self):
+        # A claimed ticket waiting for a slot whose draft is still in its rounds gets a new pair
+        # (it reuses the draft); with a ready PR open it does not.
+        st = state([("DEMO-1", "waiting: slot, since 2026-12-12T10:00:00Z")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | feat--DEMO-1 |")
+        pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, [pr], extra=["--branch", "feat"])
+        self.assertIn("idle-slots", out)
+        self.assertIn("DEMO-1", out)
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, [dict(pr, draft=False)], extra=["--branch", "feat"])
+        self.assertNotIn("idle-slots", out)
+
     def test_heartbeat_keeps_a_draft_slot_with_the_branch_from_run(self):
         # The heartbeat passes --run and no --branch: the feature branch comes from run.yaml.
         st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build")])
