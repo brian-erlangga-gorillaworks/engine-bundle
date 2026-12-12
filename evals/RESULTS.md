@@ -2,6 +2,16 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.10.0 against v1.11.0 at c84192b, 2026-12-12 (after review round 8)
+
+Review round 8 found that a builder stopped on the parts an owner-ready ticket was allowed to miss. One new case, run on both versions and judged blind.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| builder-ticket / owner-ready-missing-screenshot | 1/6 | 6/6 | 2/6 | 6/6 |
+
+On v1.10.0 both models stopped with a spec mismatch for the missing screenshot and spec JSON. On v1.11.0 both built from the prototype and workflow and recorded the missing parts as the owner's word.
+
 ## v1.11.0 at 7a02401, 2026-12-12 (after review round 7)
 
 Review round 7 named the engine paths that are always allowed in Gate 4, made point 10's row rule apply to the allow line, and made a fence count only paths in backticks. The two fence cases ran again, judged blind beside the previous v1.11.0 replies.

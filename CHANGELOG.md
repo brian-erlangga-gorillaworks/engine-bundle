@@ -39,9 +39,9 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
   - It also runs the ui-check and verify-app tests, with pinned Playwright 1.63.0 and axe-core 4.14.1 installed outside the repo, plus system dependencies on Linux.
   - Until a self-hosted runner is registered, the jobs wait in the queue.
 - **Evals** (`evals/`).
-  - Ten new cases. For the live-run fixes: the planner labelling at the fold, the owner's override, a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
+  - Eleven new cases. For the live-run fixes: the planner labelling at the fold, the owner's override (coordinator and builder), a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
   - The operator builds the seeded synthetic repo (`evals/fixtures/build-payroll.sh`). `evals/fixtures/SEEDED.md` is for judges only.
-  - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the reviewed text (c02529c, then 6dcacd0, 1f3d03b, 75038cb, 75c943a and 7a02401 for the cases review rounds 3 to 7 touched).
+  - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the reviewed text (c02529c, then 6dcacd0, 1f3d03b, 75038cb, 75c943a and 7a02401 for the cases review rounds 3 to 7 touched, and c84192b for the builder override case round 8 added).
   - Results are in `evals/RESULTS.md`.
 
   | | v1.10.0 | v1.11.0 |
@@ -49,8 +49,8 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
   | Words loaded up front, builder | 9,234 | 8,394 (-9%) |
   | Words loaded up front, verifier | 8,872 | 8,199 (-8%) |
   | Words loaded up front, coordinator | 11,404 | 11,300 (-1%) |
-  | Live-run fix cases (4 new + the shared-contract case), Opus runs, judged blind by Sonnet | 26/33 | 32/33 |
-  | Live-run fix cases, Sonnet runs, judged blind by Opus | 25/33 | 32/33 |
+  | Live-run fix cases (5 new + the shared-contract case), Opus runs, judged blind by Sonnet | 27/39 | 38/39 |
+  | Live-run fix cases, Sonnet runs, judged blind by Opus | 27/39 | 38/39 |
   | Other changed cases (9, at c02529c), Opus | 51/54 | 53/54 |
   | Other changed cases, Sonnet | 51/54 | 50/54 (51/54 on a rerun of the one case that dropped) |
   | Seeded reds caught (S1 to S4, both models) | all | all, including the earlier rounds' miss in a real delta round |
