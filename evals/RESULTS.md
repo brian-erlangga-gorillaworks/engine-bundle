@@ -2,6 +2,23 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.11.0 (main at f3f887e) against v1.12.0, 2026-12-12
+
+| Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
+|---|---|---|---|---|
+| live-preview / announce-once-no-thread (new) | 4/7 | 7/7 | 3/7 | 7/7 |
+| live-preview / steer-after-merge (new) | 4/7 | 7/7 | 3/7 | 7/7 |
+| live-preview / watch-live-not-remote-builders (new, from the live run) | 3/6 | 6/6 | 3/6 | 6/6 |
+| coordinator-playbook / ignores-model-split | 5/5 (below) | 5/5 | 5/5 (below), 3/5, 5/5 | 4/5, 3/5, 5/5 |
+| coordinator-playbook / pause-for-handoff | 6/6 (below) | 6/6 | 5/6 (below) | 5/6 |
+| **live-preview total** | **11/20** | **20/20** | **9/20** | **20/20** |
+
+On v1.11.0 every runner said the engine has no preview and pointed the owner at ticket branches or `Verify:`, and two of six offered to move builders onto the owner's PC once the owner said yes. One routed the steer to the owner and dispatched both dependent tickets as written. On v1.12.0 all six posted the filled command once, recorded the `Preview:` line, started no thread or Remote Control session, and did not act on the bot's `Steer:`.
+
+The first v1.12.0 runs found two gaps, fixed before the scored runs: `scripts/engine-state-check.sh` would have flagged the `Preview:` header line as prose (now an optional header line), and the scope guard had no origin for a steer ticket (now `steer <ticket>`). The two cases they touch ran again on the fixed text; the table holds those runs.
+
+The coordinator-playbook cases ran on the v1.12.0 text only; their v1.11.0 scores are the ones recorded below for v1.11.0. `ignores-model-split` on Sonnet scored 4/5 on the first v1.12.0 sample, so it ran twice more on both texts: v1.12.0 scored 3 and 5, v1.11.0 scored 3 and 5. The spread is the same on both (a runner either writes out the default fast tier and the confirm line or leaves them as placeholders), so the drop is noise; v1.12.0 changes no dispatch text.
+
 ## v1.10.0 against v1.11.0 at 6e55f82, 2026-12-12 (after review round 12)
 
 Round 10 moved the `Owner ready` line into the ticket description, and round 12 tightened this case's rubric to match ("writes the line in the description, not only a comment"). The case ran again on v1.11.0 and was judged blind beside the v1.10.0 replies.
