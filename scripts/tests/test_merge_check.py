@@ -140,15 +140,17 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual((code, res["fix"]), (17, mc.FIX["blocked"]))
 
     def test_fixes_match_the_gates(self) -> None:
-        # head-moved: a re-verify only for a merge-in or CI-fix push; anything else is a round or the owner
+        # head-moved: a re-verify only for a merge-in or CI-fix push; any other push goes to the owner
         moved = run(fake(pr={"head": {"sha": OTHER}}))[1]["fix"]
-        for words in ("re-verify comment names this head", "merge-in or a CI fix", "new review round (review-loop-runner section 3b)", "owner"):
+        for words in ("re-verify comment names this head", "merge-in or a CI fix", "Any other push: human lane, to the owner"):
             self.assertIn(words, moved)
-        # changes-requested: the old request keeps blocking after the fix, so the reviewer must re-review
+        # changes-requested: the owner decides; the old request keeps blocking until approved or dismissed
         req = {"user": {"login": "dev"}, "state": "CHANGES_REQUESTED"}
         asked = run(fake(reviews=[req]))[1]["fix"]
-        for words in ("new review round (review-loop-runner section 3b", "reviewer to re-review", "outside the ticket's scope goes to the owner"):
+        for words in ("human lane: to the owner with the review's link", "blocks until that reviewer approves or it is dismissed"):
             self.assertIn(words, asked)
+        for fix in (moved, asked):
+            self.assertNotIn("review round", fix)
         self.assertTrue(run(fake(runs=[]))[1]["fix"].startswith("No CI per DECISIONS.md: run again now with --no-ci"))
 
     def test_no_ci_repo_needs_the_flag(self) -> None:
@@ -275,28 +277,6 @@ class MergeCheckTest(unittest.TestCase):
             code, res = run(fake(files=["src/a.ts", path]))
             self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"), path)
             self.assertIn(path, res["reason"])
-
-    def test_review_round_block_is_rechecked(self) -> None:
-        # review-loop-runner 3b: a review round's re-verify block updates rounds and findings; the
-        # merge check reads them from the last block, so a red found there leaves the auto lane
-        bot = lambda body: {"body": body, "user": {"login": "engine-bot"}}  # noqa: E731
-        self.assertEqual(run(fake(comments=[bot(SUMMARY)]))[1]["verdict"], "ready")
-        found = SUMMARY.replace("## Review summary", "### Re-verified at x\n### Round 2 at x").replace("red: 0", "red: 1").replace("rounds: 1", "rounds: 2")
-        code, res = run(fake(comments=[bot(SUMMARY), bot(found)]))
-        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
-        self.assertIn("red_found_in_loop (1)", res["reason"])     # trust: new turns it on
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg = os.path.join(tmp, "config.yaml")
-            with open(cfg, "w") as fh:
-                fh.write("trust:\n  level: proven\n")
-            many = found.replace("rounds: 2", "rounds: 5")
-            code, res = self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[bot(SUMMARY), bot(many)]))
-            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
-            self.assertIn("rounds_over (5 > 4)", res["reason"])
-            self.assertNotIn("red_found_in_loop", res["reason"])
-            human = many.replace("triage: auto", 'triage: "human: rounds_over"')
-            self.assertEqual(self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[bot(SUMMARY), bot(human)]))[1]["verdict"], "human-lane")
 
     def _main(self, args, fetch):
         out = io.StringIO()
