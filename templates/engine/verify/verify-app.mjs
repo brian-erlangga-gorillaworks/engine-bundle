@@ -4,6 +4,7 @@
 // cleans up. Copied into a product repo at .engine/verify/ by skills/verify-harness.
 //
 //   verify-app up [--run ID] [--video]      start the app, seed it, open a browser session
+//                 [--no-browser]           ...or start and seed it only (the live preview uses this)
 //   verify-app doctor                       prove the right app is up and healthy
 //   verify-app browser <action> [options]   drive the UI (goto, click, fill, press, select,
 //                                           check, expect, snapshot, screenshot, viewport)
@@ -218,7 +219,8 @@ async function up(flags) {
   const SESSION_PATH = sessionPath(runId);
   if (fs.existsSync(SESSION_PATH)) {
     const prior = readJson(SESSION_PATH);
-    if (prior.daemon && alive(prior.daemon.pid)) throw new UsageError(`run ${prior.runId} is already up; run verify-app down --run ${prior.runId} first`);
+    const running = prior.daemon ? alive(prior.daemon.pid) : (prior.processes || []).some((p) => groupAlive(p.pid));
+    if (running) throw new UsageError(`run ${prior.runId} is already up; run verify-app down --run ${prior.runId} first`);
     await stopSession(prior);   // a crashed run: stop what it left behind before starting again
     fs.rmSync(SESSION_PATH);
   }
@@ -262,6 +264,10 @@ async function up(flags) {
   if (cfg.seed) {
     const seeded = runShell(cfg.seed, process.cwd(), env);
     if (seeded.code !== 0) return abandon(session, { step: "seed", error: seeded.stderr });
+  }
+
+  if (flags["no-browser"]) {
+    return out({ ok: true, runId, url: cfg.baseUrl, revision: health.revision, artifacts, processes: processes.map((p) => p.name), browser: false }, 0);
   }
 
   const token = randomBytes(16).toString("hex");
@@ -312,6 +318,7 @@ function loadSession(flags) {
 }
 
 async function callDaemon(session, cmd, args) {
+  if (!session.daemon) throw new UsageError(`run ${session.runId} was started with --no-browser: start a run without it to drive the UI`);
   const res = await fetch(`http://127.0.0.1:${session.daemon.port}/`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-verify-token": session.daemon.token },
