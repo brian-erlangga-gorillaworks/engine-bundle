@@ -1,6 +1,6 @@
 ---
 name: "builder-ticket"
-description: "The builder's procedure for one ticket: spec check against the branch, scope fence, tests and screenshots, review rounds on a pushed branch with no PR, fixes in the loop, one ready PR with the review summary."
+description: "The builder's procedure for one ticket: spec check against the branch, scope fence, tests and screenshots, review rounds on a pushed branch with no PR (or a draft, where the repo opens drafts), fixes in the loop, one ready PR with the review summary."
 ---
 
 # Builder: one ticket
@@ -43,16 +43,16 @@ Check out the engine at `engine.version`. Read what your brief's `Load:` line na
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.
 - High-risk tickets only: break each new guard once and record the failing test (the mutation table).
-- Push the ticket branch. **Do not open a PR.** Message the verifier: `Ready for round N at <sha>`.
+- Push the ticket branch. Open no PR yet, or, where the repo's own rules open PRs as drafts (often because its reviewer runs only on ready PRs), a **draft** PR into the feature branch (title and body as in step 5, the summary added there), marked ready only in step 5 (not with an `Intake:` line: its one draft opens at step 5). Message the verifier: `Ready for round N at <sha>`.
 
 ## 4. Fix in the loop
 Fix every red, and every amber whose fix stays inside your files, each with a failing-then-passing test. Push and message `Ready for round N+1 at <sha>`. Answer a finding you think is wrong with evidence once; if the verifier keeps it, it stands and the coordinator settles it.
 
 ## 5. Open the PR (once)
 When the verifier messages `No red open at <sha>` with the summary:
-- Check your branch head is that sha. Open the PR into the feature branch, **ready for review** (brief with an `Intake:` line: a **draft** into the branch it names, never marked ready by you, `skills/bug-intake`), title `<ticket id>: <ticket title>`, body in the shape `skills/writing-standard` sets (Why, What changed, Scope, Trade-offs, Blast radius, Verification, under 40 lines), then the summary verbatim. Commits are small and ordered: the failing test lands before the fix. Post the summary again as the first PR comment.
+- Check your branch head is that sha. A brief with an `Intake:` line opens a **draft** into the branch it names, never marked ready by you (`skills/bug-intake`). Otherwise open the PR into the feature branch **ready for review**, or add the summary to your draft's body and mark it ready now, at that sha; a PR that needs work not yet on the feature branch (an unmerged blocker, a route or contract it calls) stays or opens as a draft, and you tell the coordinator `waiting: <that PR or ticket>`. Title `<ticket id>: <ticket title>`, body in the shape `skills/writing-standard` sets (Why, What changed, Scope, Trade-offs, Blast radius, Verification, under 40 lines), then the summary verbatim. Commits are small and ordered: the failing test lands before the fix. Post the summary again as the first PR comment.
 - Post the proof comment on the ticket (`templates/linear/PROOF-COMMENT.md`): one row per acceptance criterion with its test, its live drive step and the result; the decisions you made and the assumptions waiting on the PO, from `## Questions`. A criterion with no test and no drive means the PR was not ready: say so to the coordinator instead.
-- Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N; tokens so far: <n | unknown>` (your own thread's count, as your Checklist note counts it). That is your end line.
+- Ticket to In Review (a `waiting:` draft stays In Progress; the coordinator moves it when it marks the draft ready). Message the coordinator: `<ticket> PR <link> at <sha>, rounds N; tokens so far: <n | unknown>` (your own thread's count, as your Checklist note counts it). That is your end line.
 
 ## Report
 The two lines `ENGINE.md` section 6 sets, the second ending `tokens so far: <n | unknown>` (your own thread's count, as the Checklist note counts it). Send them whenever you end, or when the coordinator asks before ending you, even on a short merge-in or CI-fix thread.

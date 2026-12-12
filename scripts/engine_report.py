@@ -23,7 +23,8 @@ earlier than the PR) or else the PR's opening, to its merge, in phases: before t
 coordinator's `dispatched_at`, the one phase an agent writes), draft (from GitHub's events: each `convert_to_draft`, or the opening of a
 PR opened as draft, to the next `ready_for_review`, leaving out time it was closed), closed (each
 `closed` to the next `reopened`) and ready to merge (the rest of its open time). A PR never in
-draft has no draft phase. `cost.tokens` written `"unknown: <reason>"`, or a bare `unknown` from an
+draft has no draft phase; on a repo whose builders open drafts while building, the draft phase
+holds their review rounds too. `cost.tokens` written `"unknown: <reason>"`, or a bare `unknown` from an
 older engine version, counts as `unknown`; the merge check takes only the first.
 
 When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,

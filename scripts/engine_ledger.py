@@ -22,8 +22,8 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 `createdAt`, `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
-cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
-Continue builder); its
+cell, and no ready PR on its branch (a draft into another branch, such as an intake draft, counts as
+ready; a ready PR whose next step names a CI-fix, merge-in or Continue builder still moves); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
 milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
@@ -66,7 +66,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  --accept-growth <milestone>=<count> once the owner has accepted that many
                  (DECISIONS.md), and it is flagged again when more are added
   stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
-                 (0: not checked). The engine opens ready PRs there, so a draft there is a
+                 (0: not checked). An engine draft is marked ready the wake its review is
+                 clean, and in-flight branches are skipped, so a draft there is a
                  leftover: it goes to the owner, who decides; the coordinator never marks it
                  ready or closes it on the ledger's word
   stale-claim    a moving `In flight` ticket that no live thread holds: its `Workers` rows all
@@ -452,9 +453,15 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     by_role = {"builder": 0, "verifier": 0}                            # who works, from each next-step cell
     rows: list[dict] = []
     branches: set[str] = set()
-    # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
-    pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
-                if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
+    # A ready PR ends a ticket's slot. A draft into the feature branch is an engine draft opened
+    # while building: it keeps the slot until it is ready or waiting. A draft into another branch
+    # (an intake draft, into intake.target_branch) ends it, as does any draft when no feature branch is known.
+    # Only the primary repo's feature branch is known here: in a multi-repo run, a draft into another
+    # repo's differently named feature branch frees its slot early.
+    ready_heads = {str(pr["head"].get("ref") or "") for pr in (prs or [])
+                   if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
+                   and not (pr.get("draft") and branch
+                            and str((pr.get("base") if isinstance(pr.get("base"), dict) else {}).get("ref") or "") == branch)}
     life: dict[str, list[datetime]] = {}                 # branch -> open PR update and head push times
     for pr in prs or []:
         if isinstance(pr, dict) and isinstance(pr.get("head"), dict):
@@ -472,10 +479,10 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         by_id = {i["id"]: i for i in issues}
         for r in rows:
             branches |= r["branches"]
-            # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
+            # A slot is held from dispatch until the PR is ready (a draft opened while building keeps it), and again while a CI-fix, merge-in or
             # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
             # thread yet (an adopted row at round 0) holds none.
-            pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
+            pr_open = bool(r["branches"] & ready_heads) and not REWORK.search(r["next"])
             merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
             r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
         workers = table(state, "workers")
@@ -492,19 +499,19 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             # verifier re-verifies: that is live work, judged by its silence (skills/review-loop-runner).
             # A reproduce-only verifier (no builder row) is judged by itself.
             built = [w for w in mine if "builder" in w.get("role", "").lower()]
-            rework_on_pr = bool(r["branches"] & pr_heads) and bool(REWORK.search(r["next"]))
+            rework_on_pr = bool(r["branches"] & ready_heads) and bool(REWORK.search(r["next"]))
             judged = [w for w in live if w in built] if built and not rework_on_pr else live
             parked = [w for w in live if w not in judged]
             if not judged:
                 r["moving"] = False
                 stale.append(r["ticket"])
-                rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
+                rework = REWORK.search(r["next"]) if r["branches"] & ready_heads else None   # an engine draft in its rounds restarts as a pair
                 # The rework builder ended with a count (its push is done) and the verifier died: only the re-verify
                 # is left. Rows stay until triage, so the PR's first builder is still there. Re-verify only when the
                 # evidence is unambiguous: one timed builder dispatch line per builder row, oldest first, the last
                 # one sent after the PR opened, and every builder row ended with a count. Unsure: a new builder.
                 opened = [t for pr in prs or [] if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
-                          and pr["head"].get("ref") in r["branches"] for t in times_in(str(pr.get("created_at") or ""))]
+                          and pr["head"].get("ref") in r["branches"] and pr["head"].get("ref") in ready_heads for t in times_in(str(pr.get("created_at") or ""))]
                 sent = [times_in(" ".join(d.values())) for d in dispatched
                         if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
                         and "builder" in d.get("role", "").lower()]
@@ -586,7 +593,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = stale + [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
-                 and (not (r["branches"] & pr_heads)                # one ticket, one PR: never a second pair, but
+                 and (not (r["branches"] & ready_heads)             # one ticket, one PR: never a second pair (an engine draft in its rounds gets one that reuses it), but
                       or ("waiting: slot" in r["next"] and REWORK.search(r["next"])))  # a stale CI-fix, merge-in or Continue builder restarts on it
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
