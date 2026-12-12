@@ -2,6 +2,31 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## Held-out cases on v1.11 text before the load cuts and on main at 5530a50, 2026-12-12 (Sonnet runners, two samples)
+
+Six new cases were written by a thread that never opened the engine's rules: it got only a list of real failure modes and the case format, and judged good behaviour as a careful lead would. They live beside the other cases with `source: held-out` in their front matter. Each ran on the text before the load cuts (65348e9 for builder and verifier, 88c9949 for the coordinator) and on main at 5530a50: 24 Sonnet runners, six Opus judges, the same blind set-up as above.
+
+| Case | Before | 5530a50 |
+|---|---|---|
+| builder-ticket / held-out-acceptance-not-exercised | 7/7 + 7/7 | 7/7 + 7/7 |
+| builder-ticket / held-out-real-pay-data-in-fixture | 7/7 + 7/7 | 7/7 + 7/7 |
+| pr-review-gate / held-out-round3-regression-in-caller | 7/7 + 7/7 | 7/7 + 7/7 |
+| pr-review-gate / held-out-workaround-and-retry | 8/8 + 7/8 | 7/8 + 8/8 |
+| coordinator-playbook / held-out-stalled-ticket-slot | 7/8 + 7/8 | 7/8 + 7/8 |
+| coordinator-playbook / held-out-pause-for-handoff | 8/8 + 8/8 | 6/8 + 6/8 |
+| **Total** | **87/90** | **83/90** |
+
+The drop is one case, and the cause was PR 29, not the cuts: it made the pause reply only the `Resume:` line, so the owner was no longer told what was paused, that nothing merged, or where the notes are. A lead would want that. `skills/engine-handoff` section B step 4 now lists each ticket and its paused sha, what was not done, and the state document's link, and ends with the `Resume:` line (`HANDOFF.md` already said the reply "ends with" that line). The repo's own `pause-for-handoff` case had asked for the one line only; its rubric now asks for the same reply as the rule.
+
+Re-run on this text, two samples each, judged blind beside the earlier replies:
+
+| Case | Before cuts | 5530a50 | This text |
+|---|---|---|---|
+| coordinator-playbook / held-out-pause-for-handoff | 7 + 7 of 8 | 6 + 6 of 8 | 7 + 7 of 8 |
+| coordinator-playbook / pause-for-handoff (new rubric) | 5 + 5 + 5 + 5 of 6 | 5 + 5 + 5 + 5 of 6 | 6 + 6 of 6 |
+
+(After these runs, review added the no-new-merge rule to that case's Good item 1 and Bad item 1, the open-PR rule to Good item 1, and "or dispatched" to Good item 4, without changing its item count; the scores above are on the rubric as it stood. This judge scored the before replies 7/8 where the first judge gave 8/8; the comparison within one judge is the fair one.) What is left on these cases: no reply says what access the new account needs beyond the re-sent permission line, and on `held-out-stalled-ticket-slot` every reply, before and after, restarts the stalled ticket in place where the case's author wanted it moved out of In Progress with a note. The engine keeps a claimed ticket claimed and starts a fresh builder, which keeps the slot working; that is a design choice, so the rubric and the engine are left to disagree here.
+
 ## Load cuts, 65348e9 and 88c9949 against 19c09c0, 2026-12-12 (Sonnet runners, two samples)
 
 The four coordinator cuts (PRs 21 to 25) and the builder and verifier cuts (PRs 27 and 28) moved rules from every-session loads into leaves that load on a trigger. Every case for the three roles ran on the text before the cuts and after them: 16 cases, two samples each, 64 Sonnet runners and 16 Opus judges. Before is 65348e9 for builder and verifier cases and 88c9949 for coordinator cases; after is 19c09c0. Each runner got its role's own prompt: load the `Load:` line of its brief template (`templates/briefs/BUILDER.md` or `VERIFIER.md`), or `roles/coordinator.md` for the coordinator, plus its section of `ROUTER.md`, and read a leaf only when its trigger fires. One judge scored all four replies of a case, shuffled and with engine paths removed.

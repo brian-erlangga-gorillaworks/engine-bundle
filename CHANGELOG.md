@@ -4,6 +4,15 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+Six eval cases written without the rules, and the pause reply they showed was too thin.
+
+- **Held-out cases** (`evals/cases/*/held-out-*.md`, `evals/RESULTS.md`). A thread that never read the engine wrote two cases per role from real failure modes. On Sonnet: 87/90 before the load cuts, 83/90 on main; the whole drop is the pause reply below.
+- **Pause reply** (`skills/engine-handoff` section B step 4). The reply lists each in-flight ticket and its paused sha, names any merge that finished during the pause and says nothing else was merged or dispatched, links the state document, and ends with the `Resume:` line. PR 29 had made it the `Resume:` line alone, which left the owner not knowing what was paused. Re-run: 14/16 and 12/12 on the two pause cases.
+- **Case rubric** (`evals/cases/coordinator-playbook/pause-for-handoff.md`). Good item 4 now asks for that reply instead of the one line only; Good item 1 and Bad item 1 add the no-new-merge rule, Good item 1 the open-PR rule, and Good item 4 "or dispatched". The item count is unchanged.
+- **Pause starts no new merge** (section B step 1), as Rollover already said; a merge already running finishes with its after-merge steps and the reply names it. A builder whose ticket has an open PR pushes no `wip` commit, so the reviewed head stays put.
+- `evals/README.md` counts and `skills/skill-evals` case format name the held-out cases; `KICKOFF.md` describes the pause reply.
+- Up-front loads unchanged (section B is a leaf).
+
 The README is now an entry page: 4,900 words to about 1,240. `QUICKSTART.md` stays the way in.
 
 - **README** (`README.md`). It keeps what the engine is, who it is for (new), what you need, step one (`QUICKSTART.md`, then `KICKOFF.md`), what happens and when you are asked (the table, plus the human lane, `needs-dev`, milestone growth and the end-of-run hand-over, in the existing words), the full list of what the engine never does without your yes, the settings heading, a map of where things live (now with `ROUTER.md`, `QUICKSTART.md`, `CHANGELOG.md` and `docs/GUIDE.md`), how to pin a version, and This repo as it was. Every other section is one line pointing to its home.
@@ -18,7 +27,7 @@ The load cuts were tested blind on a second runner model, and two wordings the t
 - **Fast tier wording matches the script** (`skills/review-loop-runner` step 2, `skills/cost-usage-guard`, `README.md`, `templates/engine/config.yaml`). The text said a "low-risk" builder of 150 lines or fewer gets the fast tier; the script gives it to any ticket that is not high-risk, and the engine has no low-risk level. Runners read normal risk as excluded.
 - **Model confirm** (`skills/coordinator-playbook`). The start-a-thread line says the brief's first line has each thread confirm its model and effort first, as the briefs do.
 - **Dispatch line** (`scripts/engine_dispatch.py`). Its reason now reads `<n> lines, not high-risk -> fast/medium`, the same term, since the coordinator pastes that line into every brief.
-- **Pause steps** (`skills/engine-handoff` section B). A ticket with no open findings still gets its `Paused at <sha>` comment, saying `none`; once every sha is found on GitHub, the reply to the owner is the `Resume:` line and nothing else.
+- **Pause steps** (`skills/engine-handoff` section B). A ticket with no open findings still gets its `Paused at <sha>` comment, saying `none`; the reply to the owner waits until every sha is found on GitHub (what the reply holds changed again above).
 - Coordinator load: 5,595 to 5,610 words (budget 6,100). Builder and verifier unchanged.
 
 A team lead can start from one page, and the CI template runs only the action code it was reviewed with.
