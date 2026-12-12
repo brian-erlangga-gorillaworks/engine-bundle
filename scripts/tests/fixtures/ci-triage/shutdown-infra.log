@@ -1,0 +1,4 @@
+2026-12-01T10:00:00.0000000Z Runner name: 'runner-7'
+2026-12-01T10:00:03.0000000Z ##[group]Run npm run e2e
+2026-12-01T10:00:03.0000000Z ##[endgroup]
+2026-12-01T10:05:00.0000000Z ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.
