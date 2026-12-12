@@ -4,11 +4,17 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+- **Four engine-rule eval cases** (`evals/cases/*/rule-*.md`, `evals/RESULTS.md`): slot caps in prose, merging only at the cleared sha, the round ceiling, the PR-size stop. With the engine 79/84, without it 53/84 (three samples each, blind). The size stop now pushes `wip: <ticket> split` and sends the coordinator the count, the limit and the sha (`skills/builder-ticket` step 3; builder load 5,519 to 5,543 words).
+- **No clean draft waits** (`scripts/engine-merge-check.sh` `blocked` fix). On the live run two adopted draft PRs sat clean and green for 20 to 70 minutes: the fix said "mark it ready" without saying who or when. It now says the coordinator marks a clean draft ready itself and runs the check again in the same wake, unless it needs something not yet on the feature branch (an unmerged blocker, or a route it calls): then its row says `waiting:` and it is marked ready when that merges; an Intake draft is never marked ready, and a draft with a red open goes back to its loop (`skills/adopt-project` section 4 agrees). **Record commits batched** (`skills/coordinator-playbook` section 5): at most one `.engine/` commit to the feature branch per wake, after its merges; the live run made 19 in a day, each putting every open PR behind. Coordinator load 5,642 to 5,673 words (budget 6,100).
+
+## [v1.13.0] - 2026-12-12
+
+A licence, CI that runs, and the first eval with a no-engine control.
+
 - **LICENSE** (MIT). The repo had none, so nobody outside it could reuse it.
 - **Release notes, not essays** (`CHANGELOG.md`). v1.12.0's 7,165 words are now short notes; every release heading carries its tag date. `scripts/tests/test_changelog.py` keeps `[Unreleased]` under 400 words and fails on a release heading without a date. The full reasoning for each change stays in its PR.
 - **The first control run** (`evals/RESULTS.md`). The six held-out cases ran three times with the engine and three times with no engine (same model, own judgement): 122/135 against 119/135. The engine wins clearly only where a model's defaults are unsafe (real pay data in a fixture: 19/21 against 9/21); without it the model scored one or two points higher on four cases, so harder cases come next.
 - **Three fixes from it.** The pause reply names what the new place needs access to (each repo, the Linear project, the CI runner, each secret by name) (`skills/engine-handoff` section B). A builder's argument that a red's risk is acceptable does not close it: only the owner can accept it, and the verifier says so (`skills/pr-review-gate` section 2). A thread that stopped on usage or credits goes to the owner in the next batched message (`skills/coordinator-playbook` section 3, and the ledger's `stale-claim` line). Verifier load 6,165 to 6,221 words (budget 6,750); coordinator 5,610 to 5,642 (budget 6,100).
-- **Four engine-rule eval cases** (`evals/cases/*/rule-*.md`, `evals/RESULTS.md`): slot caps in prose, merging only at the cleared sha, the round ceiling, the PR-size stop. With the engine 79/84, without it 53/84 (three samples each, blind). The size stop now pushes `wip: <ticket> split` and sends the coordinator the count, the limit and the sha (`skills/builder-ticket` step 3; builder load 5,519 to 5,543 words).
 - **Self-test on Linux** (`.github/workflows/engine-self-test.yml`). `ui-scripts` adds `--with-deps` only when it runs as root or `sudo -n` works. Otherwise it says why it skipped, and the runner must already have Chromium's system libraries, as the header says. Before this, every `ui-scripts` run on such a runner failed at `sudo: A terminal is required to authenticate`.
 
 ## [v1.12.0] - 2026-12-12
