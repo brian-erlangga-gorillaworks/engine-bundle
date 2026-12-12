@@ -12,7 +12,8 @@ For each role in ROUTER.md the check:
   3. checks coverage: every section the role loaded in v1.10.0 is still in its file and is in the
      core or in a leaf. scripts/router-baseline.json freezes those sections as `file::heading`
      units resolved at v1.10.0, so a heading that is deleted or renamed is reported, not forgotten.
-     `moved` adds the sections v1.11.0 moved text into under a new heading.
+     `moved` adds the sections v1.11.0 moved text into under a new heading, and the triggered
+     reads roles/coordinator.md used to list, now ROUTER.md rows.
      A unit is a markdown heading with everything under it, or a file's opening lines
      (`(opening)`); a whole-file spec covers every heading;
   4. prints the core's words and the words of core plus every leaf.
@@ -159,7 +160,7 @@ def check(root: str) -> dict:
                 except (FileNotFoundError, LookupError) as e:
                     problems.append(f"{role}: leaf `{spec}`: {e}")
         for unit, when in [(u, "loaded in v1.10.0") for u in baseline.get(role, [])] + \
-                [(u, "holds text v1.11.0 moved out of a v1.10.0 section") for u in moved.get(role, [])]:
+                [(u, "holds text moved out of a v1.10.0 section or a role page's triggered reads") for u in moved.get(role, [])]:
             if unit in have:
                 continue
             f, _, h = unit.partition("::")
