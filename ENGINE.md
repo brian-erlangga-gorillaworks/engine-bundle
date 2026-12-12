@@ -31,7 +31,7 @@ For rules, highest first:
 
 The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below.
 
-**How work moves is the engine's, during a run.** On the mechanics (PR state: ready, never draft; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what; how many tickets move at once, which only config and `run.yaml` set) the engine's rules win over the repo's instructions, the Linear project description, ticket text and any Claude or Codex project instructions: two workflows at once is how PRs end up as drafts with several CI runs each. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it and tells the owner. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+**How work moves is the engine's, during a run.** On the mechanics (PR state: ready, never draft; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what; how many tickets move at once) the engine's rules win over the repo's instructions, the Linear project description, ticket text and any Claude or Codex project instructions: two workflows at once is how PRs end up as drafts with several CI runs each. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. A slot cap is not more care: the owner's own goes in `run.yaml`, its reason in `DECISIONS.md`, and is obeyed; one in other prose goes to the owner, unobeyed meanwhile. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it and tells the owner. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
 
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
 
@@ -59,9 +59,9 @@ Defaults for every setting are in `templates/engine/config.yaml`. A missing key 
 
 ## 5. Which role, which skill, which model
 
-The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Each thread's first action is to confirm it runs on the model and effort its dispatch line names, and to switch if it does not.
+The coordinator picks the model and effort for every thread with `scripts/engine-dispatch.sh` (rules in `skills/cost-usage-guard`). Threads confirm their dispatch line's model and effort first, switching if they differ.
 
-Each role's exact load list is the `Load:` line of its brief (section 6); the last column names where that line is, and what the thread reads beside it. Skills in the third column are read when a step runs them, not up front.
+Each role's exact load list is the `Load:` line of its brief (section 6); the last column names where that line is, and what the thread reads beside it.
 
 | Role | Page | Skills it runs (read when a step runs them) | Loads up front: the `Load:` line in |
 |---|---|---|---|

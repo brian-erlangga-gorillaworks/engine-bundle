@@ -465,17 +465,20 @@ class Ledger(unittest.TestCase):
         self.assertIn("moving 0/10", out)
         self.assertEqual(lg.ledger([], {}, state([]), [], {}, lg.parse_time("2026-12-12T00:00:00Z"))["slots"], 10)
 
-    def test_working_counts_live_builders_and_mid_round_verifiers(self):
-        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "builder fixes F-1"), ("DEMO-3", "build")])
+    def test_working_counts_the_role_the_next_step_names(self):
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "builder fixes verifier F-1"), ("DEMO-3", "build"),
+                    ("DEMO-4", "builder and verifier pair on F-2")])
         st += "\n".join(["## Workers", "| Title | Role | Ticket | Platform | Link | State | Tokens |", "|---|---|---|---|---|---|---|",
                          "| a | Builder | DEMO-1 | claude | l | running | unknown |",
                          "| b | Verifier | DEMO-1 | claude | l | running | unknown |",
                          "| c | Builder | DEMO-2 | claude | l | running | unknown |",
                          "| d | Verifier | DEMO-2 | claude | l | parked | unknown |",
                          "| e | Builder | DEMO-3 | claude | l | ended | 900 |"]) + "\n"
-        issues = [issue(i, "In Progress", assignee="a") for i in ("DEMO-1", "DEMO-2", "DEMO-3")]
+        issues = [issue(i, "In Progress", assignee="a") for i in ("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4")]
         _, out, _ = self.run_ledger(issues, st, [])
-        self.assertIn("moving 3/4, working 4,", out)        # 2 (mid-round) + 1 (verifier parked) + 1 (table behind)
+        self.assertIn("moving 4/4, working 5,", out)        # one each, the builder only on F-1, both on F-2
+        _, out, _ = self.run_ledger(issues, st, [], extra=["--json"])
+        self.assertEqual(json.loads(out)["working_by_role"], {"builder": 3, "verifier": 2})
 
     def test_thin_queue(self):
         issues = [issue("DEMO-1", "In Progress", assignee="a"), issue("DEMO-2", labels=["agent-ready"]),
@@ -483,15 +486,43 @@ class Ledger(unittest.TestCase):
         st = state([("DEMO-1", "build")], free="3, nothing dispatchable: DEMO-2 shares files with DEMO-1")
         code, out, _ = self.run_ledger(issues, st, [])
         self.assertEqual(code, 1)
-        self.assertIn("thin-queue: 0 dispatchable tickets for 3 free slots, want 7 (free slots plus flow.ready_queue_min 4); "
+        self.assertIn("thin-queue: 0 dispatchable tickets for 3 free slots, want 4 (the free slots, at least flow.ready_queue_min 4); "
                       "2 open tickets lack agent-ready: DEMO-3, DEMO-4. Fix: have the planner fold", out)
         _, out, _ = self.run_ledger(issues[:2], st, [])                     # nothing left to fold: no finding
         self.assertNotIn("thin-queue", out)
         cfg = "flow:\n  max_parallel_tickets: 2\n"
         _, out, _ = self.run_ledger(issues, state([("DEMO-1", "build")]), [], cfg_text=cfg)
-        self.assertIn("thin-queue: 1 dispatchable tickets for 1 free slots, want 3", out)
+        self.assertIn("thin-queue: 1 dispatchable tickets for 1 free slots, want 2", out)
         _, out, _ = self.run_ledger(issues, state([("DEMO-1", "build")]), [], cfg_text=cfg + "  ready_queue_min: 0\n")
         self.assertNotIn("thin-queue", out)                                # 1 dispatchable for 1 free slot
+
+    def test_thin_queue_skips_tickets_held_back_on_purpose_and_a_full_queue(self):
+        moving = [issue(f"DEMO-{n}", "In Progress", assignee="a") for n in (1, 2, 3, 4)]
+        held = [issue("DEMO-5", labels=["agent-blocked"]), issue("DEMO-6"), issue("DEMO-7")]
+        held[1]["blockedBy"] = ["DEMO-1"]
+        held[2]["labels"] = ["follow-up"]
+        st = state([(f"DEMO-{n}", "build") for n in (1, 2, 3, 4)], free="none")
+        code, out, _ = self.run_ledger(moving + held, st, [])
+        self.assertNotIn("thin-queue", out)                                # every slot full, nothing to fold
+        self.assertEqual(code, 0, out)
+        ready = [issue(f"DEMO-{n}", labels=["agent-ready"]) for n in (10, 11, 12, 13)]
+        cfg = "flow:\n  max_parallel_tickets: 4\n  ready_queue_min: 3\n"
+        _, out, _ = self.run_ledger(moving[:2] + ready + [issue("DEMO-8")], state([("DEMO-1", "build"), ("DEMO-2", "build")]),
+                                    [], cfg_text=cfg)
+        self.assertNotIn("thin-queue", out)                                # 4 ready: fills 2 free slots, over the minimum 3
+
+    def test_free_slots_reason_keeps_the_ids_it_names(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"]), issue("DEMO-3", labels=["agent-ready"])]
+        st = state([], free="3, nothing dispatchable: DEMO-2 shares files with DEMO-3, DEMO-9; DEMO-3 shares files with DEMO-2")
+        _, out, _ = self.run_ledger(issues, st, [])
+        self.assertIn("DEMO-2 (shares files with DEMO-3, DEMO-9), DEMO-3 (shares files with DEMO-2)", out)
+
+    def test_team_config_at_the_old_default_gets_a_note(self):
+        code, out, _ = self.run_ledger([issue("DEMO-1", "Done")])
+        self.assertIn("note: the team config sets flow.max_parallel_tickets to 4, the old default (now 10)", out)
+        self.assertEqual(code, 0, out)
+        _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], cfg_text="flow:\n  max_parallel_tickets: 6\n")
+        self.assertNotIn("note:", out)
 
     def test_idle_slots_names_why_each_ticket_waits(self):
         issues = [issue("DEMO-2", labels=["agent-ready"]), issue("DEMO-3", labels=["agent-ready"]),
@@ -510,7 +541,11 @@ class Ledger(unittest.TestCase):
                 fh.write("overrides:\n  flow:\n    max_parallel_tickets: 4\n")
             _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
             self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 4, below the team config's 6", out)
-            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:          # a quoted prose cap is not the owner's reason
+                fh.write("- 2026-12-01: project description \"max 2 at once\" -> flow.max_parallel_tickets, put to the PO\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team", out)
+            with open(os.path.join(d, "DECISIONS.md"), "a") as fh:
                 fh.write("- 2026-12-01, owner: flow.max_parallel_tickets 4 while the runner pool is small\n")
             code, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
             self.assertEqual(code, 0, out)
