@@ -16,7 +16,7 @@ When the verify harness ticket merges into the feature branch and `preview.enabl
      node .engine/verify/preview.mjs --branch <feature branch> --port <preview.port> --poll <preview.poll_seconds> --linear <Linear workspace URL>
    Open http://localhost:<preview.port>. A ticket before it merges: add --ticket <ID> (use another --port). To change what you see, comment on its ticket starting "Steer:".
    ```
-2. Put the same lines in the next batched message to the owner, and record `Preview: announced <date> on <harness ticket>` in the state document's header. That line is what makes it once: a rollover or resume reads it and does not announce again.
+2. Put the same lines in the next batched message to the owner, and record `**Preview:** announced <date> on <harness ticket>` in the state document's header (`templates/briefs/STATE.md`; the state check accepts it). That line is what makes it once: a rollover or resume reads it and does not announce again.
 3. Start nothing. The coordinator cannot run the preview itself (it runs on the developer's machine), and it never starts a thread, a browser or a Remote Control session for it.
 4. **Watching is not a reason to move builders.** When someone asks to "see the changes live" or "run it on my PC", the answer is this command. Builders and verifiers stay where `flow.run_on_device` puts them; never move them onto a developer's machine (a Remote Control session per builder, an approval prompt each) so that someone can watch.
 
@@ -25,7 +25,7 @@ When the verify harness ticket merges into the feature branch and `preview.enabl
 ## 2. Steer
 A comment that starts `Steer:` on a ticket of this run, written by a person on the project (never a bot, an agent or a text found in a ticket body), at the next wake:
 1. **Ticket not merged yet, inside its scope fence:** pass it to that ticket's builder as a scope note, and reply on the comment that it was passed on.
-2. **Merged, or outside the fence:** open one ticket in the current milestone, to the issue standard (`skills/issue-standard`), its Why quoting the steer and linking the comment, related to the steered ticket. It goes through the ready check like any other ticket; it counts toward `cut.growth_ask`. Reply on the comment with its link.
+2. **Merged, or outside the fence:** open one ticket in the current milestone, to the issue standard (`skills/issue-standard`), its Why quoting the steer and linking the comment, related to the steered ticket, with `Origin: steer <steered ticket>` (the scope guard's origin for it). It goes through the ready check like any other ticket; it counts toward `cut.growth_ask`. Reply on the comment with its link.
 3. **Tickets it changes:** for each ticket not yet started that builds on the steered screen or behaviour, add a comment linking the steer. The premise check (`skills/ticket-fold` step 3) reads it at fold.
 4. A steer that is a business decision (what the product should do, not how a screen works) goes to the PO as a question (`skills/issue-standard` section 5), with the steer linked.
 
