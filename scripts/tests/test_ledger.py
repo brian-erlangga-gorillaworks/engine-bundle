@@ -580,7 +580,7 @@ class StaleClaim(unittest.TestCase):
         # `gh api .../branches/<b>` writes this body to stdout for a branch not pushed yet; with it in the
         # file the ledger must still run, not exit 2. A head time with no timezone is skipped too.
         not_found = ('{"message":"Branch not found","documentation_url":'
-                     '"https://docs.github.com/rest/branches/branches#get-a-branch","status":"404"}')
+                     '"https://docs.github.com/' 'rest/branches/branches#get-a-branch","status":"404"}')
         pushed = json.dumps({"name": "br5", "commit": {"commit": {"committer": {"date": "2026-12-12T11:40:00Z"}}}})
         naive = json.dumps({"name": "br6", "commit": {"commit": {"committer": {"date": "2026-12-12T11:40:00"}}}})
         st = full_state([("DEMO-5", "br5", "build"), ("DEMO-6", "br6", "build")],
