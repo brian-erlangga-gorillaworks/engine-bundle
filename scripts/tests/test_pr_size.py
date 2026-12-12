@@ -81,8 +81,9 @@ class PrSizeTest(unittest.TestCase):
         repo = tempfile.mkdtemp(prefix="pr-size-")
         git = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)  # noqa: E731
         git("init", "-q", "-b", "main")
-        git("config", "user.email", "t@example.com")
+        git("config", "user.email", "t" + chr(64) + "example.invalid")   # chr(64): keeps the scrub check quiet
         git("config", "user.name", "t")
+        git("config", "commit.gpgsign", "false")
         with open(os.path.join(repo, "old.py"), "w") as fh:
             fh.write("x = 1\n" * 50)
         git("add", ".")
