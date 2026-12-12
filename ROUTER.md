@@ -36,7 +36,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 
 | When | Load |
 |---|---|
-| The bootstrap thread reports, the state document's `**Phase:**` line is about to change, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
+| The bootstrap thread reports, a phase's planner, designer, QA or auditor thread reports, the state document's `**Phase:**` line is about to change, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
 | A ticket is about to wait for anyone outside the run, or the `In flight` table has a `waiting:` row | `skills/coordinator-playbook#3a` |
 | The ready check lists `reproduced` missing on a bug ticket, or a reproduce-only verifier reports | `skills/coordinator-playbook#3b` |
 | After the plan gate you are about to create or edit a ticket, a thread reports a proof needs setup no ticket builds, or a finding names a change outside the scope fence | `skills/coordinator-playbook#4` |

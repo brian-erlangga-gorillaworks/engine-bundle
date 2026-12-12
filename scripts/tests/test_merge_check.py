@@ -139,6 +139,18 @@ class MergeCheckTest(unittest.TestCase):
         code, res = run(fake(pr={"draft": True}))
         self.assertEqual((code, res["fix"]), (17, mc.FIX["blocked"]))
 
+    def test_fixes_match_the_gates(self) -> None:
+        # head-moved: a re-verify only for a merge-in or CI-fix push; anything else is a round or the owner
+        moved = run(fake(pr={"head": {"sha": OTHER}}))[1]["fix"]
+        for words in ("re-verify comment names this head", "merge-in or a CI fix", "new review round", "owner"):
+            self.assertIn(words, moved)
+        # changes-requested: the old request keeps blocking after the fix, so the reviewer must re-review
+        req = {"user": {"login": "dev"}, "state": "CHANGES_REQUESTED"}
+        asked = run(fake(reviews=[req]))[1]["fix"]
+        for words in ("new review round", "reviewer to re-review", "outside the ticket's scope goes to the owner"):
+            self.assertIn(words, asked)
+        self.assertIn("--no-ci", run(fake(runs=[]))[1]["fix"])
+
     def test_no_ci_repo_needs_the_flag(self) -> None:
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
         out = io.StringIO()
