@@ -124,6 +124,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 |---|---|---|
 | `codebase.mode` | set at kickoff | `greenfield`: a design contract scaffolded on day one and enforced by verifiers. `brownfield`: add, don't edit; an edit to existing code the ticket did not need is red (`skills/codebase-mode`) |
 | `codebase.greenfield_paths` | [] | Brownfield repos: new folders that follow the greenfield contract |
+| `profile` | `full` | `lite`: builders and verifiers on Sonnet (Opus verifier on high-risk, Opus builder after one failed fix), 3 rounds, 4 slots, fewer coordinator wakes (`templates/engine/profiles/lite.yaml`). Goes over this file; a run.yaml override beats it. Merge rules unchanged |
 | `review.round_cap` | 9 | A ceiling, not a budget: rounds go on until no red is open or the ticket is stuck |
 | `review.full_rereview_lines` | 150 | From round 2 the verifier reviews only the ticket's own change since its last sha; more changed lines than this (or a new file, a redesign, a fresh builder, a high-risk ticket) and the round is a full review again. 0 makes every round full |
 | `review.human_review.rounds_over` | 4 | A PR that took more rounds than this waits for you |

@@ -230,13 +230,37 @@ def tier_problems(cfg: dict) -> list[str]:
     return problems
 
 
-def load_merged(team_config: str | None, run_file: str | None) -> dict:
+PROFILES = ("full", "lite")
+
+
+def profile_path(name: str) -> str:
+    return os.path.join(engine_root(), "templates", "engine", "profiles", f"{name}.yaml")
+
+
+def load_merged(team_config: str | None, run_file: str | None, profile: str | None = None) -> dict:
+    """engine defaults < team config < profile preset < run.yaml overrides.
+
+    `profile` comes from run.yaml overrides, else the team config, else `full` (no preset).
+    Pass `profile` to apply one regardless (the ledger compares a run's slots with its team's
+    under the same profile). The preset sits over the team config because a team config copied
+    from the template spells out every key, so a preset under it would change nothing.
+    """
     cfg = read(os.path.join(engine_root(), "templates", "engine", "config.yaml"))
+    team: dict = {}
     if team_config and os.path.exists(team_config):
-        cfg = merge(cfg, migrate(read(team_config)))
+        team = migrate(read(team_config)) or {}
+        cfg = merge(cfg, team)
+    over: dict = {}
     if run_file and os.path.exists(run_file):
         run = read(run_file) or {}
-        cfg = merge(cfg, migrate(run.get("overrides") or {}))
+        over = migrate(run.get("overrides") or {}) or {}
+    name = profile or over.get("profile") or (team.get("profile") if isinstance(team, dict) else None) or "full"
+    if name not in PROFILES:
+        raise ValueError(f"profile must be one of {', '.join(PROFILES)}, not {name!r}")
+    if name != "full":
+        cfg = merge(cfg, read(profile_path(name)))
+    cfg = merge(cfg, over)
+    cfg["profile"] = name
     return cfg
 
 

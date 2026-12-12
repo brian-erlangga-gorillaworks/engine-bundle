@@ -4,6 +4,11 @@
 # in .engine/runs/<feature-slug>/run.yaml under `overrides:`.
 # Safety-floor rules (ENGINE.md section 3) cannot be loosened here.
 
+# full: every key as written below. lite: templates/engine/profiles/lite.yaml goes over this
+# file (Sonnet builders and verifiers, Opus on high-risk and after a failed fix, 3 rounds,
+# 4 slots, fewer wakes); a run.yaml override still beats it. Set it here or in run.yaml.
+profile: full
+
 models:
   # Tier -> real model id per platform. These are the engine's defaults (checked 2026-12);
   # change them here when newer models ship. Rules: builders never escalate to a bigger model on

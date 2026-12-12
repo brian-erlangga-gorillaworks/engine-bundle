@@ -622,6 +622,39 @@ class Ledger(unittest.TestCase):
         _, out, _ = self.run_ledger(issues, st, [])
         self.assertIn("wait: DEMO-2 (blocker DEMO-7 open), DEMO-3 (shares files with DEMO-9), DEMO-4 (the Free", out)
 
+    def test_lite_profile_in_run_needs_the_owners_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
+            with open(team, "w") as fh:
+                fh.write("flow:\n  max_parallel_tickets: 10\n")
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 4, below the team config's 10 "
+                          "(profile lite in run.yaml", out)
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:
+                fh.write("- 2026-12-12, owner: profile lite to save usage\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertNotIn("override-below-team", out)
+            with open(run, "a") as fh:      # a cap below the lite preset is still the run's own
+                fh.write("  flow:\n    max_parallel_tickets: 1\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 1, below the team config's 10.", out)
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:   # naming another profile is no reason
+                fh.write("- 2026-12-01, owner: profile full stays, no lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team", out)
+
+    def test_lite_team_profile_is_not_the_old_default(self):
+        with tempfile.TemporaryDirectory() as d:
+            team = os.path.join(d, "config.yaml")
+            with open(team, "w") as fh:
+                fh.write("profile: lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--config", team])
+            self.assertNotIn("old default", out)
+
     def test_run_override_below_team(self):
         with tempfile.TemporaryDirectory() as d:
             team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
