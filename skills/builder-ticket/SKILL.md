@@ -24,7 +24,7 @@ Check out the engine at `engine.version`. Read what your brief's `Load:` line na
 - **Failing test first** for every bug and every new rule: write it, see it fail for the right reason, then make it pass.
 - **Fix the cause** (root-cause rule, Gate 3). Write the `Cause:` line. A workaround only when the cause is outside the repo or the fence, with its ticket and a test that fails when the cause is gone.
 - Reuse and port existing code before writing new code (`skills/port-ticket` for moves).
-- **Codebase mode** as your brief's line says: `skills/codebase-mode`, the Builder bullet of your mode's section.
+- **Codebase mode** as your brief's line says: `skills/codebase-mode`, Builder bullet of `Roles (brownfield)` or `Greenfield`.
 - **Tests with every behaviour.** Unit tests for logic; integration tests for API and data changes; UI tickets, section 2b. Missing tests are red.
 - **Questions never stall the work** (`skills/issue-standard` section 5).
 - Synthetic data only. No real customer or personal data in code, tests, logs, URLs, fixtures, commit messages or PR text.
