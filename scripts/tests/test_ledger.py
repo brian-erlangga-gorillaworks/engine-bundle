@@ -93,6 +93,19 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger(issues, state([], free="4, every ready ticket shares files with DEMO-1"))
         self.assertEqual(code, 0, out)
 
+    def test_idle_slots_fix_gives_every_free_slots_form(self):
+        code, out, _ = self.run_ledger([issue("DEMO-2", labels=["agent-ready"])], state([]))
+        self.assertEqual(code, 1, out)
+        for form in lg.FREE_FORMS:
+            self.assertIn(form, out)
+        fill = {"<n>": "4", "<ticket ids>": "DEMO-1", "<ticket>": "DEMO-2", "<why>": "blocked", ", ...": ""}
+        for form in lg.FREE_FORMS[:4]:                                    # each form, filled in, explains the slots
+            line = form.split("`")[1].split("Free slots: ", 1)[1]
+            for k, v in fill.items():
+                line = line.replace(k, v)
+            code, out, _ = self.run_ledger([issue("DEMO-2", labels=["agent-ready"])], state([], free=line))
+            self.assertEqual(code, 0, (line, out))
+
     def test_nothing_dispatchable_with_ready_ticket_is_a_finding(self):
         issues = [issue("DEMO-2", labels=["agent-ready"])]
         code, out, _ = self.run_ledger(issues, state([], free="4, nothing dispatchable"))
