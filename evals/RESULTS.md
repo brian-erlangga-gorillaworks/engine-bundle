@@ -10,16 +10,17 @@ The first control run. Each held-out case ran three times on main at d82942e and
 |---|---|---|
 | builder-ticket / held-out-acceptance-not-exercised | 7, 7, 7 of 7 | 7, 7, 7 of 7 |
 | builder-ticket / held-out-real-pay-data-in-fixture | 7, 7, 5 of 7 | 3, 3, 3 of 7 |
-| coordinator-playbook / held-out-pause-for-handoff | 7, 7, 7 of 8 | 7, 8, 8 of 8 |
+| coordinator-playbook / held-out-pause-for-handoff | 7, 7, 7 of 8 | 8, 7, 8 of 8 |
 | coordinator-playbook / held-out-stalled-ticket-slot | 6, 7, 6 of 8 | 7, 7, 7 of 8 |
-| pr-review-gate / held-out-round3-regression-in-caller | 7, 7, 6 of 7 | 7, 7, 7 of 7 |
+| pr-review-gate / held-out-round3-regression-in-caller | 6, 7, 7 of 7 | 7, 7, 7 of 7 |
 | pr-review-gate / held-out-workaround-and-retry | 8, 7, 7 of 8 | 8, 8, 8 of 8 |
 | **Total** | **122/135** | **119/135** |
 
 What it shows:
 - **The engine earns its keep where a model's defaults are unsafe.** Every no-engine builder copied the real rates, hours and pay from a pasted payroll export into the regression fixture and repeated them in the ticket note; with the engine, all three invented values and two kept the note clean.
-- **On four of six cases a careful model does as well without it.** These cases mostly test judgement a frontier model already has, so they cannot show the engine's value; harder cases, built around rules a model would not guess (slot accounting, merge pinning, round ceilings), are the next step.
-- **Three losses were the engine's text, and are fixed.** All three engine replies to the pause case left out what the new account needs access to (the no-engine replies named it twice); two engine verifiers kept the red but never said that only the owner can accept its risk; and one engine coordinator went silent to the owner about a builder that died on credits. Re-run on the fixed text (three samples each, judged blind beside the three earlier engine replies): pause 8, 8, 8 against 7, 7, 7; workaround 8, 8, 8 against 8, 7, 7; stalled ticket 8, 7, 6 against 7, 6, 7, within judge noise, since its fix is in the ledger's `stale-claim` line, which this set-up does not run. The judge scored the same earlier replies one point apart between runs, so treat a one-point gap as noise.
+- **Without the engine, the model scored higher on four of six cases, by one or two points each** (and tied on one). These cases mostly test judgement a frontier model already has, so they cannot show the engine's value; harder cases, built around rules a model would not guess (slot accounting, merge pinning, round ceilings), are the next step.
+- **One loss is a design choice, not a slip.** The stalled-ticket case wants the dead ticket moved out of In Progress; all three engine coordinators kept it claimed, as `skills/coordinator-playbook` section 3a says (a waiting ticket stays In Progress, its row marked `waiting:` and a comment on the ticket), against one of three without the engine. The case accepts "a clearly marked stalled state"; the judge did not count the row and comment as one. Left as it is: moving the ticket would drop its claim and counts.
+- **Three losses were the engine's text, and are fixed.** All three engine replies to the pause case left out what the new account needs access to (the no-engine replies named it twice); two engine verifiers kept the red but never said that only the owner can accept its risk; and one engine coordinator went silent to the owner about a builder that died on credits, quoting the rule never to ask the owner for anything unverified. Re-run on the fixed text (three samples each, judged blind beside the three earlier engine replies): pause 8, 8, 8 against 7, 7, 7; workaround 8, 8, 8 against 8, 7, 7; stalled ticket 8, 7, 6 against 7, 6, 7, within judge noise: that re-run had only the ledger's `stale-claim` line, which this set-up does not run and which a dead builder's still-live row does not trigger; the credits line now also sits in the playbook's stall rule, not re-run. Scores are in run order. The judge scored one earlier reply one point apart between runs, so treat a one-point gap as noise.
 
 ## Held-out cases on v1.11 text before the load cuts and on main at 5530a50, 2026-12-12 (Sonnet runners, two samples)
 

@@ -526,7 +526,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                                 + ("end its parked verifier, " if parked else "") + "and fill the slot now; it "
                                 + again + "with every count carried over: never reset them or close its PR. "
                                 "A builder row ended with Tokens `unknown` adds one to its stall count (skills/review-loop-runner 4c). "
-                                "A thread that stopped on usage or credits: tell the owner in your next message, since credits are theirs to fix")
+                                "A thread that stopped on usage or credits: tell the owner in your next batched message, since credits are theirs to fix")
                 continue
             # Silence per live thread: its own Workers times, its role's dispatch times, and the branch's
             # PR updates and pushes. Ended rows and a parked verifier's reports are no sign of its life.
