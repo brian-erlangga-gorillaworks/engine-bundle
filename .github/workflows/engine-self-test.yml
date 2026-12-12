@@ -1,0 +1,73 @@
+# The engine's own checks, on every push to main and every PR from a branch of this repo.
+# Runs on a self-hosted runner only: register one (a team machine or a Mac mini), or the jobs wait.
+# The runner needs Python 3.10 or later and Node 18 or later.
+# This repo is public and can be forked. A PR from a fork never runs here: its code would run on the
+# team's machine. Also set Settings > Actions > "Require approval for all outside collaborators".
+name: engine self-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-self-test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scripts:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2, pinned: this runs on the team's machine
+      - name: Script tests
+        run: python3 -m unittest discover -s scripts/tests
+      - name: Script tests without PyYAML
+        run: |
+          shim="$(mktemp -d)"
+          echo 'raise ImportError("PyYAML hidden for this run")' > "$shim/yaml.py"
+          PYTHONPATH="$shim" python3 -m unittest discover -s scripts/tests
+      - name: Router leaves resolve and no role lost a section
+        run: scripts/engine-router-check.sh
+      - name: Brief weight per role
+        run: scripts/engine-brief-weight.sh
+      - name: Nothing private in the repo
+        run: scripts/scrub-check.sh .
+      - name: codex/AGENTS.md is up to date
+        run: |
+          scripts/build-codex.sh
+          git diff --exit-code -- codex/AGENTS.md
+      - name: Eval fixture builds and its tests pass at every tag
+        run: |
+          fx="$(mktemp -d)/payroll"
+          evals/fixtures/build-payroll.sh "$fx"
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10) and "the fixture needs Python 3.10 or later (t31-r3 uses int | Iterable[int] at run time)")'
+          for tag in base t31-r1 t31-r2 t31-r3 t32-r1; do
+            git -C "$fx" checkout -q "$tag"
+            (cd "$fx" && python3 -m unittest -q)
+          done
+
+  ui-scripts:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2, pinned: this runs on the team's machine
+      - name: Install Playwright, Chromium and axe-core outside the repo
+        run: |
+          deps="$RUNNER_TEMP/engine-deps"
+          mkdir -p "$deps"
+          npm install --prefix "$deps" --no-save --no-audit --no-fund playwright@1.63.0 axe-core@4.14.1
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            (cd "$deps" && npx playwright install --with-deps chromium)
+          else
+            (cd "$deps" && npx playwright install chromium)
+          fi
+      - name: ui-check and verify-app tests
+        run: |
+          cd "$RUNNER_TEMP/engine-deps"
+          NODE_PATH="$RUNNER_TEMP/engine-deps/node_modules" node --test "$GITHUB_WORKSPACE/scripts/tests/ui_check.test.mjs" "$GITHUB_WORKSPACE/scripts/tests/verify_app.test.mjs"

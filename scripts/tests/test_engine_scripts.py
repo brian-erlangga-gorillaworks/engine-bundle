@@ -203,12 +203,22 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(engine_config.load_merged(self.team, None)["flow"]["max_parallel_tickets"], 3)
 
     def test_unset_model_prints_line_and_exits_3(self) -> None:
+        code, out, err = self.run_dispatch("T-3", "builder", "--platform", "gemini")
+        self.assertEqual(code, 3)
+        self.assertIn("model=unset", out)
+        self.assertIn("models.tiers.gemini.coding", err)
+
+    def test_an_empty_v1_0_tier_means_the_engine_default(self) -> None:
         with open(self.team, "w", encoding="utf-8") as fh:
             fh.write(TEAM.replace("\nreview:", "\n    codex:\n      coding: \"\"\nreview:"))
         code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
-        self.assertEqual(code, 3)
-        self.assertIn("model=unset", out)
-        self.assertIn("models.tiers.codex.coding", err)
+        self.assertEqual(code, 0, err)
+        self.assertIn("model=gpt-6.2-sol", out)
+        with open(self.team, "w", encoding="utf-8") as fh:      # whitespace only is empty too
+            fh.write(TEAM.replace("\nreview:", "\n    codex:\n      coding: \"  \"\nreview:"))
+        code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("model=gpt-6.2-sol", out)
 
     def test_unknown_role_exits_2(self) -> None:
         code, out, err = self.run_dispatch("T-4", "wizard")

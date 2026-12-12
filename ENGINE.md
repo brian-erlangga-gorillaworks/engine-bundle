@@ -14,6 +14,7 @@ The entry file. Every session that works for the engine (coordinator, bootstrap,
 | Work in progress | The ticket branch, pushed at each review-round boundary, no PR open |
 | Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
 | The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
+| What a thread loads, and when | Its brief's `Load:` line (the core), and its leaves in `ROUTER.md` |
 
 
 ## 2. Precedence
@@ -80,7 +81,7 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 ## 6. Thread rules (every thread)
 
 - First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read your `Load:` line.
-- **Load lists.** A brief's `Load:` line is everything the thread reads before it starts work. `` `file#2,3,6` `` means the file's opening lines (before its first `##` heading) and sections 2, 3 and 6 only; a selector matches a heading that starts with that number (`3.`, `Gate 3.`) or, for a word, a heading that starts with it (`#levels`). A skill folder means its `SKILL.md`; a folder ending in `/` means every `.md` file in it. When a step you run points into a file or section you did not load, read that part then, not before. `scripts/engine-brief-weight.sh` counts the words each role loads; this repo's tests fail when a role passes its budget, so the lists cannot creep back up.
+- **Load lists.** A brief's `Load:` line is everything the thread reads before it starts work. `` `file#2,3,6` `` means the file's opening lines (before its first `##` heading) and sections 2, 3 and 6 only; a selector matches a heading that starts with that number (`3.`, `Gate 3.`) or, for a word, a heading that starts with it (`#levels`). A skill folder means its `SKILL.md`; a folder ending in `/` means every `.md` file in it. When a step you run points into a file or section you did not load, read that part then, not before. `scripts/engine-brief-weight.sh` counts the words each role loads; this repo's tests fail when a role passes its budget, so the lists cannot creep back up. The builder, the verifier and the coordinator also have leaves in `ROUTER.md`: parts they load only when a trigger fires (a brief line, a message, a step about to be taken). `scripts/engine-router-check.sh` holds every leaf to a real file and section, and fails when a role's core and leaves together lose a section the role loaded before.
 - Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it, or when the owner asks, in their own words, for a step on a machine they name (`skills/worktree-cleanup`).
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.

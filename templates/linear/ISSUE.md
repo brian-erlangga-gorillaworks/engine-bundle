@@ -24,7 +24,8 @@ none
 ## Loop
 Type: <feature | ui | bug | chore>
 Repo: <owner/repo>, base <branch>
-Scope fence: <files or folders it may touch>
+Scope fence: <files or folders it may touch, each in backticks>
+Outside fence allowed: none
 Verify: <V0 reason | V1 | V2 | V3>
 Design: <none | architect | arena | interrogate>, <why>
 Hard stops: none

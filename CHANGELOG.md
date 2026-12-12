@@ -7,10 +7,68 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 A broken runner no longer stalls a run. On a live run a Docker-based browser test job left a self-hosted runner's work folder owned by root. Every later job on that runner failed at checkout, the coordinator read those as real failures, and nothing merged for about three hours.
 
 - **CI triage** (`scripts/engine-ci-triage.sh <owner/repo> <pr> [--sha <sha>]`, new, read-only). For each failed check on the head it reads the job log and says `infra` or `code`, with the pattern and the runner. Infra is GitHub's lost-runner message in an annotation, its shutdown line in a step GitHub cancelled, or a known pattern in a setup step (`actions/checkout`, `actions/setup-*`, `actions/cache`, found by the log's `Run <action>@` header so a step with its own name still counts, or GitHub's set-up and clean-up phases): `not a git repository`, git exit code 128, a full disk, `Permission denied`, a host that will not resolve. It takes the failed step from the job's step list, never from the log, so a test that prints `Complete job` cannot move its own red into a setup phase. A `run:` step is code even when its command or output holds one of those words or runner lines (`make clean test` failing with `EACCES` is code), and an annotation never outweighs a failing step. A check from another app, and a commit status, counts as code. Exit 0 none failed, 30 infra only, 31 any code failure. It lists the runs to re-run and every runner with 2 or more infra failures; it never re-runs anything itself.
-- **The coordinator re-runs infra failures once** (`skills/review-loop-runner` section 5). On `failing-checks` it runs the triage. Infra only: it re-runs the failed jobs once per head and waits; that is no red, no round, and no builder thread. It re-runs first even when a runner is suspect. No run left to re-run, or a suspect runner failing again, becomes one owner row naming the runner, and the PR waits with its slot freed. A code failure goes to the builder as before; any other exit re-runs the merge check. The merge check is unchanged: a failing check never merges. Words added to the coordinator's load were paid for in the same section (11,404 words before, 11,398 after).
-- **Runner hygiene** (`templates/ci/runner-hygiene.md`, new). Two copy-paste steps for product repos on self-hosted runners: give the work folder back to the runner user before checkout, and clean up after any job that runs containers. Setup proposes it as a setup ticket (`skills/engine-setup` step 3); CI files stay in the human lane, so it lands only on the owner's yes. Bootstrap's load went from 3,464 to 3,461 words.
+- **The coordinator re-runs infra failures once** (`skills/review-loop-runner` section 5). On `failing-checks` it runs the triage. Infra only: it re-runs the failed jobs once per head and waits; that is no red, no round, and no builder thread. It re-runs first even when a runner is suspect. No run left to re-run, or a suspect runner failing again, becomes one owner row naming the runner, and the PR waits with its slot freed. A code failure goes to the builder as before; any other exit re-runs the merge check. The merge check is unchanged: a failing check never merges. Words added to the coordinator's load were paid for in the same section (11,300 words at v1.11.0, 11,294 after).
+- **Runner hygiene** (`templates/ci/runner-hygiene.md`, new). Two copy-paste steps for product repos on self-hosted runners: give the work folder back to the runner user before checkout, and clean up after any job that runs containers. Setup proposes it as a setup ticket (`skills/engine-setup` step 3); CI files stay in the human lane, so it lands only on the owner's yes. Bootstrap's load went from 3,541 to 3,538 words.
 
 Not run for this release: the triage against a live repo's logs (tests use fixture logs), and eval cases for `review-loop-runner` and `engine-setup`.
+
+## [v1.11.0] - unreleased
+
+Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.
+
+- **Router** (`ROUTER.md`, new).
+  - A brief's `Load:` line is now the role's core.
+  - The builder, verifier and coordinator each have a table of leaves. A leaf is a file, or some sections of one, that loads only when a trigger the thread can see is true: `UI ticket: yes`, `Shared contract: yes`, a change outside the fence, `No red open` or the loop stopping, `Pause for handoff`, an owner command, an engine upgrade.
+  - A leaf is one table row. A new feature, such as a live preview for developers, adds a row and its file, and nobody's core grows.
+  - `PRINCIPLES.md` loads by section for the builder and verifier.
+  - Two pieces of text moved so they can be leaves: the UI checks to `skills/pr-review-gate` section 2b, and engine upgrades to `skills/coordinator-playbook` section 11.
+  - `roles/coordinator.md` points to the router for its triggered reads.
+- **Router check** (`scripts/engine-router-check.sh`, new, read-only).
+  - Every leaf must resolve to a real file and section.
+  - `scripts/router-baseline.json` freezes every section each role loaded at v1.10.0 as `file::heading` units. The check fails when one of those headings is gone from its file, or when the role's core and leaves together no longer reach it. A heading removed or renamed on purpose is updated in the baseline, with the reason written here.
+  - The brief-weight tests count a gate or `ENGINE.md` section as loaded when one of the role's leaves reaches it.
+- **Delta review rounds** (`skills/pr-review-gate` step 5, `roles/verifier.md`, `review.full_rereview_lines`, default 150, now on the verifier brief).
+  - Round 1 is a full review.
+  - From round 2, the verifier runs the gate on the ticket's own change since its last reviewed sha, leaving out what a merge-in of the feature branch brought, plus every caller of anything that change touches.
+  - Every command, every acceptance criterion driven live, and every earlier finding still run in full each round.
+  - A round is full again when the change is over the line limit, touches a file that was not in the ticket's diff at the last reviewed sha, replaces an earlier round's approach, is a fresh builder's first round, or is the first round of a new verifier thread, and on every round of a high-risk ticket.
+  - The builder message opens with `Full review` or `Delta from <sha>`.
+- **What the diff breaks** (Gate 3, `skills/pr-review-gate` gate point 2).
+  - A finding is about what the diff introduces, changes or newly reaches, and a red shows its failure.
+  - A problem that was already on the feature branch goes on one `Seen, not this ticket's` line. It goes on the follow-up list only when it is in `review.high_risk_areas`; otherwise it stays in the summary.
+  - A guess nobody can show is not raised. This targets follow-up growth: in the live run, review created 39 tickets.
+  - The verifier loads the summary section also when the loop stops or reaches the round ceiling with a red still open.
+- **Three fixes from moving the live run to v1.10.0.**
+  - **Model tiers always resolve.** A repo set up at v1.0 still had every `models.tiers` id as an empty `""`, which replaced the engine's defaults with nothing. An empty id now means unset, so the default applies (Opus for strongest and coding, Sonnet fast, Haiku small, Opus design; never Fable unless a team sets it). The ready check refuses to check any ticket (exit 2, one line per tier) while a tier a role runs on has no model id for a platform in `models.platforms`.
+  - **The planner adds `agent-ready`** as it folds a ticket whose check passes and whose blockers have merged; the coordinator adds it when a blocker merges or a blocked ticket's re-check passes. No ticket waits for a person to label it. The plan gate holds the first dispatch, not the label. The live run had tickets waiting for the owner to add the label.
+  - **The owner's override.** The owner may review an `agent-blocked` ticket and add `agent-ready` by hand, to build it without the PO's missing material (never past a hard stop, a missing goal or acceptance criteria, or a missing engine part). The ready check answers `owner-ready` (exit 0, missing parts still listed) for as long as both labels are on; the coordinator notes it on the ticket and dispatches it, and the claim removes both labels in one update.
+  - **The scope fence is checked by a script** (`scripts/engine-fence-check.sh`, new). A ticket may change only its `Scope fence` and a new optional `Outside fence allowed:` line, where the planner also puts a shared contract's files outside the fence. Any other changed file is red (`outside-fence`), with no exception for lint or clean-up tickets; a shared-changes row records an allowed change but never allows one. The builder runs it before every round and pastes its line as the Checklist note's new `Fence` line; the verifier runs it every round (gate point 10). Only paths in backticks count. The ready check blocks a fence with none, or one whose entry allows the whole repo. Three engine paths are always allowed and need no row: the ticket's shared-changes file, `.engine/feature-map/` and `.engine/verify/properties.ts`; a ticket that maintains the rest of the verify harness carries `.engine/verify/` on its allow line. A path written `!path` on the fence line is excluded, even inside a fenced folder; "not" or "never" in words on that line is bad input, because prose never changes a fence. In a glob `*` stays inside one folder and `**` spans folders. In the live run a lint clean-up changed 50 shared front-end files, other features' screens among them, and had to be reverted.
+- **CI for the engine itself** (`.github/workflows/engine-self-test.yml`, self-hosted runner only).
+  - It runs on pushes to main and on PRs from this repo's own branches. A PR from a fork never runs on the team's machine.
+  - It runs the script tests with and without PyYAML, the router check, the brief weights, the scrub check, a check that `codex/AGENTS.md` is up to date, and the eval fixture at every tag.
+  - It also runs the ui-check and verify-app tests, with pinned Playwright 1.63.0 and axe-core 4.14.1 installed outside the repo, plus system dependencies on Linux.
+  - Until a self-hosted runner is registered, the jobs wait in the queue.
+- **Evals** (`evals/`).
+  - Eleven new cases. For the live-run fixes: the planner labelling at the fold, the owner's override (coordinator and builder), a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
+  - The operator builds the seeded synthetic repo (`evals/fixtures/build-payroll.sh`). `evals/fixtures/SEEDED.md` is for judges only.
+  - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the reviewed text (c02529c, then 6dcacd0, 1f3d03b, 75038cb, 75c943a and 7a02401 for the cases review rounds 3 to 7 touched, c84192b for the builder override case round 8 added, and 6e55f82 for the override case whose rubric round 12 tightened).
+  - Results are in `evals/RESULTS.md`.
+
+  | | v1.10.0 | v1.11.0 |
+  |---|---|---|
+  | Words loaded up front, builder | 9,234 | 8,399 (-9%) |
+  | Words loaded up front, verifier | 8,872 | 8,199 (-8%) |
+  | Words loaded up front, coordinator | 11,404 | 11,300 (-1%) |
+  | Live-run fix cases (5 new + the shared-contract case), Opus runs, judged blind by Sonnet | 27/39 | 38/39 |
+  | Live-run fix cases, Sonnet runs, judged blind by Opus | 27/39 | 38/39 |
+  | Other changed cases (9, at c02529c), Opus | 51/54 | 53/54 |
+  | Other changed cases, Sonnet | 51/54 | 50/54 (51/54 on a rerun of the one case that dropped) |
+  | Seeded reds caught (S1 to S4, both models) | all | all, including the earlier rounds' miss in a real delta round |
+  | Pre-existing bug raised as red | never | never |
+
+Budgets: builder 8,400 and verifier 8,200 (both lowered), coordinator 11,300 (lowered). The auditor's budget rose from 6,400 to 6,700, because it loads all of `ENGINE.md` and the gates, which gained the router, diff and fence rules.
+
+Not measured: how much the delta rounds save in a live run. The evals are single-step, and the size of each eval thread's context stayed flat, because the harness's own overhead is most of it. The next live run's `cost.tokens` will show the saving.
 
 ## [v1.10.0] - unreleased
 

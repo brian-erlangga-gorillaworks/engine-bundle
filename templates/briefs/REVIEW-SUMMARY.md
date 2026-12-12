@@ -33,13 +33,14 @@ Blast radius: <n consumers, all proven | n/a>
 - AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up list <milestone>.
 Round 1, mutants <M>
 
-### Round 2 at <sha>
+### Round 2 at <sha> (delta from <sha> | full review)
 - All earlier findings rechecked: fixed.
 - No red open.
 Round 2, mutants <M>
 
 ### Follow-ups
 - Follow-up list <milestone>: <finding id>, <one line> | none
+- Seen, not this ticket's: <file>:<line> <one line, already on the feature branch> | none
 
 <!-- engine-summary
 ticket: <id>
