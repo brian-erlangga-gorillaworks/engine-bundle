@@ -20,7 +20,7 @@
 // can run side by side on different ports. It refuses to start a harness whose env, start, seed
 // and cleanup never mention {run}: such a harness would share your own dev database or files.
 // It listens on 127.0.0.1 only. http://localhost:<port>/__preview lists every version it has run.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createHash } from "node:crypto";
@@ -52,10 +52,21 @@ function parseArgs(argv) {
   return flags;
 }
 
+const running = new Set();   // children in flight, so a stop can end them instead of waiting
+
+// Ends a child and everything it started: its process group, or its tree on Windows.
+function killTree(child) {
+  if (child.exitCode !== null || !child.pid) return;
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+  else { try { process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } } }
+}
+
 // Runs a command without blocking the proxy; resolves with its exit code and output.
 function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(cmd, args, { ...opts, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+    running.add(child);
+    child.on("exit", () => running.delete(child));
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });
@@ -81,9 +92,13 @@ function lastJson(text) {
 
 // A child env without the harness variables a developer may have set for their own runs: each
 // checkout must use its own verify.config.json and session files.
+// Connection strings in the developer's own shell are dropped too: the harness's env sets the
+// ones the preview uses, pinned to its run.
 function childEnv() {
   const env = { ...process.env };
-  for (const key of ["VERIFY_APP_CONFIG", "VERIFY_APP_RUN", "VERIFY_APP_SESSION"]) delete env[key];
+  for (const key of Object.keys(env)) {
+    if (["VERIFY_APP_CONFIG", "VERIFY_APP_RUN", "VERIFY_APP_SESSION"].includes(key) || /^ConnectionStrings__/i.test(key)) delete env[key];
+  }
   return env;
 }
 
@@ -99,16 +114,31 @@ export function cacheBase(env = process.env, platform = process.platform) {
   return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "engine-preview");
 }
 
-// True when the harness keeps each run's data apart: {run} must appear in env, start, seed or
-// cleanup (a database name, a data folder). Otherwise a preview would read and write the dev's own.
+// True when the harness keeps each run's data apart: at least one value in its env holds {run}
+// (a connection string, a data folder), and every connection string it sets does. env wins over
+// the app's own settings and user secrets, so that is what keeps a preview off the developer's
+// dev database. {run} only in a process name or a cleanup folder does not count.
 export function pinsDataToRun(cfg) {
-  const parts = [cfg?.env, cfg?.start, cfg?.seed, cfg?.cleanup].filter((v) => v !== undefined);
-  return parts.some((v) => JSON.stringify(v).includes("{run}"));
+  const env = cfg?.env && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
+  const pinned = ([, v]) => String(v).includes("{run}");
+  const connections = env.filter(([k]) => /^ConnectionStrings__|^DATABASE_URL$|_DATA_DIR$/i.test(k));
+  return env.some(pinned) && connections.every(pinned);
 }
 
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; }
+}
+
+// A lock is live when its process exists and its preview answers on its port with the same key,
+// or it was written in the last 30 seconds (that preview may still be binding its port).
+async function lockLive(held) {
+  if (!pidAlive(held.pid)) return false;
+  if (Date.now() - (held.at || 0) < 30000) return true;
+  try {
+    const res = await fetch(`http://127.0.0.1:${held.port}/__preview/state.json`, { signal: AbortSignal.timeout(2000) });
+    return (await res.json()).key === held.key;
+  } catch { return false; }
 }
 
 function canConnect(url) {
@@ -181,17 +211,27 @@ class Preview {
     this.tipRef = `refs/engine-preview/${this.key}`;
   }
 
-  // One preview per branch or ticket: a second one would stop the first one's app.
-  takeLock() {
+  // One preview per branch or ticket: a second one would stop the first one's app. The lock file
+  // is created exclusively; a lock left by a crash or a reboot (its process id may now belong to
+  // something else) is stale unless that preview still answers on its port.
+  async takeLock() {
     fs.mkdirSync(this.home, { recursive: true });
     const file = path.join(this.home, "lock.json");
-    let held = null;
-    try { held = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* none, or unreadable: take it */ }
-    if (held && held.pid !== process.pid && pidAlive(held.pid)) {
-      throw new UsageError(`a preview of ${this.branch || this.ticket} is already running (process ${held.pid}, http://localhost:${held.port}); open that one, or stop it first`);
+    const mine = JSON.stringify({ pid: process.pid, port: this.port, key: this.key, following: this.branch || this.ticket, at: Date.now() });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        fs.writeFileSync(file, mine, { flag: "wx" });
+        this.lockFile = file;
+        return;
+      } catch (err) { if (err.code !== "EEXIST") throw err; }
+      let held = null;
+      try { held = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* half written or unreadable */ }
+      if (held && await lockLive(held)) {
+        throw new UsageError(`a preview of ${held.following} is already running (process ${held.pid}, http://${this.hostLabel()}.localhost:${held.port}); open that one, or stop it first`);
+      }
+      fs.rmSync(file, { force: true });
     }
-    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, port: this.port, following: this.branch || this.ticket }));
-    this.lockFile = file;
+    throw new UsageError(`another preview of ${this.branch || this.ticket} is starting at the same moment; try again`);
   }
 
   releaseLock() {
@@ -203,6 +243,12 @@ class Preview {
   }
 
   slotPath(slot) { return path.join(this.home, slot); }
+
+  // Its own host name, so the browser keeps its cookies apart from the developer's own apps on
+  // localhost (cookies ignore the port) and from a --ticket preview beside it.
+  hostLabel() { return this.ticket ? this.ticket.toLowerCase() : "preview"; }
+
+  address(p = "") { return `http://${this.hostLabel()}.localhost:${this.port}${p}`; }
 
   async verifyApp(slot, ...args) {
     const dir = this.slotPath(slot);
@@ -242,10 +288,10 @@ class Preview {
     const dir = this.slotPath(slot);
     if (!fs.existsSync(path.join(dir, ".git"))) {
       fs.mkdirSync(this.home, { recursive: true });
-      await git(this.root, "worktree", "add", "--force", "--detach", dir, sha);
+      await git(this.root, "-c", "core.longpaths=true", "worktree", "add", "--force", "--detach", dir, sha);
     } else {
-      await git(dir, "checkout", "--quiet", "--force", "--detach", sha);
-      await git(dir, "clean", "-fdq");   // keeps ignored folders (dependencies, build output) for a faster build
+      await git(dir, "-c", "core.longpaths=true", "checkout", "--quiet", "--force", "--detach", sha);
+      await git(dir, "-c", "core.longpaths=true", "clean", "-fdq");   // keeps ignored folders (dependencies, build output) for a faster build
     }
   }
 
@@ -283,7 +329,7 @@ class Preview {
       }
       const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
       if (!this.allowSharedData && !pinsDataToRun(cfg)) {
-        entry.error = "the harness does not keep each run's data apart ({run} is not in its env, start, seed or cleanup), so it could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
+        entry.error = "the harness does not keep each run's data apart (its env needs every connection string and data folder with {run} in it), so it could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
         entry.final = true;
         return;
       }
@@ -352,6 +398,7 @@ class Preview {
   state() {
     const current = this.entries.find((e) => e.status === "live" && e.sha === this.active?.sha) || null;
     return {
+      key: this.key,
       following: this.ref || this.branch || this.ticket,
       live: this.active ? { sha: this.active.sha, since: current?.at || null, commits: current?.commits || [] } : null,
       building: this.building ? { sha: this.building.sha } : null,
@@ -435,7 +482,7 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
 
   hostAllowed(req) {
     const host = (req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
-    return LOCAL_HOSTS.has(host);
+    return LOCAL_HOSTS.has(host) || /^[a-z0-9-]+\.localhost$/.test(host);
   }
 
   serve() {
@@ -533,10 +580,10 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
   async start() {
     await this.init();
     this.instance();
-    this.takeLock();   // before anything is stopped: never stop another running preview's app
+    await this.takeLock();   // before anything is stopped: never stop another running preview's app
     await this.serve();
     for (const slot of SLOTS) await this.stopSlot(slot);   // left over from a preview that was killed
-    process.stdout.write(`[preview] open http://localhost:${this.port}  (what changed: http://localhost:${this.port}/__preview). Stop: Ctrl+C, or q and Enter\n`);
+    process.stdout.write(`[preview] open ${this.address()}  (what changed: ${this.address("/__preview")}; in Safari use http://localhost:${this.port}). Stop: q and Enter, or Ctrl+C\n`);
     const loop = async () => {
       try { await this.tick(); } catch (err) { await this.shutdown(err); return; }
       if (!this.stopping) this.timer = setTimeout(loop, this.pollMs);
@@ -545,11 +592,18 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
   }
 
   async shutdown(err) {
-    if (this.stopping) return;
+    if (this.stopping) {
+      // A second Ctrl+C: end what is in flight and leave now; the next start or --clean stops the rest.
+      for (const child of running) killTree(child);
+      process.exit(err ? 2 : 130);
+    }
     this.stopping = true;
     clearTimeout(this.timer);
     this.server?.close();
-    while (this.building) await new Promise((r) => setTimeout(r, 200));
+    // Never wait out a build: end the install or start in flight, then bring both slots down
+    // (verify-app writes its session before it waits for health, so down finds what up started).
+    for (const child of running) killTree(child);
+    for (let i = 0; i < 50 && this.building; i++) await new Promise((r) => setTimeout(r, 100));
     if (this.home) for (const slot of SLOTS) await this.stopSlot(slot);
     this.releaseLock();
     if (err) {
@@ -566,10 +620,9 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
     await this.init();
     const keys = fs.existsSync(this.repoHome) ? fs.readdirSync(this.repoHome) : [];
     for (const key of keys) {
-      try {
-        const held = JSON.parse(fs.readFileSync(path.join(this.repoHome, key, "lock.json"), "utf8"));
-        if (pidAlive(held.pid)) throw new UsageError(`the preview of ${held.following} is running (process ${held.pid}); stop it first`);
-      } catch (err) { if (err instanceof UsageError) throw err; }
+      let held = null;
+      try { held = JSON.parse(fs.readFileSync(path.join(this.repoHome, key, "lock.json"), "utf8")); } catch { /* no lock */ }
+      if (held && await lockLive(held)) throw new UsageError(`the preview of ${held.following} is running (process ${held.pid}); stop it first`);
     }
     for (const key of keys) {
       this.key = key;
@@ -605,4 +658,11 @@ async function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Run only as a command, not when a test imports it. Compared by real path, and without case on
+// Windows, where the typed path and the module URL can differ in drive-letter case.
+function isMain() {
+  if (!process.argv[1]) return false;
+  const norm = (p) => { try { p = fs.realpathSync(p); } catch { /* keep as given */ } return process.platform === "win32" ? p.toLowerCase() : p; };
+  return norm(path.resolve(process.argv[1])) === norm(fileURLToPath(import.meta.url));
+}
+if (isMain()) main();

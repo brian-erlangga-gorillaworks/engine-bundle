@@ -147,28 +147,53 @@ function killGroup(pid) {
 }
 
 // Windows has no process groups: a detached child's tree is found by parent process id, which
-// survives the parent exiting (a cmd.exe start command that leaves its server running).
-function winTree(pid) {
+// survives the parent exiting (a cmd.exe start command that leaves its server running). Process
+// ids are reused, so creation times decide what is ours: the root only when it was created when
+// we started it, and only processes created after it (and, if its id now belongs to another
+// process, before that one).
+const WIN_SLACK_MS = 10000;
+function winTree(pid, startedAt) {
+  return winTreeFrom(winProcesses(), pid, startedAt);
+}
+
+function winProcesses() {
   const res = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"],
+    "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())\" }"],
   { encoding: "utf8", windowsHide: true, timeout: 15000 });
+  return (res.stdout || "").split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number));
+}
+
+// rows: [pid, parent pid, creation time in ms]. Exported for the tests, which run on any OS.
+export function winTreeFrom(rows, pid, startedAt) {
+  const born = new Map();
   const children = new Map();
-  for (const line of (res.stdout || "").split(/\r?\n/)) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
+  for (const [child, parent, created] of rows) {
     if (!child || child === parent) continue;
+    born.set(child, created || 0);
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent).push(child);
   }
+  const since = startedAt ? startedAt - WIN_SLACK_MS : 0;
+  const rootBorn = born.get(pid);
+  const rootOurs = rootBorn !== undefined && (!startedAt || Math.abs(rootBorn - startedAt) <= WIN_SLACK_MS);
+  const until = rootBorn !== undefined && !rootOurs ? rootBorn : Infinity;   // a stranger now holds the id
   const tree = [];
   const queue = [pid];
   while (queue.length) {
-    for (const child of children.get(queue.shift()) || []) if (!tree.includes(child)) { tree.push(child); queue.push(child); }
+    const parent = queue.shift();
+    const parentBorn = parent === pid ? since : born.get(parent);
+    for (const child of children.get(parent) || []) {
+      const t = born.get(child);
+      if (tree.includes(child) || t < parentBorn || (parent === pid && t >= until)) continue;
+      tree.push(child);
+      queue.push(child);
+    }
   }
-  return tree;
+  return { root: rootOurs, tree };
 }
 
-function groupAlive(pid) {
-  if (IS_WIN) return alive(pid) || winTree(pid).length > 0;
+function groupAlive(pid, startedAt) {
+  if (IS_WIN) { const t = winTree(pid, startedAt); return t.root || t.tree.length > 0; }
   if (HAS_PROC) {
     if (alive(pid)) return true;
     return fs.readdirSync("/proc").some((d) => /^\d+$/.test(d) && (() => { const st = procStat(d); return st && st.pgrp === pid && st.state !== "Z"; })());
@@ -177,11 +202,12 @@ function groupAlive(pid) {
 }
 
 // SIGTERM the group, wait, then SIGKILL whatever is left. True when nothing of it is running.
-async function stopGroup(pid) {
+async function stopGroup(pid, startedAt) {
   if (IS_WIN) {
-    // taskkill /T walks the tree from a live root; orphans of an exited root are killed by id.
-    const pids = [pid, ...winTree(pid)].filter(alive);
-    for (const p of pids) spawnSync("taskkill", ["/pid", String(p), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    // Only the processes winTree says are ours, each by id (no /T: that would follow a reused id).
+    const t = winTree(pid, startedAt);
+    const pids = [...(t.root ? [pid] : []), ...t.tree].filter(alive);
+    for (const p of pids) spawnSync("taskkill", ["/pid", String(p), "/F"], { windowsHide: true, stdio: "ignore" });
     for (let i = 0; i < 30 && pids.some(alive); i++) await sleep(100);
     return !pids.some(alive);
   }
@@ -214,8 +240,8 @@ function findSessionFile(flags = {}) {
 }
 
 async function stopSession(session) {
-  if (session.daemon) await stopGroup(session.daemon.pid);
-  for (const p of session.processes || []) await stopGroup(p.pid);
+  if (session.daemon) await stopGroup(session.daemon.pid, session.daemon.startedAt);
+  for (const p of session.processes || []) await stopGroup(p.pid, p.startedAt);
 }
 
 async function sleep(ms) {
@@ -249,7 +275,7 @@ async function up(flags) {
   const SESSION_PATH = sessionPath(runId);
   if (fs.existsSync(SESSION_PATH)) {
     const prior = readJson(SESSION_PATH);
-    const running = prior.daemon ? alive(prior.daemon.pid) : (prior.processes || []).some((p) => groupAlive(p.pid));
+    const running = prior.daemon ? alive(prior.daemon.pid) : (prior.processes || []).some((p) => groupAlive(p.pid, p.startedAt));
     if (running) throw new UsageError(`run ${prior.runId} is already up; run verify-app down --run ${prior.runId} first`);
     await stopSession(prior);   // a crashed run: stop what it left behind before starting again
     fs.rmSync(SESSION_PATH);
@@ -273,7 +299,7 @@ async function up(flags) {
     const log = fs.openSync(path.join(artifacts, "logs", `${proc.name}.log`), "a");
     const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
     child.unref();
-    processes.push({ name: proc.name, pid: child.pid });
+    processes.push({ name: proc.name, pid: child.pid, startedAt: Date.now() });
   }
   // Only cleanup entries written with {run} may be removed, so a run can never delete a folder
   // that other runs share.
@@ -286,7 +312,7 @@ async function up(flags) {
   const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
   let health = await checkHealth(cfg);
   while (!health.ok && Date.now() < deadline) {
-    if (processes.every((p) => !groupAlive(p.pid))) break;   // the leader may exit and leave its server running
+    if (processes.every((p) => !groupAlive(p.pid, p.startedAt))) break;   // the leader may exit and leave its server running
     await sleep(500);
     health = await checkHealth(cfg);
   }
@@ -309,7 +335,7 @@ async function up(flags) {
   const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
   const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
   daemon.unref();
-  session.daemon = { pid: daemon.pid, port: 0, token, portFile };
+  session.daemon = { pid: daemon.pid, startedAt: Date.now(), port: 0, token, portFile };
   const browserDeadline = Date.now() + 30000;
   let daemonPort = 0;
   while (!daemonPort && Date.now() < browserDeadline && alive(daemon.pid)) {
@@ -329,8 +355,8 @@ async function up(flags) {
 // if something refused to stop, so down can try again.
 async function abandon(session, failure) {
   const left = [];
-  if (session.daemon && !(await stopGroup(session.daemon.pid))) left.push("browser");
-  for (const p of session.processes) if (!(await stopGroup(p.pid))) left.push(p.name);
+  if (session.daemon && !(await stopGroup(session.daemon.pid, session.daemon.startedAt))) left.push("browser");
+  for (const p of session.processes) if (!(await stopGroup(p.pid, p.startedAt))) left.push(p.name);
   for (const target of session.cleanup || []) {
     if (target !== path.resolve(process.cwd()) && path.basename(target).includes(session.runId)) fs.rmSync(target, { recursive: true, force: true });
   }
@@ -363,7 +389,7 @@ async function doctor(flags) {
   const session = loadSession(flags);
   if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const cfg = loadConfig(sessionCtx(session));
-  const processes = session.processes.map((p) => ({ name: p.name, alive: groupAlive(p.pid) }));
+  const processes = session.processes.map((p) => ({ name: p.name, alive: groupAlive(p.pid, p.startedAt) }));
   const health = await checkHealth(cfg);
   const browser = !session.daemon
     ? { ok: true, skipped: "started with --no-browser" }
@@ -469,14 +495,14 @@ async function down(flags) {
   const stopped = [];
   const left = [];
   let video = null;
-  if (session.daemon && groupAlive(session.daemon.pid)) {
+  if (session.daemon && groupAlive(session.daemon.pid, session.daemon.startedAt)) {
     try { video = (await callDaemon(session, "close", {})).video || null; } catch { /* already closing */ }
-    for (let i = 0; i < 10 && groupAlive(session.daemon.pid); i++) await sleep(100);
-    (await stopGroup(session.daemon.pid) ? stopped : left).push("browser");
+    for (let i = 0; i < 10 && groupAlive(session.daemon.pid, session.daemon.startedAt); i++) await sleep(100);
+    (await stopGroup(session.daemon.pid, session.daemon.startedAt) ? stopped : left).push("browser");
   }
   for (const p of session.processes) {
-    const wasUp = groupAlive(p.pid);
-    if (!(await stopGroup(p.pid))) left.push(p.name);
+    const wasUp = groupAlive(p.pid, p.startedAt);
+    if (!(await stopGroup(p.pid, p.startedAt))) left.push(p.name);
     else if (wasUp) stopped.push(p.name);
   }
   const removed = [];
@@ -721,4 +747,11 @@ async function main() {
   }
 }
 
-main();
+// Run only as a command, not when a test imports it. Compared by real path, and without case on
+// Windows, where the typed path and the module URL can differ in drive-letter case.
+function isMain() {
+  if (!process.argv[1]) return false;
+  const norm = (p) => { try { p = fs.realpathSync(p); } catch { /* keep as given */ } return process.platform === "win32" ? p.toLowerCase() : p; };
+  return norm(path.resolve(process.argv[1])) === norm(fileURLToPath(import.meta.url));
+}
+if (isMain()) main();

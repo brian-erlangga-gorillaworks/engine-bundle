@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeCommit, pinsDataToRun, cacheBase } from "../../templates/engine/verify/preview.mjs";
+import { winTreeFrom } from "../../templates/engine/verify/verify-app.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
@@ -165,11 +166,21 @@ test("describeCommit pulls ticket ids and the PR number from a squash title", ()
   assert.deepEqual(describeCommit("1234567\tTidy up", {}).tickets, []);
 });
 
-test("pinsDataToRun needs {run} in env, start, seed or cleanup", () => {
+test("pinsDataToRun needs every connection string and data folder in env pinned to {run}", () => {
   assert.equal(pinsDataToRun({ start: [{ cmd: "app" }], seed: "seed" }), false);
   assert.equal(pinsDataToRun({ env: { ConnectionStrings__Main: "Database=app_{run}" } }), true);
-  assert.equal(pinsDataToRun({ seed: "node seed.mjs --db data/{run}.db" }), true);
-  assert.equal(pinsDataToRun({ artifacts: "artifacts/{run}" }), false, "artifacts alone do not keep the app's data apart");
+  assert.equal(pinsDataToRun({ start: [{ name: "api-{run}", cmd: "dotnet run" }], env: {} }), false, "a process name is not data");
+  assert.equal(pinsDataToRun({ cleanup: { remove: ["artifacts/x-{run}"] } }), false, "a cleanup folder is not data");
+  assert.equal(pinsDataToRun({ seed: "node seed.mjs --db data/{run}.db" }), false, "the app itself must be pointed at it through env");
+  assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}", ConnectionStrings__Main: "Database=dev" } }), false, "one unpinned connection string is enough to reach dev data");
+});
+
+test("Windows stop takes only the processes it started, even after a process id is reused", () => {
+  const T = 1_000_000;
+  // Our root (10) is alive: its children and theirs, never an older process that had 10 as parent.
+  assert.deepEqual(winTreeFrom([[10, 1, T], [11, 10, T + 5], [12, 11, T + 6], [13, 10, T - 50000]], 10, T), { root: true, tree: [11, 12] });
+  // Our root exited and a stranger now holds id 10: our orphan 11 still goes, the stranger and its child 14 stay.
+  assert.deepEqual(winTreeFrom([[10, 1, T + 99999], [11, 10, T + 5], [14, 10, T + 100000]], 10, T), { root: false, tree: [11] });
 });
 
 test("the checkouts live in the user cache folder, never in the repo", () => {
@@ -199,6 +210,12 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
     http.get({ host: "127.0.0.1", port, path: "/", headers: { host: "attacker.example" } }, (r) => { r.resume(); resolve(r.statusCode); }).on("error", reject);
   });
   assert.equal(foreign, 403);
+  // Its own host name keeps cookies apart from the developer's apps on plain localhost.
+  const named = await new Promise((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path: "/", headers: { host: `preview.localhost:${port}`, accept: "text/html" } }, (r) => { r.resume(); resolve(r.statusCode); }).on("error", reject);
+  });
+  assert.equal(named, 200);
+  assert.match(preview.output, /open http:\/\/preview\.localhost:/);
 
   // Websockets (hot reload, SignalR) pass through to the app.
   assert.equal(await websocketEcho("ping"), "ping");
@@ -321,6 +338,18 @@ test("--ticket with no branch yet waits and says so", async () => {
   const page = await get("/");
   assert.equal(page.status, 503);
   assert.match(page.text, /No branch for DEMO-99 yet/);
+
+  // Killed outright, it leaves its lock. A lock whose process id now belongs to another live
+  // process (here the test runner) and whose preview does not answer is stale: a new start goes on.
+  const { key } = await state();
+  preview.kill("SIGKILL");
+  await preview.exited;
+  const [lockFile] = fs.readdirSync(cache, { recursive: true }).filter((f) => f.endsWith(path.join(key, "lock.json")));
+  const lockPath = path.join(cache, lockFile);
+  fs.writeFileSync(lockPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(lockPath, "utf8")), pid: process.pid, at: 0 }));
+  port = await freePort();
+  preview = startPreview("--ticket", "DEMO-99", "--port", String(port), "--poll", "1");
+  await waitFor(async () => (await state()).waiting, "restarted over a stale lock");
   preview.kill("SIGTERM");
   assert.equal(await preview.exited, 0, preview.output);
 });
