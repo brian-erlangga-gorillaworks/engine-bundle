@@ -5,7 +5,7 @@ description: "The builder's procedure for one ticket: spec check against the bra
 
 # Builder: one ticket
 
-You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket. You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work.
+You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket, and the parent closes (`skills/ticket-fold` step 4). You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work.
 
 ## 0. First
 Check out the engine at `engine.version`. Read what your brief's `Load:` line names; with `.engine/CONTRACT.md` in greenfield. A step below that points into a file or section you did not load: read that part when you reach the step.
