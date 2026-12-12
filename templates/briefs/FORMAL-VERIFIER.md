@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/formal-verifier.md`, `skills/formal-check`.
+Engine: <engine repo> at <version>. Load: `ENGINE.md#2,3,6`, `roles/formal-verifier.md`, `skills/formal-check`.
 
 Ticket: <id> <title> (<Linear link>)   Level: V3
 Question: <the one plain sentence the planner wrote>

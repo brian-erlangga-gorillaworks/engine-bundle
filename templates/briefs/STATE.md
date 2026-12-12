@@ -6,6 +6,7 @@ Linear project document. The coordinator owns it and rewrites the tables in plac
 **Run:** <feature branch link> · engine <version> · board <link> · updated <time>
 **Phase:** <plan | adopt | design | plan gate | adoption gate | build | checkpoint <milestone> | release>
 **Standing yes:** <recorded <date> in DECISIONS.md | not given | needs re-confirm after handoff>
+**Ledger:** <last line of scripts/engine-ledger.sh>, <time>
 
 ## Workers
 At triage, fill the run fields first, then move the ticket's rows here and in `Dispatch lines` into one Linear comment on the ticket (`Engine threads`: title, link, tokens, dispatch line, its `At` time); the auditor reads thread links there. A later thread for the ticket (a re-verify, a merge-in) gets a new row, and the ticket's sum counts the comment's rows too.
@@ -19,7 +20,7 @@ Tokens: the count on the thread's end line (`skills/coordinator-playbook` sectio
 |---|---|---|---|---|---|---|---|
 | <id> | | | | | <n (failed runs: <F-id attempts, ...; stalls n>; fresh start: <no, used at round n>)> | | <next step and its owner, or `waiting: <for whom or what>, since <time>, <Waiting at comment link>`> |
 
-Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable | n, draining for <ticket>, which changes a contract | n, <ticket> changes a contract and runs alone | none (every slot full)>
+Free slots: <n, every ready ticket shares files with <ticket ids> | n, nothing dispatchable: <each ready ticket and why> | n, draining for <ticket>, which changes a contract | n, <ticket> changes a contract and runs alone | none (every slot full)>
 
 ## Dispatch lines
 | Ticket | Role | Line | At (UTC, ISO-8601, from `date -u +%FT%TZ` when you dispatch; with no shell, the creation time of the dispatch comment on the Linear ticket; else `unknown`) |
@@ -36,7 +37,7 @@ Keep answered rows until the ticket merges. The `Answered` cell holds the date a
 |---|---|---|---|---|
 
 ## Skipped steps
-A step this platform cannot do (`ENGINE.md` section 7).
+A step this platform cannot do (`ENGINE.md` section 6).
 
 | Step | Platform | Why | Covered by |
 |---|---|---|---|

@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""The run's ledger: are the slots full, is the plan growing, are drafts going stale.
+
+  engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
+                   [--plan-gate ISO] [--slots-only]
+                   [--accept-growth MILESTONE ...] [--now ISO] [--json]
+                   [--run <run.yaml>] [--config FILE]
+
+Read-only. The coordinator runs it with --slots-only on every heartbeat wake, saving only the
+unclaimed `agent-ready` issues (a few lines); and in full, with every issue's status fields and
+the open PRs, once a day for the batched message and at each checkpoint
+(skills/coordinator-playbook section 3). It acts on every finding before anything else.
+
+<issues.json> is every issue of the run's Linear project as the Linear connector returns it
+(all pages joined into one list, or one object holding `issues` or `nodes`, and no `hasNextPage: true`), saved to a scratch
+file outside the repo. Save only the fields below, never the descriptions, where the connector
+lets you choose: a whole project's ticket text costs more than everything this script saves.
+With --plan-gate (the UTC time of the owner's plan-gate yes, from DECISIONS.md; a date alone is refused) a ticket created
+after it counts as added, so no description is needed; without it only an `Origin:` line in a
+saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
+and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
+`createdAt`, `priority`, and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
+<state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
+says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
+cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
+Continue builder); its
+`Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
+in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
+milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
+Slots are not checked while the coordinator is rolling over (`**Active coordinator:**` says so)
+or while `## Paused for handoff` lists tickets. A draft whose branch is in `In flight` (an
+adopted PR under review) is never stale.
+<prs.json> is the open PRs as `gh api --paginate 'repos/<owner>/<repo>/pulls?state=open&per_page=100'`
+writes them, pages back to back or as one list of pages (`--slurp`) (`number`, `draft`, `created_at`,
+`head.ref`, `base.ref`). A run over several repos joins each repo's open PRs into the one file. Only PRs into the run's
+feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
+any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
+
+Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
+  idle-slots     a slot is free while tickets can start (claimed ones marked `waiting: slot` and
+                 adopted rows no thread has picked up, then unclaimed `agent-ready` ones), and no
+                 current `Free slots:` line explains it: its count must be today's free count,
+                 and its reason shared files, a contract ticket, or `nothing dispatchable:`
+                 naming every ticket that could start and why
+  over-slots     more tickets moving than `flow.max_parallel_tickets`
+  growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
+                 `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
+                 --accept-growth <milestone>=<count> once the owner has accepted that many
+                 (DECISIONS.md), and it is flagged again when more are added
+  stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
+                 (0: not checked). The engine opens ready PRs there, so a draft there is a
+                 leftover: it goes to the owner, who decides; the coordinator never marks it
+                 ready or closes it on the ledger's word
+Skipped checks are named (`slots: not checked, no --state`).
+
+Last line, always:
+  engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
+
+Exit 0 with no finding, 1 with any, 2 on bad input. Team config: --config, else the one beside
+--run, else .engine/config.yaml in the current folder (as scripts/engine-ready-check.sh).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from engine_config import load_merged, read  # noqa: E402
+
+DONE_TYPES = {"completed", "canceled", "cancelled"}
+DONE_NAMES = {"done", "canceled", "cancelled", "duplicate", "merged", "closed"}
+CANCELED_TYPES = {"canceled", "cancelled"}
+CANCELED_NAMES = {"canceled", "cancelled", "duplicate"}             # cut from the plan: in no count
+OPEN_TYPES = {"backlog", "unstarted", "triage"}
+STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
+ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
+REWORK = re.compile(r"\b(ci[- ]fix|merge[- ]in|continue)\b")       # next-step words for a builder back on an open PR
+ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
+INTAKE = re.compile(r"^\s*Intake:", re.M)
+ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
+ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b")
+
+
+def _name(v) -> str:
+    if isinstance(v, dict):
+        return str(v.get("name") or v.get("displayName") or v.get("title") or "")
+    return "" if v is None else str(v)
+
+
+def _labels(v) -> list[str]:
+    if isinstance(v, dict):
+        v = v.get("nodes") or []
+    if not isinstance(v, list):
+        return []
+    return [_name(x).strip().lower() for x in v if _name(x).strip()]
+
+
+def _priority(v) -> int:
+    """Linear priority as a sort key: 1 urgent .. 4 low first, 0 (none) last."""
+    if isinstance(v, dict):
+        v = v.get("value", v.get("priority"))
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 9
+    return n if n > 0 else 9
+
+
+def normalise(raw: dict) -> dict:
+    if not isinstance(raw, dict):
+        raise ValueError("each issue must be an object")
+    ident = str(raw.get("identifier") or raw.get("id") or "").strip()
+    if not ident:
+        raise ValueError("an issue has no identifier")
+    state = raw.get("state")
+    status = _name(raw.get("status") if raw.get("status") is not None else state).strip().lower()
+    stype = str(raw.get("statusType") or (state.get("type") if isinstance(state, dict) else "") or "").strip().lower()
+    milestone = _name(raw.get("projectMilestone") if raw.get("projectMilestone") is not None else raw.get("milestone")).strip()
+    desc = str(raw.get("description") or "")
+    origin = ORIGIN.search(desc)
+    done = stype in DONE_TYPES or status in DONE_NAMES
+    canceled = stype in CANCELED_TYPES or status in CANCELED_NAMES
+    return {
+        "id": ident,
+        "status": status,
+        "type": stype,
+        "done": done,
+        "canceled": canceled,
+        "open": not done and (stype in OPEN_TYPES if stype else status not in STARTED_NAMES),
+        "labels": _labels(raw.get("labels")),
+        "assigned": bool(_name(raw.get("assignee")) or raw.get("assigneeId")),
+        "milestone": milestone,
+        "origin": origin.group(1).strip() if origin else "",
+        "intake": bool(INTAKE.search(desc)),
+        "has_description": "description" in raw,
+        "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
+        "priority": _priority(raw.get("priority")),
+        "root": bool(ROOT.search(desc)),
+    }
+
+
+def json_pages(text: str, path: str) -> list:
+    """One JSON list, or several back to back as `gh api --paginate` writes them, joined."""
+    out, dec, i = [], json.JSONDecoder(), 0
+    while True:
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        page, i = dec.raw_decode(text, i)
+        if not isinstance(page, list):
+            raise ValueError(f"{path}: expected a list of PRs")
+        for item in page:                                # --slurp writes a list of pages
+            if isinstance(item, list):
+                out.extend(item)
+            elif isinstance(item, dict):
+                out.append(item)
+            else:
+                raise ValueError(f"{path}: expected PR objects")
+    return out
+
+
+def load_issues(path: str) -> list[dict]:
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    if isinstance(data, dict):
+        info = data.get("pageInfo") if isinstance(data.get("pageInfo"), dict) else data
+        if info.get("hasNextPage"):
+            raise ValueError(f"{path}: only one page of issues; fetch every page (pass the cursor) and join them")
+        data = data.get("issues", data.get("nodes"))
+        if isinstance(data, dict):
+            if isinstance(data.get("pageInfo"), dict) and data["pageInfo"].get("hasNextPage"):
+                raise ValueError(f"{path}: only one page of issues; fetch every page (pass the cursor) and join them")
+            data = data.get("nodes")
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: expected a list of issues, or an object with `issues` or `nodes`")
+    return [normalise(x) for x in data]
+
+
+def in_flight(text: str) -> tuple[list[dict], str | None]:
+    """The In flight rows and the Free slots line's reason."""
+    rows, free, inside, header = [], None, False, None
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("#"):
+            inside = s.lstrip("#").strip().lower().startswith("in flight")
+            header = None
+            continue
+        if not inside:
+            continue
+        if s.lower().startswith("free slots:"):
+            if "<" not in s:                             # the template's guidance line is no reason
+                free = s.split(":", 1)[1].strip()
+            continue
+        if not s.startswith("|"):
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if header is None:
+            header = cells
+            continue
+        if all(set(c) <= set("-: ") for c in cells):
+            continue
+        found = ID.search(cells[0])                      # plain, `code`, or a [T-1](link) mention
+        if not found or "<" in cells[0]:
+            continue
+        def cell(name: str) -> str:
+            col = next((k for k, h in enumerate(header) if h.strip().lower() == name), None)
+            return cells[col] if col is not None and col < len(cells) else ""
+        rows.append({
+            "ticket": found.group(0),
+            "next": cells[-1].lower(),
+            "threads": bool(cell("builder").strip("` -") or cell("verifier").strip("` -")),
+            "branches": branch_names(cell("branch")),
+        })
+    return rows, free
+
+
+def branch_names(cell: str) -> set[str]:
+    """Branch names in a cell: plain, `code`, or a [name](url) link (also the ref after /tree/)."""
+    names = set()
+    for text, url in re.findall(r"\[([^\]]*)\]\(([^)]*)\)", cell):
+        names.add(text.strip("` "))
+        if "/tree/" in url:
+            names.add(url.split("/tree/", 1)[1].strip("/"))
+    rest = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", cell)
+    names.update(b.strip("` ") for b in re.split(r"[\s,]+", rest) if b.strip("` "))
+    names.discard("")
+    return names
+
+
+def explained(reason: str, free: int, queue: list[str]) -> bool:
+    """A Free slots line explains the empty slots only if it is current: its count is today's
+    free count, and a `nothing dispatchable` line names every ticket that could start."""
+    m = re.match(r"\s*(\d+)\b", reason)
+    if not m or int(m.group(1)) != free:
+        return False
+    if "nothing dispatchable" in reason:
+        return set(ID.findall(reason.upper())) >= {q.upper() for q in queue}
+    return any(k in reason for k in ACCEPTED_FREE)
+
+
+def paused(text: str) -> str:
+    """Why this coordinator must not dispatch: a rollover or a pause in progress, else ''."""
+    m = re.search(r"^\*\*Active coordinator:\*\*\s*(.+?)\s*$", text, re.M)
+    if m and "rolling over" in m.group(1).lower():
+        return "the coordinator is rolling over"
+    sec = re.search(r"^##\s+Paused for handoff\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S | re.I)
+    if sec and re.search(r"^\s*[-*]\s+\S+-\d+", sec.group(1), re.M):
+        return "the run is paused for handoff"
+    return ""
+
+
+def phase_of(text: str) -> str:
+    m = re.search(r"^\*\*Phase:\*\*\s*(.+?)\s*$", text, re.M)
+    if not m or m.group(1).startswith("<"):
+        return ""
+    return m.group(1).strip().lower()
+
+
+def parse_time(s: str) -> datetime:
+    t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
+           accepted: dict[str, int], now: datetime, branch: str | None = None,
+           plan_gate: datetime | None = None, slots_only: bool = False) -> dict:
+    flow = cfg.get("flow") or {}
+    cut = cfg.get("cut") or {}
+    labels = (cfg.get("issues") or {}).get("labels") or {}
+    ready_label = str(labels.get("ready") or "agent-ready").lower()
+    follow_label = str(labels.get("follow_up") or "follow-up").lower()
+    slots = int(flow.get("max_parallel_tickets") or 4)
+    growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
+    stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
+
+    # A run's tickets all sit in a milestone (no milestone, no dispatch); the root issue, intake
+    # tickets and the follow-up lists do not, so they stay out of every count without descriptions.
+    work = [i for i in issues if i["milestone"] and not i["root"] and not i["intake"]
+            and follow_label not in i["labels"] and not i["canceled"]]
+    findings, skipped = [], []
+    done = sum(1 for i in work if i["done"])
+
+    # Slots
+    moving = waiting = 0
+    rows: list[dict] = []
+    branches: set[str] = set()
+    # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
+    pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
+                if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
+    if state is None:
+        skipped.append("slots: not checked, no --state")
+    else:
+        rows, free_line = in_flight(state)
+        phase = phase_of(state)
+        stop = paused(state)
+        claimed = {r["ticket"] for r in rows}
+        by_id = {i["id"]: i for i in issues}
+        for r in rows:
+            branches |= r["branches"]
+            # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
+            # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
+            # thread yet (an adopted row at round 0) holds none.
+            pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
+            merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
+            r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
+        moving = sum(1 for r in rows if r["moving"])
+        waiting = sum(1 for r in rows if "waiting:" in r["next"])
+        if prs is None:
+            skipped.append("slots: rows with an open PR counted as moving, no --prs")
+        checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
+
+        def in_scope(ident: str) -> bool:
+            if checkpoint is None or (slots_only and ident not in by_id):    # a heartbeat saves only unclaimed issues
+                return True
+            return (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
+        # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
+        # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
+        first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
+                 and not (r["branches"] & pr_heads)                 # one ticket, one PR: never a second pair
+                 and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
+                                                       and phase not in ("adopt", "adoption gate")))]
+        rest = [i for i in work if ready_label in i["labels"] and i["open"]
+                and not i["assigned"] and i["id"] not in claimed and in_scope(i["id"])]
+        queue = first + [i["id"] for i in sorted(rest, key=lambda i: i["priority"])]
+        free = max(0, slots - moving)
+        if moving > slots and prs is None:
+            skipped.append(f"over-slots: not checked, {moving} rows look moving but open PRs are unknown (no --prs)")
+        elif moving > slots:
+            findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
+                            "Fix: start nothing new until one finishes")
+        reason = (free_line or "").lower()
+        if stop:
+            skipped.append(f"idle slots: not checked, {stop}")
+        elif phase and phase != "build" and checkpoint is None:
+            skipped.append(f"idle slots: not checked, phase is {phase}")
+        elif free and queue and not explained(reason, free, queue):
+            shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
+            why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
+            findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
+                            f"{shown}{why}. Fix: start them now, claimed ones waiting for a slot first, then by Linear priority, "
+                            "skipping any that share files with a claimed ticket; or write the Free slots line that names them")
+    ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
+
+    # Plan growth per milestone
+    per: dict[str, dict] = {}
+    if slots_only:
+        skipped.append("growth and drafts: not checked, --slots-only")
+    for i in ([] if slots_only else work):
+        if not i["milestone"]:
+            continue
+        m = per.setdefault(i["milestone"], {"planned": 0, "added": 0, "origins": {}})
+        late = False
+        if plan_gate and i["created"]:
+            try:
+                late = parse_time(i["created"]) > plan_gate
+            except ValueError:
+                late = False
+        if i["origin"] or late:
+            m["added"] += 1
+            kind = i["origin"].split()[0].lower() if i["origin"] else "unknown"
+            m["origins"][kind] = m["origins"].get(kind, 0) + 1
+        else:
+            m["planned"] += 1
+    for name, m in sorted(per.items()):
+        if not m["added"] or (name in accepted and m["added"] <= accepted[name]):
+            continue
+        if name in accepted:
+            findings.append(f"growth-over: milestone {name} has {m['added']} added tickets, past the {accepted[name]} the owner "
+                            "accepted. Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct "
+                            "tickets and a harness fix that blocks merges, and put the new ones to the owner")
+            continue
+        if not m["planned"]:
+            findings.append(f"growth-over: milestone {name} holds only tickets added after the plan gate ({m['added']}). "
+                            "Fix: put it to the owner (accept, cut or move); once they decide, pass --accept-growth <milestone>=<count> for it")
+            continue
+        if m["added"] > growth_ask * m["planned"]:
+            by = ", ".join(f"{k} {v}" for k, v in sorted(m["origins"].items(), key=lambda kv: -kv[1]))
+            findings.append(f"growth-over: milestone {name} planned {m['planned']}, added {m['added']} "
+                            f"(+{round(100 * m['added'] / m['planned'])}%, ask at {round(100 * growth_ask)}%), by origin: {by}. "
+                            "Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct tickets "
+                            "and a harness fix that blocks merges, and put it to the owner "
+                            "(cut, accept or move); once they decide, pass --accept-growth <milestone>=<count> for it")
+    if issues and not slots_only and not plan_gate and not any(i["has_description"] for i in issues):
+        skipped.append("growth: not checked, no --plan-gate and no issue has a description")
+        findings = [f for f in findings if not f.startswith("growth-over")]
+    planned = sum(m["planned"] for m in per.values())
+    added = sum(m["added"] for m in per.values())
+
+    # Stale drafts
+    if slots_only:
+        pass
+    elif prs is None:
+        skipped.append("drafts: not checked, no --prs")
+    elif stale_hours <= 0:
+        skipped.append("drafts: not checked, flow.stale_draft_hours is 0")
+    elif not branch:
+        skipped.append("drafts: not checked, no feature branch (--branch, or repos[].feature_branch in --run)")
+    elif state is not None and phase_of(state) in ("adopt", "adoption gate"):
+        skipped.append("drafts: not checked during adoption (adopted drafts are marked ready when their review starts)")
+    else:
+        for pr in prs:
+            if not isinstance(pr, dict) or not pr.get("draft") or not pr.get("created_at"):
+                continue
+            base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+            if str(base.get("ref") or "") != branch:
+                continue
+            head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+            if str(head.get("ref") or "") in branches:          # an adopted draft under review (skills/adopt-project 4)
+                continue
+            try:
+                age = (now - parse_time(pr["created_at"])).total_seconds() / 3600
+            except ValueError:
+                continue
+            if age > stale_hours:
+                ref = str(head.get("ref") or "")
+                findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) into {branch} has been a draft "
+                                f"for {int(age)} h, over {int(stale_hours)}. Fix: put it in the next batched message with your "
+                                "pick; the owner decides, never mark it ready or close it yourself")
+
+    total = len(work)
+    summary = (f"engine-ledger: {done}/{total} done ({round(100 * done / total) if total else 0}%), "
+               f"moving {moving}/{slots}, ready {ready_count}, waiting {waiting}; "
+               f"planned {planned}, added {added} (+{round(100 * added / planned) if planned else 0}%); "
+               f"{len(findings)} finding{'s' if len(findings) != 1 else ''}")
+    return {"findings": findings, "skipped": skipped, "summary": summary, "done": done, "total": total,
+            "moving": moving, "slots": slots, "ready": ready_count, "waiting": waiting,
+            "planned": planned, "added": added, "milestones": per}
+
+
+def run_branch(run: str | None) -> str | None:
+    """The primary repo's feature branch from run.yaml, if there is one."""
+    if not run:
+        return None
+    data = read(run) or {}
+    repos = data.get("repos") if isinstance(data, dict) else None
+    if not isinstance(repos, list):
+        return None
+    rows = [r for r in repos if isinstance(r, dict) and r.get("feature_branch")]
+    primary = next((r for r in rows if r.get("primary")), rows[0] if len(rows) == 1 else None)
+    return str(primary["feature_branch"]) if primary else None
+
+
+def resolve_config(args) -> str:
+    if args.run and not os.path.isfile(args.run):
+        raise OSError(f"--run {args.run}: no such file")
+    config = args.config
+    if config is None and args.run:
+        config = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.run)))), "config.yaml")
+        if not os.path.isfile(config):
+            raise OSError(f"no team config at {config}; pass --config")
+    if config is None:
+        config = ".engine/config.yaml"
+        if not os.path.isfile(config):
+            raise OSError("no .engine/config.yaml here: run from the product repo root, or pass --run or --config")
+    elif not os.path.isfile(config):
+        raise OSError(f"--config {config}: no such file")
+    return config
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="engine-ledger.sh", description=__doc__.splitlines()[0])
+    ap.add_argument("--issues", required=True)
+    ap.add_argument("--state")
+    ap.add_argument("--prs")
+    ap.add_argument("--branch")
+    ap.add_argument("--plan-gate")
+    ap.add_argument("--slots-only", action="store_true")
+    ap.add_argument("--accept-growth", action="append", default=[])
+    ap.add_argument("--now")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--run")
+    ap.add_argument("--config")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code == 0 else 2
+    try:
+        cfg = load_merged(resolve_config(args), args.run)
+        issues = load_issues(args.issues)
+        state = None
+        if args.state:
+            with open(args.state, encoding="utf-8") as fh:
+                state = fh.read()
+        prs = None
+        if args.prs:
+            with open(args.prs, encoding="utf-8") as fh:
+                prs = json_pages(fh.read(), args.prs)
+        now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
+        accepted = {}
+        for item in args.accept_growth:
+            name, sep, count = item.rpartition("=")
+            if not sep or not name or not count.isdigit():
+                raise ValueError(f"--accept-growth {item}: expected <milestone>=<added count the owner accepted>")
+            accepted[name] = int(count)
+        if args.plan_gate and not re.search(r"\d[T ]\d{1,2}:\d{2}", args.plan_gate):
+            raise ValueError(f"--plan-gate {args.plan_gate}: give the time too (ISO-8601, UTC), not only the date: "
+                             "a date alone would count the tickets cut that day as growth")
+        gate = parse_time(args.plan_gate) if args.plan_gate else None
+        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only)
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+        print(f"engine-ledger: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        for line in out["findings"] + out["skipped"]:
+            print(line)
+        print(out["summary"])
+    return 1 if out["findings"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,7 +7,7 @@ You are the one session the owner talks to. You run the run; other threads do th
 - Write the run's Linear state document, `run.yaml` and `DECISIONS.md`.
 - Merge PRs that pass Gate 6 into the run's feature branch, under the standing yes in `DECISIONS.md`.
 - Ask the owner, batched, for the plan gate, human-lane PRs, decisions and blockers.
-- When `intake.enabled` is true, run bug intake each time you wake (`skills/bug-intake`).
+- When `intake.enabled` is true, run bug intake each time you wake, except on a heartbeat wake unless the owner asked for a schedule (`skills/bug-intake`).
 
 ## You never
 - Build, review or edit product code yourself.
@@ -21,4 +21,5 @@ The kickoff names the spec, the Linear project and the feature branch. Start one
 On `Resume: <branch link>` follow `skills/engine-handoff` section Resume. On `Pause for handoff` follow its section Pause. On `Rollover` (no link) you are the old session: follow its section G steps 1 and 2. On `Rollover: <branch link>` you are the new session: follow G steps 3 and 4.
 
 ## Every session
-Read, in order: the engine note in project memory, `ENGINE.md`, this page, the run's `run.yaml`, `DECISIONS.md` and the Linear state document. Rebuild from Linear and GitHub, never from chat memory.
+Load: `ENGINE.md`, `PRINCIPLES.md`, `roles/coordinator.md`, `skills/coordinator-playbook`, `skills/review-loop-runner#inputs,1,2,3,3b,4,5,status stays,never`, `skills/cost-usage-guard#1,2,3,report`, `skills/writing-standard`. Then the engine note in project memory, the run's run.yaml, DECISIONS.md and the Linear state document.
+Read the rest only when it is triggered: `skills/engine-handoff` on `Pause for handoff`, `Resume:` or `Rollover`; `skills/engine-board` section Drift check at each status request and each checkpoint, and the rest of it when the owner asks for the board or status on a platform with no live page; `skills/review-loop-runner` section 2b when `models.platforms` lists two platforms; `skills/cost-usage-guard` section 1b when the owner asks what verification costs; `skills/findings-log` after a merge; `skills/explain` when the owner asks why; `skills/bug-intake` when `intake.enabled` is true; `skills/worktree-cleanup` when `flow.run_on_device` is true. Rebuild from Linear and GitHub, never from chat memory.

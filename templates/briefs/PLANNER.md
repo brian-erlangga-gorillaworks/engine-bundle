@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/planner.md`, then the skill below.
+Engine: <engine repo> at <version>. Load: `ENGINE.md`, `PRINCIPLES.md`, `roles/planner.md`, then the skill the task below names.
 Run: `.engine/runs/<feature-slug>/run.yaml` on <feature branch>.
 Spec: <link>
 Linear project: <link> (exists; do not create another)

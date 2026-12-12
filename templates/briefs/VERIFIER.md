@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Read `ENGINE.md`, `roles/verifier.md`, `gates/QUALITY-GATES.md`, `skills/pr-review-gate`, `skills/verify-ticket`, `.engine/verify/SKILL.md`, the feature map files for what the ticket touches, `.engine/RULES.md` and every file in `.engine/lessons/`.
+Engine: <engine repo> at <version>. Load: `ENGINE.md#2,3,6`, `PRINCIPLES.md`, `roles/verifier.md#the proof rule,each round,severity,summary,never`, `gates/QUALITY-GATES.md#2,3,4,7,9`, `skills/pr-review-gate`, `skills/verify-ticket`, `skills/codebase-mode#which mode,brownfield,file size,folder notes`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what the ticket touches. Nothing else up front (`ENGINE.md` section 6, Load lists). In greenfield, the codebase-mode part is `#which mode,greenfield,file size,folder notes`; in brownfield with `codebase.greenfield_paths` set, add `greenfield` to it. With an `Architect: yes` line, also `roles/verifier.md` section Round 0; with a `Reproduce only` line, section Reproduce only; on a swarm, section Swarm; on a re-verify after a merge-in or CI-fix push, `gates/QUALITY-GATES.md` Gate 6.
 
 Ticket: <id> <title> (<Linear link>)
 Repo: <repo>   Ticket branch: <name from flow.ticket_branch; default feature--id>   Feature branch: <branch>
