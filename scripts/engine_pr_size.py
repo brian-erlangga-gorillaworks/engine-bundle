@@ -16,9 +16,9 @@ edits. Each file gets one class, the first that fits:
                *_test.*, *.test.*, *.spec.*, *_spec.*, *.e2e-spec.*, *Test.cs, *Tests.cs, conftest.py,
                or *_helper.rb under spec (a spec or e2e folder alone is not enough: it often holds code)
   translation  .po .pot .xlf .xliff .arb anywhere; a locale name like fr.json or fr-CA.yaml in a folder
-               named locale, locales, i18n, l10n, translations, lang or messages (with a region, as
-               fr-CA.json, anywhere); in a locale, locales, i18n, l10n, translations or lang folder,
-               only data files (.json .yaml .yml .properties .ftl .strings .resx), never code
+               named locale, locales, i18n, l10n, translations, lang or messages (anywhere with an
+               uppercase or numeric region or a script, as fr-CA, es-419, zh_Hant); in a locale,
+               locales, i18n, l10n, translations or lang folder, only data files (.json .yaml .yml .properties .ftl .strings .resx), never code
   docs         .md .mdx .rst .adoc .txt, or a folder named docs or doc
   code         everything else
 
@@ -57,8 +57,10 @@ _TEST_NAME = re.compile(r"^test_.*|.*_test\.[^.]+$|.*\.(test|spec|e2e-spec)\.[^.
 _TRANSLATION_DIRS = {"locale", "locales", "i18n", "l10n", "translations", "lang"}
 _TRANSLATION_EXT = (".po", ".pot", ".xlf", ".xliff", ".arb")
 _TRANSLATION_DATA = (".json", ".yaml", ".yml", ".properties", ".ftl", ".strings", ".resx")
-# fr.json, fr-CA.yaml, zh_Hant.json; a region keeps app.json or ci.yml out when the folder says nothing
-_LOCALE_NAME = re.compile(r"^[a-z]{2,3}(?P<region>[-_]([A-Za-z]{2}|[A-Z][a-z]{3}))?\.(json|ya?ml)$")
+# fr.json, fr-CA.yaml, es-419.json, zh_Hant.json. With no locale folder the name needs a real region
+# (FR, 419) or script (Hant), so app.json, ci-cd.yml and web-ui.json stay code
+_LOCALE_NAME = re.compile(r"^[a-z]{2,3}([-_]([A-Za-z]{2}|[0-9]{3}|[A-Z][a-z]{3}))?\.(json|ya?ml)$")
+_LOCALE_ANYWHERE = re.compile(r"^[a-z]{2,3}[-_]([A-Z]{2}|[0-9]{3}|[A-Z][a-z]{3})\.(json|ya?ml)$")
 _DOC_EXT = (".md", ".mdx", ".rst", ".adoc", ".txt")
 
 
@@ -66,7 +68,6 @@ def classify(path: str, generated: list[str]) -> str:
     dirs = set(path.split("/")[:-1])
     low = {d.lower() for d in dirs}
     name = os.path.basename(path)
-    locale = _LOCALE_NAME.match(name)
     if ignored(path, generated):
         return "generated"
     if dirs & _FIXTURE_DIRS:
@@ -75,7 +76,7 @@ def classify(path: str, generated: list[str]) -> str:
             or ("spec" in dirs and name.endswith("_helper.rb"))):
         return "test"
     if (name.endswith(_TRANSLATION_EXT) or (dirs & _TRANSLATION_DIRS and name.lower().endswith(_TRANSLATION_DATA))
-            or (locale and (locale["region"] or "messages" in dirs))):
+            or _LOCALE_ANYWHERE.match(name) or ("messages" in dirs and _LOCALE_NAME.match(name))):
         return "translation"
     if name.lower().endswith(_DOC_EXT) or dirs & {"docs", "doc"}:
         return "docs"
