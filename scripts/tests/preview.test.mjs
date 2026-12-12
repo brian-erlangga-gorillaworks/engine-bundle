@@ -261,7 +261,14 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
   assert.match(status.text, /href="https:\/\/linear.app\/acme\/issue\/DEMO-2"/);
   assert.match(status.text, /Show weekly totals/);
 
-  // A broken merge never replaces the running version.
+  // A stop that ended git mid-checkout leaves index.lock in the idle slot; the next build clears it.
+  const idle = (await state()).live && fs.readdirSync(cache, { recursive: true }).map((f) => path.join(cache, f))
+    .filter((f) => path.basename(f) === ".git" && fs.statSync(f).isFile())
+    .map((f) => path.resolve(path.dirname(f), fs.readFileSync(f, "utf8").replace(/^gitdir:\s*/, "").trim()));
+  assert.ok(idle.length >= 2, "both slots exist");
+  for (const gitDir of idle) fs.writeFileSync(path.join(gitDir, "index.lock"), "");
+
+  // A broken merge never replaces the running version (and its checkout got past the lock: the error is the start-up).
   const v3 = commit("broken", "DEMO-3 Break the start-up (#3)");
   await waitFor(async () => (await state()).entries[0]?.sha === v3, "v3 attempted");
   const s3 = await state();
@@ -278,6 +285,7 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
   const v4 = commit("Version 4", "DEMO-4 Fix the start-up (#4)");
   await waitFor(async () => (await state()).live?.sha === v4, "v4 live");
   assert.match((await get("/")).text, /Version 4/);
+  assert.deepEqual((await state()).live.commits.flatMap((c) => c.tickets.map((t) => t.id)).sort(), ["DEMO-3", "DEMO-4"], "the failed build's commits show with the next good one");
 
   // An app that dies under the preview is started again at the same version.
   const [sessionFile] = sessionFiles();

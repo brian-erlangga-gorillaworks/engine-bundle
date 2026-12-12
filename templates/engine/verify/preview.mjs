@@ -266,7 +266,7 @@ class Preview {
     this.allowSharedData = Boolean(flags["allow-shared-data"]);
     this.active = null;     // { slot, sha, url }
     this.building = null;   // { slot, sha }
-    this.lastSeen = null;   // the last sha whose commits were listed
+    this.lastSeen = null;   // the last sha that went live; later lists of changes start from it
     this.failed = null;     // { sha, attempts, nextAt, commits, final } the tip that did not start
     this.entries = [];      // newest first
     this.waiting = null;    // why there is nothing to show yet
@@ -377,7 +377,19 @@ class Preview {
       fs.mkdirSync(this.home, { recursive: true });
       await git(this.root, "-c", "core.longpaths=true", "worktree", "add", "--force", "--detach", dir, sha);
     } else {
-      await git(dir, "-c", "core.longpaths=true", "checkout", "--quiet", "--force", "--detach", sha);
+      // A stop that ended git mid-checkout leaves index.lock behind; nothing else uses this slot
+      // (the per-branch lock is ours), so it is stale. If the checkout still fails, start the slot over.
+      const gitDir = path.resolve(dir, await git(dir, "rev-parse", "--git-dir").catch(() => ".git"));
+      fs.rmSync(path.join(gitDir, "index.lock"), { force: true });
+      try {
+        await git(dir, "-c", "core.longpaths=true", "checkout", "--quiet", "--force", "--detach", sha);
+      } catch {
+        await git(this.root, "worktree", "remove", "--force", dir).catch(() => "");
+        fs.rmSync(dir, { recursive: true, force: true });
+        await git(this.root, "worktree", "prune");
+        await git(this.root, "-c", "core.longpaths=true", "worktree", "add", "--force", "--detach", dir, sha);
+        return;
+      }
       await git(dir, "-c", "core.longpaths=true", "clean", "-fdq");   // keeps ignored folders (dependencies, build output) for a faster build
     }
   }
@@ -401,8 +413,8 @@ class Preview {
     const slot = this.active?.slot === "a" ? "b" : "a";
     this.building = { slot, sha };
     const retrying = this.failed?.sha === sha;
+    // Listed since the last version that went live, so commits of a failed build show with the next good one.
     const commits = retrying ? this.failed.commits : await this.commitsSince(this.lastSeen, sha);
-    this.lastSeen = sha;
     const entry = { sha, at: new Date().toISOString(), commits, status: "failed", error: null, log: null, final: false };
     try {
       await this.stopSlot(slot);
@@ -446,6 +458,7 @@ class Preview {
       }
       if (this.stopping) { await this.stopSlot(slot); return; }
       const previous = this.active;
+      this.lastSeen = sha;
       entry.status = "live";
       this.record(entry);   // before the swap, so the state never shows a live version without its changes
       this.active = { slot, sha, url: up.json.url };
@@ -649,7 +662,12 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
     if (secure) options.rejectUnauthorized = !isLoopback(hostname);
     const upstream = (secure ? httpsRequest : httpRequest)(options, (up) => {
       const out = { ...up.headers };
-      if (typeof out.location === "string" && out.location.startsWith(origin)) out.location = out.location.slice(origin.length) || "/";
+      if (typeof out.location === "string") {
+        try {
+          const loc = new URL(out.location);
+          if (loc.origin === origin) out.location = loc.pathname + loc.search + loc.hash;
+        } catch { /* a relative location stays as it is */ }
+      }
       const isHtml = /text\/html/.test(out["content-type"] || "") && !out["content-encoding"];
       if (!wantsHtml || !isHtml) {
         res.writeHead(up.statusCode, out);
@@ -705,7 +723,7 @@ ${!s.building && s.retryAt ? `<p>Trying the failed version again at <time dateti
     // (verify-app writes its session before it waits for health, so down finds what up started).
     for (const child of running) killTree(child);
     for (let i = 0; i < 50 && this.building; i++) await new Promise((r) => setTimeout(r, 100));
-    if (this.home) for (const slot of SLOTS) await this.stopSlot(slot);
+    if (this.lockFile) for (const slot of SLOTS) await this.stopSlot(slot);   // only slots this preview owns
     this.releaseLock();
     if (err) {
       process.stderr.write(`[preview] ${err.message}\n`);
