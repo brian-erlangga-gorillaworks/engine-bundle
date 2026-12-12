@@ -2,6 +2,7 @@
 """The run's ledger: are the slots full, is the plan growing, are drafts going stale.
 
   engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
+                   [--plan-gate ISO]
                    [--accept-growth MILESTONE ...] [--now ISO] [--json]
                    [--run <run.yaml>] [--config FILE]
 
@@ -10,9 +11,13 @@ ready check and before it dispatches (skills/coordinator-playbook section 3), an
 
 <issues.json> is every issue of the run's Linear project as the Linear connector returns it
 (all pages joined into one list, or one object holding `issues` or `nodes`, and no `hasNextPage: true`), saved to a scratch
-file outside the repo. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
+file outside the repo. Save only the fields below, never the descriptions, where the connector
+lets you choose: a whole project's ticket text costs more than everything this script saves.
+With --plan-gate (the time of the owner's plan-gate yes, from DECISIONS.md) a ticket created
+after it counts as added, so no description is needed; without it only an `Origin:` line in a
+saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
-`description`. Nothing else, and nothing from it is printed but ids and counts.
+`createdAt`, `priority`, and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no open ready PR on its branch (unless the next step names a CI-fix, merge-in or
@@ -24,7 +29,8 @@ Slots are not checked while the coordinator is rolling over (`**Active coordinat
 or while `## Paused for handoff` lists tickets. A draft whose branch is in `In flight` (an
 adopted PR under review) is never stale.
 <prs.json> is the open PRs as `gh api --paginate 'repos/<owner>/<repo>/pulls?state=open&per_page=100'`
-writes them, pages back to back (`number`, `draft`, `created_at`, `head.ref`, `base.ref`). Only PRs into the run's
+writes them, pages back to back or as one list of pages (`--slurp`) (`number`, `draft`, `created_at`,
+`head.ref`, `base.ref`). A run over several repos joins each repo's open PRs into the one file. Only PRs into the run's
 feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
 any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
 
@@ -69,7 +75,7 @@ CANCELED_NAMES = {"canceled", "cancelled", "duplicate"}             # cut from t
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
 STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
-REWORK = ("ci-fix", "ci fix", "merge-in", "merge in", "continue")     # next-step words for a builder back on an open PR
+REWORK = re.compile(r"\b(ci[- ]fix|merge[- ]in|continue)\b")       # next-step words for a builder back on an open PR
 ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
 ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
@@ -88,6 +94,17 @@ def _labels(v) -> list[str]:
     if not isinstance(v, list):
         return []
     return [_name(x).strip().lower() for x in v if _name(x).strip()]
+
+
+def _priority(v) -> int:
+    """Linear priority as a sort key: 1 urgent .. 4 low first, 0 (none) last."""
+    if isinstance(v, dict):
+        v = v.get("value", v.get("priority"))
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 9
+    return n if n > 0 else 9
 
 
 def normalise(raw: dict) -> dict:
@@ -117,6 +134,8 @@ def normalise(raw: dict) -> dict:
         "origin": origin.group(1).strip() if origin else "",
         "intake": bool(INTAKE.search(desc)),
         "has_description": "description" in raw,
+        "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
+        "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
     }
 
@@ -132,7 +151,13 @@ def json_pages(text: str, path: str) -> list:
         page, i = dec.raw_decode(text, i)
         if not isinstance(page, list):
             raise ValueError(f"{path}: expected a list of PRs")
-        out.extend(page)
+        for item in page:                                # --slurp writes a list of pages
+            if isinstance(item, list):
+                out.extend(item)
+            elif isinstance(item, dict):
+                out.append(item)
+            else:
+                raise ValueError(f"{path}: expected PR objects")
     return out
 
 
@@ -228,7 +253,8 @@ def parse_time(s: str) -> datetime:
 
 
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
-           accepted: dict[str, int], now: datetime, branch: str | None = None) -> dict:
+           accepted: dict[str, int], now: datetime, branch: str | None = None,
+           plan_gate: datetime | None = None) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -256,19 +282,20 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         phase = phase_of(state)
         stop = paused(state)
         claimed = {r["ticket"] for r in rows}
+        by_id = {i["id"]: i for i in issues}
         for r in rows:
             branches |= r["branches"]
             # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
             # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
             # thread yet (an adopted row at round 0) holds none.
-            pr_open = bool(r["branches"] & pr_heads) and not any(k in r["next"] for k in REWORK)
-            r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open
+            pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
+            merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
+            r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
         moving = sum(1 for r in rows if r["moving"])
         waiting = sum(1 for r in rows if "waiting:" in r["next"])
         if prs is None:
             skipped.append("slots: rows with an open PR counted as moving, no --prs")
         checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
-        by_id = {i["id"]: i for i in issues}
 
         def in_scope(ident: str) -> bool:
             return checkpoint is None or (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
@@ -277,8 +304,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
-        queue = first + [i["id"] for i in work if ready_label in i["labels"] and i["open"]
-                         and not i["assigned"] and i["id"] not in claimed and in_scope(i["id"])]
+        rest = [i for i in work if ready_label in i["labels"] and i["open"]
+                and not i["assigned"] and i["id"] not in claimed and in_scope(i["id"])]
+        queue = first + [i["id"] for i in sorted(rest, key=lambda i: i["priority"])]
         free = max(0, slots - moving)
         if moving > slots:
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
@@ -293,8 +321,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
-                            f"{shown}{why}. Fix: start them now in this order (claimed ones waiting for a slot first), "
-                            "or write the Free slots line that names the shared files")
+                            f"{shown}{why}. Fix: start them now, claimed ones waiting for a slot first, then by Linear priority, "
+                            "skipping any that share files with a claimed ticket; or write the Free slots line that names them")
     ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone
@@ -303,9 +331,15 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         if not i["milestone"]:
             continue
         m = per.setdefault(i["milestone"], {"planned": 0, "added": 0, "origins": {}})
-        if i["origin"]:
+        late = False
+        if plan_gate and i["created"]:
+            try:
+                late = parse_time(i["created"]) > plan_gate
+            except ValueError:
+                late = False
+        if i["origin"] or late:
             m["added"] += 1
-            kind = i["origin"].split()[0].lower()
+            kind = i["origin"].split()[0].lower() if i["origin"] else "unknown"
             m["origins"][kind] = m["origins"].get(kind, 0) + 1
         else:
             m["planned"] += 1
@@ -328,8 +362,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                             "Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct tickets "
                             "and a harness fix that blocks merges, and put it to the owner "
                             "(cut, accept or move); once they decide, pass --accept-growth <milestone>=<count> for it")
-    if issues and not any(i["has_description"] for i in issues):
-        skipped.append("growth: not checked, no issue has a description (save the issues with their descriptions)")
+    if issues and not plan_gate and not any(i["has_description"] for i in issues):
+        skipped.append("growth: not checked, no --plan-gate and no issue has a description")
         findings = [f for f in findings if not f.startswith("growth-over")]
     planned = sum(m["planned"] for m in per.values())
     added = sum(m["added"] for m in per.values())
@@ -409,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state")
     ap.add_argument("--prs")
     ap.add_argument("--branch")
+    ap.add_argument("--plan-gate")
     ap.add_argument("--accept-growth", action="append", default=[])
     ap.add_argument("--now")
     ap.add_argument("--json", action="store_true")
@@ -436,7 +471,8 @@ def main(argv: list[str] | None = None) -> int:
             if not sep or not name or not count.isdigit():
                 raise ValueError(f"--accept-growth {item}: expected <milestone>=<added count the owner accepted>")
             accepted[name] = int(count)
-        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run))
+        gate = parse_time(args.plan_gate) if args.plan_gate else None
+        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2

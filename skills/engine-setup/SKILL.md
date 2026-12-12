@@ -40,7 +40,7 @@ Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yam
 Publish `board/index.html` once as a page that reads this Linear project live (`skills/engine-board`). Note its link. Where this platform cannot publish a page (no artifact or page tool, or the publish fails), do not stop and do not retry in a loop: the board is the text form (`skills/engine-board`), sent on `status`, and `run.yaml` `board:` says `text`. Say so in the hand back.
 
 ## 8. Engine note (Claude projects)
-Save one page to project memory, titled `Engine`: the engine repo and tag, where `run.yaml` lives, the Linear project, the state document, the board, the kickoff permission in the owner's words, and: "Every session: read `ENGINE.md` at the tag, then your role page." On platforms without memory, the coordinator reads the same from `run.yaml`.
+Save one page to project memory, titled `Engine`: the engine repo and tag, where `run.yaml` lives, the Linear project, the state document, the board, the kickoff permission in the owner's words, and: "Every session: read the `Load:` line of your brief at the tag (the coordinator: the one on `roles/coordinator.md`), and nothing else up front." On platforms without memory, the coordinator reads the same from `run.yaml`.
 
 ## 9. Hand back
 To the coordinator, in this order:

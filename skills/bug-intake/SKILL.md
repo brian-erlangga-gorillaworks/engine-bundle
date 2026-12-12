@@ -14,7 +14,7 @@ With `target_branch` empty, intake does triage, reproduction and the existing-fi
 
 ## Who runs it
 - **Turning it on:** the owner sets `intake.enabled` and names `target_branch` in their own words; the coordinator quotes that in `DECISIONS.md`. Intake PRs point outside the run's feature branch, so the kickoff's standing yes does not cover them.
-- **When:** each time the coordinator wakes (an owner message, a thread report, or a reminder it set), never in a polling loop. For steady coverage the owner can ask for a scheduled reminder; "around the clock" means as often as those wakes come.
+- **When:** each time the coordinator wakes (an owner message, a thread report, or a reminder it set, but not the heartbeat (`flow.heartbeat_minutes`) unless the owner asked for a schedule), never in a polling loop. For steady coverage the owner can ask for a scheduled reminder; "around the clock" means as often as those wakes come.
 - **Triage (section 1):** the coordinator. It reads the report, writes the verdict and creates or updates the Linear ticket; it never drives the app or reviews code.
 - **Reproduce and verify an existing fix (sections 2 and 3):** a verifier thread dispatched like any other (`scripts/engine-dispatch.sh <ticket> verifier`), in its own container. The coordinator only searches for the existing fix and hands it over.
 - **Draft PR (section 4):** the planner folds the ticket; the coordinator dispatches a builder and a verifier as for any ticket.

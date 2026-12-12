@@ -160,7 +160,7 @@ class Ledger(unittest.TestCase):
         raw = [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1"} for n in (1, 2)]
         code, out, _ = self.run_ledger(raw)
         self.assertEqual(code, 0, out)
-        self.assertIn("growth: not checked, no issue has a description", out)
+        self.assertIn("growth: not checked, no --plan-gate and no issue has a description", out)
 
     def test_open_pr_and_threadless_rows_hold_no_slot(self):
         issues = [issue("DEMO-9", labels=["agent-ready"])]
@@ -238,6 +238,45 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger(issues)
         self.assertEqual(code, 0, out)
         self.assertIn("engine-ledger: 0/4 done", out)
+
+    def test_plan_gate_counts_growth_without_descriptions(self):
+        raw = [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                "createdAt": "2026-12-01T00:00:00Z"} for n in range(1, 5)]
+        raw += [{"identifier": "DEMO-9", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-05T00:00:00Z"},
+                {"identifier": "DEMO-10", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-06T00:00:00Z"}]
+        code, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("growth-over: milestone M1 planned 4, added 2", out)
+
+    def test_done_rows_and_merge_into_hold_no_slot(self):
+        issues = [issue("DEMO-1", "In Review", assignee="a"), issue("DEMO-2", "Done"), issue("DEMO-3", "In Progress", assignee="a"),
+                  issue("DEMO-4", labels=["agent-ready"])]
+        st = state([("DEMO-1", "squash-merge into the feature branch once CI is green"), ("DEMO-2", "build"), ("DEMO-3", "build")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | br1 |")
+        prs = [{"number": 1, "draft": False, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "br1"}, "base": {"ref": "feat"}}]
+        _, out, _ = self.run_ledger(issues, st, prs, extra=["--branch", "feat"], cfg_text="flow:\n  max_parallel_tickets: 3\n")
+        self.assertIn("moving 1/3", out)
+        self.assertIn("idle-slots: 2 of 3", out)
+
+    def test_priority_orders_the_queue(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"]), issue("DEMO-2", labels=["agent-ready"])]
+        issues[0]["priority"] = 4
+        issues[1]["priority"] = {"value": 1}
+        _, out, _ = self.run_ledger(issues, state([]))
+        self.assertIn("wait: DEMO-2, DEMO-1 (", out)
+
+    def test_slurped_prs(self):
+        with tempfile.TemporaryDirectory() as d:
+            ip, pp = os.path.join(d, "i.json"), os.path.join(d, "p.json")
+            with open(ip, "w") as fh:
+                json.dump([issue("DEMO-1")], fh)
+            with open(pp, "w") as fh:
+                json.dump([[{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}], []], fh)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = lg.main(["--issues", ip, "--prs", pp, "--branch", "feat", "--config", CONFIG, "--now", "2026-12-12T00:00:00Z"])
+            self.assertEqual(code, 1)
+            self.assertIn("stale-draft: PR #7", out.getvalue())
 
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
