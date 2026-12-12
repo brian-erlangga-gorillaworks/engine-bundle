@@ -19,6 +19,18 @@ Not run for this release: the triage against a live repo's logs (tests use fixtu
 
 Not run for this release: eval cases for `builder-ticket`, and the check inside a live run.
 
+More tickets move at once, and the ledger says why when they don't. On a live run the owner saw 3 to 4 threads working where he wanted 10 to 12. The run's `run.yaml` had set 4 slots, below the team's 6, without a word; a line in the Linear project description capped it further and the coordinator obeyed it; builder and verifier take turns, so a moving ticket shows about one working thread; and few tickets were both `agent-ready` and clear of the claimed tickets' files, with nothing flagging the thin queue.
+
+- **10 slots by default** (`flow.max_parallel_tickets`, was 4). More slots cost more tokens per hour, not per ticket: each ticket still gets one builder, one verifier and the same rounds. The verifier still parks between rounds; a verifier that prepares the next round in parallel is a later change.
+- **Only config and `run.yaml` set slots** (`ENGINE.md` section 2). How many tickets move at once joins the mechanics where the engine's rules win, over ticket text too. A cap written anywhere else is recorded in `DECISIONS.md` and put to the owner, never obeyed. The words were paid for in `ENGINE.md` section 6; no role's up-front load grew (coordinator 11,294 before and after, auditor 6,700 to 6,699).
+- **Ledger** (`scripts/engine-ledger.sh`):
+  - The last line, and so the state document's `**Ledger:**` line, adds `working <n>`: per moving ticket, its live builder rows in `Workers`, plus its verifier rows only while the next step names the verifier. A moving ticket with no live row counts 1. A later report can average it.
+  - `override-below-team`: `run.yaml` sets fewer slots than the team config, and the `DECISIONS.md` beside it never names `flow.max_parallel_tickets`. Fix: raise it, or record the owner's reason. It goes to the owner like `growth-over`.
+  - `thin-queue`: fewer dispatchable tickets than the free slots plus `flow.ready_queue_min` (new; unset means `flow.max_parallel_tickets`, so the queue holds about twice the slots), while open tickets still lack `agent-ready`. A ticket the `Free slots:` line or an open blocker holds back does not count. Fix: the planner folds and ready-checks the next tickets now; parts only the owner or a PO can give go in the batched message.
+  - `idle-slots` names why each waiting ticket can't start where the input says: the `Free slots:` line's words for it (`shares files with T-1`, a contract drain) or an open `blockedBy` (saved when the connector gives it).
+
+Not run for this release: the ledger against a live run's state document (tests use fixtures), and eval cases for `coordinator-playbook`.
+
 ## [v1.11.0] - unreleased
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.
