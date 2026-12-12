@@ -163,6 +163,16 @@ class MergeCheckTest(unittest.TestCase):
             res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
             self.assertEqual(res["missing"], ["cost.tokens"])
 
+    def test_reverify_copy_unknown_must_be_replaced(self) -> None:
+        bot = lambda body: {"body": body, "user": {"login": "engine-bot"}}  # noqa: E731
+        copy = SUMMARY.replace("tokens: 5000", "tokens: unknown")
+        res = run(fake(comments=[bot(SUMMARY), bot(copy)]))[1]
+        self.assertEqual((res["verdict"], res["missing"]), ("incomplete-summary", ["cost.tokens"]))
+        replaced = SUMMARY.replace("tokens: 5000", "tokens: 9000")
+        self.assertEqual(run(fake(comments=[bot(SUMMARY), bot(copy), bot(replaced)]))[1]["verdict"], "ready")
+        self.assertEqual(run(fake(comments=[bot(copy), bot(copy)]))[1]["verdict"], "ready")    # never counted
+        self.assertEqual(run(fake(comments=[bot(copy), bot(SUMMARY)]))[1]["verdict"], "ready")
+
     def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
         for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),
                          ("triage: auto", "triage: human:"), ("fresh_start: false", "fresh_start: no idea")):

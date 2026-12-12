@@ -309,7 +309,7 @@ class CostPerPrTest(unittest.TestCase):
 
     def pr(self, n: int, opened: str, merged: str, ready: str | None = None, summary: str | None = None) -> dict:
         return {"number": n, "created_at": f"2026-03-02T{opened}:00Z", "merged_at": f"2026-03-02T{merged}:00Z",
-                "ready_at": f"2026-03-02T{ready}:00Z" if ready else None,
+                "events": [{"event": "ready_for_review", "created_at": f"2026-03-02T{ready}:00Z"}] if ready else [],
                 "texts": [f"<!-- engine-summary\nticket: DEMO-{n}\n{summary}-->" if summary is not None else "no summary"]}
 
     def test_phases_and_wall_time(self) -> None:
@@ -324,6 +324,24 @@ class CostPerPrTest(unittest.TestCase):
         self.assertEqual(naive["wall_minutes"], 60)              # no time zone: never a guess, PR open instead
         self.assertEqual(engine_report.cost_row(self.pr(4, "10:00", "11:00"), {"cost": {"tokens": "unknown"}})["tokens"], "unknown")
         self.assertIsNone(engine_report.cost_row({"number": 5, "merged_at": None}, {})["wall_minutes"])
+
+    def test_draft_intervals_are_summed(self) -> None:
+        def draft(*events: tuple[str, str]) -> int:
+            return engine_report.draft_minutes(engine_report._time("2026-03-02T10:00:00Z"), engine_report._time("2026-03-02T14:00:00Z"),
+                                               [{"event": k, "created_at": f"2026-03-02T{t}:00Z"} for k, t in events])
+        self.assertEqual(draft(), 0)
+        self.assertEqual(draft(("ready_for_review", "10:30")), 30)                        # opened as draft
+        self.assertEqual(draft(("convert_to_draft", "11:00"), ("ready_for_review", "11:20")), 20)   # opened ready
+        self.assertEqual(draft(("ready_for_review", "10:30"), ("convert_to_draft", "11:00"),
+                               ("ready_for_review", "12:00")), 90)
+        self.assertEqual(draft(("convert_to_draft", "11:00"), ("closed", "11:10"), ("reopened", "12:10"),
+                               ("ready_for_review", "12:30")), 30)                         # closed time is not draft time
+        self.assertEqual(draft(("closed", "10:10"), ("reopened", "10:40"), ("ready_for_review", "11:00")), 30)
+        self.assertEqual(draft(("convert_to_draft", "13:30")), 30)                        # still draft at the merge
+        row = engine_report.cost_row({"number": 6, "created_at": "2026-03-02T10:00:00Z", "merged_at": "2026-03-02T12:00:00Z",
+                                      "events": [{"event": "convert_to_draft", "created_at": "2026-03-02T11:00:00Z"},
+                                                 {"event": "ready_for_review", "created_at": "2026-03-02T11:45:00Z"}]}, {})
+        self.assertEqual(row["phases"], {"draft": 45, "ready_to_merge": 75})
 
     def test_coverage_median_p90_and_slowest(self) -> None:
         prs = [self.pr(n, "10:00", f"{10 + n:02d}:00", summary=f"cost: {{ tokens: {n * 1000} }}\n") for n in range(1, 10)]
@@ -348,7 +366,12 @@ class CostPerPrTest(unittest.TestCase):
         cost = engine_report.build_report(prs)["cost"]
         self.assertFalse(cost["below_90"])
         self.assertNotIn("below 90%", cost["line"])
-        self.assertEqual(engine_report.build_report(prs + [self.pr(99, "10:00", "11:00")], "M1")["cost"]["prs"], 5)
+        self.assertEqual(engine_report.build_report(prs, "M1")["cost"]["prs"], 5)
+        cost = engine_report.build_report(prs + [self.pr(99, "10:00", "11:00")], "M1")["cost"]   # no summary: kept
+        self.assertEqual((cost["prs"], cost["no_milestone"], cost["tokens_covered"], cost["below_90"]), (6, 1, 5, True))
+        self.assertEqual(cost["line"], "Cost coverage: tokens on 5 of 6 merged PRs (0 unknown), "
+                                       "wall time on 6 of 6, 1 of them with no milestone, below 90%")
+        self.assertEqual(engine_report.build_report(prs + [self.pr(99, "10:00", "11:00")])["cost"]["no_milestone"], 0)
         self.assertEqual(engine_report.build_report([])["cost"]["line"],
                          "Cost coverage: tokens on 0 of 0 merged PRs (0 unknown), wall time on 0 of 0")
 
@@ -441,7 +464,7 @@ class GitHubTest(unittest.TestCase):
         self.assertIn("base=feature%2Fnew-thing", calls[0])
         self.assertFalse(any("issues/2/" in c for c in calls))   # the unmerged PR is skipped
         cost = report["cost"]["per_pr"][0]       # no summary needed: GitHub's times and the last ready event
-        self.assertEqual((cost["wall_minutes"], cost["phases"]), (45, {"draft": 25, "ready_to_merge": 20}))
+        self.assertEqual((cost["wall_minutes"], cost["phases"]), (45, {"draft": 20, "ready_to_merge": 25}))
 
     def test_trusted_login_may_carry_the_summary(self) -> None:
         calls: list[str] = []

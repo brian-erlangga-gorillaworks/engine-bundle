@@ -14,18 +14,21 @@ login (the same rule as the merge check), and prints:
   - cost per PR, for every merged PR, summary or not: tokens (`cost.tokens`), wall time worked
     out from GitHub (below), their median and p90, the slowest 5 PRs and the phase that took the
     most of each, and one `Cost coverage:` line (says `below 90%` when tokens or wall time cover
-    fewer than 90% of the merged PRs; the coordinator sends that to the owner as a note)
+    fewer than 90% of the merged PRs; the coordinator sends that to the owner as a note). Under
+    --milestone, PRs with no milestone (no summary, or none named) stay in it, counted as
+    `with no milestone`, so coverage is never overstated
 
 Wall time per PR is never self-reported: it runs from the first dispatch (the summary's
 `dispatched_at`, when it is earlier than the PR) or else the PR's opening, to its merge, in
-phases: before the PR, draft (open to the last `ready_for_review` event on GitHub) and ready to
-merge. A PR never in draft has no draft phase.
+phases: before the PR, draft (from GitHub's events: each `convert_to_draft`, or the opening of a
+PR opened as draft, to the next `ready_for_review`, leaving out time it was closed) and ready to
+merge (the rest of its open time). A PR never in draft has no draft phase.
 
 When a PR has several blocks (the summary, then re-verify copies), later blocks win key by key,
 but a `<placeholder>` copied from the template never replaces a value an earlier block filled.
 
 --from-dir reads saved PRs instead: one JSON file each, {"number", "merged_at", "body",
-"comments": [<text>, ...], optional "created_at" and "ready_at"}, or a .md file holding the PR body alone. The tests use it, and so
+"comments": [<text>, ...], optional "created_at" and "events" [{"event", "created_at"}] or "ready_at"}, or a .md file holding the PR body alone. The tests use it, and so
 can a run on a platform without gh.
 
 Metrics (the machine block fields in templates/briefs/REVIEW-SUMMARY.md):
@@ -193,10 +196,10 @@ def prs_from_github(repo: str, branch: str, fetch: Fetch, trusted: frozenset[str
         allowed = set(trusted) | ({author} if author else set())
         comments = [c.get("body") or "" for c in pages(fetch, f"repos/{repo}/issues/{pr['number']}/comments")
                     if (c.get("user") or {}).get("login") in allowed]
-        ready = [e.get("created_at") for e in pages(fetch, f"repos/{repo}/issues/{pr['number']}/events")
-                 if e.get("event") == "ready_for_review"]
+        events = [{"event": e.get("event"), "created_at": e.get("created_at")}
+                  for e in pages(fetch, f"repos/{repo}/issues/{pr['number']}/events") if e.get("event") in DRAFT_EVENTS]
         out.append({"number": pr["number"], "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
-                    "ready_at": ready[-1] if ready else None, "texts": [pr.get("body") or ""] + comments})
+                    "events": events, "texts": [pr.get("body") or ""] + comments})
     return out
 
 
@@ -219,7 +222,8 @@ def prs_from_dir(folder: str) -> list[dict]:
             raise RuntimeError(f"{name}: expected a JSON object with number, merged_at, body, comments")
         comments = pr.get("comments") or []
         out.append({"number": pr.get("number", name), "merged_at": pr.get("merged_at"), "created_at": pr.get("created_at"),
-                    "ready_at": pr.get("ready_at"), "texts": [pr.get("body") or ""] + [c if isinstance(c, str) else (c.get("body") or "")
+                    "events": pr.get("events") or ([{"event": "ready_for_review", "created_at": pr["ready_at"]}]
+                                                   if pr.get("ready_at") else []), "texts": [pr.get("body") or ""] + [c if isinstance(c, str) else (c.get("body") or "")
                                                        for c in comments]})
     return out
 
@@ -322,6 +326,30 @@ def ticket_row(pr: dict, block: dict) -> dict:
     }
 
 
+DRAFT_EVENTS = ("convert_to_draft", "ready_for_review", "closed", "reopened")
+
+
+def draft_minutes(opened: datetime | None, merged: datetime | None, events: list[dict]) -> int:
+    """Minutes the PR sat open as a draft: each convert_to_draft (or an open as draft, seen as a
+    ready_for_review with no convert_to_draft before it) to the next ready_for_review, leaving out
+    time it was closed."""
+    timed = sorted((t, e.get("event")) for e in events if (t := _time(e.get("created_at"))) and opened
+                   and (t.tzinfo is None) == (opened.tzinfo is None))
+    kinds = [k for _, k in timed if k in ("convert_to_draft", "ready_for_review")]
+    draft, closed, since, total = bool(kinds) and kinds[0] == "ready_for_review", False, opened, 0
+    for when, kind in timed + [(merged, "merged")] if merged else timed:
+        if draft and not closed and since:
+            total += _minutes(since, when) or 0
+        since = when
+        if kind == "convert_to_draft":
+            draft = True
+        elif kind == "ready_for_review":
+            draft = False
+        elif kind in ("closed", "reopened"):
+            closed = kind == "closed"
+    return total
+
+
 def cost_row(pr: dict, block: dict) -> dict:
     """One merged PR's tokens and its wall time from GitHub's own times, split into phases."""
     raw = block["cost"].get("tokens") if isinstance(block.get("cost"), dict) else None
@@ -329,12 +357,13 @@ def cost_row(pr: dict, block: dict) -> dict:
     if tokens is None and str(raw).strip().lower() == "unknown":
         tokens = "unknown"
     opened, merged = _time(pr.get("created_at")), _time(pr.get("merged_at"))
-    ready = _time(pr.get("ready_at")) or opened
+    draft = draft_minutes(opened, merged, pr.get("events") or [])
     dispatched = _time(block.get("dispatched_at"))
     early = dispatched is not None and opened is not None and (_minutes(dispatched, opened) or 0) > 0
     start = dispatched if early else opened
-    phases = {"before_pr": _minutes(start, opened) if early else None, "draft": _minutes(opened, ready) or None,
-              "ready_to_merge": _minutes(ready, merged)}
+    open_minutes = _minutes(opened, merged)
+    phases = {"before_pr": _minutes(start, opened) if early else None, "draft": draft or None,
+              "ready_to_merge": None if open_minutes is None else max(open_minutes - draft, 0)}
     phases = {k: v for k, v in phases.items() if v is not None}
     return {"pr": pr["number"], "ticket": str(block.get("ticket") or "–"), "milestone": _label(block.get("milestone")),
             "tokens": tokens, "wall_minutes": _minutes(start, merged), "phases": phases,
@@ -349,16 +378,18 @@ def _p90(values: list[float]) -> float | None:
     return sorted(values)[math.ceil(0.9 * len(values)) - 1] if values else None
 
 
-def cost_summary(rows: list[dict]) -> dict:
+def cost_summary(rows: list[dict], milestone: str | None = None) -> dict:
     n = len(rows)
+    unplaced = sum(1 for r in rows if r["milestone"] == "unknown") if milestone not in (None, "unknown") else 0
     tokens = [r["tokens"] for r in rows if r["tokens"] not in (None, "unknown")]
     walls = [r["wall_minutes"] for r in rows if r["wall_minutes"] is not None]
     unknown = sum(1 for r in rows if r["tokens"] == "unknown")
     low = n and min(len(tokens), len(walls)) < 0.9 * n
     line = (f"Cost coverage: tokens on {len(tokens)} of {n} merged PRs ({unknown} unknown), "
-            f"wall time on {len(walls)} of {n}" + (", below 90%" if low else ""))
+            f"wall time on {len(walls)} of {n}" + (f", {unplaced} of them with no milestone" if unplaced else "")
+            + (", below 90%" if low else ""))
     slowest = sorted((r for r in rows if r["wall_minutes"] is not None), key=lambda r: -r["wall_minutes"])[:5]
-    return {"prs": n, "tokens_covered": len(tokens), "tokens_unknown": unknown, "wall_covered": len(walls),
+    return {"prs": n, "no_milestone": unplaced, "tokens_covered": len(tokens), "tokens_unknown": unknown, "wall_covered": len(walls),
             "below_90": bool(low), "line": line,
             "tokens": {"median": _median(tokens), "p90": _p90(tokens)},
             "wall_minutes": {"median": _median(walls), "p90": _p90(walls)},
@@ -459,7 +490,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         unplaced = [{"ticket": r["ticket"], "pr": r["pr"], "merged_at": r["merged_at"]}
                     for r in rows if r["milestone"] == "unknown" and milestone != "unknown"]
         rows = [r for r in rows if r["milestone"] == milestone]
-        costs = [c for c in costs if c["milestone"] == milestone]
+        costs = [c for c in costs if c["milestone"] in (milestone, "unknown")]   # kept: may belong here
 
     def by(key: str) -> dict:
         return {v: summarise([r for r in rows if r[key] == v]) for v in sorted({r[key] for r in rows})}
@@ -473,7 +504,7 @@ def build_report(prs: list[dict], milestone: str | None = None) -> dict:
         "by_engine_version": by("engine_version"),
         "by_trust": by("trust"),
         "tickets": rows,
-        "cost": cost_summary(costs),
+        "cost": cost_summary(costs, milestone),
         "not_counted": {"no_summary": missing, "unreadable": unreadable, "no_milestone": unplaced},
     }
 

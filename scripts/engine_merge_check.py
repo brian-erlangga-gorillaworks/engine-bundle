@@ -26,7 +26,8 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
                      (the JSON lists them under "missing")
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`,
-                     cost.tokens as a number, or `unknown` when a thread ended with no count;
+                     cost.tokens as a number, or `unknown` when a thread ended with no count, but not
+                     a re-verify copy's `unknown` left after an earlier block had a number;
                      on an auto triage also lines_non_test, shared_contract, high_risk and
                      codebase.contract_changed, which the triage recheck reads)
   19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
@@ -141,7 +142,9 @@ def summary_gaps(texts: list[str], cfg: dict | None = None) -> tuple[list[str], 
         gaps.append("fresh_start")
     cost = data.get("cost")
     tokens = cost.get("tokens") if isinstance(cost, dict) else None
-    if "cost" in bad or (_num(tokens) is None and str(tokens).strip().lower() != "unknown"):
+    each = [(b.get("cost") or {}).get("tokens") if isinstance(b.get("cost"), dict) else None for b, _ in parsed]
+    stale = str(each[-1]).strip().lower() == "unknown" and any(_num(t) is not None for t in each[:-1])
+    if "cost" in bad or stale or (_num(tokens) is None and str(tokens).strip().lower() != "unknown"):
         gaps.append("cost.tokens")    # the report's cost per PR reads it; `unknown` is counted there
     triage = str(data.get("triage") or "").strip()
     if "triage" not in gaps and not re.fullmatch(r"auto|human:\s*\S.*", triage, re.I):
