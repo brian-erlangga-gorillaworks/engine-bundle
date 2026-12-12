@@ -21,7 +21,7 @@ BUDGET = {
     "bootstrap": 3600,
     "planner": 3300,
     "designer": 4700,
-    "builder": 8400,
+    "builder": 6050,
     "verifier": 8200,
     "formal-verifier": 2500,
     "auditor": 6700,

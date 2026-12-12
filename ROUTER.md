@@ -14,6 +14,14 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | The `Codebase mode` line is missing, or the code does not match it | `skills/codebase-mode#which mode` |
 | You add a folder, or change a file in a folder that has a `NOTES.md` | `skills/codebase-mode#folder notes` |
 | The verifier sends `No red open at <sha>` | `skills/builder-ticket#5` |
+| Pre-start step 3 finds no Folded or `Adopted` line, or a merge into the ticket's files after its Folded date | `gates/QUALITY-GATES.md#1` |
+| The verifier's round report names a finding, or you are about to answer one, or to add a guard, retry, catch, sleep or special case where a symptom shows | `gates/QUALITY-GATES.md#3` |
+| You are about to add or change a comment in code, or you reach the comment pass (`skills/builder-ticket` section 3) with comments this ticket added or changed | `skills/comment-pass` |
+| `Verify level` is V0, V2 or V3 | `skills/verify-ticket#levels`, `gates/QUALITY-GATES.md#9` |
+| `UI ticket: yes` | `skills/builder-ticket#2b`, `skills/design-step#after approval`, `gates/QUALITY-GATES.md#9` |
+| Your brief names more than one verifier, or `doctor` does not pass at your head | `gates/QUALITY-GATES.md#9` |
+| The file-size check lists a file as `new-over` or `grew-past` | `skills/codebase-mode#file size` |
+| You are about to decide something the ticket, its spec or mockup does not settle, or a part the issue standard requires turns out missing or unusable | `skills/issue-standard#5` |
 
 ## verifier
 
