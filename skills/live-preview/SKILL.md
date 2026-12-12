@@ -9,7 +9,7 @@ People steer a run best when they see it, and the cheapest time to change a scre
 
 ## 1. Announce (once per run)
 When the verify harness ticket merges into the feature branch and `preview.enabled` is true:
-1. Comment on the harness ticket, with the run's own values filled in (never a placeholder):
+1. Comment on the harness ticket, with the run's own values filled in (never a placeholder; the workspace URL is `linear.project` in `run.yaml` up to and including the workspace name, `https://linear.app/<workspace>`):
    ```
    See the run as it lands. From your clone of <repo>, with Node and Git:
      git fetch origin <feature branch> && git checkout <feature branch>
