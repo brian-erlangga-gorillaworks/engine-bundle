@@ -1,0 +1,11 @@
+[
+  {"filename": "src/orders/total.ts", "additions": 320, "deletions": 40},
+  {"filename": "src/orders/README.md", "additions": 30, "deletions": 0},
+  {"filename": "src/orders/total.test.ts", "additions": 400, "deletions": 0},
+  {"filename": "tests/e2e/orders.py", "additions": 150, "deletions": 0},
+  {"filename": "tests/fixtures/orders.json", "additions": 900, "deletions": 0},
+  {"filename": "src/__snapshots__/total.ts.snap", "additions": 80, "deletions": 0},
+  {"filename": "locales/fr/orders.json", "additions": 200, "deletions": 0},
+  {"filename": "package-lock.json", "additions": 700, "deletions": 300},
+  {"filename": "assets/logo.png", "additions": 0, "deletions": 0}
+]

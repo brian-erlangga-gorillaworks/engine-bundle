@@ -28,7 +28,8 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
                      on an auto triage also lines_non_test, shared_contract, high_risk and
                      codebase.contract_changed, which the triage recheck reads)
   19 human-lane       triage says human and no --owner-yes was given: the owner merges, or says yes to this PR
-  20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files
+  20 triage-mismatch  triage says auto but a human-lane trigger fires on the summary or the PR's files,
+                     or the summary's lines_non_test is below the PR's measured size (lines_under_reported)
 
 Triage is rechecked from the summary against review.human_review in the merged config (engine
 defaults < team config < run overrides): always,
@@ -37,6 +38,9 @@ from the config and never from the summary, widens lines_over and red_found_in_l
 skills/review-loop-runner section 4 says), and the always-human ones: fresh_start, a contract
 change, and any changed file (or a rename's old path) matching review.human_review.paths (CI,
 infrastructure, deploy). A team's paths add to the engine's defaults; they never remove one.
+The PR's counted lines are measured from its files as scripts/engine-pr-size.sh measures them;
+lines_non_test more than 20 lines or 10% (whichever is more) below that fires lines_under_reported,
+and lines_over reads the larger of the two, so a low self-report never keeps a PR in the auto lane.
 
 --owner-yes must be a link (http or https) to the owner's own message or card for this PR.
 
@@ -62,6 +66,7 @@ GOOD = {"success", "neutral", "skipped"}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine_config import load_merged  # noqa: E402
+from engine_pr_size import github_rows, measure  # noqa: E402
 from engine_report import blocks, merge_blocks, parse_block, _num, _placeholder  # noqa: E402
 
 Fetch = Callable[[str], Any]
@@ -160,8 +165,10 @@ def _switch(hr: dict, key: str, default: bool) -> bool:
     return flag
 
 
-def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
-    """The human-lane triggers that fire, per skills/review-loop-runner section 4."""
+def human_triggers(data: dict, cfg: dict, files: list[str], measured: int | None = None) -> list[str]:
+    """The human-lane triggers that fire, per skills/review-loop-runner section 4.
+
+    measured: the PR's counted lines (engine_pr_size.measure), checked against lines_non_test."""
     hr = (cfg.get("review") or {}).get("human_review") or {}
     trust = str((cfg.get("trust") or {}).get("level") or "new").strip().lower()
     fired = []
@@ -171,6 +178,10 @@ def human_triggers(data: dict, cfg: dict, files: list[str]) -> list[str]:
     if _switch(hr, "high_risk", True) and _bool(risk) is not False and str(risk).strip().lower() not in ("none", ""):
         fired.append(f"high_risk ({risk})")
     lines, limit = _num(data.get("lines_non_test")), _num(hr.get("lines_over"))
+    if measured is not None and lines is not None and lines < measured - max(20, measured * 0.1):
+        fired.append(f"lines_under_reported (lines_non_test {lines:g}, measured {measured})")
+    if measured is not None and lines is not None:
+        lines = max(lines, measured)
     if trust == "new":
         limit = 300 if limit in (None, 0) else min(limit, 300)
     if limit and lines is not None and lines > limit:
@@ -221,9 +232,10 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
     triage = str(data["triage"]).strip()
     if triage.lower() == "auto":
-        files = [name for f in pages(fetch, f"repos/{repo}/pulls/{number}/files")
-                 for name in (f.get("filename", ""), f.get("previous_filename", ""))]
-        fired = human_triggers(data, cfg, files)
+        listed = pages(fetch, f"repos/{repo}/pulls/{number}/files")
+        files = [name for f in listed for name in (f.get("filename", ""), f.get("previous_filename", ""))]
+        measured = measure(github_rows(listed), cfg)["counted"]
+        fired = human_triggers(data, cfg, files, measured)
         if fired:
             return {**base, "verdict": "triage-mismatch",
                     "reason": "triage says auto but these send it to the human lane: " + ", ".join(fired)

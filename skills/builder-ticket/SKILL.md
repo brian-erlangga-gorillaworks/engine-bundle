@@ -35,7 +35,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 
 ## 3. Ready for a round (Gate 2)
 - Comment pass (`skills/comment-pass`) on every comment you added or changed. It changes files, so it comes before the checks.
-- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run the file-size check (from anywhere in the product repo, `<engine checkout>/scripts/engine-file-size.sh origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`) and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line.
+- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run the file-size check (`<engine checkout>/scripts/engine-file-size.sh origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`) and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line. Then `engine-pr-size.sh --base origin/<feature branch>`; exit 22 (too big): stop for a split, as above, not a round.
 - Drive the ticket live at its level and write the verify block (`skills/verify-ticket`), at this head.
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.
@@ -55,4 +55,4 @@ When the verifier messages `No red open at <sha>` with the summary:
 Two lines: outcome and head sha; then what it unblocks or what is open.
 
 ## Never
-Merge; open the PR before review is clean, or as a draft unless the brief carries an `Intake:` line (`skills/bug-intake`); claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.
+Merge; open the PR before review is clean; claim behaviour you did not drive; guard a symptom while the cause stays; use `[skip ci]`; push to a branch your brief does not name; touch another ticket's files; quote real data; skip the spec check.

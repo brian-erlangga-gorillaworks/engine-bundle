@@ -53,7 +53,7 @@ rounds: <n>
 round_cap: <n>
 findings: { red: <n>, amber: <n>, amber_fixed: <n>, amber_followup: <n> }
 kinds: [<kind-slug>, ...]
-lines_non_test: <n>
+lines_non_test: <n: the counted lines scripts/engine-pr-size.sh prints for the PR>
 shared_contract: <true|false>
 codebase: { mode: <greenfield | brownfield>, existing_files_touched: <n>, contract_changed: <true|false> }
 blast_radius: { consumers: <n>, proven: <n>, tickets: [<ids>] }

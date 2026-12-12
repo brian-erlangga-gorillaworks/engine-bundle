@@ -42,7 +42,7 @@ def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=N
         "pulls/7/reviews": reviews or [],
         "check-runs": {"check_runs": runs if runs is not None else [{"name": "test", "status": "completed", "conclusion": "success"}]},
         "/status": {"statuses": statuses or []},
-        "pulls/7/files": [{"filename": f} for f in (files or ["src/app.ts"])],
+        "pulls/7/files": [f if isinstance(f, dict) else {"filename": f} for f in (files or ["src/app.ts"])],
     }
 
     def fetch(path: str):
@@ -206,6 +206,23 @@ class MergeCheckTest(unittest.TestCase):
         with redirect_stdout(out):
             code = M(args, fetch)
         return code, (json.loads(out.getvalue()) if out.getvalue().strip() else {})
+
+    def test_self_reported_lines_are_checked_against_the_diff(self) -> None:
+        def size(*rows):  # summary says lines_non_test: 120; trust new caps lines_over at 300
+            return run(fake(files=[{"filename": p, "additions": n, "deletions": d} for p, n, d in rows]))
+        code, res = size(("src/app.ts", 150, 50))   # measured 200: 80 more than reported
+        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+        self.assertIn("lines_under_reported (lines_non_test 120, measured 200)", res["reason"])
+        self.assertNotIn("lines_over", res["reason"])
+        self.assertEqual(size(("src/app.ts", 130, 5))[1]["verdict"], "ready")   # 135: within 20 lines
+        self.assertEqual(size(("src/app.ts", 100, 0), ("src/app.test.ts", 900, 0),
+                              ("tests/fixtures/big.json", 900, 0), ("locales/fr.json", 500, 0))[1]["verdict"], "ready")
+        body = SUMMARY.replace("lines_non_test: 120", "lines_non_test: 290")
+        code, res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}],
+                             files=[{"filename": "src/app.ts", "additions": 310, "deletions": 0}]))
+        self.assertEqual(code, 20)   # within the tolerance, but the measured 310 is over 300
+        self.assertIn("lines_over (310 > 300)", res["reason"])
+        self.assertNotIn("lines_under_reported", res["reason"])
 
     def test_trust_comes_from_config_not_summary(self) -> None:
         import tempfile
