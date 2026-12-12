@@ -17,7 +17,7 @@ Builders build UI tickets to an approved prototype; the verifier and QA compare 
 
 The issue standard says what a UI ticket carries (`skills/issue-standard` section 1): a screenshot per screen, state and width; the prototype link with its version; the spec JSON; the e2e workflow. The PO owns all four. The engine owns checking them.
 
-1. **After the cut**, the planner runs the ready check (`scripts/engine-ready-check.sh <file> --run <run.yaml>`) on every UI ticket. Material already somewhere (attached to the ticket, in a design-tool link, a prototype in the repo, an earlier ticket for the same screen) is linked into the ticket's `## Prototype vs actual` section first; nothing is redrawn.
+1. **After the cut**, the planner runs the ready check (`scripts/engine-ready-check.sh <file> --run <run.yaml>`) on every UI ticket. Material already somewhere (attached to the ticket, in a design-tool link, a prototype in the repo, an earlier ticket for the same screen) is linked into the ticket's `## Prototype vs actual` section first; nothing is redrawn. A PO prototype that is an HTML file or a local page is captured at each width and state and uploaded with `skills/ticket-screens`, which writes the table rows.
 2. **What is still missing** goes to the PO on the ticket: `agent-blocked`, and the comment the ready check's `--comment` prints, tagging the PO from `issues.po`. One comment per ticket; tickets for the same screen or flow are listed together in the plan gate message so the PO can answer once. The engine never draws, generates or guesses a screenshot, spec or workflow in their place.
 3. **UI tickets do not hold the plan gate.** The owner approves the plan; each UI ticket starts when its own ready check passes. Non-UI tickets that do not depend on it run meanwhile.
 4. **When the PO adds the material**, the coordinator's next wake re-runs the ready check on the ticket (`skills/coordinator-playbook` section 3) and it becomes `agent-ready`. When the prototype is an HTML file, run `ui-check.mjs` on it at each `ui.viewports` width (section 2 step 3): a red there is not fixed in the mockup by the engine; it goes to the PO as a `needs-po` question on the ticket (`skills/issue-standard` section 5), and the builder builds the accessible version, because a ui-check red on the built screen still blocks.
@@ -62,7 +62,7 @@ E2E workflow:
 Acceptance states: <list the verifier and QA check in a browser>
 ```
 
-Attach the HTML, images and spec JSON to the ticket (Linear upload). Label the ticket `ui`. The section is the issue standard's (`templates/linear/ISSUE.md`), so the ready check reads a designer's mockups the same way as a PO's.
+Attach the HTML, images and spec JSON to the ticket (Linear upload; `skills/ticket-screens` uploads the screenshots one at a time and writes the table). Label the ticket `ui`. The section is the issue standard's (`templates/linear/ISSUE.md`), so the ready check reads a designer's mockups the same way as a PO's.
 
 ## 4. Hand back
 To the coordinator: the flows covered, the tickets updated, the check summary and critique scores per flow, the open questions (at most 3, each with your recommendation). The coordinator puts the mockups into the plan gate message.

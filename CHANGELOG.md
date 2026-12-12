@@ -2,6 +2,17 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.11.0] - unreleased
+
+Tickets with pictures. Filing tickets for a game run showed nothing in the engine captured or uploaded a screenshot: the issue standard asked for images in `Prototype vs actual`, and every thread had to work out headless Chrome, Linear's signed uploads and the table format for itself. Now one script does it, in bash and in Windows PowerShell.
+
+- **Ticket screens** (`skills/ticket-screens`, `scripts/engine-ticket-shots.sh`, new). `capture` opens each mockup in headless Chrome or Edge at each viewport's exact size (one tab per shot over the DevTools protocol, with only the Python standard library; the browser's own `--screenshot` flag lays a 390 px page out at least 500 px wide), with per-viewport query and hash variants for mockups that switch layout by URL, and checks every PNG's size. Only local files and `localhost` pages unless `--allow-remote`: mockups and synthetic data, never a page that can show real records. `next` and `upload --signed` take the Linear connector's `prepare_file_upload` result one file at a time (its signed URL lives 60 seconds) and send the signed headers verbatim; `upload --api-key-env` does every file with a Linear API key read from the environment, for a developer machine with no connector on that workspace. `section` writes `## Reference screens` (one column per viewport) or `## Prototype vs actual` (the issue template's rows), and refuses while any image is not uploaded.
+- **Pictures are part of the issue standard.** Any ticket whose result a person can see carries them: `## Reference screens` (new, optional part of `templates/linear/ISSUE.md`), or `Prototype vs actual` on a UI change. The planner adds them at the cut and fold (`skills/idea-to-linear`, `skills/ticket-fold`, `roles/planner.md`); the designer uses the same script for its prototypes (`skills/design-step`).
+- **Ready check** (`scripts/engine-ready-check.sh`): two new parts. `reference-screens` when that section has no uploaded image or still holds a placeholder; `image-links` when any image in the description points at a local path or a `file://` link instead of a Linear upload.
+- **Windows.** `scripts/engine-ticket-shots.ps1` and `scripts/engine-ready-check.ps1` take the same arguments as the `.sh` scripts, through `scripts/engine-python.ps1`, which finds Python 3.9+ (`py -3`, `python`, `python3`, skipping the Microsoft Store stub), runs it in UTF-8 and passes the exit code back. Windows PowerShell 5.1 and PowerShell 7.
+
+Not run for this release: an upload against a live Linear workspace (the tests use a local stand-in for the signed URL and the GraphQL endpoint), a capture on Windows (tested with PowerShell 7 on Linux), and eval cases for the changed skills.
+
 ## [v1.10.0] - unreleased
 
 Faster runs and lighter threads. The live run behind v1.9 had quick tickets (a median of 46 minutes from first push to a clean review) but a slow run: a median of one ticket moving, nothing moving for 31% of the time, and 81 of 186 hours in stops of more than an hour. v1.9 made the slots count tickets; this release makes the coordinator keep them full and stay awake, and cuts what every thread reads before it starts.

@@ -1,6 +1,6 @@
 # Linear issue template
 
-Copy the parts for the issue's type into the Linear description. `<...>` is a placeholder: the ready check (`scripts/engine-ready-check.sh`) treats a part that still holds one as missing. Rules: `skills/issue-standard`.
+Copy the parts for the issue's type into the Linear description. Images are Linear uploads, never local paths (`skills/ticket-screens`). `<...>` is a placeholder: the ready check (`scripts/engine-ready-check.sh`) treats a part that still holds one as missing. Rules: `skills/issue-standard`.
 
 ## Every issue
 
@@ -55,6 +55,18 @@ Hard stops: none
 ```
 
 When a run takes it, the engine adds `Project: <link>` under Goal and sets this issue as the parent of every ticket it cuts.
+
+## Anything a person can see: add before `## Questions`
+
+Pictures of the screen as it is, or as it should be. Captured, uploaded and written by `scripts/engine-ticket-shots.sh` (`.ps1` on Windows); rules: `skills/ticket-screens`. A UI change uses `## Prototype vs actual` below instead.
+
+```markdown
+## Reference screens
+From: <mockups and their version, or the screen at a commit>
+| Screen and state | pc, 1440 | phone, 390 |
+|---|---|---|
+| <screen>, <state> | ![<screen> <state> pc](<upload link>) | ![<screen> <state> phone](<upload link>) |
+```
 
 ## UI change: add before `## Questions`
 

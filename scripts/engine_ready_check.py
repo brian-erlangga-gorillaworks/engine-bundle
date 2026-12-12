@@ -27,6 +27,10 @@ Every issue (a `checkpoint` issue is exempt):
 UI issues (Type ui or label `ui`), in ## Prototype vs actual, by design.source:
   prototype, screenshot, spec-json, e2e-workflow   po: from the PO; designer: drawn by the engine;
                                                    off: not required (UI builds to the spec text)
+Any issue with ## Reference screens (skills/ticket-screens):
+  reference-screens                uploaded images and no placeholder
+  image-links                      every image in the description is an http(s) link (a Linear
+                                   upload), never a local path or file:// link
 Bug issues (Type bug or label `bug`), in ## Reproduction:
   repro-steps, expected, actual, reproduced, failing-test, evals
 
@@ -83,6 +87,8 @@ EMPHASIS = re.compile(r"^(?:\*\*|__|\*|_|`)+|(?:\*\*|__|\*|_|`)+$")
 LINK = re.compile(r"https?://\S+|\]\([^)\s]+\)")
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(\S.*)$")
 VERSION = re.compile(r"\bversion\s*[:#]?\s*\w\S*|\bv\d+(?:\.\d+)*\b", re.I)
+IMAGE = re.compile(r"!\[[^\]]*\]\(https?://[^)\s]+\)", re.I)        # an uploaded image: ![alt](https://...)
+IMAGE_ANY = re.compile(r"!\[[^\]]*\]\(<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\)")
 UNFILLED_LINE = re.compile(r"^\s*(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]\]\s*)?(?:tbd|tba|todo|\.\.\.|…|\?+)\s*\.?\s*$", re.I)
 
 
@@ -318,6 +324,14 @@ def check(issue: dict, labels_cfg: dict, design_source: str = "po") -> tuple[str
              "`Spec JSON:` with a link to the attached file, or a fenced json block in the section" + by)
         need(filled(field(pva, "E2E workflow")), "e2e-workflow", who,
              "`E2E workflow:` with the user's path step by step, or the test file it becomes" + by)
+
+    refs = secs.get("reference screens")
+    if refs is not None:
+        need(filled(refs) and bool(IMAGE.search(refs)), "reference-screens", "engine",
+             "## Reference screens needs uploaded images and no placeholder (scripts/engine-ticket-shots.sh), or drop the section")
+    local = [m.group(1) for m in IMAGE_ANY.finditer(CODE.sub("", desc)) if not re.match(r"https?://", m.group(1), re.I)]
+    need(not local, "image-links", "engine",
+         f"{len(local)} image(s) point at a local path, not a Linear upload: upload them (scripts/engine-ticket-shots.sh upload) and use the asset links")
 
     if kind == "bug" or bug_label:
         rep = secs.get("reproduction") or ""

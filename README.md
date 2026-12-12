@@ -54,8 +54,9 @@ Every Linear issue follows one standard (`skills/issue-standard`, template `temp
 - **Feature root:** one issue on the main board holds the feature's goal, outcomes and spec. A run cuts it into its own Linear project and sets it as the parent of every ticket, so the main board shows the whole feature.
 - **Every issue:** a goal the agent works through to completion, acceptance criteria a verifier can check, a done check, priority, milestone, and a `## Loop` section (type, repo, scope fence, verify level, design level, hard stops).
 - **UI change:** the PO's screenshot to match, the prototype with its version, a spec JSON for the screen, and the end-to-end workflow the test is built from.
+- **Pictures:** any ticket whose result a person can see carries screenshots of it, uploaded to Linear and embedded in the description (`## Reference screens`, or `## Prototype vs actual` on a UI change). `scripts/engine-ticket-shots.sh` (or `.ps1` on Windows) captures mockups at each viewport with headless Chrome or Edge, uploads them one at a time through the Linear connector or with an API key, and writes the section (`skills/ticket-screens`).
 - **Bug:** steps, expected and actual, reproduced twice by Claude at a named commit, the failing test, and evals when the bug is in AI output.
-- **The ready check** (`scripts/engine-ready-check.sh`) says `agent-ready` or `agent-blocked` and, when blocked, writes the Linear comment that asks the PO for exactly what is missing. Nothing is invented in its place.
+- **The ready check** (`scripts/engine-ready-check.sh`, `.ps1` on Windows) says `agent-ready` or `agent-blocked` and, when blocked, writes the Linear comment that asks the PO for exactly what is missing. Nothing is invented in its place.
 - **Questions never stall the work.** A business question gets the best answer built, written on the ticket and tagged `needs-po` (`needs-po-critical` on pay, permissions, personal data or anything hard to undo, which holds the feature's merge into main until the PO answers). An engineering question takes the recommended solution, written on the ticket and repeated in the proof comment. At each checkpoint a PO's disagreement becomes a linked follow-up issue (`po-followup`).
 - **The proof comment:** when the PR opens, the ticket gets one row per acceptance criterion with its test, its live drive and the result, plus the decisions made and the assumptions waiting on the PO.
 
@@ -238,7 +239,7 @@ templates/engine/    the .engine/ overlay copied into your repo
 templates/linear/    the issue template and the proof comment
 board/               the live board page
 codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, ready check, ledger, merge check, state-document check, run report, brief weight, file-size check, worktree audit, scrub check, Codex build, tests
+scripts/             dispatch lines, ready check, ticket screenshots, ledger, merge check, state-document check, run report, brief weight, file-size check, worktree audit, scrub check, Codex build, tests
 PRINCIPLES.md        the 24 shared rules (in the coordinator's, planner's, builder's, verifier's and auditor's load lists)
 evals/               cases for testing changes to the engine's own skills
 examples/notes-app/  a small made-up run to try it

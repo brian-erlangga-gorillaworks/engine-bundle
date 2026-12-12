@@ -20,12 +20,13 @@ The template is `templates/linear/ISSUE.md`. The top half is for people; the `##
 - **Questions:** `none` at cut. The builder fills it (section 5).
 - **Loop:** the fields in section 2.
 - **Linear fields:** project, milestone (none only for an `Intake:` issue or a `Follow-ups: <milestone>` list, which is never built), priority (sets the queue order: Urgent, High, Medium, Low; never "No priority"), and the type label (`ui`, `bug`, or neither for a feature or chore). Add `high-risk` when the issue touches `review.high_risk_areas`.
+- **Pictures:** any issue whose result a person can see carries them, uploaded to Linear and embedded: `## Prototype vs actual` on a UI change, `## Reference screens` on the rest (every state the criteria name, at each `ui.viewports` width). `skills/ticket-screens` captures, uploads and writes them. Mockups and synthetic data only; an image is always a Linear upload, never a local path.
 - Implementation detail goes in a collapsible `Agent notes` section after the Loop section, never in the top half.
 
 ### UI change (label `ui`)
 The product owner (PO) supplies these, and the engine checks they are there (`skills/design-step`). They go in the `## Prototype vs actual` section:
 
-- **Screenshot** for the agent to match: one table row per screen, state and width, with the image in the Prototype column (a Linear upload).
+- **Screenshot** for the agent to match: one table row per screen, state and width, with the image in the Prototype column (a Linear upload; `skills/ticket-screens` captures them from the PO's prototype and writes the rows).
 - **Prototype** link with its **version**. A later change is a new version and is a new or re-folded issue, never an edit under a running build.
 - **Spec JSON** for the screen: the fields, their order, labels in every `product.languages` language, validation and states, attached or in a fenced `json` block.
 - **E2E workflow:** the user's path through the screen, step by step, which the builder turns into the end-to-end test. Name the test file when it exists.
@@ -68,7 +69,7 @@ The planner's other ticket fields (`Architect:`, `Shared contract:`, `Bug:`, pro
 
 ## 3. The ready check
 
-`scripts/engine-ready-check.sh <issue file> --run <run.yaml>` (it reads the team config beside the run; outside a run, run it from the product repo root or pass `--config`) reads one issue (Linear's issue fields saved as JSON, or the description with `--labels`) and prints `agent-ready` or `agent-blocked` with each missing part, who supplies it (`po`, `engine` or `owner`) and the fix. It is read-only: the caller sets the labels.
+`scripts/engine-ready-check.sh <issue file> --run <run.yaml>` (`scripts/engine-ready-check.ps1` on Windows, same arguments; it reads the team config beside the run; outside a run, run it from the product repo root or pass `--config`) reads one issue (Linear's issue fields saved as JSON, or the description with `--labels`) and prints `agent-ready` or `agent-blocked` with each missing part (including a `## Reference screens` section with no uploaded image, and any image that points at a local path), who supplies it (`po`, `engine` or `owner`) and the fix. It is read-only: the caller sets the labels.
 
 Run it:
 - by the planner, on every issue it cuts or adopts, and again whenever a missing part is added;
