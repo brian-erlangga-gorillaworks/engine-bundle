@@ -16,7 +16,7 @@ A review round starts only when all of these hold:
 - (d) the comment pass is done (`skills/comment-pass`, unless `verify.comments: off`);
 - (e) on V1 and higher tickets, the Checklist note holds the builder's verify block for this head (`skills/verify-ticket`).
 - (f) the file-size check (`scripts/engine-file-size.sh`, command in `skills/codebase-mode` section File size) was run against the feature branch and its summary line is in the Checklist note's `File size` line. The script always prints that line, also on a clean run and when `codebase.max_file_lines` is 0.
-- (g) the Checklist note's `Fence` line is the fence check's last line at this head (`scripts/engine-fence-check.sh <ticket file> --base origin/<feature branch>`, Gate 4): `0 outside the fence`.
+- (g) the Checklist note's `Fence` line is the fence check's last line at this head (`scripts/engine-fence-check.sh <ticket file> --base origin/<feature branch>`, Gate 4). A count above 0 is not a return: the verifier raises it as a red.
 Otherwise the verifier returns round 1 unread. That return is not a round.
 
 ## Gate 3. Red kinds (verifier)
