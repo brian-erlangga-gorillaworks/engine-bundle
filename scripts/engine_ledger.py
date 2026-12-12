@@ -453,9 +453,12 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     by_role = {"builder": 0, "verifier": 0}                            # who works, from each next-step cell
     rows: list[dict] = []
     branches: set[str] = set()
-    # Any open PR, draft or not, ends a ticket's slot (an intake ticket opens a draft by design).
+    # A ready PR ends a ticket's slot. A draft does only for an intake ticket (its draft is the
+    # person's); an engine draft opened while building keeps its slot until it is ready or waiting.
     pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
                 if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
+    ready_heads = {str(pr["head"].get("ref") or "") for pr in (prs or [])
+                   if isinstance(pr, dict) and isinstance(pr.get("head"), dict) and not pr.get("draft")}
     life: dict[str, list[datetime]] = {}                 # branch -> open PR update and head push times
     for pr in prs or []:
         if isinstance(pr, dict) and isinstance(pr.get("head"), dict):
@@ -473,10 +476,11 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         by_id = {i["id"]: i for i in issues}
         for r in rows:
             branches |= r["branches"]
-            # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
+            # A slot is held from dispatch until the PR is ready (a draft opened while building keeps it), and again while a CI-fix, merge-in or
             # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
             # thread yet (an adopted row at round 0) holds none.
-            pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
+            intake = bool((by_id.get(r["ticket"]) or {}).get("intake"))
+            pr_open = bool(r["branches"] & (pr_heads if intake else ready_heads)) and not REWORK.search(r["next"])
             merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
             r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
         workers = table(state, "workers")

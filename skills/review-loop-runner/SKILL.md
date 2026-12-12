@@ -50,7 +50,7 @@ Dispatch can put the verifier on the other platform from the builder. Threads on
 
 ## 3. One PR
 When the verifier says `No red open at <sha>` and hands over the summary (`templates/briefs/REVIEW-SUMMARY.md`):
-- The builder opens the PR **ready for review**, or marks the draft it opened while building ready in the same wake once CI is green at that sha (a draft that needs unmerged work waits, `scripts/engine_merge_check.py` `blocked`; the other exception: a brief with an `Intake:` line opens a draft into its `target_branch`, `skills/bug-intake`), into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. With no draft open before, this is the PR's one CI run.
+- The builder opens the PR **ready for review**, or marks the draft it opened while building ready at that sha in the same wake (a draft that needs unmerged work waits, `scripts/engine_merge_check.py` `blocked`; the other exception: a brief with an `Intake:` line opens a draft into its `target_branch`, `skills/bug-intake`), into the feature branch, at exactly that sha, with the summary as the PR body's last section, and posts the same summary as the PR's first comment. With no draft open before, this is the PR's one CI run.
 - The builder sets the ticket In Review and messages the coordinator the PR link. The builder and verifier threads end.
 - **One ticket, one PR.** A second PR for the same ticket opens only to replace one closed unmerged, and its body says which and why. Work found after the merge is a new ticket (a QA fix carries `Escaped from:`). A builder who finds the ticket needs a second PR stops and tells the coordinator; the planner splits the ticket.
 

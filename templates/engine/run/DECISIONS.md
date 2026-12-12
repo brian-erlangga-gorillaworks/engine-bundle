@@ -10,6 +10,7 @@ One dated line per decision. Quote the owner's own words. The coordinator writes
 ## Repo rules the engine overrides
 Workflow lines from the repo, the Linear project description or project instructions that the engine replaces during this run (`ENGINE.md` section 2).
 - <date>: <file or place>:<line> "<the line, quoted>" -> <the engine rule that applies instead>.
+- A line that opens PRs as drafts is kept, not replaced: <date>: <file>:<line> "<the line>" -> kept (<its reason, e.g. the repo's reviewer runs only on ready PRs>); drafts go ready when their review is clean.
 
 ## Single device
 - <only when every thread runs on one device: verifier runs as <separate OS user | VM | container>, own clone, no push access; recorded <date>>
