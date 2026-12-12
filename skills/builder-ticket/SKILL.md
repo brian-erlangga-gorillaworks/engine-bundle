@@ -1,6 +1,6 @@
 ---
 name: "builder-ticket"
-description: "The builder's procedure for one ticket: spec check against the branch, scope fence, tests and screenshots, review rounds on a pushed branch with no PR, fixes in the loop, one ready PR with the review summary."
+description: "The builder's procedure for one ticket: spec check against the branch, scope fence, tests and screenshots, review rounds on a pushed branch with no PR (or a draft, where the repo opens drafts), fixes in the loop, one ready PR with the review summary."
 ---
 
 # Builder: one ticket
@@ -43,7 +43,7 @@ Check out the engine at `engine.version`. Read what your brief's `Load:` line na
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.
 - High-risk tickets only: break each new guard once and record the failing test (the mutation table).
-- Push the ticket branch. Open no PR yet, or, where the repo's own rules open PRs as drafts (often because its reviewer runs only on ready PRs), a **draft** PR into the feature branch (title and body as in step 5, the summary added there), marked ready only in step 5. Message the verifier: `Ready for round N at <sha>`.
+- Push the ticket branch. Open no PR yet, or, where the repo's own rules open PRs as drafts (often because its reviewer runs only on ready PRs), a **draft** PR into the feature branch (title and body as in step 5, the summary added there), marked ready only in step 5 (not with an `Intake:` line: its one draft opens at step 5). Message the verifier: `Ready for round N at <sha>`.
 
 ## 4. Fix in the loop
 Fix every red, and every amber whose fix stays inside your files, each with a failing-then-passing test. Push and message `Ready for round N+1 at <sha>`. Answer a finding you think is wrong with evidence once; if the verifier keeps it, it stands and the coordinator settles it.

@@ -11,7 +11,7 @@ The entry file. Every session that works for the engine (coordinator, bootstrap,
 | One run (one feature) | `<product repo>/.engine/runs/<feature-slug>/run.yaml` and `DECISIONS.md`, on that feature branch only |
 | Live state of a run | The Linear project document named `Engine state: <feature-slug>` (template: `templates/briefs/STATE.md`) |
 | Plan, order, ticket text, status | Linear. Linear is required on every platform. |
-| Work in progress | The ticket branch, pushed at each review-round boundary, no PR open |
+| Work in progress | The ticket branch, pushed at each review-round boundary, no ready PR |
 | Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
 | The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
 | What a thread loads, and when | Its brief's `Load:` line (the core), and its leaves in `ROUTER.md` |

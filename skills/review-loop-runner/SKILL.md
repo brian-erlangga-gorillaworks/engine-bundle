@@ -1,6 +1,6 @@
 ---
 name: "review-loop-runner"
-description: "Run one ticket from dispatch to merge: a builder thread and a verifier thread on separate machines, review rounds on a pushed ticket branch with no PR, one PR when clean, triage, and the coordinator's pinned merge."
+description: "Run one ticket from dispatch to merge: a builder thread and a verifier thread on separate machines, review rounds on a pushed ticket branch with no PR (or a draft, where the repo opens drafts), one PR when clean, triage, and the coordinator's pinned merge."
 ---
 
 # Review loop runner

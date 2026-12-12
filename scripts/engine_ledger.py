@@ -457,6 +457,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # A ready PR ends a ticket's slot. A draft into the feature branch is an engine draft opened
     # while building: it keeps the slot until it is ready or waiting. A draft into another branch
     # (an intake draft, into intake.target_branch) ends it, as does any draft when no feature branch is known.
+    # Only the primary repo's feature branch is known here: in a multi-repo run, a draft into another
+    # repo's differently named feature branch frees its slot early.
     pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
                 if isinstance(pr, dict) and isinstance(pr.get("head"), dict)}
     ready_heads = {str(pr["head"].get("ref") or "") for pr in (prs or [])
