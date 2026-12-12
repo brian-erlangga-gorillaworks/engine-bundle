@@ -212,11 +212,11 @@ async function stopGroup(pid, startedAt) {
     // Only the processes winTree says are ours, each by id (no /T: that would follow a reused id).
     const t = winTree(pid, startedAt);
     if (!t) {
-      // No process list (PowerShell blocked): the id alone, never its tree, and never an id from an
-      // earlier boot, which now belongs to some other program.
+      // No process list (PowerShell blocked): the id and the tree Windows still links to it (the
+      // shell's server), never an id from an earlier boot, which now belongs to some other program.
       const bootedAt = Date.now() - os.uptime() * 1000;
       if (startedAt && startedAt < bootedAt) return true;
-      if (alive(pid)) spawnSync("taskkill", ["/pid", String(pid), "/F"], { windowsHide: true, stdio: "ignore" });
+      if (alive(pid)) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
       for (let i = 0; i < 30 && alive(pid); i++) await sleep(100);
       return !alive(pid);
     }

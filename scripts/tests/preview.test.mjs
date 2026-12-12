@@ -176,6 +176,10 @@ test("pinsDataToRun needs every connection string and data folder in env pinned 
   assert.equal(pinsDataToRun({ env: { ASPNETCORE_ENVIRONMENT: "Development", Logging__File__Path: "logs/{run}.log" } }), false, "a log path is not the app's data");
   assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}" } }, ["Main"]), false, "the app's own connection string must be overridden");
   assert.equal(pinsDataToRun({ env: { ConnectionStrings__main: "Database=app_{run}" } }, ["Main"]), true);
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__Default: "Server=localhost;Database=Payroll;Application Name=pv-{run}" } }, ["Default"]), false, "{run} must name the database");
+  assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/payroll?application_name={run}" } }), false, "{run} in the query is not the database");
+  assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/app_{run}" } }), true);
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__Main: "Data Source=data/app-{run}.db" } }, ["Main"]), true, "a SQLite file");
 });
 
 test("appConnectionNames reads the connection strings a .NET app declares", () => {
@@ -386,6 +390,24 @@ test("a stop during a build ends the install and starts nothing after it", async
   assert.equal(running(), "", "the install was ended");
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal(sessionFiles().length, before, "no app was started after the stop");
+});
+
+test("refuses a harness on a fixed port, which would answer for the new version", async () => {
+  sh(author, "checkout", "-q", "-b", "feature/notes--DEMO-12", `origin/${BRANCH}`);
+  const cfgFile = path.join(author, ".engine", "verify", "verify.config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  cfg.baseUrl = "http://127.0.0.1:47123";
+  cfg.health.url = "http://127.0.0.1:47123/healthz";
+  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+  sh(author, "commit", "-qam", "DEMO-12 Fixed port");
+  sh(author, "push", "-q", "origin", "feature/notes--DEMO-12");
+  port = await freePort();
+  preview = startPreview("--ticket", "DEMO-12", "--port", String(port), "--poll", "1");
+  const s = await waitFor(async () => { const x = await state(); return x.entries[0] ? x : null; }, "refusal");
+  assert.match(s.entries[0].error, /fixed port/);
+  assert.equal(s.retryAt, null);
+  preview.kill("SIGTERM");
+  assert.equal(await preview.exited, 0, preview.output);
 });
 
 test("--ticket with no branch yet waits and says so", async () => {

@@ -129,12 +129,27 @@ export function cacheBase(env = process.env, platform = process.platform) {
 // appNames: the connection string names the app's own settings declare (.NET appsettings*.json
 // ConnectionStrings); each needs its pinned ConnectionStrings__<Name> in env, or the app falls
 // back to appsettings.Development.json or the developer's user secrets.
+// Where {run} must sit for a value to name its own database: a connection string's database or
+// file keys, a URL's path (not its query), anywhere in a data folder.
+export function namesRunDatabase(key, value) {
+  const v = String(value);
+  if (/_DATA_DIR$/i.test(key)) return v.includes("{run}");
+  if (/^DATABASE_URL$/i.test(key)) {
+    const m = v.match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)/i);
+    return Boolean(m && m[1].includes("{run}"));
+  }
+  return v.split(";").some((part) => {
+    const [k, ...rest] = part.split("=");
+    return /^\s*(database|initial catalog|filename|attachdbfilename|data source|dbname)\s*$/i.test(k) && rest.join("=").includes("{run}");
+  });
+}
+
 export function pinsDataToRun(cfg, appNames = []) {
   const env = cfg?.env && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
-  const pinned = ([, v]) => String(v).includes("{run}");
+  const pinned = ([k, v]) => namesRunDatabase(k, v);
   const connections = env.filter(([k]) => CONNECTION_KEY.test(k));
   const keyFor = (k) => k.toLowerCase().replace(/^connectionstrings:/, "connectionstrings__");
-  const missing = appNames.filter((name) => !env.some(([k, v]) => keyFor(k) === `connectionstrings__${name.toLowerCase()}` && String(v).includes("{run}")));
+  const missing = appNames.filter((name) => !env.some(([k, v]) => keyFor(k) === `connectionstrings__${name.toLowerCase()}` && namesRunDatabase(k, v)));
   return connections.length > 0 && connections.every(pinned) && missing.length === 0;
 }
 
@@ -256,6 +271,9 @@ export function describeCommit(line, links) {
 class Preview {
   constructor(flags) {
     this.remote = String(flags.remote || "origin");
+    for (const key of ["port", "poll", "remote", "branch", "ticket", "linear"]) {
+      if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
+    }
     this.port = Number(flags.port || 4400);
     this.pollMs = 1000 * Math.max(1, Number(flags.poll || 60));
     this.notice = !flags["no-notice"];
@@ -429,6 +447,11 @@ class Preview {
         return;
       }
       const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
+      if (!this.allowSharedData && ![cfg.baseUrl, cfg.health?.url].every((u) => String(u || "").includes("{port}"))) {
+        entry.error = "the harness uses a fixed port (baseUrl and health.url need {port}), so two versions cannot run side by side and the running one would answer for the new one. Fix verify.config.json";
+        entry.final = true;
+        return;
+      }
       const app = appConnectionNames(dir);
       if (!this.allowSharedData && app.unreadable.length) {
         entry.error = `cannot read ${app.unreadable.map((f) => path.basename(f)).join(", ")} to check which databases the app uses, so it will not start it. Fix the file, or pass --allow-shared-data`;
@@ -454,6 +477,13 @@ class Preview {
       if (up.code !== 0 || !up.json?.url) {
         entry.error = up.json?.error || `verify-app up exited ${up.code}`;
         entry.log = up.json?.logs || null;
+        return;
+      }
+      // The health check must have been answered by this build, not by another copy on the same port.
+      const revision = up.json.revision ? String(up.json.revision) : null;
+      if (revision && !(sha.startsWith(revision) || revision.startsWith(sha))) {
+        await this.stopSlot(slot);
+        entry.error = `the app that answered the health check is at ${revision.slice(0, 7)}, not this version (is another copy running on the harness's port?)`;
         return;
       }
       if (this.stopping) { await this.stopSlot(slot); return; }
@@ -497,10 +527,12 @@ class Preview {
       if (this.active && !(await this.activeAnswers())) {
         process.stdout.write(`[preview] the app at ${this.active.sha.slice(0, 7)} stopped answering; starting it again\n`);
         const dead = this.active;
+        const newer = this.failed;   // a newer tip's failure record survives the restart
         this.active = null;
         await this.stopSlot(dead.slot);
         this.lastSeen = null;
         await this.build(dead.sha);
+        if (newer && newer.sha !== dead.sha) this.failed = newer;
       }
     } catch (err) {
       if (err instanceof UsageError) throw err;
