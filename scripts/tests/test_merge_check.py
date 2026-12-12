@@ -35,7 +35,8 @@ SUMMARY = (f"## Review summary\n<!-- engine-summary\nticket: T-1\nrounds: 1\nfin
 
 
 def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=None):
-    pr = {"head": {"sha": SHA}, "user": {"login": "engine-bot"}, "mergeable": True, "mergeable_state": "clean", "body": "", **(pr or {})}
+    pr = {"head": {"sha": SHA}, "user": {"login": "engine-bot"}, "mergeable": True, "mergeable_state": "clean", "body": "",
+          "changed_files": len(files or [0]), **(pr or {})}
     data = {
         "pulls/7?": None,
         "issues/7/comments": comments if comments is not None else [{"body": SUMMARY, "user": {"login": "engine-bot"}}],
@@ -223,6 +224,11 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(code, 20)   # within the tolerance, but the measured 310 is over 300
         self.assertIn("lines_over (310 > 300)", res["reason"])
         self.assertNotIn("lines_under_reported", res["reason"])
+
+    def test_short_file_listing_is_an_error(self) -> None:   # GitHub's files list stops at 3000
+        code, res = run(fake(pr={"changed_files": 3200}))
+        self.assertEqual((code, res["verdict"]), (2, "error"))
+        self.assertIn("listed 1 of the PR's 3200", res["reason"])
 
     def test_trust_comes_from_config_not_summary(self) -> None:
         import tempfile

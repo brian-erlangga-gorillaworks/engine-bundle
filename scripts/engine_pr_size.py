@@ -12,9 +12,13 @@ edits. Each file gets one class, the first that fits:
 
   generated    matches codebase.file_lines_ignore (lock files, snapshots, minified, *.generated.*)
   fixture      a folder named fixtures, fixture, __fixtures__, __snapshots__ or testdata
-  test         a folder named test, tests, __tests__, spec or e2e, or a name like test_*, *_test.*,
-               *.test.*, *.spec.*, *_spec.*
-  translation  a folder named locale, locales, i18n, l10n, translations or lang, or .po .pot .xlf .arb
+  test         a folder named test, tests, __tests__ or *.Tests (any case), or a name like test_*,
+               *_test.*, *.test.*, *.spec.*, *_spec.*, *.e2e-spec.*, *Test.cs, *Tests.cs, conftest.py,
+               or *_helper.rb under spec (a spec or e2e folder alone is not enough: it often holds code)
+  translation  .po .pot .xlf .xliff .arb anywhere; a locale name like fr.json or fr-CA.yaml in a folder
+               named locale, locales, i18n, l10n, translations, lang or messages (with a region, as
+               fr-CA.json, anywhere); in a locale, locales, i18n, l10n, translations or lang folder,
+               only data files (.json .yaml .yml .properties .ftl .strings .resx), never code
   docs         .md .mdx .rst .adoc .txt, or a folder named docs or doc
   code         everything else
 
@@ -26,7 +30,8 @@ The limit is cut.pr_lines_max (default 600); 0 turns the check off.
 Output: one JSON line {"verdict": "within" | "over" | "off", "counted", "limit", "classes":
 {class: {"files", "lines"}}, "top": [{"path", "lines", "class", "counted"}], "source"}.
 Exit 0 within the limit (or off), 22 over it (split the ticket, skills/builder-ticket step 3),
-2 bad input or the diff could not be read. Read-only.
+2 bad input or the diff could not be read (also when GitHub lists fewer files than the PR changed: it
+stops at 3000; use --base then). Read-only.
 """
 from __future__ import annotations
 
@@ -46,23 +51,31 @@ CLASSES = ("code", "docs", "test", "fixture", "generated", "translation")
 TOP = 5
 
 _FIXTURE_DIRS = {"fixtures", "fixture", "__fixtures__", "__snapshots__", "testdata"}
-_TEST_DIRS = {"test", "tests", "__tests__", "spec", "e2e"}
-_TEST_NAME = re.compile(r"^test_.*|.*_test\.[^.]+$|.*\.(test|spec)\.[^.]+$|.*_spec\.[^.]+$")
+_TEST_DIRS = {"test", "tests", "__tests__"}
+_TEST_NAME = re.compile(r"^test_.*|.*_test\.[^.]+$|.*\.(test|spec|e2e-spec)\.[^.]+$|.*_spec\.[^.]+$"
+                        r"|.*Tests?\.cs$|^conftest\.py$")
 _TRANSLATION_DIRS = {"locale", "locales", "i18n", "l10n", "translations", "lang"}
-_TRANSLATION_EXT = (".po", ".pot", ".xlf", ".arb")
+_TRANSLATION_EXT = (".po", ".pot", ".xlf", ".xliff", ".arb")
+_TRANSLATION_DATA = (".json", ".yaml", ".yml", ".properties", ".ftl", ".strings", ".resx")
+# fr.json, fr-CA.yaml, zh_Hant.json; a region keeps app.json or ci.yml out when the folder says nothing
+_LOCALE_NAME = re.compile(r"^[a-z]{2,3}(?P<region>[-_]([A-Za-z]{2}|[A-Z][a-z]{3}))?\.(json|ya?ml)$")
 _DOC_EXT = (".md", ".mdx", ".rst", ".adoc", ".txt")
 
 
 def classify(path: str, generated: list[str]) -> str:
     dirs = set(path.split("/")[:-1])
+    low = {d.lower() for d in dirs}
     name = os.path.basename(path)
+    locale = _LOCALE_NAME.match(name)
     if ignored(path, generated):
         return "generated"
     if dirs & _FIXTURE_DIRS:
         return "fixture"
-    if dirs & _TEST_DIRS or _TEST_NAME.match(name):
+    if (low & _TEST_DIRS or any(d.endswith(".tests") for d in low) or _TEST_NAME.match(name)
+            or ("spec" in dirs and name.endswith("_helper.rb"))):
         return "test"
-    if dirs & _TRANSLATION_DIRS or name.endswith(_TRANSLATION_EXT):
+    if (name.endswith(_TRANSLATION_EXT) or (dirs & _TRANSLATION_DIRS and name.lower().endswith(_TRANSLATION_DATA))
+            or (locale and (locale["region"] or "messages" in dirs))):
         return "translation"
     if name.lower().endswith(_DOC_EXT) or dirs & {"docs", "doc"}:
         return "docs"
@@ -124,9 +137,19 @@ def github_rows(listed: list[dict]) -> list[tuple[str, int]]:
     return [(f.get("filename", ""), int(f.get("additions") or 0) + int(f.get("deletions") or 0)) for f in listed]
 
 
+def complete(listed: list[dict], pr: dict) -> list[dict]:
+    """The listed files, or a RuntimeError when GitHub listed fewer than the PR changed (it stops at 3000)."""
+    if len(listed) < int(pr["changed_files"]):
+        raise RuntimeError(f"GitHub listed {len(listed)} of the PR's {pr['changed_files']} changed files; "
+                           "measure it locally with --base")
+    return listed
+
+
 def pr_files(repo: str, number: int, fetch=None) -> list[tuple[str, int]]:
     from engine_merge_check import gh_fetch, pages  # here, not at the top: merge-check imports this module
-    return github_rows(pages(fetch or gh_fetch, f"repos/{repo}/pulls/{number}/files"))
+    fetch = fetch or gh_fetch
+    return github_rows(complete(pages(fetch, f"repos/{repo}/pulls/{number}/files"),
+                                fetch(f"repos/{repo}/pulls/{number}")))
 
 
 def main(argv: list[str], fetch=None) -> int:

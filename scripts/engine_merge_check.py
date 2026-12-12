@@ -46,7 +46,7 @@ and lines_over reads the larger of the two, so a low self-report never keeps a P
 
 --no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
 that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
-  2 error             bad input or the API could not be read
+  2 error             bad input, the API could not be read, or GitHub listed fewer files than the PR changed (3000 cap)
 Reads only. Uses `gh api` (REST), so it works wherever gh is signed in.
 """
 from __future__ import annotations
@@ -66,7 +66,7 @@ GOOD = {"success", "neutral", "skipped"}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine_config import load_merged  # noqa: E402
-from engine_pr_size import github_rows, measure  # noqa: E402
+from engine_pr_size import complete, github_rows, measure  # noqa: E402
 from engine_report import blocks, merge_blocks, parse_block, _num, _placeholder  # noqa: E402
 
 Fetch = Callable[[str], Any]
@@ -232,7 +232,7 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
     triage = str(data["triage"]).strip()
     if triage.lower() == "auto":
-        listed = pages(fetch, f"repos/{repo}/pulls/{number}/files")
+        listed = complete(pages(fetch, f"repos/{repo}/pulls/{number}/files"), pr)
         files = [name for f in listed for name in (f.get("filename", ""), f.get("previous_filename", ""))]
         measured = measure(github_rows(listed), cfg)["counted"]
         fired = human_triggers(data, cfg, files, measured)

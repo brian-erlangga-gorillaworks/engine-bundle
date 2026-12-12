@@ -5,7 +5,7 @@ description: "The builder's procedure for one ticket: spec check against the bra
 
 # Builder: one ticket
 
-You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket. You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work and never merge. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
+You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket. You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work. Your brief gives you: ticket id, feature branch, ticket branch, scope fence, the verifier thread, `ci.commands`, the builder checklist, your dispatch line (model and effort).
 
 ## 0. First
 Confirm you run on the model and effort in your dispatch line; switch if not. Check out the engine at `engine.version`. Read what your brief's `Load:` line names, and nothing else up front (`ENGINE.md` section 6, Load lists); with `.engine/CONTRACT.md` in greenfield. A step below that points into a file or section you did not load: read that part when you reach the step.
@@ -35,7 +35,7 @@ Confirm you run on the model and effort in your dispatch line; switch if not. Ch
 
 ## 3. Ready for a round (Gate 2)
 - Comment pass (`skills/comment-pass`) on every comment you added or changed. It changes files, so it comes before the checks.
-- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run the file-size check (`<engine checkout>/scripts/engine-file-size.sh origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`) and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line. Then `engine-pr-size.sh --base origin/<feature branch>`; exit 22 (too big): stop for a split, as above, not a round.
+- Merge the latest feature branch in. Run every `ci.commands` entry, `static` first; all pass on this head. Run the file-size check (`<engine checkout>/scripts/engine-file-size.sh origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`) and move new logic out of any file it lists as `new-over` or `grew-past` (`skills/codebase-mode`, File size); paste its last line, and any file lines above it, into the Checklist note's `File size` line. Then `<engine checkout>/scripts/engine-pr-size.sh --base origin/<feature branch> --run .engine/runs/<feature-slug>/run.yaml`; exit 22: stop for a split, as above, unless the ticket carries the owner's exception.
 - Drive the ticket live at its level and write the verify block (`skills/verify-ticket`), at this head.
 - Write the Checklist note (`templates/briefs/CHECKLIST.md`) as a comment on the ticket: every checklist line with evidence (test name, probe and result, or `n/a because ...`).
 - Commit messages say each claim exactly as the code does it.
@@ -49,7 +49,7 @@ Fix every red, and every amber whose fix stays inside your files, each with a fa
 When the verifier messages `No red open at <sha>` with the summary:
 - Check your branch head is that sha. Open the PR into the feature branch, **ready for review** (brief with an `Intake:` line: a **draft** into the branch it names, `skills/bug-intake`), title `<ticket id>: <ticket title>`, body in the shape `skills/writing-standard` sets (Why, What changed, Scope, Trade-offs, Blast radius, Verification, under 40 lines), then the summary verbatim. Commits are small and ordered: the failing test lands before the fix. Post the summary again as the first PR comment.
 - Post the proof comment on the ticket (`templates/linear/PROOF-COMMENT.md`): one row per acceptance criterion with its test, its live drive step and the result; the decisions you made and the assumptions waiting on the PO, from `## Questions`. A criterion with no test and no drive means the PR was not ready: say so to the coordinator instead.
-- Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N; tokens so far: <n | unknown>` (your own thread's count, as your Checklist note counts it). That is your end line. You are done.
+- Ticket to In Review. Message the coordinator: `<ticket> PR <link> at <sha>, rounds N; tokens so far: <n | unknown>` (your own thread's count, as your Checklist note counts it). That is your end line.
 
 ## Report
 Two lines: outcome and head sha; then what it unblocks or what is open.
