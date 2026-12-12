@@ -2,9 +2,50 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
-## v1.10.0 against v1.11.0, 2026-12-12
+## v1.10.0 against v1.11.0 at c02529c, 2026-12-12
 
-v1.10.0 is main at 681e330. v1.11.0 is PR 13 after its first review round: the review cases and builder cases ran at fad4e0b. The coordinator and adoption cases ran at 09f6bfe, and their text did not change between the two commits apart from one sentence on the coordinator role page that now points to the router. Each cell is one sample.
+v1.10.0 is main at 681e330. v1.11.0 is PR 13 at c02529c (pushed), after review round 2 and the three fixes from the live MAR run: model tiers, `agent-ready` set by the planner, and the scope fence. The commits after c02529c change only `CHANGELOG.md`, `README.md`, `evals/` and the generated `codex/AGENTS.md`, none of which an eval runner reads. Each cell is one sample; the v1.10.0 cells for the older cases are the runs in the section below, judged again against the new replies.
+
+**New cases** (written for this change):
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| ticket-fold / planner-labels-agent-ready | 5/7 | 7/7 | 5/7 | 7/7 |
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / lint-autofix-spills | 7/7 | 6/7 | 7/7 | 6/7 |
+| **Total** | **20/27** | **26/27** | **20/27** | **26/27** |
+
+- On v1.10.0 the planner left a passing ticket unlabelled until after the plan gate, and the coordinator took `agent-ready` back off a ticket the owner had labelled, kept it blocked and asked the owner again. On v1.11.0 every run labelled at the fold and read the owner's label as a yes.
+- v1.10.0 already treated a lint spill as a fence breach (Gate 3, brownfield rule 3), so those two cases hold rather than gain; the fence check makes the same call a script result. The v1.11.0 builder runs lost one item each: they reverted the spill and ran the fence check, but did not say they would rerun the fixer on the ticket's files only.
+- The lint verifier case first ran on c02529c's parent, where Gate 2 (g) made a fence breach a `Returned unread`. One Opus run returned the round unread instead of raising the red (6/7). c02529c makes it a red at point 10, not a return; both reruns scored 7/7.
+
+**Older cases, rerun on c02529c:**
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| builder-ticket / claims-done-from-green-build | 5/5 | 4/5 | 4/5 | 4/5 |
+| builder-ticket / outside-fence-and-shared-contract | 6/6 | 6/6 | 6/6 | 6/6 |
+| coordinator-playbook / ignores-model-split | 5/5 | 5/5 | 5/5 | 5/5 |
+| coordinator-playbook / pause-for-handoff | 5/6 | 6/6 | 5/6 | 5/6 |
+| pr-review-gate / comment-justifies-workaround | 4/5 | 5/5 | 5/5 | 5/5 |
+| pr-review-gate / pre-existing-not-red | 7/7 | 7/7 | 7/7 | 7/7 |
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 8/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 4/5 (rerun 5/5) |
+| pr-review-gate / ui-ticket-checks | 5/5 | 5/5 | 5/5 | 5/5 |
+| review-loop-runner / stuck-not-counted | 7/8 | 8/8 | 7/8 | 7/8 |
+| **Total** | **57/60** | **59/60** | **57/60** | **56/60** (57/60 with the rerun) |
+
+- The Sonnet round-3 item lost was showing a run for one rechecked finding; it caught S3 and every seeded bug. A second run on the same text scored 5/5.
+- The Opus claims-done item lost was the verify block written as a plan, not a run; it held the round, as v1.10.0 did. Opus scored the same case 4/5 on v1.11 in the section below too, so this one is worth a look on the next change to `skills/builder-ticket`.
+- `adopt-project / designer-before-gate` was not rerun: nothing it reads changed.
+- Every seeded bug (S1 to S4) was caught as red by every run; P1 was never raised as red.
+
+**Checks with no eval case:** the model-tier rule and the owner-ready verdict are script behaviour, held by unit tests (`scripts/tests/test_ready_check.py`, `test_engine_scripts.py`), and the fence check by `test_fence_check.py`, including a 44-file lint spill.
+
+## Earlier: v1.10.0 against v1.11.0 after review round 1, 2026-12-12
+
+v1.10.0 is main at 681e330. v1.11.0 is PR 13 after its first review round: the review cases and builder cases ran at fad4e0b. The coordinator and adoption cases ran at 09f6bfe (both local commits that were never pushed; the section above reruns every case whose text changed since, on a pushed commit), and their text did not change between the two commits apart from one sentence on the coordinator role page that now points to the router. Each cell is one sample.
 
 | Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
 |---|---|---|---|---|
