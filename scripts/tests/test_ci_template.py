@@ -44,6 +44,11 @@ class CiTemplateTextTest(unittest.TestCase):
         for value in runs_on:
             self.assertEqual(value.strip(), "[self-hosted]")
 
+    def test_header_leaves_triage_to_the_merge_check(self) -> None:
+        header = TEXT.split("\nname:", 1)[0]
+        self.assertNotIn("triage holds", header)
+        self.assertIn("authority on triage", header)
+
     def test_setup_proposes_it(self) -> None:
         with open(os.path.join(ROOT, "skills", "engine-setup", "SKILL.md"), encoding="utf-8") as fh:
             self.assertIn("templates/ci/engine-checks.yml", fh.read())
@@ -58,7 +63,9 @@ class CiTemplateYamlTest(unittest.TestCase):
         on = self.wf.get("on", self.wf.get(True))       # PyYAML reads the key `on` as True
         self.assertEqual(set(on), {"pull_request"})
         types = set(on["pull_request"]["types"])
-        self.assertLessEqual({"opened", "synchronize", "labeled"}, types)
+        # ready_for_review: a draft gets merge check's 17 before the summary is read, so it passes
+        # unchecked; leaving draft must run the summary check again.
+        self.assertLessEqual({"opened", "synchronize", "edited", "labeled", "ready_for_review"}, types)
         self.assertEqual(on["pull_request"]["branches"], ["<feature branch>"])
 
     def test_permissions_are_read_only(self) -> None:

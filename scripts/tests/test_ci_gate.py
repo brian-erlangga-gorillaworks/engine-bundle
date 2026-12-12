@@ -25,10 +25,10 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(line.startswith("::notice::"))
 
-    def test_triage_only_gap_read_from_an_older_engines_reason(self) -> None:
+    def test_no_missing_list_never_passes(self) -> None:
+        # An engine without the `missing` list is older than this workflow: its reason text is not parsed.
         reason = "fill these in the last machine block, then run the check again: triage"
-        self.assertEqual(gate(18, out(verdict="incomplete-summary", reason=reason))[0], 0)
-        self.assertEqual(gate(18, out(verdict="incomplete-summary", reason=reason + ", ticket"))[0], 18)
+        self.assertEqual(gate(18, out(verdict="incomplete-summary", reason=reason))[0], 18)
 
     def test_other_gaps_and_mismatch_fail(self) -> None:
         self.assertEqual(gate(18, out(missing=["rounds", "triage"]))[0], 18)

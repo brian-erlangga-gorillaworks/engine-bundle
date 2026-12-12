@@ -20,17 +20,12 @@ import json
 import sys
 
 PASS = {0, 10, 11, 12, 13, 14, 15, 16, 17, 19}
-PREFIX = "run the check again: "   # engine_merge_check's incomplete-summary reason, before the gaps
 
 
 def gaps(result: dict) -> list[str]:
-    """The keys the summary is missing: the `missing` list, or the reason's tail on older engines."""
-    if isinstance(result.get("missing"), list):
-        return [str(k) for k in result["missing"]]
-    reason = str(result.get("reason") or "")
-    if PREFIX not in reason:
-        return []
-    return [k.strip() for k in reason.split(PREFIX, 1)[1].split(",") if k.strip()]
+    """The keys the summary is missing, from merge check's `missing` list (none: not triage-only)."""
+    missing = result.get("missing")
+    return [str(k) for k in missing] if isinstance(missing, list) else []
 
 
 def gate(code: int, output: str) -> tuple[int, str]:
