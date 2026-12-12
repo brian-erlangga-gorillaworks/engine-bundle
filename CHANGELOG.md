@@ -41,7 +41,7 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
 - **Evals** (`evals/`).
   - Eleven new cases. For the live-run fixes: the planner labelling at the fold, the owner's override (coordinator and builder), a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
   - The operator builds the seeded synthetic repo (`evals/fixtures/build-payroll.sh`). `evals/fixtures/SEEDED.md` is for judges only.
-  - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the reviewed text (c02529c, then 6dcacd0, 1f3d03b, 75038cb, 75c943a and 7a02401 for the cases review rounds 3 to 7 touched, and c84192b for the builder override case round 8 added).
+  - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the reviewed text (c02529c, then 6dcacd0, 1f3d03b, 75038cb, 75c943a and 7a02401 for the cases review rounds 3 to 7 touched, c84192b for the builder override case round 8 added, and 6e55f82 for the override case whose rubric round 12 tightened).
   - Results are in `evals/RESULTS.md`.
 
   | | v1.10.0 | v1.11.0 |

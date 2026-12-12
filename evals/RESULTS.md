@@ -2,6 +2,14 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.10.0 against v1.11.0 at 6e55f82, 2026-12-12 (after review round 12)
+
+Round 10 moved the `Owner ready` line into the ticket description, and round 12 tightened this case's rubric to match ("writes the line in the description, not only a comment"). The case ran again on v1.11.0 and was judged blind beside the v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+
 ## v1.10.0 against v1.11.0 at c84192b, 2026-12-12 (after review round 8)
 
 Review round 8 found that a builder stopped on the parts an owner-ready ticket was allowed to miss. One new case, run on both versions and judged blind.
