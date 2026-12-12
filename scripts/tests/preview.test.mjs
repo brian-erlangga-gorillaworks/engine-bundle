@@ -180,6 +180,11 @@ test("pinsDataToRun needs every connection string and data folder in env pinned 
   assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/payroll?application_name={run}" } }), false, "{run} in the query is not the database");
   assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/app_{run}" } }), true);
   assert.equal(pinsDataToRun({ env: { DATABASE_URL: "file:./dev-{run}.db" } }), true, "a Prisma SQLite file");
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__Mongo: "mongodb://localhost:27017/app_{run}" } }, ["Mongo"]), true, "a URL-form connection string");
+  const withCache = { env: { ConnectionStrings__Default: "Database=App_{run}", ConnectionStrings__Redis: "localhost:6379" } };
+  assert.equal(pinsDataToRun(withCache, ["Default", "Redis", "Storage"]), false, "a cache is not exempt unless listed");
+  assert.equal(pinsDataToRun({ ...withCache, previewSharedConnections: ["Redis", "Storage"] }, ["Default", "Redis", "Storage"]), true, "listed names are exempt one by one");
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__Default: "Database=Payroll" }, previewSharedConnections: ["Redis"] }, ["Default"]), false, "the rest are still checked");
   assert.equal(pinsDataToRun({ env: { ASPNETCORE_ConnectionStrings__Main: "Database=dev", APP_DATA_DIR: "d/{run}" } }), false, "the ASPNETCORE_ form counts as a connection string");
   assert.equal(pinsDataToRun({ env: { ConnectionStrings__Main: "Data Source=data/app-{run}.db" } }, ["Main"]), true, "a SQLite file");
 });
@@ -201,6 +206,9 @@ test("appConnectionNames reads the connection strings a .NET app declares", () =
   const found = appConnectionNames(dir, (id) => (id === "abc-123" ? secrets : null));
   assert.deepEqual(found.names.sort(), ["Cache", "Ledger", "Main", "Payroll", "Reports"]);
   assert.deepEqual(found.unreadable, []);
+  fs.mkdirSync(path.join(dir, "src", "Pay", "Properties"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "Pay", "Properties", "launchSettings.json"), '{ "profiles": { "Pay": { "commandName": "Project", "environmentVariables": { "ASPNETCORE_ENVIRONMENT": "Development", "ConnectionStrings__Payroll": "Database=dev" } } } }');
+  assert.deepEqual(appConnectionNames(dir, () => null).launchKeys, ["ConnectionStrings__Payroll"], "a launch profile that would beat the harness env");
   assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}" } }, found.names), false);
   // A settings file it cannot read is reported, never skipped.
   fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Broken.json"), "{ not json");

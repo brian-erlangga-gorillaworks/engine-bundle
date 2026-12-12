@@ -134,7 +134,7 @@ export function cacheBase(env = process.env, platform = process.platform) {
 export function namesRunDatabase(key, value) {
   const v = String(value);
   if (/_DATA_DIR$/i.test(key)) return v.includes("{run}");
-  if (/^DATABASE_URL$/i.test(key)) {
+  if (/^DATABASE_URL$/i.test(key) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || /^file:/i.test(v)) {   // any URL form, e.g. a Mongo or Postgres URI
     if (/^file:/i.test(v)) return v.split("?")[0].includes("{run}");   // file:./dev-{run}.db
     const m = v.match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)/i);
     return Boolean(m && m[1].includes("{run}"));
@@ -145,13 +145,16 @@ export function namesRunDatabase(key, value) {
   });
 }
 
+// cfg.previewSharedConnections: connection names that hold no person's data and may stay shared
+// (a local cache, a storage emulator), listed in verify.config.json and checked at review. They are
+// exempt one by one; the rest are still checked.
 export function pinsDataToRun(cfg, appNames = []) {
   const env = cfg?.env && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
-  const pinned = ([k, v]) => namesRunDatabase(k, v);
-  const connections = env.filter(([k]) => CONNECTION_KEY.test(k));
-  const keyFor = (k) => k.toLowerCase().replace(/^connectionstrings:/, "connectionstrings__");
-  const missing = appNames.filter((name) => !env.some(([k, v]) => keyFor(k) === `connectionstrings__${name.toLowerCase()}` && namesRunDatabase(k, v)));
-  return connections.length > 0 && connections.every(pinned) && missing.length === 0;
+  const shared = new Set((cfg?.previewSharedConnections || []).map((n) => String(n).toLowerCase()));
+  const nameOf = (k) => k.replace(/^((ASPNETCORE|DOTNET)_)?ConnectionStrings(__|:)/i, "").toLowerCase();
+  const connections = env.filter(([k]) => CONNECTION_KEY.test(k) && !shared.has(nameOf(k)));
+  const missing = appNames.filter((name) => !shared.has(name.toLowerCase()) && !env.some(([k, v]) => /^((ASPNETCORE|DOTNET)_)?ConnectionStrings(__|:)/i.test(k) && nameOf(k) === name.toLowerCase() && namesRunDatabase(k, v)));
+  return connections.length > 0 && connections.every(([k, v]) => namesRunDatabase(k, v)) && missing.length === 0;
 }
 
 // Reads JSON the way .NET reads appsettings and secrets.json: comments and trailing commas allowed.
@@ -197,6 +200,7 @@ function userSecretsFile(id, env = process.env, platform = process.platform) {
 export function appConnectionNames(dir, secretsFile = userSecretsFile) {
   const names = new Set();
   const unreadable = [];
+  const launchKeys = [];   // connection keys a launch profile sets: under dotnet run they beat the harness env
   const readNames = (file) => {
     try { for (const n of connectionNamesIn(parseJsonc(fs.readFileSync(file, "utf8")))) names.add(n); }
     catch { unreadable.push(file); }
@@ -208,6 +212,13 @@ export function appConnectionNames(dir, secretsFile = userSecretsFile) {
       const full = path.join(d, e.name);
       if (e.isDirectory() && depth < 5 && !/^(node_modules|bin|obj|\.git|artifacts|dist|build)$/i.test(e.name)) walk(full, depth + 1);
       else if (e.isFile() && /^appsettings(\..+)?\.json$/i.test(e.name)) readNames(full);
+      else if (e.isFile() && /^launchSettings\.json$/i.test(e.name)) {
+        try {
+          for (const profile of Object.values(parseJsonc(fs.readFileSync(full, "utf8")).profiles || {})) {
+            for (const key of Object.keys(profile?.environmentVariables || {})) if (CONNECTION_KEY.test(key)) launchKeys.push(key);
+          }
+        } catch { unreadable.push(full); }
+      }
       else if (e.isFile() && /\.(cs|fs|vb)proj$|\.props$/i.test(e.name)) {   // Directory.Build.props too
         const id = fs.readFileSync(full, "utf8").match(/<UserSecretsId>\s*([^<\s]+)\s*<\/UserSecretsId>/i)?.[1];
         const file = id && secretsFile(id);
@@ -216,7 +227,7 @@ export function appConnectionNames(dir, secretsFile = userSecretsFile) {
     }
   };
   walk(dir, 0);
-  return { names: [...names], unreadable };
+  return { names: [...names], unreadable, launchKeys: [...new Set(launchKeys)] };
 }
 
 function pidAlive(pid) {
@@ -456,6 +467,12 @@ class Preview {
       const app = appConnectionNames(dir);
       if (!this.allowSharedData && app.unreadable.length) {
         entry.error = `cannot read ${app.unreadable.map((f) => path.basename(f)).join(", ")} to check which databases the app uses, so it will not start it. Fix the file, or pass --allow-shared-data`;
+        entry.final = true;
+        return;
+      }
+      const noProfile = (cfg.start || []).every((p) => !/\bdotnet\s+run\b/i.test(p.cmd || "") || /--no-launch-profile\b/.test(p.cmd));
+      if (!this.allowSharedData && app.launchKeys.length && !noProfile) {
+        entry.error = `a launch profile sets ${app.launchKeys.join(", ")}, which under dotnet run overrides the harness env; add --no-launch-profile to the start command`;
         entry.final = true;
         return;
       }

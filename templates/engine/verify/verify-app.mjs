@@ -357,7 +357,8 @@ async function up(flags) {
   const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
   let health = await checkHealth(cfg);
   while (!health.ok && Date.now() < deadline) {
-    if (processes.every((p) => !groupAlive(p.pid, p.startedAt))) break;   // the leader may exit and leave its server running
+    // The leader may exit and leave its server running; the cheap check first (Windows' tree query is slow).
+    if (!processes.some((p) => alive(p.pid)) && processes.every((p) => !groupAlive(p.pid, p.startedAt))) break;
     await sleep(500);
     health = await checkHealth(cfg);
   }
