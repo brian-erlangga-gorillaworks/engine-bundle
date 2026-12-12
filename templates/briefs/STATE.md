@@ -37,7 +37,7 @@ Keep answered rows until the ticket merges. The `Answered` cell holds the date a
 |---|---|---|---|---|
 
 ## Skipped steps
-A step this platform cannot do (`ENGINE.md` section 7).
+A step this platform cannot do (`ENGINE.md` section 6).
 
 | Step | Platform | Why | Covered by |
 |---|---|---|---|

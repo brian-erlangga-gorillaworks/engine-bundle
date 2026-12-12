@@ -123,6 +123,30 @@ class Repo(unittest.TestCase):
                 for n in set(re.findall(r"ENGINE\.md`? section (\d+)", text)):
                     self.assertIn(n, engine, f"{role}: {path} names ENGINE.md section {n}, which its Load line leaves out")
 
+    def test_engine_sections_named_by_any_role_are_loaded(self):
+        for role in bw.SOURCES:
+            row = bw.weigh(role, bw.ROOT, None)
+            engine = next((p["file"].partition("#")[2] for p in row["parts"] if p["file"].startswith("ENGINE.md")), None)
+            if engine is None or engine == "":
+                continue                                   # loads the whole file
+            sel = engine.split(",")
+            for p in row["parts"]:
+                path = p["file"].partition("#")[0]
+                if path.startswith(("ENGINE.md", "templates/engine/")):
+                    continue
+                with open(os.path.join(bw.ROOT, path), encoding="utf-8") as fh:
+                    text = fh.read()
+                for n in set(re.findall(r"ENGINE\.md`? section (\d+)", text)):
+                    self.assertIn(n, sel, f"{role}: {path} names ENGINE.md section {n}, which its Load line leaves out")
+
+    def test_state_template_points_at_the_right_engine_sections(self):
+        with open(os.path.join(bw.ROOT, "templates", "briefs", "STATE.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        with open(os.path.join(bw.ROOT, "ENGINE.md"), encoding="utf-8") as fh:
+            engine = fh.read()
+        self.assertIn("A step this platform cannot do (`ENGINE.md` section 6)", text)
+        self.assertIn("**A step a platform cannot do**", bw.sections(engine, ["6"]))
+
     def test_every_role_has_a_budget(self):
         self.assertEqual(set(BUDGET), set(bw.SOURCES))
 

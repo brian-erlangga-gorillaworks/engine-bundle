@@ -10,7 +10,7 @@ ready check and before it dispatches (skills/coordinator-playbook section 3), an
 
 <issues.json> is every issue of the run's Linear project as the Linear connector returns it
 (all pages joined into one list, or one object holding `issues` or `nodes`, and no `hasNextPage: true`), saved to a scratch
-file outside the repo. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
+file outside the repo. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
 `description`. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
@@ -29,7 +29,8 @@ feature branch are checked: --branch, else the primary `repos[].feature_branch` 
 any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
-  idle-slots     a slot is free while `agent-ready` tickets wait unclaimed, and no `Free slots:`
+  idle-slots     a slot is free while tickets can start (claimed ones marked `waiting: slot` and
+                 adopted rows no thread has picked up, then unclaimed `agent-ready` ones), and no `Free slots:`
                  line gives a reason the engine accepts (shared files, a contract ticket, or
                  `nothing dispatchable` naming every waiting ticket and why)
   over-slots     more tickets moving than `flow.max_parallel_tickets`
@@ -63,6 +64,8 @@ from engine_config import load_merged, read  # noqa: E402
 
 DONE_TYPES = {"completed", "canceled", "cancelled"}
 DONE_NAMES = {"done", "canceled", "cancelled", "duplicate", "merged", "closed"}
+CANCELED_TYPES = {"canceled", "cancelled"}
+CANCELED_NAMES = {"canceled", "cancelled", "duplicate"}             # cut from the plan: in no count
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
 STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
@@ -100,11 +103,13 @@ def normalise(raw: dict) -> dict:
     desc = str(raw.get("description") or "")
     origin = ORIGIN.search(desc)
     done = stype in DONE_TYPES or status in DONE_NAMES
+    canceled = stype in CANCELED_TYPES or status in CANCELED_NAMES
     return {
         "id": ident,
         "status": status,
         "type": stype,
         "done": done,
+        "canceled": canceled,
         "open": not done and (stype in OPEN_TYPES if stype else status not in STARTED_NAMES),
         "labels": _labels(raw.get("labels")),
         "assigned": bool(_name(raw.get("assignee")) or raw.get("assigneeId")),
@@ -140,6 +145,8 @@ def load_issues(path: str) -> list[dict]:
             raise ValueError(f"{path}: only one page of issues; fetch every page (pass the cursor) and join them")
         data = data.get("issues", data.get("nodes"))
         if isinstance(data, dict):
+            if isinstance(data.get("pageInfo"), dict) and data["pageInfo"].get("hasNextPage"):
+                raise ValueError(f"{path}: only one page of issues; fetch every page (pass the cursor) and join them")
             data = data.get("nodes")
     if not isinstance(data, list):
         raise ValueError(f"{path}: expected a list of issues, or an object with `issues` or `nodes`")
@@ -158,7 +165,8 @@ def in_flight(text: str) -> tuple[list[dict], str | None]:
         if not inside:
             continue
         if s.lower().startswith("free slots:"):
-            free = s.split(":", 1)[1].strip()
+            if "<" not in s:                             # the template's guidance line is no reason
+                free = s.split(":", 1)[1].strip()
             continue
         if not s.startswith("|"):
             continue
@@ -178,9 +186,22 @@ def in_flight(text: str) -> tuple[list[dict], str | None]:
             "ticket": found.group(0),
             "next": cells[-1].lower(),
             "threads": bool(cell("builder").strip("` -") or cell("verifier").strip("` -")),
-            "branches": {b.strip("` ") for b in re.split(r"[\s,]+", cell("branch")) if b.strip("` ")},
+            "branches": branch_names(cell("branch")),
         })
     return rows, free
+
+
+def branch_names(cell: str) -> set[str]:
+    """Branch names in a cell: plain, `code`, or a [name](url) link (also the ref after /tree/)."""
+    names = set()
+    for text, url in re.findall(r"\[([^\]]*)\]\(([^)]*)\)", cell):
+        names.add(text.strip("` "))
+        if "/tree/" in url:
+            names.add(url.split("/tree/", 1)[1].strip("/"))
+    rest = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", cell)
+    names.update(b.strip("` ") for b in re.split(r"[\s,]+", rest) if b.strip("` "))
+    names.discard("")
+    return names
 
 
 def paused(text: str) -> str:
@@ -217,7 +238,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     growth_ask = float(cut.get("growth_ask") if cut.get("growth_ask") is not None else 0.25)
     stale_hours = float(flow.get("stale_draft_hours") if flow.get("stale_draft_hours") is not None else 24)
 
-    work = [i for i in issues if not i["root"] and not i["intake"] and follow_label not in i["labels"]]
+    work = [i for i in issues if not i["root"] and not i["intake"] and follow_label not in i["labels"]
+            and not i["canceled"]]
     findings, skipped = [], []
     done = sum(1 for i in work if i["done"])
 
@@ -246,9 +268,17 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         if prs is None:
             skipped.append("slots: rows with an open PR counted as moving, no --prs")
         checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
-        queue = [i["id"] for i in work if ready_label in i["labels"] and i["open"]
-                 and not i["assigned"] and i["id"] not in claimed
-                 and (checkpoint is None or i["milestone"].lower() == checkpoint)]
+        by_id = {i["id"]: i for i in issues}
+
+        def in_scope(ident: str) -> bool:
+            return checkpoint is None or (by_id.get(ident) or {}).get("milestone", "").lower() == checkpoint
+        # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
+        # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
+        first = [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
+                 and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
+                                                       and phase not in ("adopt", "adoption gate")))]
+        queue = first + [i["id"] for i in work if ready_label in i["labels"] and i["open"]
+                         and not i["assigned"] and i["id"] not in claimed and in_scope(i["id"])]
         free = max(0, slots - moving)
         if moving > slots:
             findings.append(f"over-slots: {moving} tickets moving, flow.max_parallel_tickets is {slots}. "
@@ -262,8 +292,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 and not ("nothing dispatchable" in reason and all(q.lower() in reason for q in queue)):
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
-            findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} agent-ready tickets wait: "
-                            f"{shown}{why}. Fix: dispatch them now, or write the Free slots line that names the shared files")
+            findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} dispatchable tickets wait: "
+                            f"{shown}{why}. Fix: start them now in this order (claimed ones waiting for a slot first), "
+                            "or write the Free slots line that names the shared files")
     ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone
@@ -283,7 +314,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             continue
         if name in accepted:
             findings.append(f"growth-over: milestone {name} has {m['added']} added tickets, past the {accepted[name]} the owner "
-                            "accepted. Fix: add nothing more to it but what its checkpoint needs, and put the new ones to the owner")
+                            "accepted. Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct "
+                            "tickets and a harness fix that blocks merges, and put the new ones to the owner")
             continue
         if not m["planned"]:
             findings.append(f"growth-over: milestone {name} holds only tickets added after the plan gate ({m['added']}). "
@@ -293,7 +325,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             by = ", ".join(f"{k} {v}" for k, v in sorted(m["origins"].items(), key=lambda kv: -kv[1]))
             findings.append(f"growth-over: milestone {name} planned {m['planned']}, added {m['added']} "
                             f"(+{round(100 * m['added'] / m['planned'])}%, ask at {round(100 * growth_ask)}%), by origin: {by}. "
-                            "Fix: add nothing more to it but what its checkpoint needs, and put it to the owner "
+                            "Fix: add nothing more to it but what its checkpoint needs (QA findings, audit gaps), Gate 10 correct tickets "
+                            "and a harness fix that blocks merges, and put it to the owner "
                             "(cut, accept or move); once they decide, pass --accept-growth <milestone>=<count> for it")
     if issues and not any(i["has_description"] for i in issues):
         skipped.append("growth: not checked, no issue has a description (save the issues with their descriptions)")

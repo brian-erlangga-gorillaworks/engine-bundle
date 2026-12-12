@@ -76,7 +76,7 @@ class Ledger(unittest.TestCase):
                   issue("DEMO-3", labels=["Agent-Ready"])]
         code, out, _ = self.run_ledger(issues, state([("DEMO-1", "build")]))
         self.assertEqual(code, 1)
-        self.assertIn("idle-slots: 3 of 4 slots free while 2 agent-ready tickets wait: DEMO-2, DEMO-3 (no Free slots line)", out)
+        self.assertIn("idle-slots: 3 of 4 slots free while 2 dispatchable tickets wait: DEMO-2, DEMO-3 (no Free slots line)", out)
 
     def test_waiting_rows_free_their_slot(self):
         issues = [issue("DEMO-1", "In Progress", assignee="a"), issue("DEMO-2", labels=["agent-ready"])]
@@ -194,6 +194,50 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger([issue("DEMO-1")], state([], phase="adoption gate"), prs, extra=["--branch", "feat"])
         self.assertEqual(code, 0, out)
         self.assertIn("drafts: not checked during adoption", out)
+
+    def test_template_free_slots_line_is_no_reason(self):
+        tpl = open(os.path.join(ROOT, "templates", "briefs", "STATE.md")).read()
+        line = next(x for x in tpl.splitlines() if x.startswith("Free slots:"))
+        code, out, _ = self.run_ledger([issue("DEMO-2", labels=["agent-ready"])], state([]) + "\n" + line + "\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("idle-slots", out)
+
+    def test_waiting_for_slot_goes_first(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"]), issue("DEMO-2", "In Progress", assignee="a")]
+        st = state([("DEMO-2", "waiting: slot, since 10:00, none")])
+        code, out, _ = self.run_ledger(issues, st)
+        self.assertEqual(code, 1, out)
+        self.assertIn("wait: DEMO-2, DEMO-1 (", out)
+        code, out, _ = self.run_ledger([issue("DEMO-2", "In Progress", assignee="a")], st)
+        self.assertEqual(code, 1, out)
+        self.assertIn("wait: DEMO-2 (", out)
+
+    def test_threadless_adopted_row_is_dispatchable_after_adoption(self):
+        st = state([]).replace("| <id> |", "| DEMO-6 | | | br6 | a | 0 | | review next |\n| <id> |", 1)
+        code, out, _ = self.run_ledger([issue("DEMO-6", "In Progress", assignee="a")], st)
+        self.assertEqual(code, 1, out)
+        self.assertIn("wait: DEMO-6 (", out)
+        self.assertEqual(self.run_ledger([issue("DEMO-6", "In Progress", assignee="a")],
+                                         st.replace("# Engine state: demo", "# Engine state: demo\n**Phase:** adoption gate"))[0], 0)
+
+    def test_linked_branch_matches_open_pr(self):
+        st = state([]).replace("| <id> |", "| DEMO-2 | b | v | [feat--DEMO-2](https://example.test/o/r/tree/feat--DEMO-2) | a | 1 | | merge |\n| <id> |", 1)
+        prs = [{"number": 9, "draft": False, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-2"}, "base": {"ref": "feat"}}]
+        _, out, _ = self.run_ledger([issue("DEMO-2", "In Review", assignee="a")], st, prs, extra=["--branch", "feat"])
+        self.assertIn("moving 0/4", out)
+
+    def test_nested_page_info_is_refused(self):
+        code, _, err = self.run_ledger({"issues": {"nodes": [issue("DEMO-1")], "pageInfo": {"hasNextPage": True}}})
+        self.assertEqual(code, 2)
+        self.assertIn("only one page", err)
+
+    def test_canceled_tickets_are_in_no_count(self):
+        issues = [issue(f"DEMO-{n}") for n in range(1, 5)]
+        issues += [issue("DEMO-10", "Canceled", origin="review DEMO-1 F2"), issue("DEMO-11", "Duplicate", origin="qa M1"),
+                   issue("DEMO-12", "Canceled")]
+        code, out, _ = self.run_ledger(issues)
+        self.assertEqual(code, 0, out)
+        self.assertIn("engine-ledger: 0/4 done", out)
 
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
