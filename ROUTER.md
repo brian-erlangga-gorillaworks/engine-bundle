@@ -40,7 +40,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `Pause for handoff`, `Resume: <link>`, a `Rollover`, or this session passes `flow.rollover_after_merges` merges | `skills/engine-handoff` |
 | `models.platforms` lists both platforms, or a thread runs on Codex or ChatGPT | `ENGINE.md#7`, `skills/review-loop-runner#2b` |
 | A round line's `still open` shows an attempt count at `models.roles.builder.escalate_after_failures` (2 when that is 0); a builder thread ends for a stall or is found dead (`stale-claim`); a round reaches the ticket's ceiling (`review.round_cap`, plus any `Continue` rounds); or a `Continue:` arrives | `skills/review-loop-runner#2` |
-| At triage, the summary's `Follow-ups` names an amber outside the ticket's files, or it has a `Seen, not this ticket's` line | `skills/review-loop-runner#2` |
+| At triage, the summary's `Follow-ups` names an amber outside the ticket's files, or its `Seen, not this ticket's` line is not `none` | `skills/review-loop-runner#2` |
 | A builder sends a PR link, or says its ticket needs a second PR | `skills/review-loop-runner#3` |
 | The merge check says `behind` or `conflicts`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
