@@ -30,15 +30,22 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | Two sources disagree: rules (a repo file, `.engine/RULES.md`, the overlay, the engine) or facts (Linear, the repo, the spec, chat, memory, the state document) | `ENGINE.md#2` |
 | `Architect: yes` | `roles/verifier.md#round 0`, `PRINCIPLES.md#architecture`, `skills/architect` |
 | A `Reproduce only` line | `roles/verifier.md#reproduce only` |
-| You run as one seat of a swarm | `roles/verifier.md#swarm` |
-| A re-verify after a merge-in or a CI-fix push | `gates/QUALITY-GATES.md#6` |
+| You run as one seat of a swarm | `roles/verifier.md#swarm`, `gates/QUALITY-GATES.md#9` |
+| A re-verify after a merge-in or a CI-fix push | `gates/QUALITY-GATES.md#6`, `skills/verify-ticket#verifier's extra duties` |
 | The diff changes a file outside the scope fence | `gates/QUALITY-GATES.md#4` |
 | `Shared contract: yes` | `skills/blast-radius` |
-| `UI ticket: yes` | `skills/pr-review-gate#2b` |
-| `Codebase mode: greenfield`, or the diff touches a path in `Greenfield paths` | `skills/codebase-mode#greenfield` |
+| `UI ticket: yes` | `skills/pr-review-gate#2b`, `gates/QUALITY-GATES.md#9` |
+| `Codebase mode: greenfield`, or the diff touches a path in `Greenfield paths` | `skills/codebase-mode#greenfield,roles` |
 | The `Codebase mode` line is missing, or the code does not match it | `skills/codebase-mode#which mode` |
 | `codebase.folder_notes` is on, and the diff adds or changes a `NOTES.md` | `skills/codebase-mode#folder notes` |
-| No red is open at this head, so you write the summary; or the coordinator stops the loop, or this round is the ticket's round ceiling | `skills/pr-review-gate#4` |
+| No red is open at this head, so you write the summary; or the coordinator stops the loop, or this round is the ticket's round ceiling | `skills/pr-review-gate#4`, `skills/codebase-mode#roles`, `gates/QUALITY-GATES.md#9` |
+| `Verify level` is V0, V2 or V3 | `skills/verify-ticket#levels`, `gates/QUALITY-GATES.md#9` |
+| `doctor` does not pass at the head | `gates/QUALITY-GATES.md#9` |
+| The file-size check lists a file as `new-over`, `grew-past` or `already-over` | `skills/codebase-mode#file size` |
+| You are about to run the gate in your thread's second round or later | `skills/pr-review-gate#1a` |
+| The coordinator sends `Fresh builder from round N`, or your brief has a `Resume only` line | `skills/pr-review-gate#1b` |
+| Your brief's `Merge rule` line is `no-red-no-amber` | `skills/pr-review-gate#2a` |
+| The ticket has a `## Questions` section | `skills/pr-review-gate#3b` |
 
 ## coordinator
 

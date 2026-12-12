@@ -216,8 +216,19 @@ class RouterCheck(unittest.TestCase):
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith("builder: lost") and unit in p for p in problems), (spec, problems))
 
+    def test_dropping_a_verifier_leaf_cut_from_its_core_fails(self):
+        for spec, unit in (("`gates/QUALITY-GATES.md#9`", "QUALITY-GATES.md section 'Gate 9."),
+                           ("`skills/verify-ticket#levels`", "verify-ticket/SKILL.md section 'Levels"),
+                           ("`skills/verify-ticket#verifier's extra duties`", "verify-ticket/SKILL.md section 'Verifier's extra"),
+                           ("`skills/codebase-mode#file size`", "codebase-mode/SKILL.md section 'File size")):
+            root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
+            problems = rc.check(root)["problems"]
+            self.assertTrue(any(p.startswith("verifier: lost") and unit in p for p in problems), (spec, problems))
+
     def test_dropping_a_leaf_that_holds_moved_text_fails(self):
-        for spec, role in (("pr-review-gate#2b", "verifier"), ("builder-ticket#2b", "builder"), ("coordinator-playbook#11", "coordinator"),
+        for spec, role in (("pr-review-gate#2b", "verifier"), ("builder-ticket#2b", "builder"),
+                           ("pr-review-gate#1a", "verifier"), ("pr-review-gate#1b", "verifier"),
+                           ("pr-review-gate#2a", "verifier"), ("pr-review-gate#3b", "verifier"), ("coordinator-playbook#11", "coordinator"),
                            ("coordinator-playbook#3a", "coordinator"), ("coordinator-playbook#3b", "coordinator"),
                            ("review-loop-runner#1b", "coordinator")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))

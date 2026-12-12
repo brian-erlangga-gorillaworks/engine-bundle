@@ -22,7 +22,7 @@ BUDGET = {
     "planner": 3300,
     "designer": 4700,
     "builder": 6050,
-    "verifier": 8200,
+    "verifier": 6750,
     "formal-verifier": 2500,
     "auditor": 6700,
     "qa-regression": 3200,
