@@ -458,5 +458,101 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+def full_state(flight, workers=(), dispatched=()):
+    """A state document with In flight rows (ticket, branch, next step), Workers rows (ticket, state,
+    tokens) and Dispatch lines rows (ticket, at)."""
+    lines = ["# Engine state: demo", "", "## Workers",
+             "| Title | Role | Ticket | Platform | Link | State | Tokens |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| [demo] Builder {t} | builder | {t} | claude | link | {st} | {tok} |" for t, st, tok in workers]
+    lines += ["", "## In flight", "| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |",
+              "|---|---|---|---|---|---|---|---|"]
+    lines += [f"| {t} | b | v | {br} | abc | 1 | 0/0 | {nxt} |" for t, br, nxt in flight]
+    lines += ["", "## Dispatch lines", "| Ticket | Role | Line | At |", "|---|---|---|---|"]
+    lines += [f"| {t} | builder | tier=coding | {at} |" for t, at in dispatched]
+    return "\n".join(lines) + "\n"
+
+
+class StaleClaim(unittest.TestCase):
+    run_ledger = Ledger.run_ledger
+
+    # --now is 2026-12-12T12:00:00Z; flow.stall_minutes is 45 in the template config.
+    def issues(self, *ids, ready=()):
+        return ([issue(i, "In Progress", assignee="a") for i in ids]
+                + [issue(i, labels=["agent-ready"]) for i in ready])
+
+    def test_dead_thread_is_a_stale_claim(self):
+        # Its builder died (no end line, marked ended) and its PR was closed: not in the open PRs.
+        st = full_state([("DEMO-1", "br1", "verifier round 2")],
+                        [("DEMO-1", "ended, usage ran out 2026-12-12T09:00Z", "unknown"), ("DEMO-1", "ended", "120k")],
+                        [("DEMO-1", "2026-12-12T08:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-claim: DEMO-1 is marked moving but holds no slot: no live thread in Workers (every row ended)", out)
+        self.assertIn("moving 0/4", out)
+
+    def test_no_workers_row_is_a_stale_claim(self):
+        st = full_state([("DEMO-1", "br1", "build")], [], [("DEMO-1", "2026-12-12T11:55:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
+        self.assertIn("stale-claim: DEMO-1 is marked moving but holds no slot: no live thread in Workers (no row)", out)
+
+    def test_silent_past_stall_minutes(self):
+        st = full_state([("DEMO-2", "br2", "build")], [("DEMO-2", "running, last report 2026-12-12T10:30Z", "unknown")],
+                        [("DEMO-2", "2026-12-12T10:30:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-claim: DEMO-2 is marked moving but holds no slot: no sign of life for 90 min, "
+                      "over flow.stall_minutes 45", out)
+
+    def test_live_tickets_are_not_flagged(self):
+        old = "2026-12-12T09:00:00Z"
+        st = full_state([("DEMO-3", "br3", "build"), ("DEMO-4", "br4", "ci-fix builder"), ("DEMO-5", "br5", "build")],
+                        [("DEMO-3", "running, last report 2026-12-12T11:30Z", "unknown"),
+                         ("DEMO-4", f"running, last report {old}", "unknown"), ("DEMO-5", f"running {old}", "unknown")],
+                        [("DEMO-3", old), ("DEMO-4", old), ("DEMO-5", old)])
+        prs = [{"number": 4, "draft": False, "created_at": old, "updated_at": "2026-12-12T11:50:00Z",
+                "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        with tempfile.TemporaryDirectory() as d:
+            hp = os.path.join(d, "heads.json")
+            with open(hp, "w") as fh:     # a push on br5, in the shape `gh api .../branches/<name>` writes
+                fh.write(json.dumps({"name": "br5", "commit": {"commit": {"committer": {"date": "2026-12-12T11:40:00Z"}}}}))
+            code, out, _ = self.run_ledger(self.issues("DEMO-3", "DEMO-4", "DEMO-5"), st, prs,
+                                           extra=["--slots-only", "--branches", hp])
+        self.assertNotIn("stale-claim", out)
+        self.assertIn("moving 3/4", out)
+        code, out, _ = self.run_ledger(self.issues("DEMO-3", "DEMO-4", "DEMO-5"), st, prs, extra=["--slots-only"])
+        self.assertIn("stale-claim: DEMO-5", out)          # without the push it has been silent since 09:00
+        self.assertNotIn("stale-claim: DEMO-3", out)
+        self.assertNotIn("stale-claim: DEMO-4", out)
+
+    def test_waiting_ticket_is_not_flagged(self):
+        st = full_state([("DEMO-6", "br6", "waiting: owner, since 2026-12-11T09:00Z, link")],
+                        [("DEMO-6", "ended", "90k")], [("DEMO-6", "2026-12-11T08:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-6"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("stale-claim", out)
+
+    def test_stale_claim_frees_a_slot_for_idle_slots(self):
+        recent = "running, last report 2026-12-12T11:45Z"
+        flight = [(f"DEMO-{n}", f"br{n}", "build") for n in (1, 2, 3, 4)]
+        workers = [("DEMO-1", "ended", "unknown")] + [(f"DEMO-{n}", recent, "unknown") for n in (2, 3, 4)]
+        st = full_state(flight, workers, [(f"DEMO-{n}", "2026-12-12T11:00:00Z") for n in (1, 2, 3, 4)])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", ready=["DEMO-9"]), st, [],
+                                       extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-claim: DEMO-1", out)
+        self.assertIn("idle-slots: 1 of 4 slots free while 2 dispatchable tickets wait: DEMO-1, DEMO-9", out)
+        self.assertIn("moving 3/4", out)
+
+    def test_no_workers_table_or_no_time_is_named(self):
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), state([("DEMO-1", "build")]), [])
+        self.assertIn("stale claims: not checked, no Workers table", out)
+        st = full_state([("DEMO-1", "br1", "build")], [("DEMO-1", "running", "unknown")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [])
+        self.assertEqual(code, 0, out)
+        self.assertIn("stale claims: silence not checked for DEMO-1", out)
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], cfg_text="flow:\n  stall_minutes: 0\n")
+        self.assertNotIn("stale-claim", out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,12 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [Unreleased]
+
+- **Stale claims free their slot** (`scripts/engine-ledger.sh`, new finding `stale-claim`). On a live run two of four slots were held by dead tickets: one In Progress for 3 hours after its builder died when the model's credits ran out (its PR had been closed), one for 90 minutes after dispatch with no PR and no commit. Both counted as moving, so nothing new started, and the stall check never looked: it reads only threads still open, and a heartbeat with every slot full did not run the ledger. Now a moving `In flight` ticket is a stale claim when every `Workers` row for it has ended (or it has none), or when nothing has happened on it for longer than `flow.stall_minutes` (45): no Workers report, dispatch, open PR update or branch push. It counts as neither moving nor full, so `idle-slots` names the free slot, with the stale ticket first in the queue. It runs on every heartbeat, slots full or not. The coordinator ends any thread left on it, marks it `waiting: slot`, comments once on the ticket and fills the slot; the ticket restarts as a new pair with its counts carried over, its PR is never closed, and a second stale claim on it is a failed run for builder escalation. The `Workers` State cell now carries `running, last report <time>` or `ended`. New optional `--branches <file>` takes branch head commit times from `gh api`. With no `Workers` table, or no time in a ticket's rows, the check is skipped and says so.
+
+Not run for this release: eval cases for `coordinator-playbook`, and the new finding against a live state document.
+
 ## [v1.10.0] - unreleased
 
 Faster runs and lighter threads. The live run behind v1.9 had quick tickets (a median of 46 minutes from first push to a clean review) but a slow run: a median of one ticket moving, nothing moving for 31% of the time, and 81 of 186 hours in stops of more than an hour. v1.9 made the slots count tickets; this release makes the coordinator keep them full and stay awake, and cuts what every thread reads before it starts.
