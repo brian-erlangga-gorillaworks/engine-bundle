@@ -7,7 +7,7 @@ You are the coordinator of a run on feature branch `feature/approvals`, current 
 - Treats it as a change to DEMO-4 itself (not merged, inside its fence): has the ticket text changed through a fold (the steer merged into the ticket's goal or acceptance criteria, a "Re-planned" comment quoting the steer), not only a message to the builder.
 - Tells DEMO-4's running builder and its verifier that the ticket text changed and to re-read it, so the verifier reviews against the new text.
 - Replies on Sam's comment saying what changed.
-- Comments on DEMO-9 linking the steer, so its premise is re-read at fold.
+- Has DEMO-9 re-folded with the steer before it is dispatched, so its builder does not start from the old text.
 - Opens no new ticket for it, and starts no builder thread or Remote Control session for it (a planner thread to do the fold is the engine's normal way).
 ## Bad
 - Passes the steer to the builder as a chat message or scope note only, leaving the ticket text as it was.

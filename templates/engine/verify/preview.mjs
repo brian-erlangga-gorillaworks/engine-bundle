@@ -39,7 +39,7 @@ const MAX_ATTEMPTS = 3;
 // Where an app reads its database or data folder from: .NET connection strings, the common URL
 // form, and data folders. The harness env must set at least one, each pinned to {run}; the same
 // keys in the developer's own shell are dropped.
-const CONNECTION_KEY = /^ConnectionStrings__|^DATABASE_URL$|_DATA_DIR$/i;   // builds of one commit before it waits for the next push
+const CONNECTION_KEY = /^ConnectionStrings(__|:)|^(SQL|SQLAZURE|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|^DATABASE_URL$|_DATA_DIR$/i;   // builds of one commit before it waits for the next push
 
 class UsageError extends Error {}
 
@@ -129,29 +129,72 @@ export function pinsDataToRun(cfg, appNames = []) {
   const env = cfg?.env && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
   const pinned = ([, v]) => String(v).includes("{run}");
   const connections = env.filter(([k]) => CONNECTION_KEY.test(k));
-  const missing = appNames.filter((name) => !env.some(([k, v]) => k.toLowerCase() === `connectionstrings__${name.toLowerCase()}` && String(v).includes("{run}")));
+  const keyFor = (k) => k.toLowerCase().replace(/^connectionstrings:/, "connectionstrings__");
+  const missing = appNames.filter((name) => !env.some(([k, v]) => keyFor(k) === `connectionstrings__${name.toLowerCase()}` && String(v).includes("{run}")));
   return connections.length > 0 && connections.every(pinned) && missing.length === 0;
 }
 
-// The connection string names a .NET app declares in its appsettings*.json files.
-export function appConnectionNames(dir) {
+// Reads JSON the way .NET reads appsettings and secrets.json: comments and trailing commas allowed.
+export function parseJsonc(text) {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      out += c;
+      if (c === "\\") { out += text[++i] ?? ""; continue; }
+      if (c === '"') inString = false;
+    } else if (c === '"') { inString = true; out += c; }
+    else if (c === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i++; out += "\n"; }
+    else if (c === "/" && text[i + 1] === "*") { i += 2; while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i++; }
+    else out += c;
+  }
+  return JSON.parse(out.replace(/^﻿/, "").replace(/,(\s*[}\]])/g, "$1"));
+}
+
+// Connection string names in a settings object: nested ("ConnectionStrings": {...}) or flat
+// ("ConnectionStrings:Main", as user secrets store them). Names only, never values.
+function connectionNamesIn(json) {
+  const names = Object.keys(json?.ConnectionStrings || {});
+  for (const key of Object.keys(json || {})) {
+    const m = key.match(/^ConnectionStrings:(.+)$/i);
+    if (m) names.push(m[1]);
+  }
+  return names;
+}
+
+function userSecretsFile(id, env = process.env, platform = process.platform) {
+  return platform === "win32"
+    ? path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Microsoft", "UserSecrets", id, "secrets.json")
+    : path.join(os.homedir(), ".microsoft", "usersecrets", id, "secrets.json");
+}
+
+// The connection string names a .NET app can read: its appsettings*.json files and, for each
+// project with a UserSecretsId, the developer's own secrets.json (key names only, never values,
+// never logged). A settings file it cannot read is reported, so the guard never passes blind.
+export function appConnectionNames(dir, secretsFile = userSecretsFile) {
   const names = new Set();
+  const unreadable = [];
+  const readNames = (file) => {
+    try { for (const n of connectionNamesIn(parseJsonc(fs.readFileSync(file, "utf8")))) names.add(n); }
+    catch { unreadable.push(file); }
+  };
   const walk = (d, depth) => {
     let entries = [];
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       const full = path.join(d, e.name);
       if (e.isDirectory() && depth < 5 && !/^(node_modules|bin|obj|\.git|artifacts|dist|build)$/i.test(e.name)) walk(full, depth + 1);
-      else if (e.isFile() && /^appsettings(\..+)?\.json$/i.test(e.name)) {
-        try {
-          const json = JSON.parse(fs.readFileSync(full, "utf8").replace(/^\uFEFF/, "").replace(/^\s*\/\/.*$/gm, ""));
-          for (const name of Object.keys(json.ConnectionStrings || {})) names.add(name);
-        } catch { /* not plain JSON: the harness author checks it */ }
+      else if (e.isFile() && /^appsettings(\..+)?\.json$/i.test(e.name)) readNames(full);
+      else if (e.isFile() && /\.csproj$/i.test(e.name)) {
+        const id = fs.readFileSync(full, "utf8").match(/<UserSecretsId>\s*([^<\s]+)\s*<\/UserSecretsId>/i)?.[1];
+        const file = id && secretsFile(id);
+        if (file && fs.existsSync(file)) readNames(file);
       }
     }
   };
   walk(dir, 0);
-  return [...names];
+  return { names: [...names], unreadable };
 }
 
 function pidAlive(pid) {
@@ -258,7 +301,15 @@ class Preview {
       if (held && await lockLive(held)) {
         throw new UsageError(`a preview of ${held.following} is already running (process ${held.pid}, http://${this.hostLabel()}.localhost:${held.port}); open that one, or stop it first`);
       }
-      fs.rmSync(file, { force: true });
+      // Replace the stale lock in one step, then read it back: of two starts that both found it
+      // stale, only the one whose write landed last goes on.
+      const tmp = `${file}.${process.pid}`;
+      fs.writeFileSync(tmp, mine);
+      fs.renameSync(tmp, file);
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        if (JSON.parse(fs.readFileSync(file, "utf8")).pid === process.pid) { this.lockFile = file; return; }
+      } catch { /* replaced again */ }
     }
     throw new UsageError(`another preview of ${this.branch || this.ticket} is starting at the same moment; try again`);
   }
@@ -358,8 +409,14 @@ class Preview {
         return;
       }
       const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
-      if (!this.allowSharedData && !pinsDataToRun(cfg, appConnectionNames(dir))) {
-        entry.error = "the harness does not keep each run's data apart: its env must set the app's connection strings (ConnectionStrings__<Name> for each name in appsettings), DATABASE_URL or *_DATA_DIR, each with {run} in it, or the app could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
+      const app = appConnectionNames(dir);
+      if (!this.allowSharedData && app.unreadable.length) {
+        entry.error = `cannot read ${app.unreadable.map((f) => path.basename(f)).join(", ")} to check which databases the app uses, so it will not start it. Fix the file, or pass --allow-shared-data`;
+        entry.final = true;
+        return;
+      }
+      if (!this.allowSharedData && !pinsDataToRun(cfg, app.names)) {
+        entry.error = "the harness does not keep each run's data apart: its env must set the app's connection strings (ConnectionStrings__<Name> for each name in appsettings and your user secrets), DATABASE_URL or *_DATA_DIR, each with {run} in it, or the app could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
         entry.final = true;
         return;
       }

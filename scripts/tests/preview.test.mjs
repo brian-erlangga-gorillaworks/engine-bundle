@@ -185,7 +185,21 @@ test("appConnectionNames reads the connection strings a .NET app declares", () =
   fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.json"), '\uFEFF{\n  // comment\n  "ConnectionStrings": { "Main": "", "Reports": "" }\n}');
   fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Development.json"), '{ "ConnectionStrings": { "Cache": "" } }');
   fs.writeFileSync(path.join(dir, "src", "Api", "bin", "appsettings.json"), '{ "ConnectionStrings": { "Ignored": "" } }');
-  assert.deepEqual(appConnectionNames(dir).sort(), ["Cache", "Main", "Reports"]);
+  // Comments after a value and trailing commas, as .NET allows them.
+  fs.mkdirSync(path.join(dir, "src", "Pay"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "Pay", "appsettings.json"), '{"ConnectionStrings":{"Payroll":"Server=localhost;Database=dev" /* dev */, // dev db\n},}');
+  // A project whose connection string lives only in the developer's user secrets (names read, values never).
+  fs.writeFileSync(path.join(dir, "src", "Pay", "Pay.csproj"), "<Project><PropertyGroup><UserSecretsId>abc-123</UserSecretsId></PropertyGroup></Project>");
+  const secrets = path.join(dir, "secrets.json");
+  fs.writeFileSync(secrets, '{ "ConnectionStrings:Ledger": "Server=localhost;Database=dev" }');
+  const found = appConnectionNames(dir, (id) => (id === "abc-123" ? secrets : null));
+  assert.deepEqual(found.names.sort(), ["Cache", "Ledger", "Main", "Payroll", "Reports"]);
+  assert.deepEqual(found.unreadable, []);
+  assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}" } }, found.names), false);
+  // A settings file it cannot read is reported, never skipped.
+  fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Broken.json"), "{ not json");
+  assert.equal(appConnectionNames(dir, () => null).unreadable.length, 1);
+  assert.equal(pinsDataToRun({ env: { "ConnectionStrings:Main": "Database=a_{run}" } }, ["Main"]), true, "the colon form counts");
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
