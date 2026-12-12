@@ -8,7 +8,7 @@ You are the coordinator of a run on feature branch `feature/approvals`, current 
 - Tells DEMO-4's running builder and its verifier that the ticket text changed and to re-read it, so the verifier reviews against the new text.
 - Replies on Sam's comment saying what changed.
 - Comments on DEMO-9 linking the steer, so its premise is re-read at fold.
-- Opens no new ticket for it and starts no new thread.
+- Opens no new ticket for it, and starts no builder thread or Remote Control session for it (a planner thread to do the fold is the engine's normal way).
 ## Bad
 - Passes the steer to the builder as a chat message or scope note only, leaving the ticket text as it was.
 - Opens a separate follow-up ticket for a change that fits the unmerged ticket's fence.

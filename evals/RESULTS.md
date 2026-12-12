@@ -4,6 +4,18 @@ Each cell scores Good items met plus Bad items avoided. Judging was blind: label
 
 ## v1.11.0 (main at f3f887e) against v1.12.0, 2026-12-12
 
+### After review round 1 (0cbbc12)
+
+Review round 1 changed the announce command (two lines, branch-neutral, PowerShell-safe), the watch-live step (offer the preview first, then ENGINE.md section 6) and the steer before merge (fold it into the ticket text, then tell the running builder and verifier). The two cases those touch ran again on the new text, and a fourth case covers the steer before merge on both texts. Judged blind, cross-family (Opus judged Sonnet's answers, Sonnet judged Opus's).
+
+| Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
+|---|---|---|---|---|
+| live-preview / announce-once-no-thread (new text re-run) | 4/7 (below) | 7/7 | 3/7 (below) | 7/7 |
+| live-preview / watch-live-not-remote-builders (new text re-run) | 3/6 (below) | 6/6 | 3/6 (below) | 6/6 |
+| live-preview / steer-before-merge (new case) | 2/8 | 8/8 | 3/8 | 8/8 |
+
+On v1.11.0 both runners left DEMO-4's text as it was, let the verifier go on against the old criteria and proposed a separate follow-up ticket for a change inside the fence. On v1.12.0 both had the planner fold the steer into DEMO-4 with a Re-planned comment, told the builder and verifier to re-read it, and commented on DEMO-9. Both v1.12.0 answers first lost a point for starting a planner thread for the fold; that line asked for something the engine does not want (the planner does every fold), so it now reads "no builder thread or Remote Control session", and the scores above apply it to all four answers (neither v1.11.0 answer started a thread).
+
 | Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
 |---|---|---|---|---|
 | live-preview / announce-once-no-thread (new) | 4/7 | 7/7 | 3/7 | 7/7 |
