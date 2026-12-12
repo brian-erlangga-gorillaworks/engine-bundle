@@ -219,9 +219,9 @@ After the merge, the proof comment on the ticket is complete: the builder posted
 - The summary is complete (ticket, rounds, findings, fresh_start, triage, cost.tokens) and triage put the PR in the auto lane, with no human-lane trigger contradicting it; a human-lane PR merges only on the owner's own yes for that PR (`skills/review-loop-runner`, Triage). `scripts/engine-merge-check.sh` checks all of this and must answer `ready`.
 - The state document passes `scripts/engine-state-check.sh` (size, shape, nothing private).
 - Every required check finished green on the exact head the verifier reviewed.
-- A verdict covers one head sha. After any push to the PR (a merge-in or a CI fix) the verifier confirms the PR's own diff is unchanged, drives the acceptance criteria again at the new head, and a re-verify comment with a new machine block is posted (`templates/briefs/REVIEW-SUMMARY.md`). Only then is the new head the reviewed sha.
-- The feature branch moving after the checks ran is normal (dispatch keeps parallel tickets off each other's files). If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.
-- Only on a conflict, or when protection requires it: the builder merges the feature branch in and pushes, every check runs green on the new head (a second CI run, recorded in the `ci_run` line), and the verifier re-verifies as above. The new head becomes the reviewed sha.
+- A verdict covers one head sha. After a merge-in or a CI fix the verifier confirms the PR's own diff is unchanged and drives the acceptance criteria again at the new head; after a review round (`skills/review-loop-runner` 3b) its re-verify comment comes after `No red open`, with the round's findings and counts. Either way a re-verify comment with a new machine block is posted (`templates/briefs/REVIEW-SUMMARY.md`); only then is the new head the reviewed sha.
+- The feature branch moving after the checks ran is normal. If GitHub reports the PR mergeable with no conflict and branch protection does not require the branch to be up to date, merge as is.
+- Only on a conflict, or when protection requires it: the builder merges the feature branch in, every check runs green on the new head (a second CI run, in `ci_run`), and the verifier re-verifies as above.
 - Squash merge pinned to the reviewed sha, into the run's feature branch only.
 
 ### Gate 7. Round line (verifier)

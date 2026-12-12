@@ -276,6 +276,28 @@ class MergeCheckTest(unittest.TestCase):
             self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"), path)
             self.assertIn(path, res["reason"])
 
+    def test_review_round_block_is_rechecked(self) -> None:
+        # review-loop-runner 3b: a review round's re-verify block updates rounds and findings; the
+        # merge check reads them from the last block, so a red found there leaves the auto lane
+        bot = lambda body: {"body": body, "user": {"login": "engine-bot"}}  # noqa: E731
+        self.assertEqual(run(fake(comments=[bot(SUMMARY)]))[1]["verdict"], "ready")
+        found = SUMMARY.replace("## Review summary", "### Re-verified at x\n### Round 2 at x").replace("red: 0", "red: 1").replace("rounds: 1", "rounds: 2")
+        code, res = run(fake(comments=[bot(SUMMARY), bot(found)]))
+        self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+        self.assertIn("red_found_in_loop (1)", res["reason"])     # trust: new turns it on
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config.yaml")
+            with open(cfg, "w") as fh:
+                fh.write("trust:\n  level: proven\n")
+            many = found.replace("rounds: 2", "rounds: 5")
+            code, res = self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[bot(SUMMARY), bot(many)]))
+            self.assertEqual((code, res["verdict"]), (20, "triage-mismatch"))
+            self.assertIn("rounds_over (5 > 4)", res["reason"])
+            self.assertNotIn("red_found_in_loop", res["reason"])
+            human = many.replace("triage: auto", 'triage: "human: rounds_over"')
+            self.assertEqual(self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[bot(SUMMARY), bot(human)]))[1]["verdict"], "human-lane")
+
     def _main(self, args, fetch):
         out = io.StringIO()
         with redirect_stdout(out):

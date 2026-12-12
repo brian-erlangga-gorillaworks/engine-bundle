@@ -23,7 +23,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `Architect: yes` | `roles/verifier.md#round 0`, `PRINCIPLES.md#architecture`, `skills/architect` |
 | A `Reproduce only` line | `roles/verifier.md#reproduce only` |
 | You run as one seat of a swarm | `roles/verifier.md#swarm` |
-| A re-verify after a merge-in or a CI-fix push | `gates/QUALITY-GATES.md#6` |
+| A re-verify after a merge-in, a CI-fix push or a review round on an open PR | `gates/QUALITY-GATES.md#6` |
 | The diff changes a file outside the scope fence | `gates/QUALITY-GATES.md#4` |
 | `Shared contract: yes` | `skills/blast-radius` |
 | `UI ticket: yes` | `skills/pr-review-gate#2b` |
@@ -47,7 +47,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | At triage, the summary's `Follow-ups` names an amber outside the ticket's files, or its `Seen, not this ticket's` line is not `none` | `skills/review-loop-runner#2` |
 | `verify.verifiers` is `swarm` and you dispatch a high-risk ticket (`--risk high`) | `skills/review-loop-runner#1b` |
 | A builder sends a PR link, or says its ticket needs a second PR | `skills/review-loop-runner#3` |
-| A builder sends a PR link, or the merge check says `incomplete-summary`, `triage-mismatch` or `human-lane` | `skills/review-loop-runner#4` |
+| A builder sends a PR link, a review round on an open PR reports `No red open`, or the merge check says `incomplete-summary`, `triage-mismatch` or `human-lane` | `skills/review-loop-runner#4` |
 | The merge check says `behind`, `conflicts`, `head-moved` or `changes-requested`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
