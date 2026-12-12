@@ -37,7 +37,7 @@ none
 ## Loop
 Type: {kind}
 Repo: demo/notes, base feature/export
-Scope fence: src/export/
+Scope fence: `src/export/`
 Verify: V1
 Design: none, one module
 Hard stops: none

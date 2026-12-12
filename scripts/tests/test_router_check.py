@@ -74,6 +74,15 @@ class RouterCheck(unittest.TestCase):
         root = fake_root("`ROUTER.md#builder`, `skills/thing#1,never`", "`skills/thing#2`", ["skills/thing"])
         self.assertEqual(rc.check(root)["problems"], [])
 
+    def test_headings_in_code_fences_and_number_selectors(self):
+        text = "# T\n## 1. One\n```\n## 2. Quoted\n```\n## 30. Thirty\n"
+        self.assertEqual([t for _, _, t in rc.heads(text)], ["T", "1. One", "30. Thirty"])
+        self.assertIn("1. One", rc.covered(text, ["1"]))
+        with self.assertRaises(LookupError):      # "3" never falls back to "30."
+            rc.covered(text, ["3"])
+        with self.assertRaises(LookupError):      # a quoted heading is not a section
+            rc.covered(text, ["2"])
+
     def test_a_lost_section_is_named(self):
         root = fake_root("`ROUTER.md#builder`, `skills/thing#1`", "`skills/thing#2`", ["skills/thing"])
         problems = rc.check(root)["problems"]

@@ -63,6 +63,9 @@ class FenceCheckTest(unittest.TestCase):
         code, out, _ = run(ticket("`web/src/import`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
         self.assertEqual(code, 1)
         self.assertIn("outside fence: web/src/import-old/b.ts", out)
+        code, out, _ = run(ticket("`web/src/import/`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
+        self.assertEqual(code, 1)
+        self.assertIn("outside fence: web/src/import-old/b.ts", out)
 
     def test_globs_bare_paths_and_list_fences(self):
         fence = "\n- `web/src/**/*.test.ts`\n- `web/src/features/import/`\n- `package.json`"
@@ -138,7 +141,8 @@ class FenceCheckTest(unittest.TestCase):
                             ("`src/pay/`, not web/ (other features)", "web/app.ts")):
             code, out, _ = run(ticket(fence), [path])
             self.assertEqual(code, 1, (fence, out))
-        self.assertEqual(run(ticket("src/pay/ and package.json"), ["src/pay/a.py", "package.json"])[0], 0)
+        # A fence with no code span names nothing, so its "never" can't widen it: the planner fixes it.
+        self.assertEqual(run(ticket("web/src/features/import/ only; never web/src/shared/"), ["web/src/shared/B.tsx"])[0], 2)
 
     def test_a_loop_quoted_in_a_code_block_is_not_the_loop(self):
         desc = "## Notes\n```\n## Loop\nScope fence: `**`\n```\n" + ticket("`src/import/`")
@@ -209,6 +213,28 @@ class FenceCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         # Only that one file: the rest of .engine/verify/ stays outside.
         self.assertEqual(run(ticket("`web/src/features/import/`"), [".engine/verify/harness.ts"])[0], 1)
+
+    def test_a_ticket_saved_as_json_and_a_bad_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, data in enumerate(({"identifier": "DEMO-9", "description": ticket("`src/import/`")},
+                                      {"issue": {"identifier": "DEMO-9", "description": ticket("`src/import/`")}})):
+                path = os.path.join(tmp, f"t{i}.json")
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(data, fh)
+                lst = os.path.join(tmp, "files.txt")
+                with open(lst, "w", encoding="utf-8") as fh:
+                    fh.write("src/import/a.py\nsrc/vms/b.py\n.engine/runs/r/shared-changes/DEMO-9.md\n")
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(fc.main([path, "--files", lst, "--json"]), 1)
+                got = json.loads(out.getvalue())
+                self.assertEqual((got["ticket"], got["outside"]), ("DEMO-9", ["src/vms/b.py"]))
+            # A base that git can't resolve is bad input, never "0 files changed".
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                self.assertEqual(fc.main([path, "--base", "origin/no-such-branch", "--repo", tmp]), 2)
+            self.assertIn("failed", err.getvalue())
 
     def test_ready_check_blocks_a_fence_that_names_nothing(self):
         import engine_ready_check as rc

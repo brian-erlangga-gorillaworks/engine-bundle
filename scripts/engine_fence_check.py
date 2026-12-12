@@ -7,9 +7,8 @@
 The ticket allows a path when its `## Loop` section's `Scope fence:` names it, or its
 `Outside fence allowed:` line does. Write each path in backticks. A code span's path is its first
 word after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
-names src/pay/rate.py). A fence line with no backticks at all counts each bare word that holds a
-`/` or is a file name with an extension; once it has one code span, and always on the allow line,
-only code spans count, so words like "not web/" never widen it.
+names src/pay/rate.py). Only code spans count, on both lines, so words like "not web/" never
+widen a fence; a fence line with no code span is bad input.
 A path that ends in `/`, or names a folder, allows everything under it. In a glob `*` and `?` stay
 inside one folder name and `**` spans any number of folders. Three engine paths are always allowed: the ticket's own
 `.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and `.engine/verify/properties.ts`
@@ -27,7 +26,7 @@ clean-up, lint or format ticket gets no exception: its fence names what it may t
 Output: one `outside fence: <path>` line per file, then
 `engine-fence-check: <ticket> <n> files changed, <k> outside the fence`.
 Exit 0 none outside, 1 some outside (red, kind `outside-fence`), 2 bad input: no `Scope fence`
-line, a fence that names no path, a fence entry that allows the whole repo (`*`, `**`, `.`,
+line, a fence with no path in backticks, a fence entry that allows the whole repo (`*`, `**`, `.`,
 `*/**` and the like), or a .md ticket file not named <id>.md and no --ticket. Read-only.
 """
 from __future__ import annotations
@@ -46,7 +45,6 @@ from engine_ready_check import field, sections  # noqa: E402
 
 TICK = "\u0001"   # backticks, kept through engine_ready_check.field, which strips them at the ends
 CODE = re.compile(TICK + r"([^" + TICK + r"\n]+)" + TICK)
-BARE = re.compile(r"(?<![\w./-])((?:[\w.*?-]+/)+[\w.*?-]*|[\w-][\w.-]*\.[A-Za-z0-9]{1,8})(?![\w/])")
 PREFIXES = re.compile(r"^(?:hook|change|fix|new)\s*:\s*", re.I)
 # An entry that allows every path of any set is the whole repo: all files, every folder, or every
 # file with an extension.
@@ -54,28 +52,16 @@ PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"),
           ("a.x", "a/b.y", ".g/w/c.yml", "d/e/f/g.md"))
 
 
-def paths_in(value: str | None, code_only: bool = False) -> list[str]:
-    """The paths a fence-like value names.
-
-    In a code span the path is the first word after an optional `hook:`, `change:`, `fix:` or `new:`
-    (so `fix: src/pay/rate.py, the rounding` names src/pay/rate.py). Outside code spans a word counts
-    only when it holds a `/` or is a file name with an extension, and only when code_only is false.
+def paths_in(value: str | None) -> list[str]:
+    """The paths a fence-like value names: in each code span, the first word after an optional
+    `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding` names
+    src/pay/rate.py). Words outside code spans never count.
     """
-    if not value or re.fullmatch(r"\s*(?:no|none|n/a)\b.*", value.replace(TICK, ""), re.I | re.S) and not CODE.search(value):
-        return []
     found = []
-    for span in CODE.findall(value):
+    for span in CODE.findall(value or ""):
         word = re.split(r"[\s,;]+", PREFIXES.sub("", span.strip()), maxsplit=1)[0]
         if word:
             found.append(word)
-    if not code_only:
-        for line in CODE.sub(" ", value).splitlines():
-            line = PREFIXES.sub("", re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line))
-            for m in BARE.finditer(line):
-                tok = m.group(1).rstrip(".,;:)")
-                stem = tok.rsplit("/", 1)[-1]
-                if "/" in tok or len(stem.split(".")[0]) >= 2:
-                    found.append(tok)
     out = []
     for p in found:
         p = p.strip()
@@ -172,15 +158,15 @@ def fence_problem(description: str) -> tuple[str, list[str], str]:
     fence_value = field(loop, "Scope fence")
     if fence_value is None:
         return "no `Scope fence:` line in its Loop section", [], loop
-    # With any code span on the fence line, only code spans count: words like "not web/" never widen it.
-    fence = paths_in(fence_value, code_only=bool(CODE.search(fence_value)))
+    # Only code spans count: words like "not web/" never widen it, and a bare fence names nothing.
+    fence = paths_in(fence_value)
     if not fence:
-        return (f"the scope fence names no file or folder ({fence_value.replace(TICK, '`')!r}); "
-                "write each path in backticks"), [], loop
+        return (f"the scope fence has no path in backticks ({fence_value.replace(TICK, '`')!r}); "
+                "write each file or folder in backticks"), [], loop
     whole = [p for p in fence if whole_repo(p)]
     if whole:
         return f"a scope fence of {whole[0]!r} is the whole repo; name the files or folders the ticket may touch", fence, loop
-    wide = [p for p in paths_in(field(loop, "Outside fence allowed"), code_only=True) if whole_repo(p)]
+    wide = [p for p in paths_in(field(loop, "Outside fence allowed")) if whole_repo(p)]
     if wide:
         return f"`Outside fence allowed:` {wide[0]!r} is the whole repo; name the files the ticket may also touch", fence, loop
     return "", fence, loop
@@ -191,7 +177,7 @@ def check(ticket: str, description: str, files: list[str]) -> dict:
     if problem:
         raise ValueError(f"{ticket}: {problem} (the planner fixes the ticket)")
     # The allow line is prose with paths in it: only its code spans count, so its "why" never widens it.
-    allowed = fence + paths_in(field(loop, "Outside fence allowed"), code_only=True)
+    allowed = fence + paths_in(field(loop, "Outside fence allowed"))
     own = re.compile(rf"^\.engine/runs/[^/]+/shared-changes/{re.escape(ticket)}\.md$", re.I)
     outside = [f for f in files
                if not own.match(f) and not f.startswith(".engine/feature-map/") and f not in ALWAYS
