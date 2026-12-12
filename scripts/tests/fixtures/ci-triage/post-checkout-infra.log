@@ -1,0 +1,12 @@
+2026-12-01T10:00:00.0000000Z Runner name: 'runner-2'
+2026-12-01T10:00:01.0000000Z ##[group]Run actions/checkout@v4
+2026-12-01T10:00:01.0000000Z ##[endgroup]
+2026-12-01T10:00:02.0000000Z HEAD is now at 1234567 work
+2026-12-01T10:00:03.0000000Z ##[group]Run npm test
+2026-12-01T10:00:03.0000000Z npm test
+2026-12-01T10:00:03.0000000Z ##[endgroup]
+2026-12-01T10:00:08.0000000Z 12 passed
+2026-12-01T10:00:10.0000000Z Post job cleanup.
+2026-12-01T10:00:10.0000000Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-01T10:00:10.0000000Z error: could not lock config file .git/config: Permission denied
+2026-12-01T10:00:10.0000000Z ##[error]The process '/usr/bin/git' failed with exit code 255

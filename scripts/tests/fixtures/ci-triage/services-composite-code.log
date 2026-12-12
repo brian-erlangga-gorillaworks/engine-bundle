@@ -1,0 +1,18 @@
+2026-12-01T10:00:00.0000000Z Runner name: 'runner-2'
+2026-12-01T10:00:01.0000000Z ##[command]/usr/bin/docker pull postgres:16
+2026-12-01T10:00:04.0000000Z ##[command]/usr/bin/docker create --name db postgres:16
+2026-12-01T10:00:05.0000000Z ##[group]Run ./.github/actions/setup
+2026-12-01T10:00:05.0000000Z ##[endgroup]
+2026-12-01T10:00:05.0000000Z ##[group]Run actions/setup-node@v4
+2026-12-01T10:00:05.0000000Z ##[endgroup]
+2026-12-01T10:00:06.0000000Z Found in cache @ /opt/hostedtoolcache/node/20.11.0/x64
+2026-12-01T10:00:06.0000000Z ##[group]Run actions/cache@v4
+2026-12-01T10:00:06.0000000Z ##[endgroup]
+2026-12-01T10:00:07.0000000Z ##[warning]Failed to restore: EACCES: Permission denied, open '/opt/runner/.npm/_cacache'
+2026-12-01T10:00:07.0000000Z ##[group]Run npm test
+2026-12-01T10:00:07.0000000Z npm test
+2026-12-01T10:00:07.0000000Z ##[endgroup]
+2026-12-01T10:00:12.0000000Z FAIL src/db.test.ts > writes a row
+2026-12-01T10:00:12.0000000Z ##[error]Process completed with exit code 1.
+2026-12-01T10:00:13.0000000Z Post job cleanup.
+2026-12-01T10:00:14.0000000Z Stop and remove container: db

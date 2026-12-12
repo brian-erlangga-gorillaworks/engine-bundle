@@ -1,0 +1,176 @@
+# .github/workflows/engine-checks.yml in the PRODUCT repo: the engine's per-PR checks as CI jobs.
+#
+# Setup proposes this file as one setup ticket (skills/engine-setup step 3). CI files are in the
+# human lane: it lands only on the owner's yes. Then the owner makes these three job names required
+# status checks on the feature branch (GitHub docs: "About protected branches", required status checks):
+#
+#   engine-pr-size    the PR's counted lines are at or under cut.pr_lines_max (scripts/engine-pr-size.sh).
+#                     A `Size exception: <link>` line in the body only adds a notice; the job stays red.
+#                     The owner's exception is the owner merging past it, with the yes at that link.
+#   engine-file-size  no file the PR adds lines to is new over codebase.max_file_lines (scripts/engine-file-size.sh)
+#   engine-summary    the engine summary is complete, at open and on every push, edit and label
+#                     (scripts/engine-merge-check.sh). Triage is filled later by a comment edit, which
+#                     re-runs nothing, so the coordinator's merge check (Gate 6) is the authority on triage.
+#
+# Each job checks out the engine at the tag the run pins (engine.version in .engine/runs/*/run.yaml)
+# and reads run.yaml and .engine/config.yaml from the feature branch, never from the PR. The
+# workflow file itself runs from the PR's merge commit, so a PR can still edit it: add CODEOWNERS
+# for .github/ and a ruleset that requires this workflow and code-owner review. No step calls a model. The token can only read.
+# Self-hosted runners run fork PRs' code: use them on private repos only, or turn off fork PR workflows.
+#
+# Not here, on purpose:
+# - The fence check needs the ticket's Scope fence, which lives in Linear, not in the repo.
+# - The ready check reads a ticket before dispatch; a PR has nothing for it.
+# - engine-summary fails on triage-mismatch (20), on incomplete-summary (18) unless triage is the only
+#   gap, and on any exit that is not a known verdict (scripts/engine_ci_gate.py). A draft or a head with
+#   no summary verified at it passes with a notice; ready_for_review re-runs it on the summary. The
+#   coordinator's own merge check still stops all of these (Gate 6).
+#
+# Fill in: the feature branch below. Optional secret ENGINE_REPO_TOKEN when the engine repo is private.
+# The runner needs git, python3, gh and Docker (Docker only for the two hygiene steps,
+# templates/ci/runner-hygiene.md; a runner without Docker drops both).
+name: engine-checks
+
+on:
+  pull_request:
+    branches: ['<feature branch>']
+    types: [opened, synchronize, reopened, edited, labeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  checks: read
+  statuses: read
+
+env:
+  BASE_REF: ${{ github.event.pull_request.base.ref }}
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+  PR: ${{ github.event.pull_request.number }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  engine-pr-size:
+    name: engine-pr-size
+    # Self-hosted only: the owner never uses paid GitHub-hosted runners. To pick a runner pool,
+    # add its labels to the list, e.g. [self-hosted, linux].
+    runs-on: [self-hosted]
+    steps:
+      - name: Give the work folder back to the runner user
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Read the run from the feature branch
+        id: pin
+        run: &pin |
+          set -eu
+          runs=$(git ls-tree -r --name-only "origin/$BASE_REF" .engine/runs | grep '/run\.yaml$' || true)
+          if [ "$(printf '%s\n' "$runs" | grep -c .)" -gt 1 ]; then   # several runs: the one on this branch
+            runs=$(printf '%s\n' "$runs" | while IFS= read -r r; do git show "origin/$BASE_REF:$r" \
+              | awk '$1=="feature_branch:" { v=$2; gsub(/["\047]/, "", v); if (v == ENVIRON["BASE_REF"]) f=1 } END { exit !f }' \
+              && printf '%s\n' "$r" || true; done)
+          fi
+          if [ "$(printf '%s\n' "$runs" | grep -c .)" -ne 1 ]; then
+            echo "::error::need exactly one .engine/runs/*/run.yaml for $BASE_REF, found: ${runs:-none}"; exit 2
+          fi
+          dir="$RUNNER_TEMP/engine-run"; mkdir -p "$dir/runs/x"
+          git show "origin/$BASE_REF:$runs" > "$dir/runs/x/run.yaml"
+          git show "origin/$BASE_REF:.engine/config.yaml" > "$dir/config.yaml"
+          field() { awk -v k="$1:" '/^engine:/{e=1;next} /^[^ #]/{e=0} e && $1==k {print $2; exit}' "$dir/runs/x/run.yaml" | tr -d "\"'"; }
+          repo=$(field repo | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
+          version=$(field version)
+          if [ -z "$repo" ] || [ -z "$version" ]; then   # an empty one would unpin the engine
+            echo "::error::run.yaml needs engine.repo and engine.version"; exit 2
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "run=$dir/runs/x/run.yaml" >> "$GITHUB_OUTPUT"
+          echo "config=$dir/config.yaml" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.version }}
+          token: ${{ secrets.ENGINE_REPO_TOKEN || github.token }}
+          path: .engine-src
+      - name: PR size
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set +e
+          .engine-src/scripts/engine-pr-size.sh "$GITHUB_REPOSITORY" "$PR" \
+            --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
+          code=$?
+          if [ "$code" -eq 22 ]; then
+            # A body line is not the owner's yes: only a notice. The owner merges past this red.
+            if printf '%s\n' "$BODY" | grep -Eq '^Size exception: https?://[^ ]+'; then
+              echo "::notice::the body links a size exception; this job stays red, the owner merges past it"
+            fi
+            echo "::error::over cut.pr_lines_max: split the ticket (skills/builder-ticket step 3)"
+          fi
+          exit "$code"
+      - name: Clean up the work folder
+        if: always()
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine sh -c 'rm -rf /w/* /w/.[!.]* 2>/dev/null || true'
+
+  engine-file-size:
+    name: engine-file-size
+    # Self-hosted only, as above. Add pool labels to pick runners.
+    runs-on: [self-hosted]
+    steps:
+      - name: Give the work folder back to the runner user
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Read the run from the feature branch
+        id: pin
+        run: *pin
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.version }}
+          token: ${{ secrets.ENGINE_REPO_TOKEN || github.token }}
+          path: .engine-src
+      - name: File size
+        run: |
+          .engine-src/scripts/engine-file-size.sh "origin/$BASE_REF" --head "$HEAD_SHA" \
+            --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
+      - name: Clean up the work folder
+        if: always()
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine sh -c 'rm -rf /w/* /w/.[!.]* 2>/dev/null || true'
+
+  engine-summary:
+    name: engine-summary
+    # Self-hosted only, as above. Add pool labels to pick runners.
+    runs-on: [self-hosted]
+    steps:
+      - name: Give the work folder back to the runner user
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine chown -R "$(id -u):$(id -g)" /w
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Read the run from the feature branch
+        id: pin
+        run: *pin
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.version }}
+          token: ${{ secrets.ENGINE_REPO_TOKEN || github.token }}
+          path: .engine-src
+      - name: Summary and triage
+        run: |
+          set +e
+          out="$RUNNER_TEMP/merge-check.json"
+          .engine-src/scripts/engine-merge-check.sh "$GITHUB_REPOSITORY" "$PR" "$HEAD_SHA" \
+            --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" > "$out"
+          code=$?
+          cat "$out"
+          .engine-src/scripts/engine-ci-gate.sh "$code" "$out"
+      - name: Clean up the work folder
+        if: always()
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine sh -c 'rm -rf /w/* /w/.[!.]* 2>/dev/null || true'

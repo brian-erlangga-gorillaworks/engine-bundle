@@ -1,0 +1,11 @@
+2026-12-01T10:00:00.0000000Z Runner name: 'runner-2'
+2026-12-01T10:00:01.0000000Z ##[group]Run actions/checkout@v4
+2026-12-01T10:00:01.0000000Z ##[endgroup]
+2026-12-01T10:00:02.0000000Z HEAD is now at 1234567 work
+2026-12-01T10:00:03.0000000Z ##[group]Run npm test
+2026-12-01T10:00:03.0000000Z npm test
+2026-12-01T10:00:03.0000000Z ##[endgroup]
+2026-12-01T10:00:09.0000000Z FAIL src/repo.test.ts > reads history
+2026-12-01T10:00:09.0000000Z   Error: fatal: not a git repository (or any of the parent directories): .git
+2026-12-01T10:00:09.0000000Z ##[error]Process completed with exit code 1.
+2026-12-01T10:00:10.0000000Z Post job cleanup.

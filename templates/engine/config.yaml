@@ -108,10 +108,13 @@ intake:
 
 flow:
   plan_gate: true             # owner approves tickets (and designer mockups) once before builds
-  max_parallel_tickets: 4     # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3)
+  max_parallel_tickets: 10    # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3);
+                              # more costs more tokens per hour, not per ticket. A run.yaml value below the team's needs the owner's reason in DECISIONS.md
                               # replaces max_parallel_threads (v1.9): an old value N reads as N/2 tickets, at least 1
+                              # a team copy still at 4 kept the old default: raise it by PR (CHANGELOG, Unreleased; the ledger notes it)
+  ready_queue_min: null       # agent-ready tickets wanted waiting (at least the free slots); null = max_parallel_tickets (scripts/engine-ledger.sh thin-queue)
   waiting_report_hours: 24    # a claimed ticket that has held no slot this long goes to the owner with a pick
-  stall_minutes: 45
+  stall_minutes: 45           # a silent thread is asked, then ended; a moving ticket with no sign of life this long is a ledger silent-claim
   heartbeat_minutes: 30       # the coordinator never ends a turn with a ticket moving, or a free slot and a ready ticket, without
                               # scheduling its own next wake this far out (skills/coordinator-playbook section 3); 0 = off
   rollover_after_merges: 25   # a coordinator session hands over to a fresh one after this many merges (skills/engine-handoff G); 0 = only on its own call
@@ -125,6 +128,8 @@ cut:
   tasks_max: 5                # tests-first tasks a builder may need for one ticket; more means the ticket is cut again
   setup_overrun: 2            # setup tickets a run may add for one ticket's proof before it asks the owner
   growth_ask: 0.25            # tickets added to a milestone after the plan gate, as a share of its planned ones, before the owner is asked
+  pr_lines_max: 600           # counted changed lines (added + deleted) a PR may have before review; over means split (scripts/engine-pr-size.sh); 0 = off
+  not_counted: [test, fixture, generated, translation]   # classes (or glob patterns) the limit ignores; generated files are codebase.file_lines_ignore
 
 design:
   source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
