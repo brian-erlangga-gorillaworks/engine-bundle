@@ -22,7 +22,7 @@ A verifier who has both can check any ticket in minutes without asking anyone ho
 The nine steps need something to drive. In a new repo ticket 0 also builds a **walking skeleton**: the app's start command, a health route that serves the build's revision, one screen with the app's name as its marker, and one tiny round trip (a form that saves one value and shows it back, and a read-only API route that returns it). Steps 4 to 6 run against that round trip, and it becomes the first feature map file. The first real feature ticket replaces it; in greenfield the contract ticket's example feature replaces it and stays as the pattern to copy (`skills/codebase-mode`). Keep it under 150 lines; it is scaffolding, not a feature.
 
 ### 1. Copy the templates
-From the engine: `templates/engine/verify/verify-app.mjs`, `ui-check.mjs` (UI products), `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, seed and reset commands, artifacts folder, cleanup folders.
+From the engine: `templates/engine/verify/verify-app.mjs`, `ui-check.mjs` (UI products), `preview.mjs` (the developers' live local run, section 7), `verify.config.example.json` and `.gitignore` to `.engine/verify/`, and `templates/engine/feature-map/` to `.engine/feature-map/`. Rename the example config to `verify.config.json` and fill it from the repo: start commands, health URL, the field that carries the build revision, the `install` command a fresh checkout needs before it starts (restore, `npm ci`; leave it out when start does it), seed and reset commands, artifacts folder, cleanup folders.
 
 Rules for the config:
 - Placeholders: `{run}` (the run id), `{port}` (a free port the CLI picks at `up`), `{head}` (the commit checked out at `up`). Use `{port}` for every port and `{run}` for every database name or data folder, so parallel runs never share state.
@@ -84,8 +84,13 @@ Add Bombadil as a pinned dev dependency and a first `.engine/verify/properties.t
 ### 6. Seed the feature map
 One file per user feature the spec or the app already has, in the shape `templates/engine/feature-map/feature.md` sets. Start with the features the first batch of tickets touches; every later ticket adds or updates its own (builder checklist).
 
+### 7. The live preview
+`preview.mjs` is how a developer watches the run on their own machine, from the moment this ticket merges: `node .engine/verify/preview.mjs --branch <feature branch>`. It builds each new head of the branch in a hidden checkout under the repo's git folder, starts it with `verify-app up --no-browser` (so the same ports, `{run}` data and synthetic seed), and serves the last healthy one at `http://localhost:<preview.port>`, with the list of merges at `/__preview`. Prove it once in the builder's container: start it on the ticket's branch, see the page through it, and stop it with Ctrl+C (no run left up). Add one line to the Launch section: the preview command, and that it needs Node and Git only.
+
 ## Maintain
 Run it whenever a ticket touches start-up, seed, sign-in or routing, and at each checkpoint. Re-run the nine steps.
+
+`.engine/verify/preview.mjs` must match `templates/engine/verify/preview.mjs` at the run's engine version, compared and copied in the same way as `ui-check.mjs` below (a **Changed** verdict); it needs no new dependency.
 
 UI products: `.engine/verify/ui-check.mjs` must match `templates/engine/verify/ui-check.mjs` at the run's engine version (a harness built under an older engine has none). The first UI ticket of a run, and QA at each checkpoint, compare the two; if it is missing or differs, copy it in, add `axe-core` as a pinned dev dependency, and prove it with one run on a screen the app already has (exit 0 or 1 with JSON lines, never 3). That is the **Changed** verdict below. Then write one of three verdicts on the ticket or the QA report:
 

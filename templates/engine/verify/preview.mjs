@@ -141,8 +141,10 @@ class Preview {
     if (!this.ticket) throw new UsageError("pass --branch <feature branch> or --ticket <ID>");
     const heads = (await git(this.root, "ls-remote", "--heads", this.remote)).split("\n").filter(Boolean)
       .map((l) => l.split("\t")[1].replace(/^refs\/heads\//, ""));
-    const id = this.ticket.toLowerCase();
-    const hits = heads.filter((h) => h.toLowerCase().split(/[^a-z0-9-]+/).some((part) => part === id || part.startsWith(`${id}-`)));
+    // The id as a whole word: feature/notes--DEMO-7 and claude/demo-7-approve match DEMO-7, DEMO-70 does not.
+    const id = this.ticket.replace(/[^A-Z0-9-]/g, "");
+    const named = new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i");
+    const hits = heads.filter((h) => named.test(h));
     if (hits.length === 1) return hits[0];
     if (hits.length === 0) { this.waiting = `No branch for ${this.ticket} yet. It appears once its builder pushes.`; return null; }
     throw new UsageError(`more than one branch names ${this.ticket}: ${hits.join(", ")}; pass --branch`);
@@ -209,15 +211,16 @@ class Preview {
       }
       if (this.stopping) { await this.stopSlot(slot); return; }
       const previous = this.active;
+      entry.status = "live";
+      this.record(entry);   // before the swap, so the state never shows a live version without its changes
       this.active = { slot, sha, url: up.json.url };
       this.waiting = null;
-      entry.status = "live";
       if (previous) await this.stopSlot(previous.slot);
     } catch (err) {
       entry.error = String(err.message).split("\n")[0];
     } finally {
       this.building = null;
-      this.record(entry);
+      if (entry.status !== "live") this.record(entry);
     }
   }
 
@@ -251,12 +254,14 @@ class Preview {
     const commitLine = (c) => {
       const tickets = c.tickets.map((t) => link(t.url, t.id)).join(" ");
       const pr = c.pr ? ` (${link(c.pr.url, `PR ${c.pr.number}`)})` : "";
-      const subject = escapeHtml(c.subject.replace(/\s*\(#\d+\)\s*$/, ""));
+      let plain = c.subject.replace(/\s*\(#\d+\)\s*$/, "");
+      for (const t of c.tickets) plain = plain.replace(new RegExp(`^${t.id}[:\\s]+|\\s*\\(${t.id}\\)`, "g"), "");
+      const subject = escapeHtml(plain.trim() || c.subject);
       return `<li>${tickets ? `${tickets} ` : ""}${subject}${pr} <span class="sha">${c.sha}</span></li>`;
     };
     const rows = s.entries.map((e) => `<section class="${e.status}">
 <h3>${e.status === "live" ? "Built" : "Could not build"} <span class="sha">${escapeHtml(e.sha.slice(0, 7))}</span> <time datetime="${e.at}">${escapeHtml(new Date(e.at).toLocaleString())}</time></h3>
-${e.error ? `<p class="error">${escapeHtml(e.error)}${e.log ? `. Log: <code>${escapeHtml(e.log)}</code>` : ""}</p>` : ""}
+${e.error ? `<p class="error">This version did not start: ${escapeHtml(e.error)}${e.log ? `. Log: <code>${escapeHtml(e.log)}</code>` : ""}</p>` : ""}
 <ul>${e.commits.map(commitLine).join("") || "<li>No new commits</li>"}</ul></section>`).join("\n");
     const now = s.live
       ? `<p class="now">Showing <span class="sha">${escapeHtml(s.live.sha.slice(0, 7))}</span>. <a href="/">Open the app</a></p>`
@@ -276,20 +281,24 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
   noticeScript() {
     return `(() => {
   const seen = ${JSON.stringify(this.active?.sha || null)};
+  const failedAtLoad = ${JSON.stringify(this.entries[0]?.status === "failed" ? this.entries[0].sha : null)};
   let shown = false;
+  const names = (commits) => commits.map((c) => c.tickets.map((t) => t.id).join(" ") || c.subject).slice(0, 3).join(", ");
   async function check() {
     try {
       const s = await (await fetch("/__preview/state.json", { cache: "no-store" })).json();
-      if (!shown && s.live && s.live.sha !== seen) { shown = true; show(s.live); }
+      if (shown) return;
+      const latest = s.entries[0];
+      if (s.live && s.live.sha !== seen) { shown = true; show("New version" + (names(s.live.commits) ? ": " + names(s.live.commits) : ""), true); }
+      else if (latest && latest.status === "failed" && latest.sha !== failedAtLoad) { shown = true; show((names(latest.commits) || "The latest merge") + " did not start. You are still on the last version.", false); }
     } catch { /* the preview is restarting */ }
   }
-  function show(live) {
-    const what = live.commits.map((c) => c.tickets.map((t) => t.id).join(" ") || c.subject).slice(0, 3).join(", ");
+  function show(message, canReload) {
     const box = document.createElement("div");
     box.setAttribute("role", "status");
     box.style.cssText = "position:fixed;left:16px;bottom:16px;z-index:2147483647;max-width:min(26rem,calc(100vw - 32px));background:#1f2937;color:#fff;font:15px/1.4 system-ui,sans-serif;padding:12px 14px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.3);display:flex;gap:10px;align-items:center;flex-wrap:wrap";
     const text = document.createElement("span");
-    text.textContent = "New version" + (what ? ": " + what : "");
+    text.textContent = message;
     const reload = document.createElement("button");
     reload.type = "button";
     reload.textContent = "Reload";
@@ -300,7 +309,7 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     log.textContent = "What changed";
     log.style.color = "#fff";
     for (const el of [reload, log]) { el.onfocus = () => { el.style.outline = "3px solid #93c5fd"; el.style.outlineOffset = "2px"; }; el.onblur = () => { el.style.outline = ""; }; }
-    box.append(text, reload, log);
+    box.append(text, ...(canReload ? [reload] : []), log);
     document.body.append(box);
   }
   setInterval(check, 10000);

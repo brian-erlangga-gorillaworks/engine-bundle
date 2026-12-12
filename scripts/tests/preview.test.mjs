@@ -21,6 +21,7 @@ const author = path.join(work, "author");   // where the "engine" pushes from
 const dev = path.join(work, "dev");         // the developer's own clone
 const BRANCH = "feature/notes";
 let preview = null;
+const children = [];
 let port = 0;
 
 function sh(cwd, ...args) {
@@ -83,6 +84,7 @@ function startPreview(...args) {
   child.stdout.on("data", (d) => { child.output += d; });
   child.stderr.on("data", (d) => { child.output += d; });
   child.exited = new Promise((r) => child.on("exit", (code) => r(code)));
+  children.push(child);
   return child;
 }
 
@@ -111,7 +113,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (preview && preview.exitCode === null) { preview.kill("SIGTERM"); await preview.exited; }
+  for (const child of children) if (child.exitCode === null) { child.kill("SIGTERM"); await child.exited; }
   fs.rmSync(work, { recursive: true, force: true });
 });
 
@@ -185,15 +187,15 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
 });
 
 test("--ticket follows the one branch that names the ticket, before it merges", async () => {
-  sh(author, "checkout", "-q", "-b", "claude/demo-7-approve-button");
+  sh(author, "checkout", "-q", "-b", "feature/notes--DEMO-7");
   fs.writeFileSync(path.join(author, "version.txt"), "Ticket 7 draft\n");
   sh(author, "commit", "-qam", "DEMO-7 Approve button");
-  sh(author, "push", "-q", "origin", "claude/demo-7-approve-button");
+  sh(author, "push", "-q", "origin", "feature/notes--DEMO-7");
   const sha = sh(author, "rev-parse", "HEAD");
   port = await freePort();
   preview = startPreview("--ticket", "demo-7", "--port", String(port), "--poll", "1");
   await waitFor(async () => (await state()).live?.sha === sha, "ticket branch live");
-  assert.equal((await state()).following, "claude/demo-7-approve-button");
+  assert.equal((await state()).following, "feature/notes--DEMO-7");
   assert.match((await get("/")).text, /Ticket 7 draft/);
   preview.kill("SIGTERM");
   assert.equal(await preview.exited, 0, preview.output);
