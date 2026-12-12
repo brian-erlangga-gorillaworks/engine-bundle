@@ -32,7 +32,7 @@ Other failures: the state document grew past 250,000 characters (the template sa
 | Tokens per ticket | not measured: the run predates the v1.6 run fields |
 | Dispatch to merge | not measured: no dispatch times were recorded |
 
-The README's cost figure (about 40 to 60 percent more tokens than review alone) therefore stays an estimate. The first run on v1.6 or later fills it from `scripts/engine-report.sh`.
+The guide's cost figure (`docs/GUIDE.md`, Verification) (about 40 to 60 percent more tokens than review alone) therefore stays an estimate. The first run on v1.6 or later fills it from `scripts/engine-report.sh`.
 
 ## Dummy run: the checks the live run never reached
 
