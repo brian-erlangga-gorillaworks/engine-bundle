@@ -1,0 +1,118 @@
+"""Tests for scripts/engine_router_check.py. Run: python3 -m unittest discover -s scripts/tests"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import engine_router_check as rc  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+SKILL = """# Skill
+Opening words.
+
+## 1. Always
+always words
+
+## 2. Sometimes
+sometimes words
+### 2a. Inner
+inner words
+
+## Never
+never words
+"""
+
+ROUTER = """# ROUTER.md
+Intro.
+
+## builder
+
+| When | Load |
+|---|---|
+| A trigger the thread can see | {leaf} |
+"""
+
+
+def fake_root(load: str, leaf: str, baseline: list[str]) -> str:
+    root = tempfile.mkdtemp()
+    for d in ("templates/briefs", "skills/thing", "scripts"):
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    with open(os.path.join(root, "skills/thing/SKILL.md"), "w") as fh:
+        fh.write(SKILL)
+    with open(os.path.join(root, "templates/briefs/BUILDER.md"), "w") as fh:
+        fh.write(f"# Brief: builder\n\nLoad: {load}. Then work.\n")
+    with open(os.path.join(root, "ROUTER.md"), "w") as fh:
+        fh.write(ROUTER.format(leaf=leaf))
+    with open(os.path.join(root, "scripts/router-baseline.json"), "w") as fh:
+        json.dump({"roles": {"builder": baseline}}, fh)
+    return root
+
+
+class RouterCheck(unittest.TestCase):
+    def test_this_repo_passes(self):
+        res = rc.check(REPO)
+        self.assertEqual(res["problems"], [])
+        roles = {r["role"] for r in res["roles"]}
+        self.assertEqual(roles, {"builder", "verifier", "coordinator"})
+        for r in res["roles"]:
+            self.assertGreater(r["with_leaves"], r["core"])
+
+    def test_core_plus_leaf_covers_the_baseline(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1,never`", "`skills/thing#2`", ["skills/thing"])
+        self.assertEqual(rc.check(root)["problems"], [])
+
+    def test_a_lost_section_is_named(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1`", "`skills/thing#2`", ["skills/thing"])
+        problems = rc.check(root)["problems"]
+        self.assertEqual(len(problems), 1)
+        self.assertIn("lost skills/thing/SKILL.md section 'Never'", problems[0])
+
+    def test_a_subsection_goes_with_its_section(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1,never`", "`skills/thing#2a`", ["skills/thing"])
+        problems = rc.check(root)["problems"]
+        self.assertEqual(problems, ["builder: lost skills/thing/SKILL.md section '2. Sometimes' (loaded in v1.10.0; add it to the core or a leaf)"])
+
+    def test_a_leaf_with_a_missing_section_fails(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing`", "`skills/thing#9`", ["skills/thing"])
+        self.assertIn("builder: leaf `skills/thing#9`: no section '9'", rc.check(root)["problems"])
+
+    def test_a_leaf_with_a_missing_file_fails(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing`", "`skills/nothing`", ["skills/thing"])
+        self.assertTrue(any("leaf `skills/nothing`" in p for p in rc.check(root)["problems"]))
+
+    def test_a_leaf_that_loads_nothing_fails(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing`", "nothing here", ["skills/thing"])
+        self.assertIn("builder: leaf 'A trigger the thread can see' loads nothing", rc.check(root)["problems"])
+
+    def test_the_load_line_must_name_the_router(self):
+        root = fake_root("`skills/thing`", "`skills/thing#2`", ["skills/thing"])
+        self.assertIn("builder: its Load line does not name `ROUTER.md#builder`", rc.check(root)["problems"])
+
+    def test_engine_paths_count_by_path(self):
+        root = fake_root("`ROUTER.md#builder`, `skills/thing`", "`.engine/lessons/`", ["skills/thing", ".engine/lessons/"])
+        self.assertEqual(rc.check(root)["problems"], [])
+        root = fake_root("`ROUTER.md#builder`, `skills/thing`", "`skills/thing#2`", ["skills/thing", ".engine/lessons/"])
+        self.assertIn("builder: lost .engine/lessons section '*' (loaded in v1.10.0; add it to the core or a leaf)", rc.check(root)["problems"])
+
+    def test_exit_codes(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(rc.main(["--root", REPO]), 0)
+        self.assertIn("ok: every leaf resolves", out.getvalue())
+        root = fake_root("`ROUTER.md#builder`, `skills/thing#1`", "`skills/thing#2`", ["skills/thing"])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.main(["--root", root]), 1)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.main(["--root", tempfile.mkdtemp()]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

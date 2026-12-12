@@ -1,0 +1,42 @@
+{
+  "note": "What each role loaded at v1.10.0 (its Load line, plus the sections the verifier brief named for its triggers). scripts/engine_router_check.py fails when the core and leaves together no longer reach one of these.",
+  "version": "v1.10.0",
+  "roles": {
+    "builder": [
+      "ENGINE.md#2,3,6",
+      "PRINCIPLES.md",
+      "roles/builder.md",
+      "gates/QUALITY-GATES.md#1,2,3,4,9",
+      "skills/builder-ticket",
+      "skills/verify-ticket#levels,the steps,the evidence block,what counts as proof",
+      "skills/comment-pass",
+      "skills/codebase-mode#which mode,brownfield,file size,folder notes",
+      ".engine/verify/SKILL.md",
+      ".engine/RULES.md",
+      ".engine/lessons/"
+    ],
+    "verifier": [
+      "ENGINE.md#2,3,6",
+      "PRINCIPLES.md",
+      "roles/verifier.md#the proof rule,each round,severity,summary,never",
+      "gates/QUALITY-GATES.md#2,3,4,7,9",
+      "skills/pr-review-gate",
+      "skills/verify-ticket",
+      "skills/codebase-mode#which mode,brownfield,file size,folder notes",
+      ".engine/verify/SKILL.md",
+      ".engine/RULES.md",
+      ".engine/lessons/",
+      "roles/verifier.md#round 0,reproduce only,swarm",
+      "gates/QUALITY-GATES.md#6"
+    ],
+    "coordinator": [
+      "ENGINE.md",
+      "PRINCIPLES.md",
+      "roles/coordinator.md",
+      "skills/coordinator-playbook",
+      "skills/review-loop-runner#inputs,1,2,3,3b,4,5,status stays,never",
+      "skills/cost-usage-guard#1,2,3,report",
+      "skills/writing-standard"
+    ]
+  }
+}

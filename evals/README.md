@@ -7,4 +7,10 @@ evals/cases/<skill>/<case>.md
 ```
 
 ## Coverage
-Skills with cases: `adopt-project`, `builder-ticket`, `coordinator-playbook`, `pr-review-gate` (one each, seeded in v1.2.0 from failures seen in real runs). Every other skill has none yet and gains its first from its first observed failure.
+Skills with cases: `adopt-project` (1), `builder-ticket` (2), `coordinator-playbook` (2), `pr-review-gate` (4) and `review-loop-runner` (1). Every other skill has none yet. It gains its first case from its first observed failure.
+
+## Fixtures
+Cases that need code to review name a fixture in their front matter. `fixtures/build-payroll.sh <dir>` builds a small synthetic repo with tagged rounds and seeded bugs. `fixtures/SEEDED.md` lists the bugs for judges, so never show it to a runner. Copy the case's Situation into the runner's prompt with the fixture path, and keep the `evals/` folder out of the runner's checkout.
+
+## Results
+`RESULTS.md`: scores per case, per model and per version, newest first.
