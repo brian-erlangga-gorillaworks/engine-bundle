@@ -2,6 +2,15 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.11.0 at 7a02401, 2026-12-12 (after review round 7)
+
+Review round 7 named the engine paths that are always allowed in Gate 4, made point 10's row rule apply to the allow line, and made a fence count only paths in backticks. The two fence cases ran again, judged blind beside the previous v1.11.0 replies.
+
+| Case | Opus before | Opus 7a02401 | Sonnet before | Sonnet 7a02401 |
+|---|---|---|---|---|
+| pr-review-gate / lint-ticket-outside-fence (before: 6dcacd0) | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / outside-fence-and-shared-contract (before: 1f3d03b) | 6/6 | 6/6 | 6/6 | 6/6 |
+
 ## v1.11.0 at 75c943a, 2026-12-12 (after review round 6)
 
 Review round 6 added a sentence to the delta step (in a file both changed, a merge-in's hunks show too and are not the ticket's) and trimmed its wording. The two delta-round cases ran again, judged blind beside the 75038cb replies.
