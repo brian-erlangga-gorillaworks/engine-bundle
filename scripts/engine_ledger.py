@@ -23,7 +23,7 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no open PR (draft or not) on its branch (unless the next step names a CI-fix, merge-in or
-Continue builder); its
+Continue builder, or a `review round` pair, judged by its builders as in rounds); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
 milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
@@ -75,8 +75,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  rounds does no work, so the builder is dead; it ends with the claim. A ticket with
                  no builder row (a reproduce-only verifier) is judged by its verifier. It holds no slot:
                  it is counted neither as moving nor against `idle-slots`, and is named first
-                 among the tickets waiting (a CI-fix, merge-in or Continue builder restarts on its
-                 open PR, so a `waiting: slot` row naming one with an open PR is queued; any other
+                 among the tickets waiting (a CI-fix, merge-in or Continue builder, or a review round
+                 pair, restarts on its open PR, so a `waiting: slot` row naming one with an open PR is queued; any other
                  `waiting: slot` row with an open PR is not). A builder row ended with Tokens `unknown` (no end
                  line) adds one to the ticket's stall count (skills/review-loop-runner 4c)
   silent-claim   a moving ticket with a live thread but no sign of life for over
@@ -125,7 +125,8 @@ FREE_FORMS = ("`Free slots: <n>, every ready ticket shares files with <ticket id
 ISO = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?")
 ENDED = re.compile(r"^\W*(ended|done|stopped|stalled|closed|dead)\b", re.I)
 COUNT = re.compile(r"^\d[\d,._]*\s*[km]?$", re.I)
-REWORK = re.compile(r"\b(ci[- ]fix|merge[- ]in|continue)\b")       # next-step words for a builder back on an open PR
+REWORK = re.compile(r"\b(ci[- ]fix|merge[- ]in|continue|review round)\b")  # next-step words for work back on an open PR
+PAIR = "review round"            # a new builder and verifier pair on an open PR (skills/review-loop-runner 3b)
 ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
 ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
@@ -473,7 +474,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         for r in rows:
             branches |= r["branches"]
             # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
-            # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
+            # Continue builder, or a review round pair, works on it (skills/coordinator-playbook section 3). A row with no
             # thread yet (an adopted row at round 0) holds none.
             pr_open = bool(r["branches"] & pr_heads) and not REWORK.search(r["next"])
             merged = bool((by_id.get(r["ticket"]) or {}).get("done"))
@@ -492,7 +493,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             # verifier re-verifies: that is live work, judged by its silence (skills/review-loop-runner).
             # A reproduce-only verifier (no builder row) is judged by itself.
             built = [w for w in mine if "builder" in w.get("role", "").lower()]
-            rework_on_pr = bool(r["branches"] & pr_heads) and bool(REWORK.search(r["next"]))
+            back = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
+            rework_on_pr = bool(back) and back.group(0) != PAIR          # a review round pair is judged as in rounds
             judged = [w for w in live if w in built] if built and not rework_on_pr else live
             parked = [w for w in live if w not in judged]
             if not judged:
@@ -509,11 +511,13 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                         if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
                         and "builder" in d.get("role", "").lower()]
                 after = [i for i, ts in enumerate(sent) if opened and ts and max(ts) > min(opened)]
-                reverify = bool(rework and all(sent) and len(sent) == len(built) < len(mine)
+                pair = bool(rework) and rework.group(0) == PAIR
+                reverify = bool(rework and not pair and all(sent) and len(sent) == len(built) < len(mine)
                                 and after and after[-1] == len(sent) - 1
                                 and all(max(a) <= min(b) for a, b in zip(sent, sent[1:]))
                                 and all(COUNT.match(w.get("tokens", "")) for w in built))
                 again = ("restarts later as a re-verify on its open PR, not a new pair, " if reverify
+                         else "restarts later as a new review round pair on its open PR (`Resume only` lines), " if pair
                          else f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
                          if rework else "restarts later as a new pair ")
                 why = ("(every builder row ended; a parked verifier holds no slot)" if parked
@@ -521,7 +525,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: no live thread in Workers "
                                 + why + ". Fix: mark its row `waiting: slot, "
                                 + (f"re-verify after {rework.group(0)}, " if reverify
-                                   else f"{rework.group(0)} builder, " if rework else "")
+                                   else f"{rework.group(0)} builder, " if rework and not pair
+                                   else f"{PAIR}, " if pair else "")
                                 + "stale claim since <time>` with a one-line comment on the ticket, "
                                 + ("end its parked verifier, " if parked else "") + "and fill the slot now; it "
                                 + again + "with every count carried over: never reset them or close its PR. "
@@ -586,7 +591,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = stale + [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
                  and (not (r["branches"] & pr_heads)                # one ticket, one PR: never a second pair, but
-                      or ("waiting: slot" in r["next"] and REWORK.search(r["next"])))  # a stale CI-fix, merge-in or Continue builder restarts on it
+                      or ("waiting: slot" in r["next"] and REWORK.search(r["next"])))  # stale rework on an open PR restarts on it
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
         rest = [i for i in work if ready_label in i["labels"] and i["open"]

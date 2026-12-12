@@ -780,6 +780,29 @@ class StaleClaim(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("idle-slots: 4 of 4 slots free while 1 dispatchable tickets wait: DEMO-4", out)
 
+    def test_review_round_pair_on_open_pr_holds_a_slot_and_is_judged_by_its_builder(self):
+        # A new review round on an open PR (skills/review-loop-runner 3b): a pair, held like rounds before the PR.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        live = [("DEMO-4", "running, last report 2026-12-12T11:55Z", "unknown"),
+                ("DEMO-4", "running, last report 2026-12-12T11:55Z", "unknown", "verifier")]
+        st = full_state([("DEMO-4", "br4", "review round 3, builder fixes F4")], live)
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("moving 1/4", out)
+        # Its builder died while the verifier is parked: stale, restarts as a new pair on the same PR.
+        st = full_state([("DEMO-4", "br4", "review round 3, builder fixes F4")], [("DEMO-4", "ended", "unknown"), live[1]],
+                        [("DEMO-4", "2026-12-12T09:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("mark its row `waiting: slot, review round, stale claim since <time>`", out)
+        self.assertIn("end its parked verifier", out)
+        self.assertIn("restarts later as a new review round pair on its open PR (`Resume only` lines)", out)
+        # Next run: still queued, never lost behind its open PR.
+        st = full_state([("DEMO-4", "br4", "waiting: slot, review round, stale claim since 2026-12-12T12:00Z")],
+                        [("DEMO-4", "ended", "unknown")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("idle-slots: 4 of 4 slots free while 1 dispatchable tickets wait: DEMO-4", out)
+
     def test_parked_verifier_keeps_no_dead_builder_slot(self):
         # The builder died; its verifier is parked between rounds and still answers. The ticket is stale.
         st = full_state([("DEMO-1", "br1", "build")],

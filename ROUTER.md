@@ -48,7 +48,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `verify.verifiers` is `swarm` and you dispatch a high-risk ticket (`--risk high`) | `skills/review-loop-runner#1b` |
 | A builder sends a PR link, or says its ticket needs a second PR | `skills/review-loop-runner#3` |
 | A builder sends a PR link, or the merge check says `incomplete-summary`, `triage-mismatch` or `human-lane` | `skills/review-loop-runner#4` |
-| The merge check says `behind` or `conflicts`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
+| The merge check says `behind`, `conflicts`, `head-moved` or `changes-requested`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
 | Anyone asks about, or for, a thread's model or effort; a `Running on` line or `dispatch_match` differs from the dispatch line; or a `models.*` key is about to change | `skills/cost-usage-guard#1`, `skills/coordinator-playbook#4` |
