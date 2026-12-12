@@ -424,11 +424,14 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 continue
             mine = [w for w in workers if (m := ID.search(w.get("ticket", ""))) and m.group(0) == r["ticket"]]
             live = [w for w in mine if not ENDED.match(w.get("state", "")) and not COUNT.match(w.get("tokens", ""))]
-            # The builder does the work of a moving ticket; its verifier parks beside it between rounds.
-            # A ticket with builder rows is judged by them alone, so a parked verifier that answers keeps
-            # no dead builder's slot. A reproduce-only verifier (no builder row) is judged by itself.
+            # Before the PR opens, the builder does the work and its verifier parks beside it between rounds:
+            # a ticket with builder rows is judged by them alone, so a parked verifier keeps no dead builder's
+            # slot. On an open PR a short CI-fix, merge-in or Continue builder pushes and ends, then the
+            # verifier re-verifies: that is live work, judged by its silence (skills/review-loop-runner).
+            # A reproduce-only verifier (no builder row) is judged by itself.
             built = [w for w in mine if "builder" in w.get("role", "").lower()]
-            judged = [w for w in live if w in built] if built else live
+            rework_on_pr = bool(r["branches"] & pr_heads) and bool(REWORK.search(r["next"]))
+            judged = [w for w in live if w in built] if built and not rework_on_pr else live
             parked = [w for w in live if w not in judged]
             if not judged:
                 r["moving"] = False
@@ -448,7 +451,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 continue
             # Silence per live thread: its own Workers times, its role's dispatch times, and the branch's
             # PR updates and pushes. Ended rows and a parked verifier's reports are no sign of its life.
-            silent, timed = [], False
+            silent, bare = [], []
             for w in judged:
                 role = w.get("role", "").lower().strip()
                 naive: list[str] = []
@@ -461,11 +464,15 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                     naive_for.append(r["ticket"])
                 for b in r["branches"]:
                     seen += life.get(b, [])
-                timed = timed or bool(seen)
+                if not seen:
+                    bare.append(w)
                 if seen and stall > 0 and (now - max(seen)).total_seconds() > stall * 60:
                     silent.append((w, max(seen)))
-            if not timed:
+            if bare and len(bare) == len(judged):
                 untimed.append(r["ticket"])
+            else:                       # one live row with no time beside a timed one is named on its own
+                untimed += [f"{r['ticket']} ({w.get('role', '').strip() or 'thread'} "
+                            f"{w.get('title', '').strip() or '(untitled)'})" for w in bare]
             for w, last in silent:
                 who = f"its {w.get('role', '').strip() or 'thread'} {w.get('title', '').strip() or '(untitled)'}"
                 findings.append(f"silent-claim: {r['ticket']} has had no sign of life for "

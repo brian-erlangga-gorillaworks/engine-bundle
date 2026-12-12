@@ -646,6 +646,33 @@ class StaleClaim(unittest.TestCase):
         self.assertNotIn("stale-claim", out)
         self.assertIn("moving 1/4", out)
 
+    def test_verifier_re_verifying_on_open_pr_is_live_work(self):
+        # A merge-in builder pushed and ended; its verifier now re-verifies on the open PR. Not stale.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
+                        [("DEMO-4", "ended 2026-12-12T11:40Z", "30k"),
+                         ("DEMO-4", "running, last report 2026-12-12T11:50Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertNotIn("stale-claim", out)
+        self.assertNotIn("parked", out)
+        self.assertIn("moving 1/4", out)
+        # Its silence is judged: quiet since 10:00, it goes to the stall check, never the reaper.
+        st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
+                        [("DEMO-4", "ended 2026-12-12T09:40Z", "30k"),
+                         ("DEMO-4", "running, last report 2026-12-12T10:00Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("silent-claim: DEMO-4 has had no sign of life for 120 min", out)
+        self.assertIn("run the stall check on its verifier [demo] Verifier DEMO-4, silent since 2026-12-12T10:00Z: "
+                      "ask it once, and end it only if it stays silent", out)
+        self.assertNotIn("stale-claim", out)
+
+    def test_untimed_live_row_beside_a_timed_one_is_named(self):
+        st = full_state([("DEMO-2", "br2", "build")],
+                        [("DEMO-2", "running, last report 2026-12-12T11:50Z", "unknown"), ("DEMO-2", "running", "unknown")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        self.assertNotIn("claim: DEMO-2", out)
+        self.assertIn("stale claims: silence not checked for DEMO-2 (builder [demo] Builder DEMO-2), no time", out)
+
     def test_waiting_slot_row_with_open_pr_and_no_rework_is_not_queued(self):
         # A hand-off wait (`waiting: slot, since <time>, none`) on a ticket whose PR waits on CI: one ticket, one PR.
         prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
