@@ -12,13 +12,14 @@ edits. Each file gets one class, the first that fits:
 
   generated    matches codebase.file_lines_ignore (lock files, snapshots, minified, *.generated.*)
   fixture      a folder named fixtures, fixture, __fixtures__, __snapshots__ or testdata
-  test         a folder named test, tests, __tests__ or *.Tests (any case), or a name like test_*,
-               *_test.*, *.test.*, *.spec.*, *_spec.*, *.e2e-spec.*, *Test.cs, *Tests.cs, conftest.py,
-               or *_helper.rb under spec (a spec or e2e folder alone is not enough: it often holds code)
-  translation  .po .pot .xlf .xliff .arb anywhere; a locale name like fr.json or fr-CA.yaml in a folder
-               named locale, locales, i18n, l10n, translations, lang or messages (anywhere with an
-               uppercase or numeric region or a script, as fr-CA, es-419, zh_Hant); in a locale,
-               locales, i18n, l10n, translations or lang folder, only data files (.json .yaml .yml .properties .ftl .strings .resx), never code
+  test         a folder named test, tests, __tests__ or *.Tests (any case), or a code file named like
+               test_*.py, *_test.*, *.test.*, *.spec.*, *_spec.*, *.e2e-spec.*, *Test.cs, *Tests.cs, conftest.py,
+               or *_helper.rb under spec (a spec or e2e folder alone is not enough: it often holds code;
+               a data file such as openapi.spec.yaml is code)
+  translation  .po .pot .xlf .xliff .arb anywhere; data files (.json .yaml .yml .properties .ftl .strings
+               .resx) in a folder named locale, locales, i18n, l10n, translations or lang; a name like
+               fr.json or fr-CA.yaml in a folder named messages; anywhere, a common language code with a
+               region or script, as fr-CA, es-419, zh_Hant (env-QA.yaml or app-Prod.json is code)
   docs         .md .mdx .rst .adoc .txt, or a folder named docs or doc
   code         everything else
 
@@ -52,15 +53,27 @@ TOP = 5
 
 _FIXTURE_DIRS = {"fixtures", "fixture", "__fixtures__", "__snapshots__", "testdata"}
 _TEST_DIRS = {"test", "tests", "__tests__"}
-_TEST_NAME = re.compile(r"^test_.*|.*_test\.[^.]+$|.*\.(test|spec|e2e-spec)\.[^.]+$|.*_spec\.[^.]+$"
+# a test name counts only on a code file, so api/openapi.spec.yaml or payroll_spec.yaml stay code
+_CODE_EXT = r"(py|rb|go|js|jsx|mjs|cjs|ts|tsx|mts|cts|java|kt|kts|scala|groovy|cs|fs|vb|php|rs|swift|dart|ex|exs|c|cc|cpp|m|mm|lua|vue|svelte)"
+_TEST_NAME = re.compile(rf"^test_.*\.py$|.*_(test|spec)\.{_CODE_EXT}$|.*\.(test|spec|e2e-spec)\.{_CODE_EXT}$"
                         r"|.*Tests?\.cs$|^conftest\.py$")
 _TRANSLATION_DIRS = {"locale", "locales", "i18n", "l10n", "translations", "lang"}
 _TRANSLATION_EXT = (".po", ".pot", ".xlf", ".xliff", ".arb")
 _TRANSLATION_DATA = (".json", ".yaml", ".yml", ".properties", ".ftl", ".strings", ".resx")
-# fr.json, fr-CA.yaml, es-419.json, zh_Hant.json. With no locale folder the name needs a real region
-# (FR, 419) or script (Hant), so app.json, ci-cd.yml and web-ui.json stay code
-_LOCALE_NAME = re.compile(r"^[a-z]{2,3}([-_]([A-Za-z]{2}|[0-9]{3}|[A-Z][a-z]{3}))?\.(json|ya?ml)$")
-_LOCALE_ANYWHERE = re.compile(r"^[a-z]{2,3}[-_]([A-Z]{2}|[0-9]{3}|[A-Z][a-z]{3})\.(json|ya?ml)$")
+# Common ISO 639-1 languages. A locale name outside a locale folder needs one of them plus a region
+# (FR, 419) or a script (Hant); in a messages folder it needs one of them. So app-Prod.json, env-QA.yaml,
+# db-QA.yaml and messages/ci.yml stay code. EU and UN are not countries (deploy/eu-EU.yml stays code)
+_LANGS = set("en fr es de it pt nl sv da no nb fi pl cs ru uk tr ar he hi zh ja ko vi th id ms el hu ro bg "
+             "hr sr sk sl lt lv et ga cy ca eu gl fa ur bn ta te".split())
+_LOCALE_NAME = re.compile(r"^([a-z]{2})(?:[-_]([A-Z]{2}|[a-z]{2}|[0-9]{3}|Hans|Hant|Latn|Cyrl|Arab|Deva))?\.(json|ya?ml)$")
+_LOCALE_ANYWHERE = re.compile(r"^([a-z]{2})[-_]([A-Z]{2}|[0-9]{3}|Hans|Hant|Latn|Cyrl|Arab|Deva)\.(json|ya?ml)$")
+
+
+def _locale(pattern: re.Pattern, name: str) -> bool:
+    m = pattern.match(name)
+    return bool(m) and m.group(1) in _LANGS and m.group(2) not in ("EU", "UN")
+
+
 _DOC_EXT = (".md", ".mdx", ".rst", ".adoc", ".txt")
 
 
@@ -76,7 +89,7 @@ def classify(path: str, generated: list[str]) -> str:
             or ("spec" in dirs and name.endswith("_helper.rb"))):
         return "test"
     if (name.endswith(_TRANSLATION_EXT) or (dirs & _TRANSLATION_DIRS and name.lower().endswith(_TRANSLATION_DATA))
-            or _LOCALE_ANYWHERE.match(name) or ("messages" in dirs and _LOCALE_NAME.match(name))):
+            or _locale(_LOCALE_ANYWHERE, name) or ("messages" in dirs and _locale(_LOCALE_NAME, name))):
         return "translation"
     if name.lower().endswith(_DOC_EXT) or dirs & {"docs", "doc"}:
         return "docs"

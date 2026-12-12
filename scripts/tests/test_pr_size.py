@@ -92,7 +92,15 @@ class PrSizeTest(unittest.TestCase):
                           # a lowercase second part is a name, not a region, outside a locale folder
                           (".github/workflows/ci-cd.yml", "code"), ("config/web-ui.json", "code"),
                           ("deploy/dev-qa.yaml", "code"), ("infra/k8s/api-gw.yaml", "code"),
-                          ("config/pay-rt.json", "code")):
+                          ("config/pay-rt.json", "code"),
+                          # a region or script needs a real language first; a test name needs a code file
+                          ("src/app-Main.yaml", "code"), ("config/ui-Dark.json", "code"),
+                          ("theme/en-Dark.yml", "code"), ("infra/k8s/db-QA.yaml", "code"),
+                          ("deploy/eu-EU.yml", "code"), ("env-Prod.yml", "code"), ("env-QA.yaml", "code"),
+                          ("config/app-Prod.json", "code"), ("messages/ci.yml", "code"),
+                          ("messages/de-AT.json", "translation"), ("src/sr_Latn.json", "translation"),
+                          ("api/openapi.spec.yaml", "code"), ("api/payroll_spec.yaml", "code"),
+                          ("src/test_mode.ts", "code"), ("src/a.spec.tsx", "test"), ("lib/a_spec.rb", "test")):
             self.assertEqual(ps.classify(path, gen), cls, path)
 
     def test_two_pages_of_files(self) -> None:
