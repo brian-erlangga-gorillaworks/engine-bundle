@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -26,12 +27,19 @@ FAILED = {"checkout-infra.log": "Run actions/checkout@v4", "shutdown-infra.log":
           "test-step-code.log": "Run npm test", "lost-text-code.log": "Run npm test",
           "make-clean-code.log": "Run make clean test", "cleanup-test-code.log": "Run pytest tests/test_cleanup_job.py",
           "checkout-spec-code.log": "Run npx playwright test e2e/checkout.spec.ts",
-          "complete-job-code.log": "Run npm test", "post-checkout-infra.log": "Post Run actions/checkout@v4"}
+          "complete-job-code.log": "Run npm test", "post-checkout-infra.log": "Post Run actions/checkout@v4",
+          "lost-runner-line-code.log": "Run npm test", "shutdown-echo-code.log": "Run npm test"}
+CANCELLED = {"shutdown-infra.log"}
 
 
-def steps(*failed):
-    return {"steps": [{"name": "Set up job", "conclusion": "success"}]
-            + [{"name": n, "conclusion": "failure"} for n in failed]
+def job_steps(text, failed, conclusion="failure", names=None):
+    """The job's `steps` for a log: one per `##[group]Run` marker, named as the marker unless
+    `names` renames it, with the step (or Post step) named `failed` as the failing one."""
+    names = names or {}
+    main = [{"name": names.get(h, h), "conclusion": conclusion if names.get(h, h) == failed else "success"}
+            for h in re.findall(r"##\[group\](Run .+)", text)]
+    post = [{"name": failed, "conclusion": conclusion}] if failed.startswith("Post ") else []
+    return {"steps": [{"name": "Set up job", "conclusion": "success"}] + main + post
             + [{"name": "Complete job", "conclusion": "success"}]}
 
 
@@ -43,7 +51,8 @@ def run(runs, logs=None, jobs=None, notes=None, statuses=None, argv=None):
     """main() over fake GitHub data; returns (exit code, parsed output). `logs` maps job id to
     a fixture name (or a (name, text) pair); its failed step comes from FAILED unless `jobs` gives `steps`."""
     logs = {j: v if isinstance(v, tuple) else (v, log(v)) for j, v in (logs or {}).items()}
-    jobs = {**{j: steps(FAILED[n]) for j, (n, _) in logs.items()}, **(jobs or {})}
+    base = {j: job_steps(t, FAILED[n], "cancelled" if n in CANCELLED else "failure") for j, (n, t) in logs.items()}
+    jobs = {j: {**base.get(j, {}), **(jobs or {}).get(j, {})} for j in {*base, *(jobs or {})}}
     logs, notes = {j: t for j, (_, t) in logs.items()}, notes or {}
     calls: list[str] = []
 
@@ -117,7 +126,7 @@ class Triage(unittest.TestCase):
         self.assertEqual(out["suspect_runners"], ["runner-2"])
 
     def test_second_attempt_is_not_rerun_again(self):
-        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: {"run_attempt": 2, **steps("Run actions/checkout@v4")}})
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: {"run_attempt": 2}})
         self.assertEqual((code, out["rerun"]), (30, []))
 
     def test_lost_runner_from_annotation_without_log(self):
@@ -149,11 +158,36 @@ class Triage(unittest.TestCase):
         self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []))
 
     def test_failed_step_comes_from_the_job_not_the_log(self):
-        # The checkout log alone says infra; the job says a test step failed.
-        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: steps("Run npm test")})
+        # The checkout log alone says infra; the job says checkout passed and a test step failed.
+        text = log("checkout-infra.log")
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"},
+                           jobs={1: job_steps(text + "##[group]Run npm test\n", "Run npm test")})
         self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
-        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: steps("Checkout")})
-        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))   # a named step has no part
+        # The job lists more steps than the log has parts: no match by position, so code.
+        steps = job_steps(text, "Run actions/checkout@v4")["steps"]
+        steps.insert(1, {"name": "Run npm ci", "conclusion": "success"})
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"}, jobs={1: {"steps": steps}})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
+
+    def test_named_checkout_step_is_infra(self):
+        # `- name: Checkout` / `uses: actions/checkout@v4`: the log header, not the name, says setup.
+        names = {"Run actions/checkout@v4": "Checkout"}
+        code, out, _ = run([check(1, "build")], logs={1: "checkout-infra.log"},
+                           jobs={1: job_steps(log("checkout-infra.log"), "Checkout", names=names)})
+        self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (30, "infra", [901]))
+        code, out, _ = run([check(1, "build")], logs={1: "post-checkout-infra.log"},
+                           jobs={1: job_steps(log("post-checkout-infra.log"), "Post Checkout", names=names)})
+        self.assertEqual((code, out["failed"][0]["class"]), (30, "infra"))
+
+    def test_run_step_printing_runner_messages_is_code(self):
+        # A failed `npm test` that prints the lost-runner line, or echoes the shutdown line.
+        for name in ("lost-runner-line-code.log", "shutdown-echo-code.log"):
+            code, out, _ = run([check(1, "test")], logs={1: name})
+            self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []), name)
+        # The shutdown line counts only when GitHub cancelled the step, not when it failed.
+        code, out, _ = run([check(2, "e2e")], logs={2: "shutdown-infra.log"},
+                           jobs={2: job_steps(log("shutdown-infra.log"), "Run npm run e2e")})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
 
     def test_post_checkout_failure_is_infra(self):
         code, out, _ = run([check(1, "build")], logs={1: "post-checkout-infra.log"})

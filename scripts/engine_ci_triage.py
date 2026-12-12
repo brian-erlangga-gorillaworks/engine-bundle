@@ -5,12 +5,16 @@
 
 Reads the check runs on the PR head (or --sha) and, for each failed one, its job and job log.
 The failed steps come from the job's `steps` list (name and conclusion), never from the log. A
-failure is `infra` only when every failed step's part of the log shows GitHub's own runner
-message, or an infra pattern inside a setup step (`INFRA` below, the one list). A `run:` step is
-`code` even when its command or output holds such a pattern. A step's part of the log starts at
-GitHub's `##[group]Run <step>` marker; `Set up job` is the part before the first marker; `Post`
-steps and `Complete job` are the part from the first `Post job cleanup`/`Complete job` line after
-the last marker. A failed step with no such part is `code`. A check
+failure is `infra` only when every failed step's part of the log shows an infra pattern inside a
+setup step (`INFRA` below, the one list), or a cancelled step shows GitHub's shutdown line. A
+`run:` step is `code` even when its command or output holds such a pattern. GitHub's "lost
+communication" message counts only from the check run's annotations, and only when no step failed.
+The job's steps meet the log by position: the n-th step that ran (not `Set up job`, `Complete
+job`, `Post` or skipped) owns the n-th `##[group]Run` part, and its setup test reads that part's
+`Run <action>@` header, so a step with its own `name:` still counts. If the counts differ, the
+failure is `code`. `Set up job` is the part before the first marker; `Post` steps and `Complete
+job` are the part from the first `Post job cleanup`/`Complete job` line after the last marker.
+A check
 whose app is not github-actions, and a failed commit status, is `unknown` and counts as code.
 
 Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
@@ -39,12 +43,14 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine_merge_check import GOOD, Fetch, gh_fetch, pages  # noqa: E402
 
-# (pattern, scope). "runner" is GitHub's own wording, at a line start, in any step; "step" counts
-# only in a setup step, by its name in the job's `steps`: an `actions/checkout`, `actions/setup-*`
-# or `actions/cache` step (or its Post step), or GitHub's own "Set up job" and "Complete job".
+# (pattern, scope). "note" counts only in an annotation, where GitHub writes it, and only when no
+# step failed. "cancelled" counts in an annotation the same way, or in a failed step whose
+# conclusion is `cancelled` (a `run:` step can echo it, but then fails, not cancels). "step" counts
+# only in a setup step: an `actions/checkout`, `actions/setup-*` or `actions/cache` step by its
+# log header (or its Post step), or GitHub's own "Set up job" and "Complete job".
 INFRA = [
-    (r"^##\[error\]The runner has received a shutdown signal", "runner"),
-    (r"^(##\[error\])?The (self-)?hosted runner: .+? lost communication with the server", "runner"),
+    (r"^##\[error\]The runner has received a shutdown signal", "cancelled"),
+    (r"^(##\[error\])?The (self-)?hosted runner: .+? lost communication with the server", "note"),
     (r"not a git repository", "step"),
     (r"--local can only be used inside a git repository", "step"),
     (r"/git' failed with exit code 128|git\S* failed with exit code 128", "step"),
@@ -77,13 +83,31 @@ def segments(log: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def step_lines(name: str, parts: list[tuple[str, list[str]]]) -> list[str]:
-    """The log lines of one step by its name in the job's `steps`."""
-    if name.startswith("Post ") or name == "Complete job":
-        tail = parts[-1][1] if len(parts) > 1 else []
-        start = next((i for i, x in enumerate(tail) if x.startswith(("Post job cleanup", "Complete job"))), None)
-        return [] if start is None else tail[start:]
-    return [x for step, lines in parts if step == name for x in lines]
+def step_parts(steps: list[dict], parts: list[tuple[str, list[str]]]) -> list[tuple[str, list[str]]] | None:
+    """(log header, lines) for each of the job's `steps`, matched by position; None if counts differ."""
+    ran = [i for i, s in enumerate(steps) if (s.get("name") or "") not in ("Set up job", "Complete job")
+           and not (s.get("name") or "").startswith("Post ") and s.get("conclusion") not in (None, "skipped")]
+    if len(ran) != len(parts) - 1:
+        return None
+    head = {i: parts[k + 1] for k, i in enumerate(ran)}
+    tail = parts[-1][1] if len(parts) > 1 else []
+    start = next((i for i, x in enumerate(tail) if x.startswith(("Post job cleanup", "Complete job"))), None)
+    tail = [] if start is None else tail[start:]
+    out: list[tuple[str, list[str]]] = []
+    for i, s in enumerate(steps):
+        name = s.get("name") or ""
+        if i in head:
+            out.append(head[i])
+        elif name == "Set up job":
+            out.append((name, parts[0][1]))
+        elif name == "Complete job":
+            out.append((name, tail))
+        elif name.startswith("Post "):
+            main = [head[j][0] for j in ran if steps[j].get("name") == name[5:]]
+            out.append(("Post " + main[0] if len(main) == 1 else "", tail))
+        else:
+            out.append(("", []))
+    return out
 
 
 def classify(log: str, notes: list[str], steps: list[dict]) -> tuple[str, str | None]:
@@ -91,17 +115,20 @@ def classify(log: str, notes: list[str], steps: list[dict]) -> tuple[str, str | 
 
     Annotations count only when no step failed (a lost runner often leaves no log): a problem
     matcher turns test output into annotations, so they never override a step."""
-    failed = [s.get("name") or "" for s in steps
-              if s.get("conclusion") in ("failure", "cancelled", "timed_out")]
+    failed = [i for i, s in enumerate(steps) if s.get("conclusion") in ("failure", "cancelled", "timed_out")]
     if not failed:
         hit = next((pat for text in notes for pat, scope in INFRA
-                    if scope == "runner" and re.search(pat, text, re.M)), None)
+                    if scope != "step" and re.search(pat, text, re.M)), None)
         return ("infra", hit) if hit else ("code", None)
-    parts, found = segments(log), None
-    for name in failed:
-        text = "\n".join(step_lines(name, parts))
+    mapped, found = step_parts(steps, segments(log)), None
+    if mapped is None:
+        return "code", None
+    for i in failed:
+        header, lines = mapped[i]
+        text, cancelled = "\n".join(lines), steps[i].get("conclusion") == "cancelled"
         hit = next((pat for pat, scope in INFRA if re.search(pat, text, re.M)
-                    and (scope == "runner" or INFRA_STEP.search(name))), None)
+                    and ((scope == "step" and INFRA_STEP.search(header)) or (scope == "cancelled" and cancelled))),
+                   None)
         if hit is None:
             return "code", None
         found = found or hit
