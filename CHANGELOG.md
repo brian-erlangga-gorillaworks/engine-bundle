@@ -28,7 +28,7 @@ The coordinator reads half as much before it starts (builder and verifier a quar
 - `head-moved` gets a re-verify only after an engine merge-in or CI fix; any other push goes to the owner, and `--owner-yes` does not clear it.
 - `changes-requested` goes to the owner with the review's link.
 - The stall count resets on each round line, not on `Ready for round N`.
-- A pause starts no new merge; a merge already running finishes its after-merge steps.
+- A pause starts no new merge; a merge already running finishes its after-merge steps. A builder with an open PR pushes no `wip` commit, so the reviewed head stays put.
 
 **Less to read up front** (words, before and after)
 - Coordinator 11,282 to 5,610; builder 8,332 to 5,519; verifier 8,134 to 6,165. Each fact has one home; parts needed only at a known moment load from `ROUTER.md` rows, and the router check fails if a row goes.
