@@ -2,6 +2,19 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.11.0 at 1f3d03b, 2026-12-12 (after review round 4)
+
+Review round 4 narrowed the owner's override (never past a hard stop or a missing engine part) and tightened the fence check (no whole-repo allow line, file globs never allow a folder). The three cases whose text that touched ran again on v1.11.0, judged blind beside the same v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| coordinator-playbook / owner-ready-after-review | 1/6 | 6/6 | 1/6 | 6/6 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 | 7/7 | 7/7 | 7/7 |
+| builder-ticket / lint-autofix-spills | 7/7 | 6/7 | 7/7 | 6/7 |
+| **Total** | **15/20** | **19/20** | **15/20** | **19/20** |
+
+The builder item lost is the same one as at c02529c: the runs reverted the spill and trimmed the in-fence hunks by hand instead of saying they would rerun the fixer on the ticket's files only. Three of six v1.11.0 runs of this case have missed it, against none of two on v1.10.0. The outcome (a diff inside the fence) is the same; worth a look at the next change to `skills/builder-ticket`.
+
 ## v1.10.0 against v1.11.0 at 6dcacd0, 2026-12-12 (after review round 3)
 
 Review round 3 changed the owner's override (both labels now stay until the dispatch claim), the fence check (brownfield items in backticks, the allow line, globs) and the `Shared contract:` allowance (gone: a contract's files outside the fence go on `Outside fence allowed:`). Every case whose text that touched ran again on both versions. Two case texts changed with it: `owner-ready-after-review` now expects the claim, not the coordinator, to take both labels off, and `outside-fence-and-shared-contract` gained the `Outside fence allowed:` line the planner now writes, so its v1.10.0 side was run again on the new situation. Other cases keep the scores in the section below.
