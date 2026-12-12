@@ -191,7 +191,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(engine_config.load_merged(self.team, None)["design"]["source"], "designer")
 
     def test_old_parallel_threads_key_is_migrated(self) -> None:
-        self.assertEqual(engine_config.load_merged(self.team, None)["flow"]["max_parallel_tickets"], 4)
+        self.assertEqual(engine_config.load_merged(self.team, None)["flow"]["max_parallel_tickets"], 10)
         for threads, tickets in (("4", 2), ("5", 2), ("1", 1), ("0", 1)):
             with open(self.team, "w", encoding="utf-8") as fh:
                 fh.write(TEAM + f"\nflow:\n  max_parallel_threads: {threads}\n")

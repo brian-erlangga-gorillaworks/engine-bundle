@@ -199,7 +199,8 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.merge_when` | `no-red` | `no-red-no-amber` to make amber block too |
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
-| `flow.max_parallel_tickets` | 4 | Tickets moving at once, each with its own builder and verifier. A ticket waiting on you, a PO or CI holds no slot. Replaces `flow.max_parallel_threads` (an old value N reads as N/2) |
+| `flow.max_parallel_tickets` | 10 | Tickets moving at once, each with its own builder and verifier. A ticket waiting on you, a PO or CI holds no slot. Replaces `flow.max_parallel_threads` (an old value N reads as N/2) |
+| `flow.ready_queue_min` | unset (= `flow.max_parallel_tickets`) | `agent-ready` tickets the ledger wants waiting; fewer than this or than the free slots, while tickets that could be made ready still lack the label, is a `thin-queue` finding |
 | `flow.heartbeat_minutes` | 30 | The coordinator schedules its own next wake this far out whenever work is moving or a slot and a ready ticket are free. 0 turns it off |
 | `flow.rollover_after_merges` | 25 | A coordinator session hands over to a fresh one after this many merges. 0: only on its own call or yours |
 | `flow.stale_draft_hours` | 24 | A draft PR into the feature branch older than this is a ledger finding. 0 turns it off |
