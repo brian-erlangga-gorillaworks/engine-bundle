@@ -5,19 +5,28 @@
 //
 //   node .engine/verify/preview.mjs --branch <feature branch>      follow the feature branch
 //   node .engine/verify/preview.mjs --ticket <ID>                  follow one ticket's branch before it merges
-//   node .engine/verify/preview.mjs --clean                        stop runs, remove its checkouts
+//   node .engine/verify/preview.mjs --clean                        stop every preview of this clone, remove its checkouts
 //
 // Options: --port 4400 (the one address to open), --poll 60 (seconds between checks),
-// --remote origin, --linear <https://linear.app/your-workspace> (links tickets), --no-notice.
+// --remote origin, --linear <https://linear.app/your-workspace> (links tickets), --no-notice,
+// --allow-shared-data (start a harness whose data is not pinned to its run; see below).
+// Stop it with Ctrl+C, or type q and Enter.
 //
-// It never touches your working copy: it builds in two hidden checkouts under the repo's git
-// folder and starts each through verify-app (same isolated ports and synthetic seed data). A new
-// version is built beside the running one and swapped in only once it is healthy, so the page
-// never goes blank and a broken build leaves the last good one running. It listens on
-// 127.0.0.1 only. http://localhost:<port>/__preview lists every version it has run.
+// It never touches your working copy: it builds in two hidden checkouts in your user cache folder
+// (ENGINE_PREVIEW_HOME overrides it) and starts each through verify-app (isolated ports, the
+// harness's synthetic seed data). A new version is built beside the running one and swapped in
+// only once it is healthy, so the page never goes blank and a broken build leaves the last good
+// one running. Each branch or ticket has its own checkouts, so a --branch and a --ticket preview
+// can run side by side on different ports. It refuses to start a harness whose env, start, seed
+// and cleanup never mention {run}: such a harness would share your own dev database or files.
+// It listens on 127.0.0.1 only. http://localhost:<port>/__preview lists every version it has run.
 import { spawn } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { createHash } from "node:crypto";
 import net from "node:net";
+import tls from "node:tls";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +35,7 @@ const TICKET_ID = /\b[A-Z][A-Z\d]{1,9}-\d+\b/g;
 const SLOTS = ["a", "b"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const MAX_ENTRIES = 50;
+const MAX_ATTEMPTS = 3;   // builds of one commit before it waits for the next push
 
 class UsageError extends Error {}
 
@@ -77,6 +87,46 @@ function childEnv() {
   return env;
 }
 
+function shortHash(text) {
+  return createHash("sha256").update(text).digest("hex").slice(0, 10);
+}
+
+// The user cache folder, outside the repo, so editors, watchers and tests never see the checkouts.
+export function cacheBase(env = process.env, platform = process.platform) {
+  if (env.ENGINE_PREVIEW_HOME) return path.resolve(env.ENGINE_PREVIEW_HOME);
+  if (platform === "win32") return path.join(env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "engine-preview");
+  if (platform === "darwin") return path.join(os.homedir(), "Library", "Caches", "engine-preview");
+  return path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "engine-preview");
+}
+
+// True when the harness keeps each run's data apart: {run} must appear in env, start, seed or
+// cleanup (a database name, a data folder). Otherwise a preview would read and write the dev's own.
+export function pinsDataToRun(cfg) {
+  const parts = [cfg?.env, cfg?.start, cfg?.seed, cfg?.cleanup].filter((v) => v !== undefined);
+  return parts.some((v) => JSON.stringify(v).includes("{run}"));
+}
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (err) { return err.code === "EPERM"; }
+}
+
+function canConnect(url) {
+  return new Promise((resolve) => {
+    const target = new URL(url);
+    const port = Number(target.port || (target.protocol === "https:" ? 443 : 80));
+    const sock = net.connect(port, target.hostname.replace(/^\[|\]$/g, ""));
+    const done = (ok) => { sock.destroy(); resolve(ok); };
+    sock.setTimeout(2000, () => done(false));
+    sock.once("connect", () => done(true));
+    sock.once("error", () => done(false));
+  });
+}
+
+function isLoopback(hostname) {
+  return hostname === "localhost" || hostname === "::1" || /^127\./.test(hostname);
+}
+
 function githubBase(remoteUrl) {
   const m = remoteUrl.match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
@@ -105,9 +155,11 @@ class Preview {
     this.branch = typeof flags.branch === "string" ? flags.branch : null;
     this.ticket = typeof flags.ticket === "string" ? flags.ticket.toUpperCase() : null;
     if (!Number.isInteger(this.port) || this.port < 1 || this.port > 65535) throw new UsageError("--port must be a port number");
+    this.allowSharedData = Boolean(flags["allow-shared-data"]);
     this.active = null;     // { slot, sha, url }
     this.building = null;   // { slot, sha }
-    this.lastSeen = null;   // the last sha a build was tried for, live or failed
+    this.lastSeen = null;   // the last sha whose commits were listed
+    this.failed = null;     // { sha, attempts, nextAt, commits, final } the tip that did not start
     this.entries = [];      // newest first
     this.waiting = null;    // why there is nothing to show yet
     this.stopping = false;
@@ -115,10 +167,39 @@ class Preview {
 
   async init() {
     this.root = await git(process.cwd(), "rev-parse", "--show-toplevel");
-    this.common = path.resolve(this.root, await git(this.root, "rev-parse", "--git-common-dir"));
-    this.home = path.join(this.common, "engine-preview");
     const url = await git(this.root, "remote", "get-url", this.remote).catch(() => "");
     this.links = { github: githubBase(url), linear: this.linear };
+    // One folder per clone; inside it, one per branch or ticket followed.
+    this.repoHome = path.join(cacheBase(), `${path.basename(this.root)}-${shortHash(path.resolve(this.root).toLowerCase())}`);
+  }
+
+  // Where this preview keeps its checkouts, lock and tip ref; separate for each branch or ticket.
+  instance() {
+    if (!this.branch && !this.ticket) throw new UsageError("pass --branch <feature branch> or --ticket <ID>");
+    this.key = shortHash(this.branch ? `branch:${this.branch}` : `ticket:${this.ticket}`);
+    this.home = path.join(this.repoHome, this.key);
+    this.tipRef = `refs/engine-preview/${this.key}`;
+  }
+
+  // One preview per branch or ticket: a second one would stop the first one's app.
+  takeLock() {
+    fs.mkdirSync(this.home, { recursive: true });
+    const file = path.join(this.home, "lock.json");
+    let held = null;
+    try { held = JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* none, or unreadable: take it */ }
+    if (held && held.pid !== process.pid && pidAlive(held.pid)) {
+      throw new UsageError(`a preview of ${this.branch || this.ticket} is already running (process ${held.pid}, http://localhost:${held.port}); open that one, or stop it first`);
+    }
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, port: this.port, following: this.branch || this.ticket }));
+    this.lockFile = file;
+  }
+
+  releaseLock() {
+    if (!this.lockFile) return;
+    try {
+      const held = JSON.parse(fs.readFileSync(this.lockFile, "utf8"));
+      if (held.pid === process.pid) fs.rmSync(this.lockFile, { force: true });
+    } catch { /* already gone */ }
   }
 
   slotPath(slot) { return path.join(this.home, slot); }
@@ -127,7 +208,7 @@ class Preview {
     const dir = this.slotPath(slot);
     const cli = path.join(dir, ".engine", "verify", "verify-app.mjs");
     if (!fs.existsSync(cli)) return { code: 3, json: { ok: false, error: "no verify harness in this version" } };
-    const res = await run(process.execPath, [cli, ...args, "--run", `preview-${slot}`], { cwd: dir, env: childEnv() });
+    const res = await run(process.execPath, [cli, ...args, "--run", `pv-${this.key}-${slot}`], { cwd: dir, env: childEnv() });
     return { code: res.code, json: lastJson(res.stdout), stderr: res.stderr };
   }
 
@@ -138,7 +219,6 @@ class Preview {
   // Which remote branch to follow: the feature branch, or the one branch that names the ticket.
   async resolveRef() {
     if (this.branch) return this.branch;
-    if (!this.ticket) throw new UsageError("pass --branch <feature branch> or --ticket <ID>");
     const heads = (await git(this.root, "ls-remote", "--heads", this.remote)).split("\n").filter(Boolean)
       .map((l) => l.split("\t")[1].replace(/^refs\/heads\//, ""));
     // The id as a whole word: feature/notes--DEMO-7 and claude/demo-7-approve match DEMO-7, DEMO-70 does not.
@@ -154,8 +234,8 @@ class Preview {
     const ref = await this.resolveRef();
     if (!ref) return null;
     this.ref = ref;
-    await git(this.root, "fetch", "--quiet", "--no-tags", this.remote, `+refs/heads/${ref}:refs/engine-preview/tip`);
-    return git(this.root, "rev-parse", "refs/engine-preview/tip");
+    await git(this.root, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", this.remote, `+refs/heads/${ref}:${this.tipRef}`);
+    return git(this.root, "rev-parse", this.tipRef);
   }
 
   async checkout(slot, sha) {
@@ -179,16 +259,18 @@ class Preview {
     this.entries.unshift(entry);
     this.entries.length = Math.min(this.entries.length, MAX_ENTRIES);
     const what = entry.commits.map((c) => c.tickets.map((t) => t.id).join(" ") || c.subject).join(", ") || entry.sha;
-    const line = entry.status === "live" ? `Live at ${entry.sha.slice(0, 7)}: ${what}` : `Build of ${entry.sha.slice(0, 7)} failed (${entry.error}); still showing ${this.active ? this.active.sha.slice(0, 7) : "nothing"}. Log: ${entry.log || "none"}`;
+    const retry = entry.retryAt ? ` Trying again at ${new Date(entry.retryAt).toLocaleTimeString()}.` : "";
+    const line = entry.status === "live" ? `Live at ${entry.sha.slice(0, 7)}: ${what}` : `Build of ${entry.sha.slice(0, 7)} failed (${entry.error}); still showing ${this.active ? this.active.sha.slice(0, 7) : "nothing"}. Log: ${entry.log || "none"}.${retry}`;
     process.stdout.write(`[preview] ${new Date().toLocaleTimeString()} ${line}\n`);
   }
 
   async build(sha) {
     const slot = this.active?.slot === "a" ? "b" : "a";
     this.building = { slot, sha };
-    const commits = await this.commitsSince(this.lastSeen, sha);
+    const retrying = this.failed?.sha === sha;
+    const commits = retrying ? this.failed.commits : await this.commitsSince(this.lastSeen, sha);
     this.lastSeen = sha;
-    const entry = { sha, at: new Date().toISOString(), commits, status: "failed", error: null, log: null };
+    const entry = { sha, at: new Date().toISOString(), commits, status: "failed", error: null, log: null, final: false };
     try {
       await this.stopSlot(slot);
       await this.checkout(slot, sha);
@@ -196,9 +278,16 @@ class Preview {
       const configFile = path.join(dir, ".engine", "verify", "verify.config.json");
       if (!fs.existsSync(configFile)) {
         entry.error = "this version has no verify harness yet (it arrives with the harness ticket)";
+        entry.final = true;
         return;
       }
-      const install = JSON.parse(fs.readFileSync(configFile, "utf8")).install;
+      const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
+      if (!this.allowSharedData && !pinsDataToRun(cfg)) {
+        entry.error = "the harness does not keep each run's data apart ({run} is not in its env, start, seed or cleanup), so it could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
+        entry.final = true;
+        return;
+      }
+      const install = cfg.install;
       if (install) {
         const res = await run(install, [], { cwd: dir, env: childEnv(), shell: true });
         if (res.code !== 0) { entry.error = `install failed: ${res.stderr.trim().split("\n").pop() || `exit ${res.code}`}`; return; }
@@ -214,21 +303,46 @@ class Preview {
       entry.status = "live";
       this.record(entry);   // before the swap, so the state never shows a live version without its changes
       this.active = { slot, sha, url: up.json.url };
+      this.failed = null;
       this.waiting = null;
-      if (previous) await this.stopSlot(previous.slot);
+      if (previous && previous.slot !== slot) await this.stopSlot(previous.slot);
     } catch (err) {
       entry.error = String(err.message).split("\n")[0];
     } finally {
       this.building = null;
-      if (entry.status !== "live") this.record(entry);
+      if (entry.status !== "live") {
+        // A failure can be a flaky install or a slow start: try the same commit again, waiting
+        // longer each time, then wait for the next push.
+        const attempts = (retrying ? this.failed.attempts : 0) + 1;
+        const again = !entry.final && attempts < MAX_ATTEMPTS && !this.stopping;
+        const nextAt = again ? Date.now() + this.pollMs * 2 ** attempts : null;
+        this.failed = { sha, attempts, nextAt, commits };
+        entry.retryAt = nextAt ? new Date(nextAt).toISOString() : null;
+        this.record(entry);
+      }
     }
+  }
+
+  // The live app can die under the preview (a crash, a reboot of its database): rebuild it.
+  async activeAnswers() {
+    return !this.active || canConnect(this.active.url);
   }
 
   async tick() {
     if (this.building || this.stopping) return;
     try {
       const sha = await this.fetchTip();
-      if (sha && sha !== this.lastSeen) await this.build(sha);
+      if (!sha) return;
+      if (sha !== this.active?.sha && sha !== this.failed?.sha) return await this.build(sha);
+      if (sha === this.failed?.sha && this.failed.nextAt && Date.now() >= this.failed.nextAt) return await this.build(sha);
+      if (this.active && !(await this.activeAnswers())) {
+        process.stdout.write(`[preview] the app at ${this.active.sha.slice(0, 7)} stopped answering; starting it again\n`);
+        const dead = this.active;
+        this.active = null;
+        await this.stopSlot(dead.slot);
+        this.lastSeen = null;
+        await this.build(dead.sha);
+      }
     } catch (err) {
       if (err instanceof UsageError) throw err;
       process.stdout.write(`[preview] check failed: ${String(err.message).split("\n")[0]}; trying again in ${this.pollMs / 1000}s\n`);
@@ -241,6 +355,7 @@ class Preview {
       following: this.ref || this.branch || this.ticket,
       live: this.active ? { sha: this.active.sha, since: current?.at || null, commits: current?.commits || [] } : null,
       building: this.building ? { sha: this.building.sha } : null,
+      retryAt: this.failed?.nextAt ? new Date(this.failed.nextAt).toISOString() : null,
       waiting: this.waiting,
       entries: this.entries,
     };
@@ -275,6 +390,7 @@ section{border-top:1px solid #d0d0d0;padding:.75rem 0}.failed h3{color:#a4161a}.
 a{color:#0b5cad}a:focus-visible{outline:3px solid #0b5cad;outline-offset:2px}.now{font-size:1.05rem}
 </style></head><body><main><h1>Preview of ${escapeHtml(s.following)}</h1>${now}
 ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(0, 7))}</span>. It replaces the current version once it starts.</p>` : ""}
+${!s.building && s.retryAt ? `<p>Trying the failed version again at <time datetime="${s.retryAt}">${escapeHtml(new Date(s.retryAt).toLocaleTimeString())}</time>.</p>` : ""}
 <h2>What changed</h2>${rows || "<p>No versions yet.</p>"}</main></body></html>`;
   }
 
@@ -312,6 +428,7 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     box.append(text, ...(canReload ? [reload] : []), log);
     document.body.append(box);
   }
+  check();
   setInterval(check, 10000);
 })();`;
   }
@@ -346,7 +463,10 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     server.on("upgrade", (req, socket, head) => {
       if (!this.active || !this.hostAllowed(req)) return socket.destroy();
       const target = new URL(this.active.url);
-      const upstream = net.connect(Number(target.port || 80), target.hostname, () => {
+      const secure = target.protocol === "https:";
+      const port = Number(target.port || (secure ? 443 : 80));
+      const hostname = target.hostname.replace(/^\[|\]$/g, "");
+      const onConnect = () => {
         const lines = [`${req.method} ${req.url} HTTP/1.1`];
         for (let i = 0; i < req.rawHeaders.length; i += 2) {
           const name = req.rawHeaders[i];
@@ -356,7 +476,11 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
         if (head?.length) upstream.write(head);
         upstream.pipe(socket);
         socket.pipe(upstream);
-      });
+      };
+      // A dev certificate on loopback is not trusted by node; the target is always this machine.
+      const upstream = secure
+        ? tls.connect({ port, host: hostname, servername: net.isIP(hostname) ? undefined : hostname, rejectUnauthorized: !isLoopback(hostname) }, onConnect)
+        : net.connect(port, hostname, onConnect);
       upstream.on("error", () => socket.destroy());
       socket.on("error", () => upstream.destroy());
     });
@@ -372,7 +496,11 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     const headers = { ...req.headers, host: target.host };
     const wantsHtml = this.notice && req.method === "GET" && /text\/html/.test(req.headers.accept || "");
     if (wantsHtml) headers["accept-encoding"] = "identity";   // so the notice can be added to the page
-    const upstream = httpRequest({ hostname: target.hostname, port: target.port, method: req.method, path: req.url, headers }, (up) => {
+    const secure = target.protocol === "https:";
+    const hostname = target.hostname.replace(/^\[|\]$/g, "");
+    const options = { hostname, port: target.port || (secure ? 443 : 80), method: req.method, path: req.url, headers };
+    if (secure) options.rejectUnauthorized = !isLoopback(hostname);
+    const upstream = (secure ? httpsRequest : httpRequest)(options, (up) => {
       const out = { ...up.headers };
       if (typeof out.location === "string" && out.location.startsWith(origin)) out.location = out.location.slice(origin.length) || "/";
       const isHtml = /text\/html/.test(out["content-type"] || "") && !out["content-encoding"];
@@ -404,9 +532,11 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
 
   async start() {
     await this.init();
-    for (const slot of SLOTS) await this.stopSlot(slot);   // a previous preview that was killed
+    this.instance();
+    this.takeLock();   // before anything is stopped: never stop another running preview's app
     await this.serve();
-    process.stdout.write(`[preview] open http://localhost:${this.port}  (what changed: http://localhost:${this.port}/__preview)\n`);
+    for (const slot of SLOTS) await this.stopSlot(slot);   // left over from a preview that was killed
+    process.stdout.write(`[preview] open http://localhost:${this.port}  (what changed: http://localhost:${this.port}/__preview). Stop: Ctrl+C, or q and Enter\n`);
     const loop = async () => {
       try { await this.tick(); } catch (err) { await this.shutdown(err); return; }
       if (!this.stopping) this.timer = setTimeout(loop, this.pollMs);
@@ -420,7 +550,8 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     clearTimeout(this.timer);
     this.server?.close();
     while (this.building) await new Promise((r) => setTimeout(r, 200));
-    for (const slot of SLOTS) await this.stopSlot(slot);
+    if (this.home) for (const slot of SLOTS) await this.stopSlot(slot);
+    this.releaseLock();
     if (err) {
       process.stderr.write(`[preview] ${err.message}\n`);
       process.exit(err instanceof UsageError ? 2 : 1);
@@ -429,15 +560,29 @@ ${s.building ? `<p>Building <span class="sha">${escapeHtml(s.building.sha.slice(
     process.exit(0);
   }
 
+  // Removes every preview of this clone. Refuses while one is running, so it never pulls the
+  // checkout out from under a live app.
   async clean() {
     await this.init();
-    for (const slot of SLOTS) {
-      await this.stopSlot(slot);
-      if (fs.existsSync(this.slotPath(slot))) await git(this.root, "worktree", "remove", "--force", this.slotPath(slot));
+    const keys = fs.existsSync(this.repoHome) ? fs.readdirSync(this.repoHome) : [];
+    for (const key of keys) {
+      try {
+        const held = JSON.parse(fs.readFileSync(path.join(this.repoHome, key, "lock.json"), "utf8"));
+        if (pidAlive(held.pid)) throw new UsageError(`the preview of ${held.following} is running (process ${held.pid}); stop it first`);
+      } catch (err) { if (err instanceof UsageError) throw err; }
     }
-    await git(this.root, "update-ref", "-d", "refs/engine-preview/tip").catch(() => "");
-    fs.rmSync(this.home, { recursive: true, force: true });
-    process.stdout.write("[preview] removed its checkouts\n");
+    for (const key of keys) {
+      this.key = key;
+      this.home = path.join(this.repoHome, key);
+      for (const slot of SLOTS) {
+        await this.stopSlot(slot);
+        if (fs.existsSync(this.slotPath(slot))) await git(this.root, "worktree", "remove", "--force", this.slotPath(slot)).catch(() => "");
+      }
+      await git(this.root, "update-ref", "-d", `refs/engine-preview/${key}`).catch(() => "");
+    }
+    await git(this.root, "worktree", "prune").catch(() => "");
+    fs.rmSync(this.repoHome, { recursive: true, force: true });
+    process.stdout.write(`[preview] removed ${keys.length} preview${keys.length === 1 ? "" : "s"} and their checkouts\n`);
   }
 }
 
@@ -447,7 +592,11 @@ async function main() {
     const flags = parseArgs(process.argv.slice(2));
     preview = new Preview(flags);
     if (flags.clean) return await preview.clean();
-    for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => preview.shutdown());
+    // SIGBREAK is Ctrl+Break on Windows, SIGHUP a closed terminal; q and Enter works everywhere.
+    for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK", "SIGHUP"]) process.on(sig, () => preview.shutdown());
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (text) => { if (/^\s*q(uit)?\s*$/i.test(text)) preview.shutdown(); });
+    process.stdin.on("error", () => { /* no terminal attached */ });
     await preview.start();
   } catch (err) {
     if (preview && !preview.stopping && preview.server) return preview.shutdown(err);

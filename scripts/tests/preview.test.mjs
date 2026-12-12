@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeCommit } from "../../templates/engine/verify/preview.mjs";
+import { describeCommit, pinsDataToRun, cacheBase } from "../../templates/engine/verify/preview.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
@@ -19,6 +19,8 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "preview-test-"));
 const remote = path.join(work, "remote.git");
 const author = path.join(work, "author");   // where the "engine" pushes from
 const dev = path.join(work, "dev");         // the developer's own clone
+const cache = path.join(work, "cache");     // the preview's checkouts, outside both clones
+process.env.ENGINE_PREVIEW_HOME = cache;    // inherited by every preview started below
 const BRANCH = "feature/notes";
 let preview = null;
 const children = [];
@@ -42,6 +44,9 @@ createServer((req, res) => {
   if (req.url === "/go") { res.writeHead(302, { location: "http://127.0.0.1:" + process.argv[2] + "/" }); return res.end(); }
   res.writeHead(200, { "content-type": "text/html" });
   res.end("<!doctype html><html><body><h1>" + fs.readFileSync("version.txt", "utf8").trim() + "</h1></body></html>");
+}).on("upgrade", (req, socket) => {
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: echo\\r\\nConnection: Upgrade\\r\\n\\r\\n");
+  socket.pipe(socket);
 }).listen(Number(process.argv[2]), "127.0.0.1");
 `;
 
@@ -69,6 +74,39 @@ async function state() {
   return (await fetch(`http://127.0.0.1:${port}/__preview/state.json`)).json();
 }
 
+// Every verify-app session file under the preview's cache: one per app that is still up.
+function sessionFiles() {
+  const found = [];
+  const walk = (d, depth) => {
+    if (depth > 6 || !fs.existsSync(d)) return;
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isFile() && e.name.startsWith(".session-")) found.push(full);
+      else if (e.isDirectory() && !["node_modules", "artifacts", ".git"].includes(e.name)) walk(full, depth + 1);
+    }
+  };
+  walk(cache, 0);
+  return found;
+}
+
+// Sends an upgrade through the preview and checks the bytes come back from the app.
+function websocketEcho(message) {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect(port, "127.0.0.1", () => {
+      sock.write(`GET /socket HTTP/1.1\r\nHost: localhost:${port}\r\nUpgrade: echo\r\nConnection: Upgrade\r\n\r\n`);
+    });
+    let buf = "";
+    let sent = false;
+    sock.setTimeout(5000, () => { sock.destroy(); reject(new Error(`no echo; got ${JSON.stringify(buf)}`)); });
+    sock.on("data", (d) => {
+      buf += d;
+      if (!sent && buf.includes("\r\n\r\n")) { assert.match(buf, /^HTTP\/1.1 101/); buf = ""; sent = true; sock.write(message); }
+      else if (sent && buf === message) { sock.destroy(); resolve(buf); }
+    });
+    sock.on("error", reject);
+  });
+}
+
 async function waitFor(check, what, ms = 60000) {
   const deadline = Date.now() + ms;
   let last;
@@ -80,7 +118,7 @@ async function waitFor(check, what, ms = 60000) {
 }
 
 function startPreview(...args) {
-  const child = spawn(process.execPath, [path.join(dev, ".engine", "verify", "preview.mjs"), ...args], { cwd: dev, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [path.join(dev, ".engine", "verify", "preview.mjs"), ...args], { cwd: dev, stdio: ["pipe", "pipe", "pipe"] });
   child.output = "";
   child.stdout.on("data", (d) => { child.output += d; });
   child.stderr.on("data", (d) => { child.output += d; });
@@ -101,6 +139,7 @@ before(async () => {
     baseUrl: "http://127.0.0.1:{port}",
     health: { url: "http://127.0.0.1:{port}/healthz", expect: { status: 200 }, revisionField: "revision", expectRevision: "{head}" },
     start: [{ name: "app", cmd: `${JSON.stringify(process.execPath)} app.mjs {port}` }],
+    env: { APP_DATA_DIR: "artifacts/data/{run}" },
     install: `${JSON.stringify(process.execPath)} -e "require('fs').writeFileSync('installed.txt','yes')"`,
     artifacts: "artifacts/verify/{run}",
     startTimeoutSeconds: 8,
@@ -126,6 +165,19 @@ test("describeCommit pulls ticket ids and the PR number from a squash title", ()
   assert.deepEqual(describeCommit("1234567\tTidy up", {}).tickets, []);
 });
 
+test("pinsDataToRun needs {run} in env, start, seed or cleanup", () => {
+  assert.equal(pinsDataToRun({ start: [{ cmd: "app" }], seed: "seed" }), false);
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__Main: "Database=app_{run}" } }), true);
+  assert.equal(pinsDataToRun({ seed: "node seed.mjs --db data/{run}.db" }), true);
+  assert.equal(pinsDataToRun({ artifacts: "artifacts/{run}" }), false, "artifacts alone do not keep the app's data apart");
+});
+
+test("the checkouts live in the user cache folder, never in the repo", () => {
+  assert.equal(cacheBase({ ENGINE_PREVIEW_HOME: "/x/y" }), path.resolve("/x/y"));
+  assert.equal(cacheBase({ LOCALAPPDATA: "Q:\\Local" }, "win32"), path.join("Q:\\Local", "engine-preview"));
+  assert.equal(cacheBase({ XDG_CACHE_HOME: "/srv/cachehome" }, "linux"), path.join("/srv/cachehome", "engine-preview"));
+});
+
 test("follows the feature branch: live, swap on merge, keep the last good on a broken build, stop clean", async () => {
   const devStatusBefore = sh(dev, "status", "--porcelain");
   const v1 = sh(author, "rev-parse", "HEAD");
@@ -148,6 +200,9 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
   });
   assert.equal(foreign, 403);
 
+  // Websockets (hot reload, SignalR) pass through to the app.
+  assert.equal(await websocketEcho("ping"), "ping");
+
   // A merge is built beside the running version and swapped in.
   const v2 = commit("Version 2", "DEMO-2 Show weekly totals (#2)");
   await waitFor(async () => (await state()).live?.sha === v2, "v2 live");
@@ -166,12 +221,23 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
   assert.equal(s3.entries[0].status, "failed");
   assert.match(s3.entries[0].error, /healthy/);
   assert.equal(s3.live.sha, v2);
+  assert.ok(s3.retryAt, "a failed build is tried again later");
   assert.match((await get("/")).text, /Version 2/);
   assert.match((await get("/__preview")).text, /Could not build/);
+  // It is tried again (after 2 polls here), then waits for the next push.
+  await waitFor(async () => (await state()).entries.filter((e) => e.sha === v3).length >= 2, "v3 retried");
 
   // The next good merge goes live again.
   const v4 = commit("Version 4", "DEMO-4 Fix the start-up (#4)");
   await waitFor(async () => (await state()).live?.sha === v4, "v4 live");
+  assert.match((await get("/")).text, /Version 4/);
+
+  // An app that dies under the preview is started again at the same version.
+  const [sessionFile] = sessionFiles();
+  const { processes } = JSON.parse(fs.readFileSync(sessionFile, "utf8"));
+  for (const p of processes) { try { process.kill(-p.pid, "SIGKILL"); } catch { process.kill(p.pid, "SIGKILL"); } }
+  const restartedFrom = (await state()).entries.length;
+  await waitFor(async () => { const s = await state(); return s.entries.length > restartedFrom && s.live?.sha === v4; }, "v4 restarted");
   assert.match((await get("/")).text, /Version 4/);
 
   // The developer's working copy is exactly as they left it.
@@ -182,22 +248,67 @@ test("follows the feature branch: live, swap on merge, keep the last good on a b
   preview.kill("SIGTERM");
   assert.equal(await preview.exited, 0, preview.output);
   await assert.rejects(fetch(`http://127.0.0.1:${port}/__preview/state.json`), "preview stopped listening");
-  const sessions = ["a", "b"].map((s) => path.join(dev, ".git", "engine-preview", s, ".engine", "verify"))
-    .flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.startsWith(".session-")) : []));
-  assert.deepEqual(sessions, [], "every run was brought down");
+  assert.deepEqual(sessionFiles(), [], "every run was brought down");
+  assert.ok(!fs.existsSync(path.join(dev, ".git", "engine-preview")), "nothing is kept inside the repo");
 });
 
-test("--ticket follows the one branch that names the ticket, before it merges", async () => {
+test("--ticket follows the one branch that names the ticket, beside a --branch preview", async () => {
   sh(author, "checkout", "-q", "-b", "feature/notes--DEMO-7");
   fs.writeFileSync(path.join(author, "version.txt"), "Ticket 7 draft\n");
   sh(author, "commit", "-qam", "DEMO-7 Approve button");
   sh(author, "push", "-q", "origin", "feature/notes--DEMO-7");
   const sha = sh(author, "rev-parse", "HEAD");
+  const feature = sh(author, "rev-parse", `origin/${BRANCH}`);
+  const branchPort = await freePort();
+  const branchPreview = startPreview("--branch", BRANCH, "--port", String(branchPort), "--poll", "1");
   port = await freePort();
   preview = startPreview("--ticket", "demo-7", "--port", String(port), "--poll", "1");
   await waitFor(async () => (await state()).live?.sha === sha, "ticket branch live");
   assert.equal((await state()).following, "feature/notes--DEMO-7");
   assert.match((await get("/")).text, /Ticket 7 draft/);
+
+  // Both run side by side: each has its own checkouts and runs.
+  const ticketPort = port;
+  port = branchPort;
+  await waitFor(async () => (await state()).live?.sha === feature, "feature branch live beside it");
+  assert.match((await get("/")).text, /Version 4/);
+
+  // A second preview of the same branch is refused and leaves the first one running.
+  const dup = spawnSync(process.execPath, [path.join(dev, ".engine", "verify", "preview.mjs"), "--branch", BRANCH, "--port", String(await freePort())], { cwd: dev, encoding: "utf8", timeout: 30000 });
+  assert.equal(dup.status, 2, dup.stderr);
+  assert.match(dup.stderr, /already running/);
+  assert.match((await get("/")).text, /Version 4/);
+  port = ticketPort;
+  assert.match((await get("/")).text, /Ticket 7 draft/);
+
+  // --clean refuses while a preview is running.
+  const busy = spawnSync(process.execPath, [path.join(dev, ".engine", "verify", "preview.mjs"), "--clean"], { cwd: dev, encoding: "utf8" });
+  assert.equal(busy.status, 2);
+  assert.match(busy.stderr, /stop it first/);
+
+  // q and Enter stops it too (the stop that works in every Windows terminal).
+  preview.stdin.write("q\n");
+  assert.equal(await preview.exited, 0, preview.output);
+  assert.match(preview.output, /stopped/);
+  branchPreview.kill("SIGTERM");
+  assert.equal(await branchPreview.exited, 0, branchPreview.output);
+});
+
+test("refuses a harness that would share the developer's own data", async () => {
+  sh(author, "checkout", "-q", "-b", "feature/notes--DEMO-8", `origin/${BRANCH}`);
+  const cfgFile = path.join(author, ".engine", "verify", "verify.config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+  delete cfg.env;
+  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+  sh(author, "commit", "-qam", "DEMO-8 Drop the data folder");
+  sh(author, "push", "-q", "origin", "feature/notes--DEMO-8");
+  port = await freePort();
+  preview = startPreview("--ticket", "DEMO-8", "--port", String(port), "--poll", "1");
+  const s = await waitFor(async () => { const x = await state(); return x.entries[0] ? x : null; }, "refusal");
+  assert.equal(s.entries[0].status, "failed");
+  assert.match(s.entries[0].error, /keep each run's data apart/);
+  assert.equal(s.retryAt, null, "a config problem is not retried");
+  assert.equal(s.live, null);
   preview.kill("SIGTERM");
   assert.equal(await preview.exited, 0, preview.output);
 });
@@ -214,11 +325,37 @@ test("--ticket with no branch yet waits and says so", async () => {
   assert.equal(await preview.exited, 0, preview.output);
 });
 
-test("--clean removes the hidden checkouts", async () => {
+test("--clean removes every preview's checkouts and refs", async () => {
+  assert.ok(fs.readdirSync(cache).length > 0);
   const res = spawnSync(process.execPath, [path.join(dev, ".engine", "verify", "preview.mjs"), "--clean"], { cwd: dev, encoding: "utf8" });
   assert.equal(res.status, 0, res.stderr);
-  assert.ok(!fs.existsSync(path.join(dev, ".git", "engine-preview")));
+  assert.deepEqual(fs.readdirSync(cache), []);
   assert.equal(sh(dev, "worktree", "list").split("\n").length, 1);
+  assert.equal(sh(dev, "for-each-ref", "refs/engine-preview/"), "");
+});
+
+test("verify-app up --no-browser: UI commands say why they cannot run, doctor skips the browser", async () => {
+  const cli = path.join(dev, ".engine", "verify", "verify-app.mjs");
+  const va = (...args) => spawnSync(process.execPath, [cli, ...args, "--run", "nb"], { cwd: dev, encoding: "utf8", timeout: 30000 });
+  const json = (r) => JSON.parse(r.stdout.trim().split("\n").pop());
+  const up = va("up", "--no-browser");
+  assert.equal(up.status, 0, up.stdout + up.stderr);
+  assert.equal(json(up).browser, false);
+  try {
+    for (const args of [["browser", "goto", "/"], ["trace", "start"]]) {
+      const r = va(...args);
+      assert.equal(r.status, 2, `${args.join(" ")}: ${r.stdout}`);
+      assert.match(json(r).error, /started with --no-browser/);
+    }
+    const doctor = va("doctor");
+    assert.equal(doctor.status, 0, doctor.stdout);
+    assert.equal(json(doctor).browser.skipped, "started with --no-browser");
+    const again = va("up", "--no-browser");
+    assert.equal(again.status, 2);
+    assert.match(json(again).error, /already up/);
+  } finally {
+    assert.equal(va("down").status, 0);
+  }
 });
 
 test("a busy port is a usage error with the fix", async () => {

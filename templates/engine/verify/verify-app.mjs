@@ -122,6 +122,7 @@ function loadPlaywright() {
 // On Linux a killed process whose parent never waits for it stays as a zombie, which kill(0)
 // still reports; read /proc so zombies count as stopped. Elsewhere fall back to kill(0).
 const HAS_PROC = fs.existsSync("/proc/self/stat");
+const IS_WIN = process.platform === "win32";
 
 function procStat(pid) {
   try {
@@ -145,7 +146,29 @@ function killGroup(pid) {
   return hit;
 }
 
+// Windows has no process groups: a detached child's tree is found by parent process id, which
+// survives the parent exiting (a cmd.exe start command that leaves its server running).
+function winTree(pid) {
+  const res = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"],
+  { encoding: "utf8", windowsHide: true, timeout: 15000 });
+  const children = new Map();
+  for (const line of (res.stdout || "").split(/\r?\n/)) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (!child || child === parent) continue;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(child);
+  }
+  const tree = [];
+  const queue = [pid];
+  while (queue.length) {
+    for (const child of children.get(queue.shift()) || []) if (!tree.includes(child)) { tree.push(child); queue.push(child); }
+  }
+  return tree;
+}
+
 function groupAlive(pid) {
+  if (IS_WIN) return alive(pid) || winTree(pid).length > 0;
   if (HAS_PROC) {
     if (alive(pid)) return true;
     return fs.readdirSync("/proc").some((d) => /^\d+$/.test(d) && (() => { const st = procStat(d); return st && st.pgrp === pid && st.state !== "Z"; })());
@@ -155,6 +178,13 @@ function groupAlive(pid) {
 
 // SIGTERM the group, wait, then SIGKILL whatever is left. True when nothing of it is running.
 async function stopGroup(pid) {
+  if (IS_WIN) {
+    // taskkill /T walks the tree from a live root; orphans of an exited root are killed by id.
+    const pids = [pid, ...winTree(pid)].filter(alive);
+    for (const p of pids) spawnSync("taskkill", ["/pid", String(p), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    for (let i = 0; i < 30 && pids.some(alive); i++) await sleep(100);
+    return !pids.some(alive);
+  }
   if (!groupAlive(pid)) return true;
   killGroup(pid);
   for (let i = 0; i < 30 && groupAlive(pid); i++) await sleep(100);
@@ -241,7 +271,7 @@ async function up(flags) {
   const processes = [];
   for (const proc of cfg.start) {
     const log = fs.openSync(path.join(artifacts, "logs", `${proc.name}.log`), "a");
-    const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+    const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
     child.unref();
     processes.push({ name: proc.name, pid: child.pid });
   }
@@ -277,7 +307,7 @@ async function up(flags) {
   if (head != null) daemonArgs.push("--head", head);
   if (flags.video) daemonArgs.push("--video");
   const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
-  const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+  const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
   daemon.unref();
   session.daemon = { pid: daemon.pid, port: 0, token, portFile };
   const browserDeadline = Date.now() + 30000;
@@ -335,7 +365,9 @@ async function doctor(flags) {
   const cfg = loadConfig(sessionCtx(session));
   const processes = session.processes.map((p) => ({ name: p.name, alive: groupAlive(p.pid) }));
   const health = await checkHealth(cfg);
-  const browser = session.daemon && alive(session.daemon.pid) ? await callDaemon(session, "identify", { app: cfg.app, marker: cfg.marker || null }) : { ok: false, error: "browser session is gone" };
+  const browser = !session.daemon
+    ? { ok: true, skipped: "started with --no-browser" }
+    : alive(session.daemon.pid) ? await callDaemon(session, "identify", { app: cfg.app, marker: cfg.marker || null }) : { ok: false, error: "browser session is gone" };
   const expectedRevision = cfg.health.expectRevision || null;
   const revisionOk = !expectedRevision || health.revision === expectedRevision;
   const ok = processes.every((p) => p.alive) && health.ok && browser.ok && revisionOk;
@@ -373,7 +405,7 @@ async function browser(positional, flags) {
   }
   if (flags.timeout) args.timeout = Number(flags.timeout);
   const session = loadSession(flags);
-  if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const result = await callDaemon(session, action, args);
   return out(result, result.ok ? 0 : 1);
 }
@@ -405,7 +437,7 @@ async function api(positional, flags) {
 
 async function trace(positional, flags) {
   const session = loadSession(flags);
-  if (!session || !session.daemon) return out({ ok: false, error: "no session: run verify-app up" }, 3);
+  if (!session) return out({ ok: false, error: "no session: run verify-app up" }, 3);
   const which = positional[0];
   if (which === "start") {
     const result = await callDaemon(session, "traceStart", {});
