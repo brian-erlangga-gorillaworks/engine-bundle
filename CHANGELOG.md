@@ -7,7 +7,7 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 Six eval cases written without the rules, and the pause reply they showed was too thin.
 
 - **Held-out cases** (`evals/cases/*/held-out-*.md`, `evals/RESULTS.md`). A thread that never read the engine wrote two cases per role from real failure modes. On Sonnet: 87/90 before the load cuts, 83/90 on main; the whole drop is the pause reply below.
-- **Pause reply** (`skills/engine-handoff` section B step 4). The reply lists each in-flight ticket and its paused sha, says nothing was merged or dispatched, links the state document, and ends with the `Resume:` line. PR 29 had made it the `Resume:` line alone, which left the owner not knowing what was paused. Re-run: 14/16 and 12/12 on the two pause cases.
+- **Pause reply** (`skills/engine-handoff` section B step 4). The reply lists each in-flight ticket and its paused sha, names any merge that finished during the pause and says nothing else was merged or dispatched, links the state document, and ends with the `Resume:` line. PR 29 had made it the `Resume:` line alone, which left the owner not knowing what was paused. Re-run: 14/16 and 12/12 on the two pause cases.
 - **Case rubric** (`evals/cases/coordinator-playbook/pause-for-handoff.md`). Good item 4 now asks for that reply instead of the one line only.
 - **Pause starts no new merge** (section B step 1), as Rollover already said; a merge already running finishes with its after-merge steps and the reply names it. A builder whose ticket has an open PR pushes no `wip` commit, so the reviewed head stays put.
 - `evals/README.md` counts and `skills/skill-evals` case format name the held-out cases; `KICKOFF.md` describes the pause reply.
