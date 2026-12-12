@@ -56,12 +56,17 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  leftover: it goes to the owner, who decides; the coordinator never marks it
                  ready or closes it on the ledger's word
   stale-claim    a moving `In flight` ticket that no live thread holds: its `Workers` rows all
-                 ended (State `ended`, or a number in Tokens) or it has none; or no sign of life
-                 for over `flow.stall_minutes` (0: this half off): no Workers report, dispatch
-                 (`Dispatch lines` At), open PR update or branch push since. Times are any
-                 ISO-8601 UTC time in those rows. It holds no slot: it is counted neither as
-                 moving nor against `idle-slots`, and is named first among the tickets waiting.
-                 Runs in --slots-only. With no `## Workers` table it is not checked
+                 ended (State `ended`, or a number in Tokens) or it has none. It holds no slot:
+                 it is counted neither as moving nor against `idle-slots`, and is named first
+                 among the tickets waiting. A builder row ended with Tokens `unknown` (no end
+                 line) adds one to the ticket's stall count (skills/review-loop-runner 4c)
+  silent-claim   a moving ticket with a live thread but no sign of life for over
+                 `flow.stall_minutes` (0: off): no Workers report, dispatch (`Dispatch lines` At),
+                 open PR update or branch push since. Only a report: a builder sends the
+                 coordinator nothing between dispatch and its PR line, so silence is not death.
+                 It still holds its slot; the stall check asks the thread once and ends it only
+                 if it stays silent. Times are ISO-8601 with `Z` or an offset; one without is
+                 ignored and named. Both run in --slots-only; with no `## Workers` table neither does
 Skipped checks are named (`slots: not checked, no --state`).
 
 Last line, always:
@@ -266,10 +271,15 @@ def table(text: str, section: str) -> list[dict] | None:
     return rows if seen else None
 
 
-def times_in(*cells: str) -> list[datetime]:
+def times_in(*cells: str, naive: list | None = None) -> list[datetime]:
+    """Every time with a timezone in the cells; one without is skipped and added to `naive`."""
     out = []
     for cell in cells:
         for t in ISO.findall(cell or ""):
+            if not re.search(r"(Z|[+-]\d{2}:?\d{2})$", t):
+                if naive is not None:
+                    naive.append(t)
+                continue
             try:
                 out.append(parse_time(t.replace(" ", "T")))
             except ValueError:
@@ -388,37 +398,41 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open and not merged
         workers = table(state, "workers")
         dispatched = table(state, "dispatch lines") or []
-        untimed = []
+        untimed, naive_for = [], []
         for r in rows if workers is not None else []:
             if not r["moving"]:
                 continue
             mine = [w for w in workers if (m := ID.search(w.get("ticket", ""))) and m.group(0) == r["ticket"]]
             live = [w for w in mine if not ENDED.match(w.get("state", "")) and not COUNT.match(w.get("tokens", ""))]
+            naive: list[str] = []
             seen = times_in(*(" ".join(w.values()) for w in mine),
                             *(" ".join(d.values()) for d in dispatched
-                              if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]))
+                              if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]), naive=naive)
+            if naive:
+                naive_for.append(r["ticket"])
             for b in r["branches"]:
                 seen += life.get(b, [])
             if not live:
-                why = "no live thread in Workers" + (" (every row ended)" if mine else " (no row)")
+                r["moving"] = False
+                stale.append(r["ticket"])
+                findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: no live thread in Workers "
+                                + ("(every row ended)" if mine else "(no row)") + ". Fix: mark its row `waiting: slot, "
+                                "stale claim since <time>` with a one-line comment on the ticket, and fill the slot now; it "
+                                "restarts later as a new pair with every count carried over: never reset them or close its PR. "
+                                "A builder row ended with Tokens `unknown` adds one to its stall count (skills/review-loop-runner 4c)")
             elif not seen:
                 untimed.append(r["ticket"])
-                continue
             elif stall > 0 and (now - max(seen)).total_seconds() > stall * 60:
-                why = (f"no sign of life for {int((now - max(seen)).total_seconds() // 60)} min, over flow.stall_minutes "
-                       f"{int(stall)} (no Workers report, dispatch, open PR update or push since)")
-            else:
-                continue
-            r["moving"] = False
-            stale.append(r["ticket"])
-            findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: {why}. Fix: end any thread left "
-                            "on it, mark its row `waiting: slot, stale claim since <time>` with a one-line comment on the ticket, "
-                            "and fill the slot now; it restarts later as a new pair with every count carried over: never reset them or close its PR. "
-                            "A second stale claim on it is a failed run (skills/review-loop-runner 4c)")
+                findings.append(f"silent-claim: {r['ticket']} has had no sign of life for "
+                                f"{int((now - max(seen)).total_seconds() // 60)} min, over flow.stall_minutes {int(stall)} "
+                                "(no Workers report, dispatch, open PR update or push since). Fix: it still holds its slot; "
+                                "run the stall check on its thread now: ask it once, and end it only if it stays silent")
         if workers is None and any(r["moving"] for r in rows):
             skipped.append("stale claims: not checked, no Workers table")
         if untimed:
             skipped.append(f"stale claims: silence not checked for {', '.join(untimed)}, no time in their Workers or Dispatch lines rows")
+        if naive_for:
+            skipped.append(f"stale claims: times with no timezone ignored for {', '.join(naive_for)} (write them in UTC with Z)")
         moving = sum(1 for r in rows if r["moving"])
         waiting = sum(1 for r in rows if "waiting:" in r["next"])
         if prs is None:

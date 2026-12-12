@@ -110,7 +110,7 @@ flow:
   max_parallel_tickets: 4     # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3)
                               # replaces max_parallel_threads (v1.9): an old value N reads as N/2 tickets, at least 1
   waiting_report_hours: 24    # a claimed ticket that has held no slot this long goes to the owner with a pick
-  stall_minutes: 45           # a silent thread is asked, then ended; a moving ticket with no sign of life this long is a ledger stale-claim
+  stall_minutes: 45           # a silent thread is asked, then ended; a moving ticket with no sign of life this long is a ledger silent-claim
   heartbeat_minutes: 30       # the coordinator never ends a turn with a ticket moving, or a free slot and a ready ticket, without
                               # scheduling its own next wake this far out (skills/coordinator-playbook section 3); 0 = off
   rollover_after_merges: 25   # a coordinator session hands over to a fresh one after this many merges (skills/engine-handoff G); 0 = only on its own call

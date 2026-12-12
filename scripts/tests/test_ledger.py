@@ -495,13 +495,46 @@ class StaleClaim(unittest.TestCase):
         code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
         self.assertIn("stale-claim: DEMO-1 is marked moving but holds no slot: no live thread in Workers (no row)", out)
 
-    def test_silent_past_stall_minutes(self):
+    def test_silent_past_stall_minutes_is_only_reported(self):
+        # A builder sends the coordinator nothing between dispatch and its PR line: silence is not death.
+        # It keeps its slot (no idle-slots, still moving) and goes to the stall check, which asks first.
         st = full_state([("DEMO-2", "br2", "build")], [("DEMO-2", "running, last report 2026-12-12T10:30Z", "unknown")],
                         [("DEMO-2", "2026-12-12T10:30:00Z")])
-        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2", ready=["DEMO-9"]), st, [],
+                                       extra=["--slots-only"], cfg_text="flow:\n  max_parallel_tickets: 1\n")
         self.assertEqual(code, 1, out)
-        self.assertIn("stale-claim: DEMO-2 is marked moving but holds no slot: no sign of life for 90 min, "
-                      "over flow.stall_minutes 45", out)
+        self.assertIn("silent-claim: DEMO-2 has had no sign of life for 90 min, over flow.stall_minutes 45", out)
+        self.assertIn("ask it once, and end it only if it stays silent", out)
+        self.assertNotIn("stale-claim", out)
+        self.assertNotIn("idle-slots", out)
+        self.assertIn("moving 1/1", out)
+
+    def test_stale_claim_counts_a_dead_builder_as_a_stall(self):
+        st = full_state([("DEMO-1", "br1", "build")], [("DEMO-1", "ended", "unknown")], [("DEMO-1", "2026-12-12T11:55:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
+        self.assertIn("Tokens `unknown` adds one to its stall count (skills/review-loop-runner 4c)", out)
+        self.assertNotIn("second stale claim", out)
+        self.assertNotIn("end any thread", out)
+
+    def test_time_with_no_timezone_is_ignored_and_named(self):
+        # 11:50 with no zone must not count as a sign of life: the only zoned time is 09:00, so it is silent.
+        st = full_state([("DEMO-2", "br2", "build")], [("DEMO-2", "running, last report 2026-12-12T11:50", "unknown")],
+                        [("DEMO-2", "2026-12-12T09:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        self.assertIn("silent-claim: DEMO-2 has had no sign of life for 180 min", out)
+        self.assertIn("stale claims: times with no timezone ignored for DEMO-2", out)
+        st = full_state([("DEMO-2", "br2", "build")], [("DEMO-2", "running, last report 2026-12-12 11:50", "unknown")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        self.assertIn("stale claims: silence not checked for DEMO-2", out)
+
+    def test_playbook_ledger_command_passes_branch_heads(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "skills", "coordinator-playbook", "SKILL.md"), encoding="utf-8") as fh:
+            play = fh.read()
+        self.assertRegex(play, r"--slots-only[^`]*--branches <file>")
+        self.assertIn("silent-claim", play)
+        with open(os.path.join(root, "skills", "review-loop-runner", "SKILL.md"), encoding="utf-8") as fh:
+            self.assertIn("`stale-claim`", fh.read())
 
     def test_live_tickets_are_not_flagged(self):
         old = "2026-12-12T09:00:00Z"
@@ -520,9 +553,9 @@ class StaleClaim(unittest.TestCase):
         self.assertNotIn("stale-claim", out)
         self.assertIn("moving 3/4", out)
         code, out, _ = self.run_ledger(self.issues("DEMO-3", "DEMO-4", "DEMO-5"), st, prs, extra=["--slots-only"])
-        self.assertIn("stale-claim: DEMO-5", out)          # without the push it has been silent since 09:00
-        self.assertNotIn("stale-claim: DEMO-3", out)
-        self.assertNotIn("stale-claim: DEMO-4", out)
+        self.assertIn("silent-claim: DEMO-5", out)         # without the push it has been silent since 09:00
+        self.assertNotIn("claim: DEMO-3", out)
+        self.assertNotIn("claim: DEMO-4", out)
 
     def test_waiting_ticket_is_not_flagged(self):
         st = full_state([("DEMO-6", "br6", "waiting: owner, since 2026-12-11T09:00Z, link")],
