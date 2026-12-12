@@ -24,6 +24,7 @@
   "env": {
     "APP_DATA_DIR": "/tmp/verify-{run}"
   },
+  "install": "npm ci",
   "seed": "npm run seed:verify",
   "reset": "npm run seed:verify -- --reset",
   "artifacts": "artifacts/verify/{run}",

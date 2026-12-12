@@ -83,6 +83,14 @@ class StateCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(sum(l.startswith("narrative") for l in lines), 3, lines)
 
+    def test_preview_header_is_optional(self) -> None:
+        preview = "**Preview:** announced <date> on <harness ticket> (only once it is announced, `skills/live-preview`)\n"
+        self.assertIn(preview, TEMPLATE)
+        self.assertEqual(run(with_row(TEMPLATE.replace(preview, "")))[0], 0)
+        self.assertEqual(run(with_row(TEMPLATE.replace(preview, "**Preview:** announced 2026-12-10 on DEMO-1\n")))[0], 0)
+        code, lines = run(with_row(TEMPLATE.replace(preview, "Preview was announced on Tuesday.\n")))
+        self.assertEqual(code, 1, lines)
+
     def test_free_sections(self) -> None:
         paused = TEMPLATE + "\n- DEMO-3: branch notes--demo-3, sha abc1234, round 2, next: builder\n" * 3
         self.assertEqual(run(paused)[0], 0)

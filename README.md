@@ -64,6 +64,7 @@ Each line points to where the detail lives.
 - **Speed and tokens**: [docs/GUIDE.md](docs/GUIDE.md#speed-and-tokens).
 - **Models and effort**: `skills/cost-usage-guard` has the table and the reasons; `scripts/engine-dispatch.sh` prints each thread's line.
 - **The board**: `skills/engine-board`. Open `board/index.html?demo=1` to see it with made-up data.
+- **Watch it as it lands** (a live local preview from the first merge, and `Steer:` comments): [docs/GUIDE.md](docs/GUIDE.md#watch-it-as-it-lands), `skills/live-preview`.
 - **Where it runs**: [docs/GUIDE.md](docs/GUIDE.md#where-it-runs).
 - **Run out of usage? Hand off**: [HANDOFF.md](HANDOFF.md).
 - **Several developers, one repo**: [docs/GUIDE.md](docs/GUIDE.md#several-developers-one-repo).
@@ -103,4 +104,4 @@ Pin a release tag that passes the check at the top of [QUICKSTART.md](QUICKSTART
 
 ## This repo
 
-**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; every such PR runs `scripts/engine-pr-size.sh --base origin/main` before review and stays within its limit (600 counted lines), or says in its body why not; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it).
+**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; every such PR runs `scripts/engine-pr-size.sh --base origin/main` before review and stays within its limit (600 counted lines), or says in its body why not; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it) and `node --test scripts/tests/preview.test.mjs` (Node and Git only).

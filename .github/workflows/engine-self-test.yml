@@ -32,6 +32,8 @@ jobs:
           shim="$(mktemp -d)"
           echo 'raise ImportError("PyYAML hidden for this run")' > "$shim/yaml.py"
           PYTHONPATH="$shim" python3 -m unittest discover -s scripts/tests
+      - name: Live preview tests (Node and Git only, no browser)
+        run: node --test scripts/tests/preview.test.mjs
       - name: Router leaves resolve and no role lost a section
         run: scripts/engine-router-check.sh
       - name: Brief weight per role
