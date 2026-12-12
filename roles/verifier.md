@@ -21,7 +21,7 @@ No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator
 `skills/pr-review-gate` section 2; the kinds of red are Gate 3.
 
 ## Swarm (when `verify.verifiers: swarm` and the ticket is high-risk)
-Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated). Each swarm verifier sends its own count line, with its own `tokens so far`, to the coordinator.
+Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR (or marks its draft ready) only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated). Each swarm verifier sends its own count line, with its own `tokens so far`, to the coordinator.
 
 ## Summary
 When no red is open: `skills/pr-review-gate` section 4.

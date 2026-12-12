@@ -346,9 +346,52 @@ class Ledger(unittest.TestCase):
         st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build"), ("DEMO-3", "build")])
         st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | intake-1 |")
         prs = [{"number": 8, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "intake-1"}, "base": {"ref": "hotfix"}}]
-        code, out, _ = self.run_ledger([issue("DEMO-1")], st, prs, cfg_text="flow:\n  max_parallel_tickets: 2\n")
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, prs, extra=["--branch", "feat"],
+                                       cfg_text="flow:\n  max_parallel_tickets: 2\n")
         self.assertNotIn("over-slots", out)
         self.assertIn("moving 2/2", out)
+
+    def test_engine_draft_in_its_rounds_keeps_the_slot(self):
+        # A builder may open a draft while its rounds run (skills/builder-ticket step 3): the ticket
+        # still moves, so it is not a free slot; once the PR is ready the slot frees.
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | feat--DEMO-1 |")
+        issues = [issue("DEMO-1"), issue("DEMO-2"), issue("DEMO-3", labels=["agent-ready"])]
+        cfg = "flow:\n  max_parallel_tickets: 2\n"
+        pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
+        code, out, _ = self.run_ledger(issues, st, [pr], extra=["--branch", "feat"], cfg_text=cfg)
+        self.assertIn("moving 2/2", out)
+        self.assertNotIn("idle-slots", out)
+        code, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--branch", "feat"], cfg_text=cfg)
+        self.assertIn("moving 1/2", out)
+
+    def test_waiting_slot_row_with_an_engine_draft_is_queued(self):
+        # A claimed ticket waiting for a slot whose draft is still in its rounds gets a new pair
+        # (it reuses the draft); with a ready PR open it does not.
+        st = state([("DEMO-1", "waiting: slot, since 2026-12-12T10:00:00Z")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | feat--DEMO-1 |")
+        pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, [pr], extra=["--branch", "feat"])
+        self.assertIn("idle-slots", out)
+        self.assertIn("DEMO-1", out)
+        code, out, _ = self.run_ledger([issue("DEMO-1")], st, [dict(pr, draft=False)], extra=["--branch", "feat"])
+        self.assertNotIn("idle-slots", out)
+
+    def test_heartbeat_keeps_a_draft_slot_with_the_branch_from_run(self):
+        # The heartbeat passes --run and no --branch: the feature branch comes from run.yaml.
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | feat--DEMO-1 |")
+        issues = [issue("DEMO-3", labels=["agent-ready"])]
+        pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
+        with tempfile.TemporaryDirectory() as d:
+            run = os.path.join(d, "run.yaml")
+            with open(run, "w") as fh:
+                fh.write("repos:\n  - url: x\n    feature_branch: feat\n    primary: true\n")
+            cfg = "flow:\n  max_parallel_tickets: 2\n"
+            _, out, _ = self.run_ledger(issues, st, [pr], extra=["--slots-only", "--run", run], cfg_text=cfg)
+            self.assertIn("moving 2/2", out)
+            _, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--slots-only", "--run", run], cfg_text=cfg)
+            self.assertIn("moving 1/2", out)
 
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
@@ -404,6 +447,13 @@ class Ledger(unittest.TestCase):
         self.assertIn("the owner decides", out)
         for n in ("#8", "#9", "#10", "#11", "#12", "#13"):
             self.assertNotIn(n, out)
+
+    def test_draft_waiting_in_the_run_is_not_stale(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"},
+                "head": {"ref": "feat--DEMO-7"}}]
+        st = full_state([("DEMO-7", "feat--DEMO-7", "waiting: PR #6, since 2026-12-12T10:00Z")])
+        code, out, _ = self.run_ledger([issue("DEMO-7")], st=st, prs=prs, extra=["--branch", "feat"])
+        self.assertNotIn("stale-draft", out)
 
     def test_drafts_need_a_branch(self):
         prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}]
@@ -764,6 +814,16 @@ class StaleClaim(unittest.TestCase):
         self.assertIn("branch heads: skipped an entry (Branch not found), br6 (no timezone in 2026-12-12T11:40:00)", out)
         self.assertNotIn("claim: DEMO-5", out)                # its push counts
         self.assertIn("silent-claim: DEMO-6 has had no sign of life for 180 min", out)   # the zone-less push does not
+
+    def test_dead_continue_pair_on_an_engine_draft_restarts_as_a_pair(self):
+        # An engine draft still in its rounds is not a finished PR: a dead Continue pair restarts as a pair.
+        pr = {"number": 4, "draft": True, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}
+        st = full_state([("DEMO-4", "br4", "Continue: 4 more rounds, builder round 10")], [("DEMO-4", "ended", "unknown")],
+                        [("DEMO-4", "2026-12-12T09:00:00Z")])
+        _, out, _ = self.run_ledger(self.issues("DEMO-4"), st, [pr], extra=["--slots-only", "--branch", "feat"])
+        self.assertIn("restarts later as a new pair", out)
+        _, out, _ = self.run_ledger(self.issues("DEMO-4"), st, [dict(pr, draft=False)], extra=["--slots-only", "--branch", "feat"])
+        self.assertIn("on its open PR, not a new pair", out)
 
     def test_stale_rework_builder_restarts_on_its_open_pr(self):
         # A CI-fix builder on an open PR died: it restarts on that PR, never as a new pair.
