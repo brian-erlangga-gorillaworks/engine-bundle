@@ -4,6 +4,8 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+- **README tag example** (`README.md`, Pin a version). It showed `at v1.0.0`, a tag without the quick start; it now says to pin a tag that passes the quick start's check, and shows `at <tag>`.
+
 Six eval cases written without the rules, and the pause reply they showed was too thin.
 
 - **Held-out cases** (`evals/cases/*/held-out-*.md`, `evals/RESULTS.md`). A thread that never read the engine wrote two cases per role from real failure modes. On Sonnet: 87/90 before the load cuts, 83/90 on main; the whole drop is the pause reply below.
