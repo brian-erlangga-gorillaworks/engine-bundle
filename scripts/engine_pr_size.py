@@ -34,8 +34,9 @@ Exit 0 within the limit (or off), 22 over it (split the ticket, skills/builder-t
 2 bad input or the diff could not be read (also when GitHub lists fewer files than the PR changed: it
 stops at 3000; use --base then). Read-only.
 
-In CI (templates/ci/engine-checks.yml, job engine-pr-size) a PR over the limit passes only when its
-body has a line `Size exception: <link to the owner's own yes>`, the owner's exception for this ticket.
+In CI (templates/ci/engine-checks.yml, job engine-pr-size) a PR over the limit stays red. A body line
+`Size exception: <link>` only adds a notice, since any author can write it. The owner's exception is
+the owner merging past the red check, with the yes recorded at that link.
 """
 from __future__ import annotations
 

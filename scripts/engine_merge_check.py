@@ -24,6 +24,7 @@ Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdic
   16 behind           branch protection requires the PR to be up to date with its base
   17 blocked          the PR is a draft, or branch protection blocks the merge for another reason (a required review)
   18 incomplete-summary the summary is missing a key the merge depends on, or a value will not read
+                     (the JSON lists them under "missing")
                      (ticket, rounds, findings.red, fresh_start, triage as `auto` or `human: <trigger>`;
                      on an auto triage also lines_non_test, shared_contract, high_risk and
                      codebase.contract_changed, which the triage recheck reads)
@@ -228,7 +229,7 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     cfg = cfg if cfg is not None else load_merged(None, None)
     gaps, data = summary_gaps(texts, cfg)
     if gaps:
-        return {**base, "verdict": "incomplete-summary",
+        return {**base, "verdict": "incomplete-summary", "missing": gaps,
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)}
     triage = str(data["triage"]).strip()
     if triage.lower() == "auto":

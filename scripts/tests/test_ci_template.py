@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -77,10 +80,72 @@ class CiTemplateYamlTest(unittest.TestCase):
             self.assertEqual(len(engine), 1, jid)
             self.assertEqual(engine[0]["with"]["ref"], "${{ steps.pin.outputs.version }}")
 
-    def test_summary_job_fails_only_on_its_verdicts(self) -> None:
-        step = self.wf["jobs"]["engine-summary"]["steps"][-2]["run"]
-        self.assertIn("18|20|2) exit", step)
-        self.assertIn("exit 0", step)
+    def step(self, job: str, name: str) -> str:
+        found = [s["run"] for s in self.wf["jobs"][job]["steps"] if s.get("name") == name]
+        self.assertEqual(len(found), 1, name)
+        return re.sub(r"\$\{\{[^}]*\}\}", "x", found[0])   # expressions GitHub fills in
+
+    def run_step(self, script: str, cwd: str, **env: str) -> subprocess.CompletedProcess:
+        full = {**os.environ, "RUNNER_TEMP": cwd, "GITHUB_OUTPUT": os.path.join(cwd, "out"),
+                "GITHUB_REPOSITORY": "o/r", "PR": "1", "HEAD_SHA": "abc", **env}
+        return subprocess.run(["bash", "-e", "-c", script], cwd=cwd, env=full, capture_output=True, text=True)
+
+    def engine_stub(self, tmp: str, name: str, body: str) -> None:
+        sdir = os.path.join(tmp, ".engine-src", "scripts")
+        os.makedirs(sdir, exist_ok=True)
+        for real in ("engine-ci-gate.sh", "engine_ci_gate.py"):
+            shutil.copy(os.path.join(ROOT, "scripts", real), sdir)
+        path = os.path.join(sdir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("#!/usr/bin/env sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def test_size_exception_line_does_not_pass_the_size_job(self) -> None:
+        script = self.step("engine-pr-size", "PR size")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.engine_stub(tmp, "engine-pr-size.sh", "exit 22")
+            res = self.run_step(script, tmp, BODY="Size exception: https://example.com/yes")
+            self.assertEqual(res.returncode, 22, res.stdout)
+            self.assertIn("::notice::", res.stdout)
+
+    def test_summary_job_exit_per_verdict(self) -> None:
+        script = self.step("engine-summary", "Summary and triage")
+        triage_only = '{"verdict": "incomplete-summary", "missing": ["triage"], "reason": "r"}'
+        cases = [(0, "{}", 0), (11, "{}", 0), (19, "{}", 0), (18, triage_only, 0),
+                 (18, '{"missing": ["ticket", "triage"]}', 18), (20, "{}", 20), (2, "{}", 1), (127, "", 1)]
+        for code, out, want in cases:
+            with self.subTest(code=code, out=out), tempfile.TemporaryDirectory() as tmp:
+                self.engine_stub(tmp, "engine-merge-check.sh", f"echo '{out}'; exit {code}")
+                self.assertEqual(self.run_step(script, tmp).returncode, want)
+
+    def git_repo(self, tmp: str, runs: dict[str, str]) -> None:
+        git = lambda *a: subprocess.run(["git", "-C", tmp, *a], check=True, capture_output=True)  # noqa: E731
+        git("init", "-q")
+        for path, text in {**runs, ".engine/config.yaml": "cut: {}\n"}.items():
+            os.makedirs(os.path.dirname(os.path.join(tmp, path)), exist_ok=True)
+            with open(os.path.join(tmp, path), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+        git("update-ref", "refs/remotes/origin/feat.x", "HEAD")
+
+    def test_pin_fails_when_repo_or_version_is_empty(self) -> None:
+        script = self.step("engine-pr-size", "Read the run from the feature branch")
+        for engine in ("  repo: o/engine\n  version:\n", "  repo: ''\n  version: v1.2.0\n"):
+            with self.subTest(engine=engine), tempfile.TemporaryDirectory() as tmp:
+                self.git_repo(tmp, {".engine/runs/a/run.yaml": "engine:\n" + engine})
+                self.assertEqual(self.run_step(script, tmp, BASE_REF="feat.x").returncode, 2)
+
+    def test_pin_matches_the_branch_name_literally(self) -> None:
+        script = self.step("engine-pr-size", "Read the run from the feature branch")
+        run = "feature_branch: {}\nengine:\n  repo: o/engine\n  version: {}\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            self.git_repo(tmp, {".engine/runs/a b/run.yaml": run.format("'feat.x'", "v1"),
+                                ".engine/runs/c/run.yaml": run.format("featYx", "v2")})
+            res = self.run_step(script, tmp, BASE_REF="feat.x")
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            with open(os.path.join(tmp, "out"), encoding="utf-8") as fh:
+                self.assertIn("version=v1\n", fh.read())
 
 
 if __name__ == "__main__":
