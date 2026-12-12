@@ -4,6 +4,13 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+Six eval cases written without the rules, and the pause reply they showed was too thin.
+
+- **Held-out cases** (`evals/cases/*/held-out-*.md`, `evals/RESULTS.md`). A thread that never read the engine wrote two cases per role from real failure modes. On Sonnet: 87/90 before the load cuts, 83/90 on main; the whole drop is the pause reply below.
+- **Pause reply** (`skills/engine-handoff` section B step 4). The reply lists each in-flight ticket and its paused sha, says nothing was merged or dispatched, links the state document, and ends with the `Resume:` line. PR 29 had made it the `Resume:` line alone, which left the owner not knowing what was paused. Re-run: 14/16 and 12/12 on the two pause cases.
+- **Case rubric** (`evals/cases/coordinator-playbook/pause-for-handoff.md`). Good item 4 now asks for that reply instead of the one line only.
+- Up-front loads unchanged (section B is a leaf).
+
 The README is now an entry page: 4,900 words to about 1,240. `QUICKSTART.md` stays the way in.
 
 - **README** (`README.md`). It keeps what the engine is, who it is for (new), what you need, step one (`QUICKSTART.md`, then `KICKOFF.md`), what happens and when you are asked (the table, plus the human lane, `needs-dev`, milestone growth and the end-of-run hand-over, in the existing words), the full list of what the engine never does without your yes, the settings heading, a map of where things live (now with `ROUTER.md`, `QUICKSTART.md`, `CHANGELOG.md` and `docs/GUIDE.md`), how to pin a version, and This repo as it was. Every other section is one line pointing to its home.
