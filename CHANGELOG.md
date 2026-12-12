@@ -4,6 +4,10 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+The engine's CI now runs on a Linux runner without passwordless sudo.
+
+- **Self-test on Linux** (`.github/workflows/engine-self-test.yml`). `ui-scripts` adds `--with-deps` only when it runs as root or `sudo -n` works. Otherwise it says why it skipped, and the runner must already have Chromium's system libraries, as the header says. Before this, every `ui-scripts` run on such a runner failed at `sudo: A terminal is required to authenticate`.
+
 Tag examples now match the quick start.
 
 - **Tag examples** (`README.md` Pin a version, `KICKOFF.md`, `examples/notes-app/README.md`, `templates/engine/run/run.yaml`). They showed `v1.0.0`, a tag without the quick start; they now show a placeholder tag and name the check at the top of `QUICKSTART.md`. KICKOFF's "name `main` before the first tag" (kickoff and Codex clone) and the run.yaml comment now need the engine owner's say-so, as the quick start already did.
