@@ -636,6 +636,16 @@ class Ledger(unittest.TestCase):
                 fh.write("- 2026-12-12, owner: profile lite to save usage\n")
             _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
             self.assertNotIn("override-below-team", out)
+            with open(run, "a") as fh:      # a cap below the lite preset is still the run's own
+                fh.write("  flow:\n    max_parallel_tickets: 1\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 1, below the team config's 10.", out)
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:   # naming another profile is no reason
+                fh.write("- 2026-12-01, owner: profile full stays, no lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team", out)
 
     def test_lite_team_profile_is_not_the_old_default(self):
         with tempfile.TemporaryDirectory() as d:

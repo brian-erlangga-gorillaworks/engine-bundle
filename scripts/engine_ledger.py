@@ -427,7 +427,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
            plan_gate: datetime | None = None, slots_only: bool = False,
            team_slots: int | None = None, recorded: bool = False,
-           heads: dict[str, datetime] | None = None, team_profile: str = "full") -> dict:
+           heads: dict[str, datetime] | None = None, team_profile: str = "full",
+           via_profile: bool = False) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -635,7 +636,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                             "tickets where the plan allows; list the parts only the owner or a PO can give in the next batched message")
     if team_slots is not None and slots < team_slots and not recorded:
         findings.append(f"override-below-team: run.yaml sets flow.max_parallel_tickets to {slots}, below the team config's "
-                        f"{team_slots}{' (profile ' + str(cfg.get('profile')) + ' in run.yaml; an owner line naming profile also counts)' if cfg.get('profile', 'full') != team_profile else ''}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
+                        f"{team_slots}{' (profile ' + str(cfg.get('profile')) + ' in run.yaml; an owner line naming that profile also counts)' if via_profile else ''}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
     if team_slots == OLD_DEFAULT and not recorded and team_profile == "full":
         notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
                      f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
@@ -805,15 +806,23 @@ def main(argv: list[str] | None = None) -> int:
         gate = parse_time(args.plan_gate) if args.plan_gate else None
         team_cfg = load_merged(config, None)              # the team config under its own profile
         team = int((team_cfg.get("flow") or {}).get("max_parallel_tickets") or 10)
-        reason_keys = ("max_parallel_tickets", "profile") if cfg.get("profile") != team_cfg.get("profile") else ("max_parallel_tickets",)
+        # A run.yaml profile that differs from the team's may lower the slots to that profile's
+        # own count, excused by an owner line naming it; a cap below that is the run's own.
+        prof = str(cfg.get("profile", "full"))
+        via_profile = prof != team_cfg.get("profile", "full") and int(
+            (load_merged(config, None, prof).get("flow") or {}).get("max_parallel_tickets") or 10) == int(
+            (cfg.get("flow") or {}).get("max_parallel_tickets") or 10)
+        reasons = [re.compile(r"max_parallel_tickets")]
+        if via_profile:
+            reasons.append(re.compile(r"\bprofile:?\s+" + re.escape(prof) + r"\b"))
         recorded = False
         if args.run:
             decisions = os.path.join(os.path.dirname(os.path.abspath(args.run)), "DECISIONS.md")
             if os.path.isfile(decisions):
                 with open(decisions, encoding="utf-8") as fh:      # only the owner's own line counts
-                    recorded = any(any(k in ln for k in reason_keys) and OWNER.search(ln) for ln in fh)
+                    recorded = any(any(r.search(ln) for r in reasons) and OWNER.search(ln) for ln in fh)
         out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only,
-                     team, recorded, heads, team_cfg.get("profile", "full"))
+                     team, recorded, heads, team_cfg.get("profile", "full"), via_profile)
         out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)

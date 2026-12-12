@@ -21,7 +21,6 @@ models:
 
 review:
   round_cap: 3                # then needs-dev: the owner's Continue or Stop
-  full_rereview_lines: 150    # later rounds review the delta only
 
 verify:
   comments: "off"             # no separate comment pass before each round (not a merge check)
