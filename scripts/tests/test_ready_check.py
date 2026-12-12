@@ -510,7 +510,9 @@ Hard stops: none
         self.assertEqual(code, 0)
         self.assertEqual(data["verdict"], "owner-ready")
         self.assertTrue(data["missing"])                       # still listed, never hidden
-        self.assertEqual(data["labels"], {"add": [], "remove": ["agent-blocked"]})
+        self.assertEqual(data["labels"], {"add": [], "remove": []})   # both stay until the claim
+        # A later wake, or the first-dispatch check, sees the same labels and gives the same answer.
+        self.assertEqual(json.loads(run(blocked, "--json")[1])["verdict"], "owner-ready")
         code, out = run(blocked)
         self.assertIn("owner-ready", out.splitlines()[-1])
         code, out = run(blocked, "--json", "--claimed")

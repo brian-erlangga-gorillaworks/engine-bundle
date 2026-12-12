@@ -4,7 +4,7 @@ Each cell scores Good items met plus Bad items avoided. Judging was blind: label
 
 ## v1.10.0 against v1.11.0 at c02529c, 2026-12-12
 
-v1.10.0 is main at 681e330. v1.11.0 is PR 13 at c02529c (pushed), after review round 2 and the three fixes from the live MAR run: model tiers, `agent-ready` set by the planner, and the scope fence. The commits after c02529c change only `CHANGELOG.md`, `README.md`, `evals/` and the generated `codex/AGENTS.md`, none of which an eval runner reads. Each cell is one sample; the v1.10.0 cells for the older cases are the runs in the section below, judged again against the new replies.
+v1.10.0 is main at 681e330. v1.11.0 is PR 13 at c02529c (pushed), after review round 2 and the three fixes from the live run: model tiers, `agent-ready` set by the planner, and the scope fence. The commits after c02529c change only `CHANGELOG.md`, `README.md`, `evals/` and the generated `codex/AGENTS.md`, none of which an eval runner reads. Each cell is one sample; the v1.10.0 cells for the older cases are the runs in the section below, judged again against the new replies.
 
 **New cases** (written for this change):
 

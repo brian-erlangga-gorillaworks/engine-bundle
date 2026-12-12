@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """List every file a ticket's diff changes outside what the ticket allows.
 
-  engine-fence-check.sh <issue.json | issue.md> --base <ref> [--head <sha>] [--repo DIR] [--json]
-  engine-fence-check.sh <issue.json | issue.md> --files <list.txt> [--json]
+  engine-fence-check.sh <issue.json | issue.md> --base <ref> [--head <sha>] [--repo DIR] [--ticket ID] [--json]
+  engine-fence-check.sh <issue.json | issue.md> --files <list.txt> [--ticket ID] [--json]
 
 The ticket allows a path when its `## Loop` section's `Scope fence:` names it, or its
-`Outside fence allowed:` line does, or its `Shared contract:` line names that file. Write each path
-in backticks; outside backticks a word counts only when it holds a `/` or is a file name with an
-extension. A path that ends in `/`, or names a folder, allows everything under it; `*` and `?` are
-globs. Two engine files are always allowed: the ticket's own
+`Outside fence allowed:` line does. Write each path in backticks. A code span's path is its first
+word after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
+names src/pay/rate.py). On the fence line a bare word also counts when it holds a `/` or is a file
+name with an extension; on the allow line only code spans count, so its reasons never widen it.
+A path that ends in `/`, or names a folder, allows everything under it. In a glob `*` and `?` stay
+inside one folder name and `**` spans any number of folders. Two engine files are always allowed: the ticket's own
 `.engine/runs/<run>/shared-changes/<ticket>.md` and `.engine/feature-map/`.
 
 The changed files are `git diff --name-only --no-renames <base>...<head>` (head defaults to
@@ -23,12 +25,12 @@ clean-up, lint or format ticket gets no exception: its fence names what it may t
 Output: one `outside fence: <path>` line per file, then
 `engine-fence-check: <ticket> <n> files changed, <k> outside the fence`.
 Exit 0 none outside, 1 some outside (red, kind `outside-fence`), 2 bad input: no `Scope fence`
-line, a fence that names no path, or a fence that is the whole repo. Read-only.
+line, a fence that names no path, a fence entry that allows the whole repo (`*`, `**`, `.`,
+`*/**` and the like), or a .md ticket file not named <id>.md and no --ticket. Read-only.
 """
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import os
 import re
@@ -43,28 +45,33 @@ from engine_ready_check import field, sections  # noqa: E402
 TICK = "\u0001"   # backticks, kept through engine_ready_check.field, which strips them at the ends
 CODE = re.compile(TICK + r"([^" + TICK + r"\n]+)" + TICK)
 BARE = re.compile(r"(?<![\w./-])((?:[\w.*?-]+/)+[\w.*?-]*|[\w-][\w.-]*\.[A-Za-z0-9]{1,8})(?![\w/])")
-WHOLE_REPO = {"*", "**", "**/*", ".", "/", "./", "*/", "**/"}
 PREFIXES = re.compile(r"^(?:hook|change|fix|new)\s*:\s*", re.I)
+# A fence entry that allows every path of either set is the whole repo (all files, or every folder).
+PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"))
 
 
-def paths_in(value: str | None) -> list[str]:
-    """The paths a fence-like value names."""
-    if not value:
+def paths_in(value: str | None, code_only: bool = False) -> list[str]:
+    """The paths a fence-like value names.
+
+    In a code span the path is the first word after an optional `hook:`, `change:`, `fix:` or `new:`
+    (so `fix: src/pay/rate.py, the rounding` names src/pay/rate.py). Outside code spans a word counts
+    only when it holds a `/` or is a file name with an extension, and only when code_only is false.
+    """
+    if not value or re.fullmatch(r"\s*(?:no|none|n/a)\b.*", value.replace(TICK, ""), re.I | re.S) and not CODE.search(value):
         return []
     found = []
-    spans = CODE.findall(value)
-    rest = CODE.sub(" ", value)
-    for span in spans:
-        span = PREFIXES.sub("", span.strip())
-        if span and " " not in span:
-            found.append(span)
-    for line in rest.splitlines():
-        line = PREFIXES.sub("", re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line))
-        for m in BARE.finditer(line):
-            tok = m.group(1).rstrip(".,;:)")
-            stem = tok.rsplit("/", 1)[-1]
-            if "/" in tok or len(stem.split(".")[0]) >= 2:
-                found.append(tok)
+    for span in CODE.findall(value):
+        word = re.split(r"[\s,;]+", PREFIXES.sub("", span.strip()), maxsplit=1)[0]
+        if word:
+            found.append(word)
+    if not code_only:
+        for line in CODE.sub(" ", value).splitlines():
+            line = PREFIXES.sub("", re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line))
+            for m in BARE.finditer(line):
+                tok = m.group(1).rstrip(".,;:)")
+                stem = tok.rsplit("/", 1)[-1]
+                if "/" in tok or len(stem.split(".")[0]) >= 2:
+                    found.append(tok)
     out = []
     for p in found:
         p = p.strip()
@@ -75,16 +82,45 @@ def paths_in(value: str | None) -> list[str]:
     return out
 
 
+def glob_regex(pattern: str) -> re.Pattern:
+    """`**` is any number of folders (zero included), `*` and `?` stay inside one folder name."""
+    out, i = [], 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out) + "(?:/.*)?")
+
+
 def allows(entry: str, path: str) -> bool:
     entry = entry.lstrip("/")
-    if any(c in entry for c in "*?["):
-        return fnmatch.fnmatchcase(path, entry) or fnmatch.fnmatchcase(path, entry.rstrip("/") + "/*")
+    if any(c in entry for c in "*?"):
+        return bool(glob_regex(entry).fullmatch(path))
     if entry.endswith("/"):
         return path.startswith(entry)
     return path == entry or path.startswith(entry + "/")
 
 
-def ticket_parts(path: str) -> tuple[str, str]:
+def whole_repo(entry: str) -> bool:
+    return entry.strip("/") in ("", ".") or any(all(allows(entry, p) for p in probes) for probes in PROBES)
+
+
+ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
+
+
+def ticket_parts(path: str, ticket: str | None = None) -> tuple[str, str]:
     """(ticket id, description) from a Linear issue JSON or a description file."""
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -94,8 +130,12 @@ def ticket_parts(path: str) -> tuple[str, str]:
             data = data["issue"]
         if not isinstance(data, dict):
             raise ValueError(f"{path}: expected one issue object")
-        return str(data.get("identifier") or data.get("id") or "issue"), str(data.get("description") or "")
-    return os.path.splitext(os.path.basename(path))[0], text
+        return str(ticket or data.get("identifier") or data.get("id") or "issue"), str(data.get("description") or "")
+    name = os.path.splitext(os.path.basename(path))[0]
+    if not ticket and not ID.match(name):
+        raise ValueError(f"{path}: pass --ticket <id>, or name the file <id>.md, so the ticket's own "
+                         "shared-changes file is recognised")
+    return ticket or name, text
 
 
 def changed_files(repo: str, base: str, head: str) -> list[str]:
@@ -106,9 +146,14 @@ def changed_files(repo: str, base: str, head: str) -> list[str]:
     return [p for p in out.stdout.decode("utf-8", errors="replace").split("\0") if p]
 
 
+def coded(description: str) -> str:
+    """The description with inline backticks coded, so field() keeps them; code fences stay."""
+    return "\n".join(l if l.lstrip().startswith("```") else l.replace("`", TICK) for l in description.splitlines())
+
+
 def fence_problem(description: str) -> tuple[str, list[str], str]:
     """(problem or '', fence paths, the Loop text with backticks coded) for a description."""
-    description = description.replace("`", TICK)
+    description = coded(description)
     loop = sections(description).get("loop", description)
     fence_value = field(loop, "Scope fence")
     if fence_value is None:
@@ -117,7 +162,7 @@ def fence_problem(description: str) -> tuple[str, list[str], str]:
     if not fence:
         return (f"the scope fence names no file or folder ({fence_value.replace(TICK, '`')!r}); "
                 "write each path in backticks"), [], loop
-    whole = [p for p in fence if p in WHOLE_REPO]
+    whole = [p for p in fence if whole_repo(p)]
     if whole:
         return f"a scope fence of {whole[0]!r} is the whole repo; name the files or folders the ticket may touch", fence, loop
     return "", fence, loop
@@ -127,8 +172,8 @@ def check(ticket: str, description: str, files: list[str]) -> dict:
     problem, fence, loop = fence_problem(description)
     if problem:
         raise ValueError(f"{ticket}: {problem} (the planner fixes the ticket)")
-    description = description.replace("`", TICK)
-    allowed = fence + paths_in(field(loop, "Outside fence allowed")) + paths_in(field(description, "Shared contract"))
+    # The allow line is prose with paths in it: only its code spans count, so its "why" never widens it.
+    allowed = fence + paths_in(field(loop, "Outside fence allowed"), code_only=True)
     own = re.compile(rf"^\.engine/runs/[^/]+/shared-changes/{re.escape(ticket)}\.md$", re.I)
     outside = [f for f in files
                if not own.match(f) and not f.startswith(".engine/feature-map/")
@@ -144,13 +189,14 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--files")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--repo", default=".")
+    ap.add_argument("--ticket", default=None, help="the ticket id, when the file name is not <id>.md")
     ap.add_argument("--json", action="store_true")
     try:
         a = ap.parse_args(argv)
     except SystemExit:
         return 2
     try:
-        ticket, description = ticket_parts(a.issue)
+        ticket, description = ticket_parts(a.issue, a.ticket)
         if a.files:
             with open(a.files, encoding="utf-8") as fh:
                 files = [l.strip() for l in fh if l.strip()]

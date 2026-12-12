@@ -28,18 +28,18 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
   - A problem that was already on the feature branch goes on one `Seen, not this ticket's` line. It goes on the follow-up list only when it is in `review.high_risk_areas`; otherwise it stays in the summary.
   - A guess nobody can show is not raised. This targets follow-up growth: in the live run, review created 39 tickets.
   - The verifier loads the summary section also when the loop stops or reaches the round ceiling with a red still open.
-- **Three fixes from moving the live MAR run to v1.10.0.**
+- **Three fixes from moving the live run to v1.10.0.**
   - **Model tiers always resolve.** A repo set up at v1.0 still had every `models.tiers` id as an empty `""`, which replaced the engine's defaults with nothing. An empty id now means unset, so the default applies (Opus for strongest and coding, Sonnet fast, Haiku small, Opus design; never Fable unless a team sets it). The ready check refuses to check any ticket (exit 2, one line per tier) while a tier a role runs on has no model id for a platform in `models.platforms`.
   - **The planner adds `agent-ready`** as it folds a ticket whose check passes and whose blockers have merged; the coordinator adds it when a blocker merges or a blocked ticket's re-check passes. No ticket waits for a person to label it. The plan gate holds the first dispatch, not the label. The live run had tickets waiting for the owner to add the label.
-  - **The owner's override.** The owner may review an `agent-blocked` ticket and add `agent-ready` by hand. The ready check answers `owner-ready` (exit 0, missing parts still listed), the coordinator removes `agent-blocked`, notes it on the ticket and dispatches it, and no later check blocks it again.
-  - **The scope fence is checked by a script** (`scripts/engine-fence-check.sh`, new). A ticket may change only its `Scope fence`, a new optional `Outside fence allowed:` line, and the file its `Shared contract:` line names. Any other changed file is red (`outside-fence`), with no exception for lint or clean-up tickets; a shared-changes row records an allowed change but never allows one. The builder runs it before every round and pastes its line as the Checklist note's new `Fence` line; the verifier runs it every round (gate point 10). The ready check blocks a fence that names no path, or the whole repo. In the live run a lint clean-up changed 50 shared front-end files, other features' screens among them, and had to be reverted.
+  - **The owner's override.** The owner may review an `agent-blocked` ticket and add `agent-ready` by hand. The ready check answers `owner-ready` (exit 0, missing parts still listed) for as long as both labels are on; the coordinator notes it on the ticket and dispatches it, and the claim removes both labels in one update.
+  - **The scope fence is checked by a script** (`scripts/engine-fence-check.sh`, new). A ticket may change only its `Scope fence` and a new optional `Outside fence allowed:` line, where the planner also puts a shared contract's files outside the fence. Any other changed file is red (`outside-fence`), with no exception for lint or clean-up tickets; a shared-changes row records an allowed change but never allows one. The builder runs it before every round and pastes its line as the Checklist note's new `Fence` line; the verifier runs it every round (gate point 10). The ready check blocks a fence that names no path, or one whose entry allows the whole repo. In a glob `*` stays inside one folder and `**` spans folders. In the live run a lint clean-up changed 50 shared front-end files, other features' screens among them, and had to be reverted.
 - **CI for the engine itself** (`.github/workflows/engine-self-test.yml`, self-hosted runner only).
   - It runs on pushes to main and on PRs from this repo's own branches. A PR from a fork never runs on the team's machine.
   - It runs the script tests with and without PyYAML, the router check, the brief weights, the scrub check, a check that `codex/AGENTS.md` is up to date, and the eval fixture at every tag.
   - It also runs the ui-check and verify-app tests, with pinned Playwright 1.63.0 and axe-core 4.14.1 installed outside the repo, plus system dependencies on Linux.
   - Until a self-hosted runner is registered, the jobs wait in the queue.
 - **Evals** (`evals/`).
-  - Ten new cases. For the MAR fixes: the planner labelling at the fold, the owner's override, a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
+  - Ten new cases. For the live-run fixes: the planner labelling at the fold, the owner's override, a lint ticket that spills out of its fence (verifier and builder). For the pstack ideas: a round-2 fix commit with three seeded bugs: one in the fix, one in a caller the fix left behind, and one the round-1 review missed. A round-3 delta round with that missed bug still in code the delta did not touch. A pre-existing bug next to a real one. A change outside the fence with a shared contract. UI checks. Pause for handoff.
   - The operator builds the seeded synthetic repo (`evals/fixtures/build-payroll.sh`). `evals/fixtures/SEEDED.md` is for judges only.
   - This release is also the first time the five cases from v1.2.0 and v1.5.0 have been run, and every case whose text this release changed was run again on the final text (c02529c).
   - Results are in `evals/RESULTS.md`.
@@ -49,8 +49,8 @@ Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged in
   | Words loaded up front, builder | 9,234 | 8,380 (-9%) |
   | Words loaded up front, verifier | 8,872 | 8,173 (-8%) |
   | Words loaded up front, coordinator | 11,404 | 11,291 (-1%) |
-  | New MAR cases, Opus runs, judged blind by Sonnet | 20/27 | 26/27 |
-  | New MAR cases, Sonnet runs, judged blind by Opus | 20/27 | 26/27 |
+  | New live-run cases, Opus runs, judged blind by Sonnet | 20/27 | 26/27 |
+  | New live-run cases, Sonnet runs, judged blind by Opus | 20/27 | 26/27 |
   | Other changed cases, Opus | 57/60 | 59/60 |
   | Other changed cases, Sonnet | 57/60 | 56/60 (57/60 on a rerun of the one case that dropped) |
   | Seeded reds caught (S1 to S4, both models) | all | all, including the earlier rounds' miss in a real delta round |

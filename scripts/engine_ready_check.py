@@ -44,8 +44,9 @@ Output: one `missing <part> (<who>): <fix>` line per finding, then always a summ
 --json prints one JSON object instead (verdict, missing, labels to add and remove).
 owner-ready: the issue carries agent-ready and agent-blocked together. Only a person makes that
 pair (the engine never does): the owner reviewed a blocked issue and said build it. The verdict is
-owner-ready, exit 0, the missing parts still listed, and the labels drop agent-blocked (and
-agent-ready too with --claimed). The check never puts agent-blocked back on it.
+owner-ready, exit 0, the missing parts still listed, and both labels stay until the dispatch
+claim removes them in one update (with --claimed: remove both). So every later check gives the
+same answer until then.
 Exit 2 also when a tier a role runs on has no model id in models.tiers for a platform in
 models.platforms: no ticket is checked until it has one (an empty "" from a v1.0 config counts as
 unset, so the engine default applies).
@@ -474,7 +475,9 @@ def main(argv: list[str]) -> int:
         # Both labels at once never come from the engine: the owner reviewed a blocked ticket and
         # added agent-ready. That is their yes to build it as it stands; the check never blocks it again.
         verdict = "owner-ready"
-        add, remove = [], [names["blocked"]] + ([names["ready"]] if args.claimed else [])
+        # Both labels stay until the dispatch claim removes them in one update, so every later
+        # check (each wake, the first-dispatch check) still sees the owner's yes.
+        add, remove = [], ([names["blocked"], names["ready"]] if args.claimed else [])
     elif verdict == "agent-ready" and issue.get("kind") == "root":
         # A root is cut into a project, never built or claimed: it never carries agent-ready.
         verdict, add, remove = "root-ready", [], [names["ready"], names["blocked"]]
@@ -510,7 +513,7 @@ def main(argv: list[str]) -> int:
         tail = "exempt: checkpoint" if verdict == "exempt" else (
             f"{verdict}, {len(miss)} missing" if miss else verdict)
         if owner_ready:
-            tail += " (the owner added agent-ready after review: remove agent-blocked and dispatch)"
+            tail += " (the owner added agent-ready after review: dispatch it; the claim removes both labels)"
         print(f"engine-ready-check: {issue['id']} {tail}")
     return 1 if miss and not owner_ready else 0
 

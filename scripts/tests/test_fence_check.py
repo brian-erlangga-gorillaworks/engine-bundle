@@ -77,12 +77,56 @@ class FenceCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([l for l in out.splitlines() if l.startswith("outside")],
                          ["outside fence: web/src/shared/dates.ts", "outside fence: .engine/runs/import/shared-changes/DEMO-8.md"])
-        code, out, _ = run(ticket("`web/src/features/import/`", shared="yes, `web/src/shared/dates.ts` (formatDate)"),
-                           ["web/src/shared/dates.ts"])
+        # A Shared contract line allows nothing: the contract's files go on the allow line.
+        code, out, _ = run(ticket("`web/src/features/import/`", shared="yes"), ["web/src/shared/dates.ts"])
+        self.assertEqual(code, 1, out)
+
+    def test_brownfield_items_written_whole_in_backticks(self):
+        fence = ("`src/import/new.py`, `hook: src/app/routes.py, register the route`, "
+                 "`change: src/pay/rate.py, the overtime rate`, `fix: src/pay/round.py`")
+        code, out, _ = run(ticket(fence), ["src/import/new.py", "src/app/routes.py", "src/pay/rate.py", "src/pay/round.py"])
         self.assertEqual(code, 0, out)
+        code, out, _ = run(ticket("`fix: src/pay/rate.py, the rounding`"), ["src/pay/rate.py", "src/pay/other.py"])
+        self.assertEqual(code, 1)
+        self.assertIn("outside fence: src/pay/other.py", out)
+
+    def test_reasons_on_the_allow_line_never_widen_it(self):
+        extra = "Outside fence allowed: `package.json`, because the lockfile and src/db/schema.sql need it\n"
+        code, out, _ = run(ticket("`src/import/`", extra=extra, shared="none; the types in src/types.ts stay the same"),
+                           ["package.json", "src/db/schema.sql", "src/types.ts"])
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("outside")),
+                         ["outside fence: src/db/schema.sql", "outside fence: src/types.ts"])
+        self.assertEqual(run(ticket("`src/import/`", extra="Outside fence allowed: none\n"), ["src/import/a.py"])[0], 0)
+
+    def test_globs_stay_in_one_folder_and_double_star_spans_folders(self):
+        cases = [("`src/**/*.py`", "src/a.py", 0), ("`src/**/*.py`", "src/x/y/a.py", 0), ("`**/*.py`", "a.py", 0),
+                 ("`*.md`", "docs/x.md", 1), ("`*.md`", "x.md", 0), ("`src/*/index.ts`", "src/a/b/index.ts", 1)]
+        for fence, path, want in cases:
+            self.assertEqual(run(ticket(fence), [path])[0], want, (fence, path))
+
+    def test_every_whole_repo_pattern_is_refused(self):
+        for fence in ("`*/**`", "`?*`", "`**/*`", "`./`", "`/`"):
+            self.assertEqual(run(ticket(fence), ["a.ts"])[0], 2, fence)
+
+    def test_the_ticket_id_comes_from_the_flag_or_the_file_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            issue = os.path.join(tmp, "scratch-ticket.md")
+            with open(issue, "w", encoding="utf-8") as fh:
+                fh.write(ticket("`src/import/`"))
+            lst = os.path.join(tmp, "files.txt")
+            with open(lst, "w", encoding="utf-8") as fh:
+                fh.write(".engine/runs/r1/shared-changes/DEMO-7.md\n")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(fc.main([issue, "--files", lst]), 2)
+                self.assertEqual(fc.main([issue, "--files", lst, "--ticket", "DEMO-7"]), 0)
+
+    def test_a_loop_quoted_in_a_code_block_is_not_the_loop(self):
+        desc = "## Notes\n```\n## Loop\nScope fence: `**`\n```\n" + ticket("`src/import/`")
+        self.assertEqual(run(desc, ["src/import/a.py"])[0], 0)
 
     def test_bad_fences_are_bad_input(self):
-        for fence in ("the import screens", "`*`", "`.`", "`**`"):
+        for fence in ("the import screens", "`*`", "`.`", "`**`", "`*/**`"):
             code, _, err = run(ticket(fence), ["a.ts"])
             self.assertEqual(code, 2, fence)
             self.assertIn("planner", err)
@@ -120,12 +164,12 @@ class FenceCheckTest(unittest.TestCase):
             try:
                 out = io.StringIO()
                 with redirect_stdout(out):
-                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo]), 0, out.getvalue())
+                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--ticket", "DEMO-9"]), 0, out.getvalue())
                 git("mv", "src/vms/old.ts", "src/import/old.ts")
                 git("commit", "-qm", "move a vms file into the fence")
                 out = io.StringIO()
                 with redirect_stdout(out):
-                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--json"]), 1)
+                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--ticket", "DEMO-9", "--json"]), 1)
                 self.assertEqual(json.loads(out.getvalue())["outside"], ["src/vms/old.ts"])
             finally:
                 os.remove(issue)
