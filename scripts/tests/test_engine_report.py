@@ -304,6 +304,55 @@ class FixtureRunTest(unittest.TestCase):
         self.assertEqual((m2["tickets"], m2["escaped_defects"], m2["escaped_traced_here"]), (5, 2, 0))
 
 
+class CostPerPrTest(unittest.TestCase):
+    """Tokens and wall time for every merged PR, summary or not (synthetic PRs)."""
+
+    def pr(self, n: int, opened: str, merged: str, ready: str | None = None, summary: str | None = None) -> dict:
+        return {"number": n, "created_at": f"2026-03-02T{opened}:00Z", "merged_at": f"2026-03-02T{merged}:00Z",
+                "ready_at": f"2026-03-02T{ready}:00Z" if ready else None,
+                "texts": [f"<!-- engine-summary\nticket: DEMO-{n}\n{summary}-->" if summary is not None else "no summary"]}
+
+    def test_phases_and_wall_time(self) -> None:
+        row = engine_report.cost_row(self.pr(1, "10:00", "13:00", "11:30"),
+                                     {"dispatched_at": "2026-03-02T09:00:00Z", "cost": {"tokens": 900}})
+        self.assertEqual(row["wall_minutes"], 240)
+        self.assertEqual(row["phases"], {"before_pr": 60, "draft": 90, "ready_to_merge": 90})
+        self.assertEqual(row["tokens"], 900)
+        late = engine_report.cost_row(self.pr(2, "10:00", "11:00"), {"dispatched_at": "2026-03-02T10:30:00Z"})
+        self.assertEqual((late["wall_minutes"], late["phases"]), (60, {"ready_to_merge": 60}))   # dispatched after the PR: from open
+        naive = engine_report.cost_row(self.pr(3, "10:00", "11:00"), {"dispatched_at": "2026-03-02T08:00:00"})
+        self.assertEqual(naive["wall_minutes"], 60)              # no time zone: never a guess, PR open instead
+        self.assertEqual(engine_report.cost_row(self.pr(4, "10:00", "11:00"), {"cost": {"tokens": "unknown"}})["tokens"], "unknown")
+        self.assertIsNone(engine_report.cost_row({"number": 5, "merged_at": None}, {})["wall_minutes"])
+
+    def test_coverage_median_p90_and_slowest(self) -> None:
+        prs = [self.pr(n, "10:00", f"{10 + n:02d}:00", summary=f"cost: {{ tokens: {n * 1000} }}\n") for n in range(1, 10)]
+        prs.append(self.pr(10, "10:00", "20:00", "19:00"))                          # no summary: still timed
+        prs.append(self.pr(11, "10:00", "10:30", summary="cost: { tokens: unknown }\n"))
+        cost = engine_report.build_report(prs)["cost"]
+        self.assertEqual((cost["prs"], cost["tokens_covered"], cost["tokens_unknown"], cost["wall_covered"]), (11, 9, 1, 11))
+        self.assertEqual(cost["tokens"], {"median": 5000, "p90": 9000})
+        self.assertEqual(cost["wall_minutes"], {"median": 300, "p90": 540})
+        self.assertEqual([s["pr"] for s in cost["slowest"]], [10, 9, 8, 7, 6])
+        self.assertEqual((cost["slowest"][0]["phase"], cost["slowest"][0]["phase_minutes"]), ("draft", 540))
+        self.assertTrue(cost["below_90"])
+        self.assertEqual(cost["line"], "Cost coverage: tokens on 9 of 11 merged PRs (1 unknown), wall time on 11 of 11, below 90%")
+        out = engine_report.render(engine_report.build_report(prs))
+        self.assertIn(cost["line"], out.splitlines()[:5])
+        self.assertIn("| Tokens | 5000 | 9000 |", out)
+        self.assertIn("PR 10 (–) 600 min, most in draft (540)", out)
+        self.assertIn("| 11 | DEMO-11 | unknown | 30 | – | – | 30 |", out)
+
+    def test_full_coverage_has_no_note_and_milestone_filters(self) -> None:
+        prs = [self.pr(n, "10:00", "11:00", summary=f"milestone: M{n % 2}\ncost: {{ tokens: 10 }}\n") for n in range(1, 11)]
+        cost = engine_report.build_report(prs)["cost"]
+        self.assertFalse(cost["below_90"])
+        self.assertNotIn("below 90%", cost["line"])
+        self.assertEqual(engine_report.build_report(prs + [self.pr(99, "10:00", "11:00")], "M1")["cost"]["prs"], 5)
+        self.assertEqual(engine_report.build_report([])["cost"]["line"],
+                         "Cost coverage: tokens on 0 of 0 merged PRs (0 unknown), wall time on 0 of 0")
+
+
 class CliTest(unittest.TestCase):
     def test_table_output(self) -> None:
         code, out, _ = run(["--from-dir", FIXTURES])
@@ -373,6 +422,10 @@ class GitHubTest(unittest.TestCase):
             if path.startswith("repos/o/r/issues/1/comments"):
                 return [{"user": {"login": "bot"}, "body": summary},
                         {"user": {"login": "stranger"}, "body": forged}]
+            if path.startswith("repos/o/r/issues/1/events"):
+                return [{"event": "ready_for_review", "created_at": "2026-03-02T11:20:00Z"},
+                        {"event": "convert_to_draft", "created_at": "2026-03-02T11:25:00Z"},
+                        {"event": "ready_for_review", "created_at": "2026-03-02T11:40:00Z"}]
             raise AssertionError(path)
         return fetch
 
@@ -387,6 +440,8 @@ class GitHubTest(unittest.TestCase):
         self.assertEqual(report["run"]["pr_open_minutes"]["auto_median"], 45)
         self.assertIn("base=feature%2Fnew-thing", calls[0])
         self.assertFalse(any("issues/2/" in c for c in calls))   # the unmerged PR is skipped
+        cost = report["cost"]["per_pr"][0]       # no summary needed: GitHub's times and the last ready event
+        self.assertEqual((cost["wall_minutes"], cost["phases"]), (45, {"draft": 25, "ready_to_merge": 20}))
 
     def test_trusted_login_may_carry_the_summary(self) -> None:
         calls: list[str] = []

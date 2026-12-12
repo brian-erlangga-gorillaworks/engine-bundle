@@ -44,6 +44,15 @@ More tickets move at once, and the ledger says why when they don't. On a live ru
 
 Not run for this release: the ledger against a live run's state document (tests use fixtures), and eval cases for `coordinator-playbook`.
 
+What a merged PR costs is now measured. On a live run `scripts/engine-report.sh` counted 60 of 233 merged PRs, had wall time for 4 and tokens for none, so nobody could say what a PR cost or how long it took.
+
+- **Wall time from GitHub** (`scripts/engine-report.sh`). Every merged PR in range gets a wall time, summary or not: from the first dispatch (the summary's `dispatched_at`, when it is earlier than the PR) or else the PR's opening, to its merge. It is split into before the PR, draft (open to the last `ready_for_review` event, one more read-only `gh api` call per PR) and ready to merge. No agent writes these times.
+- **Cost per PR** (same script). A new section lists each merged PR's tokens and wall time and gives the median and p90 of both, and the slowest 5 PRs with the phase that took most of each. A `Cost coverage:` line near the top says how many PRs have tokens (and how many are `unknown`) and wall time, and ends `below 90%` when either covers fewer than 90% of them. `--json` has it all under `cost`.
+- **No tokens, no merge** (`scripts/engine-merge-check.sh`). `incomplete-summary` now lists `cost.tokens` when it is not a number or `unknown` (a thread that ended with no count). The CI summary job lets it pass like triage, since the coordinator fills both after the PR opens (`scripts/engine-ci-gate.sh`).
+- **The coordinator shows it.** At a rollover the old session runs the report and puts the coverage line in its next message to the owner, as a `note:` when it says `below 90%` (`skills/engine-handoff` section G, read only on a rollover). The coordinator's up-front load is unchanged at 11,281 words.
+
+Not run for this release: the report against a live repo (tests use synthetic PRs), and eval cases for `engine-handoff`.
+
 ## [v1.11.0] - unreleased
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.

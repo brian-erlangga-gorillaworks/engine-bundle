@@ -4,13 +4,13 @@
   engine-ci-gate.sh <merge-check exit code> <file with merge-check's JSON line>
 
 Used by templates/ci/engine-checks.yml, job engine-summary. The job runs on PR open, before the
-coordinator fills in triage, and editing a comment re-runs nothing, so a gap only in triage, or no
+coordinator fills in triage and cost.tokens, and editing a comment re-runs nothing, so a gap only in those, or no
 summary verified at the head, must not leave the PR red. The coordinator's own merge check (Gate 6)
 still stops a merge on both.
 
 Prints one GitHub annotation line. Exit:
-  0   pass: merge-check exit 0, 10-17 or 19, or 18 when the only gap is triage
-  18  incomplete-summary with a gap other than triage
+  0   pass: merge-check exit 0, 10-17 or 19, or 18 when the only gaps are triage and cost.tokens
+  18  incomplete-summary with a gap other than those
   20  triage-mismatch
   1   any other exit (2 error, a crash, a missing script): never a pass
 """
@@ -20,6 +20,7 @@ import json
 import sys
 
 PASS = {0, 10, 11, 12, 13, 14, 15, 16, 17, 19}
+COORDINATOR_FILLS = {"triage", "cost.tokens"}     # filled at triage, after the PR opens
 
 
 def gaps(result: dict) -> list[str]:
@@ -41,8 +42,8 @@ def gate(code: int, output: str) -> tuple[int, str]:
         return 0, f"::notice::merge check exit {code}: not this job's to stop ({reason})"
     if code == 18:
         missing = gaps(result)
-        if missing == ["triage"]:
-            return 0, "::notice::triage not filled in yet; the coordinator's merge check still needs it"
+        if missing and set(missing) <= COORDINATOR_FILLS:
+            return 0, f"::notice::{', '.join(missing)} not filled in yet; the coordinator's merge check still needs it"
         return 18, f"::error::incomplete summary: {reason}"
     if code == 20:
         return 20, f"::error::triage mismatch: {reason}"

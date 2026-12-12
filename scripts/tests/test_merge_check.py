@@ -31,7 +31,7 @@ OTHER = "b" * 40
 SUMMARY = (f"## Review summary\n<!-- engine-summary\nticket: T-1\nrounds: 1\nfindings: {{ red: 0, amber: 1 }}\n"
            f"lines_non_test: 120\nshared_contract: false\nhigh_risk: false\n"
            f"codebase: {{ mode: brownfield, existing_files_touched: 2, contract_changed: false }}\n"
-           f"fresh_start: false\ntrust: new\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
+           f"fresh_start: false\ntrust: new\ncost: {{ tokens: 5000 }}\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
 
 
 def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=None):
@@ -149,7 +149,19 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual((code, res["verdict"]), (18, "incomplete-summary"))
         for key in ("rounds", "findings.red", "fresh_start", "triage"):
             self.assertIn(key, res["reason"])
-        self.assertEqual(sorted(res["missing"]), ["findings.red", "fresh_start", "rounds", "triage"])
+        self.assertEqual(sorted(res["missing"]), ["cost.tokens", "findings.red", "fresh_start", "rounds", "triage"])
+
+    def test_tokens_must_be_a_number_or_unknown(self) -> None:
+        for value, verdict in (("<n | unknown>", "incomplete-summary"), ("many", "incomplete-summary"),
+                               ("unknown", "ready"), ("120000", "ready")):
+            body = SUMMARY.replace("tokens: 5000", f"tokens: {value}")
+            res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
+            self.assertEqual(res["verdict"], verdict, value)
+            self.assertEqual(res.get("missing", []), ["cost.tokens"] if verdict != "ready" else [], value)
+        for body in (SUMMARY.replace("cost: { tokens: 5000 }\n", ""),
+                     SUMMARY.replace("tokens: 5000", "tokens: 1,234")):     # no cost line; an unreadable map
+            res = run(fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))[1]
+            self.assertEqual(res["missing"], ["cost.tokens"])
 
     def test_placeholder_and_bad_triage_are_incomplete(self) -> None:
         for old, new in (("rounds: 1", "rounds: <n>"), ("triage: auto", "triage: maybe"),
@@ -338,7 +350,7 @@ class MergeCheckTest(unittest.TestCase):
         filled = (f"<!-- engine-summary\nticket: DEMO-1\nrounds: 2\nfindings: {{ red: 0, amber: 1, amber_fixed: 1, amber_followup: 0 }}\n"
                   f"lines_non_test: 140\nshared_contract: false\nhigh_risk: false\n"
                   f"codebase: {{ mode: brownfield, existing_files_touched: 1, contract_changed: false }}\n"
-                  f"fresh_start: false\ntrust: new\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
+                  f"fresh_start: false\ntrust: new\ncost: {{ tokens: 5000 }}\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
         self.assertEqual(run(fake(pr={"body": body}, comments=[]))[1]["verdict"], "incomplete-summary")
         comments = [{"body": filled, "user": {"login": "engine-bot"}}]
         self.assertEqual(run(fake(pr={"body": body}, comments=comments))[1]["verdict"], "ready")

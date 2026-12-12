@@ -21,8 +21,8 @@
 # Not here, on purpose:
 # - The fence check needs the ticket's Scope fence, which lives in Linear, not in the repo.
 # - The ready check reads a ticket before dispatch; a PR has nothing for it.
-# - engine-summary fails on triage-mismatch (20), on incomplete-summary (18) unless triage is the only
-#   gap, and on any exit that is not a known verdict (scripts/engine_ci_gate.py). A draft or a head with
+# - engine-summary fails on triage-mismatch (20), on incomplete-summary (18) unless triage and cost.tokens
+#   (the coordinator fills both later) are the only gaps, and on any exit that is not a known verdict (scripts/engine_ci_gate.py). A draft or a head with
 #   no summary verified at it passes with a notice; ready_for_review re-runs it on the summary. The
 #   coordinator's own merge check still stops all of these (Gate 6).
 #

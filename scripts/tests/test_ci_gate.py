@@ -25,6 +25,15 @@ class GateTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(line.startswith("::notice::"))
 
+    def test_tokens_gap_passes_like_triage(self) -> None:
+        # the coordinator fills cost.tokens with triage, after the PR opens
+        for missing in (["cost.tokens"], ["triage", "cost.tokens"]):
+            code, line = gate(18, out(verdict="incomplete-summary", missing=missing, reason="r"))
+            self.assertEqual(code, 0, missing)
+            self.assertIn("cost.tokens", line)
+        self.assertEqual(gate(18, out(missing=["cost.tokens", "rounds"]))[0], 18)
+        self.assertEqual(gate(18, out(missing=[]))[0], 18)
+
     def test_no_missing_list_never_passes(self) -> None:
         # An engine without the `missing` list is older than this workflow: its reason text is not parsed.
         reason = "fill these in the last machine block, then run the check again: triage"
