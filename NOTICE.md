@@ -6,7 +6,7 @@ The engine borrows ideas from pstack, and some short rules are adapted from it w
 
 - The set and the names of the principles in `PRINCIPLES.md`.
 - The router: a short core per thread, with leaves loaded when a trigger fires (`ROUTER.md`).
-- Delta review rounds: the full review runs once, and later rounds check only the change and its callers (`skills/pr-review-gate` step 5).
+- Delta review rounds: the full review runs once, and later rounds check only the change and its callers (`skills/pr-review-gate` step 5 and section 1a).
 - "What the diff breaks": block only on a failure that can be shown, and leave problems that were already there out of the ticket (`gates/QUALITY-GATES.md` Gate 3).
 
 Sources, on GitHub: the `pstack` folder of `cursor/plugins` (Lauren Tan), and its Claude Code port `michael-denyer/pstack-claude` (Michael Denyer). pstack is under the MIT licence:

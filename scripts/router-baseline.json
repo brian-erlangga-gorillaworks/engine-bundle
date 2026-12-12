@@ -215,10 +215,16 @@
  },
  "moved": {
   "builder": [
-   "skills/builder-ticket/SKILL.md::2b. UI tickets (`UI ticket: yes`)"
+   "skills/builder-ticket/SKILL.md::2b. UI tickets (`UI ticket: yes`)",
+   "skills/codebase-mode/SKILL.md::Roles (brownfield)"
   ],
   "verifier": [
-   "skills/pr-review-gate/SKILL.md::2b. UI tickets (`UI ticket: yes`)"
+   "skills/pr-review-gate/SKILL.md::2b. UI tickets (`UI ticket: yes`)",
+   "skills/pr-review-gate/SKILL.md::1a. Delta rounds (from your thread's second round)",
+   "skills/pr-review-gate/SKILL.md::1b. Fresh builder or resume (`Fresh builder from round N`, or a `Resume only` line)",
+   "skills/pr-review-gate/SKILL.md::2a. Merge rule `no-red-no-amber` (your brief's `Merge rule` line)",
+   "skills/pr-review-gate/SKILL.md::3b. Questions (the ticket has a `## Questions` section)",
+   "skills/codebase-mode/SKILL.md::Roles (brownfield)"
   ],
   "coordinator": [
    "skills/coordinator-playbook/SKILL.md::11. Engine upgrades",

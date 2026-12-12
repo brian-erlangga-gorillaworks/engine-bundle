@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Load: `ROUTER.md#builder`, `ENGINE.md#3,6`, `PRINCIPLES.md#core,verification,delegation,meta`, `roles/builder.md`, `gates/QUALITY-GATES.md#2`, `skills/builder-ticket#0,1,2,3,4,report,never`, `skills/verify-ticket#the steps,the evidence block,what counts as proof`, `skills/codebase-mode#brownfield`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what you touch. In greenfield, the codebase-mode part is `#greenfield` instead.
+Engine: <engine repo> at <version>. Load: `ROUTER.md#builder`, `ENGINE.md#3,6`, `PRINCIPLES.md#core,verification,delegation,meta`, `roles/builder.md`, `gates/QUALITY-GATES.md#2`, `skills/builder-ticket#0,1,2,3,4,report,never`, `skills/verify-ticket#the steps,the evidence block,what counts as proof`, `skills/codebase-mode#brownfield,roles`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what you touch. In greenfield, the codebase-mode part is `#greenfield` instead.
 
 Ticket: <id> <title> (<Linear link>)
 Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ticket_branch; default feature--id>
