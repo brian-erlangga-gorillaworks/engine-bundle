@@ -28,7 +28,7 @@ A round is full instead of delta when any of these holds: the ticket's own chang
 Resumed with a `Resume only` line: carry on from the ids and counts it gives. A fresh builder changes nothing else for you: recheck every finding at its sha as before, and count its attempts at each red from 1 again.
 
 ## 2. Severity (core default; `review.merge_when` in the overlay may tighten it)
-- **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3.
+- **Red, a blocker.** Must be fixed. The only thing that earns another round. Kinds: Gate 3. A comment, a retry or an argument that the risk is acceptable does not close it: only the owner can accept a red's risk. When the builder argues that, keep it red and say in the finding that it is the owner's call; an open red reaches the owner through the stop rule (`skills/review-loop-runner` step 5).
 - **Amber, should fix.** The builder fixes it in the loop when the fix stays inside the ticket's files; otherwise it goes on the milestone's follow-up list (`skills/review-loop-runner` step 4), named in the summary. It never blocks and never earns a round on its own.
 - **Blue, a nit.** Not raised.
 
