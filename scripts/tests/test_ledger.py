@@ -463,7 +463,8 @@ def full_state(flight, workers=(), dispatched=()):
     tokens) and Dispatch lines rows (ticket, at)."""
     lines = ["# Engine state: demo", "", "## Workers",
              "| Title | Role | Ticket | Platform | Link | State | Tokens |", "|---|---|---|---|---|---|---|"]
-    lines += [f"| [demo] Builder {t} | builder | {t} | claude | link | {st} | {tok} |" for t, st, tok in workers]
+    lines += [f"| [demo] {(r[0] if r else 'builder').title()} {t} | {r[0] if r else 'builder'} | {t} | claude | link | {st} | {tok} |"
+              for t, st, tok, *r in workers]                     # an optional fourth item is the role
     lines += ["", "## In flight", "| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |",
               "|---|---|---|---|---|---|---|---|"]
     lines += [f"| {t} | b | v | {br} | abc | 1 | 0/0 | {nxt} |" for t, br, nxt in flight]
@@ -611,6 +612,47 @@ class StaleClaim(unittest.TestCase):
         code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
         self.assertEqual(code, 1, out)
         self.assertIn("idle-slots: 4 of 4 slots free while 1 dispatchable tickets wait: DEMO-4", out)
+
+    def test_parked_verifier_keeps_no_dead_builder_slot(self):
+        # The builder died; its verifier is parked between rounds and still answers. The ticket is stale.
+        st = full_state([("DEMO-1", "br1", "build")],
+                        [("DEMO-1", "ended", "unknown"), ("DEMO-1", "running, last report 2026-12-12T11:55Z", "unknown", "verifier")],
+                        [("DEMO-1", "2026-12-12T09:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-claim: DEMO-1 is marked moving but holds no slot: no live thread in Workers "
+                      "(every builder row ended; a parked verifier holds no slot)", out)
+        self.assertIn("end its parked verifier, and fill the slot now", out)
+        self.assertNotIn("silent-claim", out)
+        self.assertIn("moving 0/4", out)
+        # A reproduce-only verifier (no builder row) is judged by itself: live and recent, no finding.
+        st = full_state([("DEMO-1", "br1", "reproduce")],
+                        [("DEMO-1", "running, last report 2026-12-12T11:55Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-1"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 0, out)
+
+    def test_silence_is_judged_per_builder_not_by_the_parked_verifier(self):
+        # The live builder last reported at 09:00. The parked verifier's 11:55 report and an ended
+        # builder row's 11:50 time are no sign of its life.
+        st = full_state([("DEMO-2", "br2", "build")],
+                        [("DEMO-2", "ended 2026-12-12T11:50Z", "80k"),
+                         ("DEMO-2", "running, last report 2026-12-12T09:00Z", "unknown"),
+                         ("DEMO-2", "running, last report 2026-12-12T11:55Z", "unknown", "verifier")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-2"), st, [], extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("silent-claim: DEMO-2 has had no sign of life for 180 min", out)
+        self.assertIn("run the stall check on its builder [demo] Builder DEMO-2, silent since 2026-12-12T09:00Z: "
+                      "ask it once (a parked verifier is not asked), and end it only if it stays silent", out)
+        self.assertNotIn("stale-claim", out)
+        self.assertIn("moving 1/4", out)
+
+    def test_waiting_slot_row_with_open_pr_and_no_rework_is_not_queued(self):
+        # A hand-off wait (`waiting: slot, since <time>, none`) on a ticket whose PR waits on CI: one ticket, one PR.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        st = full_state([("DEMO-4", "br4", "waiting: slot, since 2026-12-12T10:00Z, none")], [("DEMO-4", "ended", "90k")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("DEMO-4", out.replace("stale claims", ""))
 
     def test_no_workers_table_or_no_time_is_named(self):
         code, out, _ = self.run_ledger(self.issues("DEMO-1"), state([("DEMO-1", "build")]), [])
