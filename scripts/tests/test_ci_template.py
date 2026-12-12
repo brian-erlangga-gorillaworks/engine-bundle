@@ -26,7 +26,9 @@ with open(WORKFLOW, encoding="utf-8") as _fh:
 # Every workflow a team copies, and the repo's own: each action is pinned to a full commit sha.
 PINNED_FILES = sorted(glob.glob(os.path.join(ROOT, "templates", "**", "*.yml"), recursive=True)
                       + glob.glob(os.path.join(ROOT, ".github", "workflows", "*.yml")))
-PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+#\s*v\d+\.\d+\.\d+\b")
+# Matched against the whole `uses:` value, so a sha only in the comment does not pass. Local
+# actions (`./path`) are rejected too: no workflow here uses one, and a PR could edit what it runs.
+PINNED = re.compile(r"\w[\w.-]*/[\w./-]+@[0-9a-f]{40}\s+#\s*v\d+\.\d+\.\d+(?:,\s.*)?")   # `, note` may follow
 
 
 def uses_lines(text: str) -> list[str]:
@@ -76,17 +78,21 @@ class CiTemplateTextTest(unittest.TestCase):
                 text = fh.read()
             for value in uses_lines(text):
                 with self.subTest(file=os.path.relpath(path, ROOT), uses=value):
-                    self.assertRegex(value, PINNED, "pin to a full commit sha with a `# vX.Y.Z` comment")
+                    self.assertTrue(PINNED.fullmatch(value), "pin to a full commit sha with a `# vX.Y.Z` comment")
         self.assertEqual(len(uses_lines(TEXT)), 6)   # two checkouts per job
 
     def test_pin_check_rejects_tags_and_short_shas(self) -> None:
         sha = "11bd71901bbe5b1630ceea73d27597364c9af683"
         bad = ["actions/checkout@v4", "actions/checkout@v4.2.2", f"actions/checkout@{sha}",
-               f"actions/checkout@{sha[:7]}  # v4.2.2", f"actions/checkout@main  # {sha}"]
+               f"actions/checkout@{sha[:7]}  # v4.2.2", f"actions/checkout@main  # {sha}",
+               f"actions/checkout@v4  # was actions/checkout@{sha} # v4.2.2",   # sha only in the comment
+               f"./local # x/y@{sha} # v1.0.0", f"./.github/actions/x@{sha}  # v1.0.0",
+               f"evil@x/actions/checkout@{sha} # v4.2.2", f"actions/checkout@{sha}  # v4.2.2 extra"]
         for line in bad:
             self.assertEqual(len(uses_lines(f"      - uses: {line}\n")), 1)
-            self.assertNotRegex(uses_lines(f"      - uses: {line}\n")[0], PINNED, line)
-        self.assertRegex(uses_lines(f"    uses: actions/checkout@{sha}  # v4.2.2\n")[0], PINNED)
+            self.assertIsNone(PINNED.fullmatch(uses_lines(f"      - uses: {line}\n")[0]), line)
+        for good in (f"actions/checkout@{sha}  # v4.2.2", f"actions/checkout@{sha} # v4.2.2, pinned: why"):
+            self.assertTrue(PINNED.fullmatch(uses_lines(f"    uses: {good}\n")[0]), good)
 
     def test_setup_proposes_it(self) -> None:
         with open(os.path.join(ROOT, "skills", "engine-setup", "SKILL.md"), encoding="utf-8") as fh:

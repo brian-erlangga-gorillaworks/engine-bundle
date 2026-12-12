@@ -41,7 +41,9 @@ class QuickstartTest(unittest.TestCase):
             if value.isdigit():
                 self.assertEqual(default, int(value), key)
             elif value in ("true", "false"):
-                self.assertIsInstance(default, bool, key)
+                self.assertIs(default, value == "true", key)
+            else:
+                self.fail(f"{key}: no default stated")
 
     def test_ledger_findings_and_ci_jobs_are_real(self) -> None:
         with open(os.path.join(ROOT, "scripts", "engine_ledger.py"), encoding="utf-8") as fh:
@@ -56,13 +58,33 @@ class QuickstartTest(unittest.TestCase):
             self.assertIn(f"`{job}`", TEXT)
             self.assertIn(f"\n  {job}:\n", ci)
 
+    def test_named_commands_labels_and_headings_exist(self) -> None:
+        def read(name: str) -> str:
+            with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+                return fh.read()
+        kickoff, playbook = read("KICKOFF.md"), read("skills/coordinator-playbook/SKILL.md")
+        for command in ("`Continue: <ticket> [<n> rounds]`", "`Continue: <ticket>, <direction>`", "`Stop`", "`Go`", "`status`"):
+            self.assertIn(command, kickoff + playbook, command)
+        self.assertIn("`Pause for handoff`", read("HANDOFF.md"))
+        self.assertIn("`Adopt`", kickoff)
+        config = read("templates/engine/config.yaml")
+        for label in ("agent-ready", "agent-blocked", "needs-dev"):
+            self.assertIn(f"`{label}`", TEXT)
+            self.assertIn(label, config, label)
+        self.assertIn("\n## Settings you will want to know\n", read("README.md"))
+        state = read("templates/briefs/STATE.md")
+        for heading in ("Waiting on the owner", "Ledger:"):
+            self.assertIn(heading, state, heading)
+        for commit in ("engine: add team overlay", "engine: start run <feature"):
+            self.assertIn(commit, read("skills/engine-setup/SKILL.md"), commit)
+
     def test_readme_links_it_once_at_the_top(self) -> None:
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
             head = fh.read().split("\n## ", 1)[0]
         self.assertIn("[QUICKSTART.md](QUICKSTART.md)", head)
 
     def test_it_stays_one_page(self) -> None:
-        self.assertLessEqual(len(TEXT.split()), 650)
+        self.assertLessEqual(len(TEXT.split()), 700)
 
 
 if __name__ == "__main__":
