@@ -214,6 +214,11 @@ class DispatchTest(unittest.TestCase):
         code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
         self.assertEqual(code, 0, err)
         self.assertIn("model=gpt-6.2-sol", out)
+        with open(self.team, "w", encoding="utf-8") as fh:      # whitespace only is empty too
+            fh.write(TEAM.replace("\nreview:", "\n    codex:\n      coding: \"  \"\nreview:"))
+        code, out, err = self.run_dispatch("T-3", "builder", "--platform", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("model=gpt-6.2-sol", out)
 
     def test_unknown_role_exits_2(self) -> None:
         code, out, err = self.run_dispatch("T-4", "wizard")

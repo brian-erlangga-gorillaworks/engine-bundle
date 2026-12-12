@@ -445,6 +445,14 @@ Hard stops: none
         code, out = run({"identifier": "DEMO-1", "description": root, "labels": [], "priority": 2})
         self.assertEqual(out.strip(), "engine-ready-check: DEMO-1 root-ready")
 
+    def test_a_root_is_never_owner_ready(self) -> None:
+        # Both labels on a root missing only the PO's spec: the override is for tickets, never a root.
+        root = TOP.split("## Done check")[0] + "## Loop\nType: root\nRepo: demo/notes, base main\nHard stops: none\n"
+        data = {"identifier": "DEMO-1", "description": root, "labels": ["agent-ready", "agent-blocked"], "priority": 2}
+        code, out = run(data, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertNotEqual(json.loads(out)["verdict"], "owner-ready")
+
     def test_misshaped_config_is_bad_input(self) -> None:
         for cfg in ("issues:\n  labels: [agent-ready]\n", "design: po\n", "issues: x\n", "issues:\n  po: 5\n"):
             self.assertEqual(run(issue("ui"), "cfg=" + cfg)[0], 2, cfg)

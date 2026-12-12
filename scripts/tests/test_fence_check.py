@@ -101,7 +101,8 @@ class FenceCheckTest(unittest.TestCase):
 
     def test_globs_stay_in_one_folder_and_double_star_spans_folders(self):
         cases = [("`src/**/*.py`", "src/a.py", 0), ("`src/**/*.py`", "src/x/y/a.py", 0), ("`**/*.py`", "a.py", 0),
-                 ("`*.md`", "docs/x.md", 1), ("`*.md`", "x.md", 0), ("`src/*/index.ts`", "src/a/b/index.ts", 1)]
+                 ("`*.md`", "docs/x.md", 1), ("`*.md`", "x.md", 0), ("`src/*/index.ts`", "src/a/b/index.ts", 1),
+                 ("`src/a?b.py`", "src/axb.py", 0), ("`src/a?b.py`", "src/a/b.py", 1)]
         for fence, path, want in cases:
             self.assertEqual(run(ticket(fence), [path])[0], want, (fence, path))
 
@@ -183,6 +184,16 @@ class FenceCheckTest(unittest.TestCase):
                 out = io.StringIO()
                 with redirect_stdout(out):
                     self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--ticket", "DEMO-9"]), 0, out.getvalue())
+                # The feature branch moves on after the merge-in: the three dots still leave its files out.
+                git("checkout", "-q", "feature")
+                with open(os.path.join(repo, "src/vms/later.ts"), "w") as fh:
+                    fh.write("w\n")
+                git("add", ".")
+                git("commit", "-qm", "a later ticket")
+                git("checkout", "-q", "ticket")
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(fc.main([issue, "--base", "feature", "--repo", repo, "--ticket", "DEMO-9"]), 0, out.getvalue())
                 git("mv", "src/vms/old.ts", "src/import/old.ts")
                 git("commit", "-qm", "move a vms file into the fence")
                 out = io.StringIO()
@@ -191,6 +202,13 @@ class FenceCheckTest(unittest.TestCase):
                 self.assertEqual(json.loads(out.getvalue())["outside"], ["src/vms/old.ts"])
             finally:
                 os.remove(issue)
+
+    def test_a_v2_ticket_may_add_its_properties(self):
+        files = ["web/src/features/import/Review.tsx", ".engine/verify/properties.ts", ".engine/feature-map/import.md"]
+        code, out, _ = run(ticket("`web/src/features/import/`", extra="Outside fence allowed: none\n"), files)
+        self.assertEqual(code, 0, out)
+        # Only that one file: the rest of .engine/verify/ stays outside.
+        self.assertEqual(run(ticket("`web/src/features/import/`"), [".engine/verify/harness.ts"])[0], 1)
 
     def test_ready_check_blocks_a_fence_that_names_nothing(self):
         import engine_ready_check as rc
