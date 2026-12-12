@@ -40,7 +40,7 @@ const MAX_ATTEMPTS = 3;   // builds of one commit before it waits for the next p
 // Where an app reads its database or data folder from: .NET connection strings, the common URL
 // form, and data folders. The harness env must set at least one, each pinned to {run}; the same
 // keys in the developer's own shell are dropped.
-const CONNECTION_KEY = /^ConnectionStrings(__|:)|^(SQL|SQLAZURE|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|^DATABASE_URL$|_DATA_DIR$/i;
+const CONNECTION_KEY = /^((ASPNETCORE|DOTNET)_)?ConnectionStrings(__|:)|^(SQL|SQLAZURE|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|^DATABASE_URL$|_DATA_DIR$/i;
 
 class UsageError extends Error {}
 
@@ -135,6 +135,7 @@ export function namesRunDatabase(key, value) {
   const v = String(value);
   if (/_DATA_DIR$/i.test(key)) return v.includes("{run}");
   if (/^DATABASE_URL$/i.test(key)) {
+    if (/^file:/i.test(v)) return v.split("?")[0].includes("{run}");   // file:./dev-{run}.db
     const m = v.match(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*(\/[^?#]*)/i);
     return Boolean(m && m[1].includes("{run}"));
   }
@@ -207,7 +208,7 @@ export function appConnectionNames(dir, secretsFile = userSecretsFile) {
       const full = path.join(d, e.name);
       if (e.isDirectory() && depth < 5 && !/^(node_modules|bin|obj|\.git|artifacts|dist|build)$/i.test(e.name)) walk(full, depth + 1);
       else if (e.isFile() && /^appsettings(\..+)?\.json$/i.test(e.name)) readNames(full);
-      else if (e.isFile() && /\.csproj$/i.test(e.name)) {
+      else if (e.isFile() && /\.(cs|fs|vb)proj$|\.props$/i.test(e.name)) {   // Directory.Build.props too
         const id = fs.readFileSync(full, "utf8").match(/<UserSecretsId>\s*([^<\s]+)\s*<\/UserSecretsId>/i)?.[1];
         const file = id && secretsFile(id);
         if (file && fs.existsSync(file)) readNames(file);
@@ -397,9 +398,9 @@ class Preview {
     } else {
       // A stop that ended git mid-checkout leaves index.lock behind; nothing else uses this slot
       // (the per-branch lock is ours), so it is stale. If the checkout still fails, start the slot over.
-      const gitDir = path.resolve(dir, await git(dir, "rev-parse", "--git-dir").catch(() => ".git"));
-      fs.rmSync(path.join(gitDir, "index.lock"), { force: true });
       try {
+        const gitDir = path.resolve(dir, await git(dir, "rev-parse", "--git-dir"));
+        fs.rmSync(path.join(gitDir, "index.lock"), { force: true });
         await git(dir, "-c", "core.longpaths=true", "checkout", "--quiet", "--force", "--detach", sha);
       } catch {
         await git(this.root, "worktree", "remove", "--force", dir).catch(() => "");
@@ -447,7 +448,7 @@ class Preview {
         return;
       }
       const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
-      if (!this.allowSharedData && ![cfg.baseUrl, cfg.health?.url].every((u) => String(u || "").includes("{port}"))) {
+      if (![cfg.baseUrl, cfg.health?.url].every((u) => String(u || "").includes("{port}"))) {
         entry.error = "the harness uses a fixed port (baseUrl and health.url need {port}), so two versions cannot run side by side and the running one would answer for the new one. Fix verify.config.json";
         entry.final = true;
         return;
@@ -527,12 +528,20 @@ class Preview {
       if (this.active && !(await this.activeAnswers())) {
         process.stdout.write(`[preview] the app at ${this.active.sha.slice(0, 7)} stopped answering; starting it again\n`);
         const dead = this.active;
-        const newer = this.failed;   // a newer tip's failure record survives the restart
         this.active = null;
         await this.stopSlot(dead.slot);
+        this.restart = { sha: dead.sha, attempts: 0, nextAt: 0 };
+      }
+      // The last good version, while nothing is live and the tip cannot start: keep trying it, with
+      // its own count, so a newer tip's failure record is never mixed with it.
+      if (!this.active && this.restart && Date.now() >= this.restart.nextAt) {
+        const keep = this.failed;
+        const r = this.restart;
         this.lastSeen = null;
-        await this.build(dead.sha);
-        if (newer && newer.sha !== dead.sha) this.failed = newer;
+        await this.build(r.sha);
+        this.failed = keep;
+        if (this.active) this.restart = null;
+        else { r.attempts++; r.nextAt = Date.now() + Math.min(this.pollMs * 2 ** r.attempts, 600000); }
       }
     } catch (err) {
       if (err instanceof UsageError) throw err;

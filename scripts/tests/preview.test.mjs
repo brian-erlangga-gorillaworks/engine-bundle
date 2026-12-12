@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeCommit, pinsDataToRun, cacheBase, appConnectionNames } from "../../templates/engine/verify/preview.mjs";
-import { winTreeFrom } from "../../templates/engine/verify/verify-app.mjs";
+import { winTreeFrom, notOurs } from "../../templates/engine/verify/verify-app.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
@@ -179,6 +179,8 @@ test("pinsDataToRun needs every connection string and data folder in env pinned 
   assert.equal(pinsDataToRun({ env: { ConnectionStrings__Default: "Server=localhost;Database=Payroll;Application Name=pv-{run}" } }, ["Default"]), false, "{run} must name the database");
   assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/payroll?application_name={run}" } }), false, "{run} in the query is not the database");
   assert.equal(pinsDataToRun({ env: { DATABASE_URL: "postgres://localhost/app_{run}" } }), true);
+  assert.equal(pinsDataToRun({ env: { DATABASE_URL: "file:./dev-{run}.db" } }), true, "a Prisma SQLite file");
+  assert.equal(pinsDataToRun({ env: { ASPNETCORE_ConnectionStrings__Main: "Database=dev", APP_DATA_DIR: "d/{run}" } }), false, "the ASPNETCORE_ form counts as a connection string");
   assert.equal(pinsDataToRun({ env: { ConnectionStrings__Main: "Data Source=data/app-{run}.db" } }, ["Main"]), true, "a SQLite file");
 });
 
@@ -215,6 +217,15 @@ test("Windows stop takes only the processes it started, even after a process id 
   assert.deepEqual(winTreeFrom([[10, 1, T], [11, 10, T + 5], [12, 11, T + 6], [13, 10, T - 50000]], 10, T), { root: true, tree: [11, 12] });
   // Our root exited and a stranger now holds id 10: our orphan 11 still goes, the stranger and its child 14 stay.
   assert.deepEqual(winTreeFrom([[10, 1, T + 99999], [11, 10, T + 5], [14, 10, T + 100000]], 10, T), { root: false, tree: [11] });
+});
+
+test("a stop never signals a process id that is no longer ours (macOS and Linux)", () => {
+  const now = Date.now();
+  const booted = now - 3600000;
+  assert.equal(notOurs(42, now - 86400000, { booted, leaderAlive: true, started: () => now }), true, "started before this boot");
+  assert.equal(notOurs(42, now - 60000, { booted, leaderAlive: true, started: () => now - 1000 }), true, "the id now belongs to a younger process");
+  assert.equal(notOurs(42, now - 5000, { booted, leaderAlive: true, started: () => now - 4000 }), false, "the process we started");
+  assert.equal(notOurs(42, now - 5000, { booted, leaderAlive: false }), false, "leader gone: its group is still ours to stop");
 });
 
 test("the checkouts live in the user cache folder, never in the repo", () => {

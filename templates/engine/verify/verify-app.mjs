@@ -197,7 +197,37 @@ export function winTreeFrom(rows, pid, startedAt) {
   return { root: rootOurs, tree };
 }
 
+// A process id from a session file may now belong to someone else: after a reboot, or when the
+// leader exited and the id was reused. Such an id is not ours, so it is never signalled.
+function bootedAt() { return Date.now() - os.uptime() * 1000; }
+
+function startTimeMs(pid) {
+  if (HAS_PROC) {
+    try {
+      const rest = fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop().split(" ");
+      const ticks = Number(rest[19]);   // field 22: start time in clock ticks after boot
+      const btime = Number(fs.readFileSync("/proc/stat", "utf8").match(/^btime (\d+)/m)?.[1]);
+      return btime && Number.isFinite(ticks) ? btime * 1000 + (ticks / 100) * 1000 : null;
+    } catch { return null; }
+  }
+  if (process.platform === "darwin") {
+    const res = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" });
+    const t = Date.parse((res.stdout || "").trim());
+    return Number.isFinite(t) ? t : null;
+  }
+  return null;
+}
+
+export function notOurs(pid, startedAt, { booted = bootedAt(), leaderAlive = alive(pid), started = () => startTimeMs(pid) } = {}) {
+  if (!startedAt) return false;   // a session from before start times were recorded
+  if (startedAt < booted - 60000) return true;
+  if (!leaderAlive) return false;
+  const t = started();
+  return t !== null && Math.abs(t - startedAt) > 10000;
+}
+
 function groupAlive(pid, startedAt) {
+  if (!IS_WIN && notOurs(pid, startedAt)) return false;
   if (IS_WIN) { const t = winTree(pid, startedAt); return t ? t.root || t.tree.length > 0 : alive(pid); }
   if (HAS_PROC) {
     if (alive(pid)) return true;
@@ -225,6 +255,7 @@ async function stopGroup(pid, startedAt) {
     for (let i = 0; i < 30 && pids.some(alive); i++) await sleep(100);
     return !pids.some(alive);
   }
+  if (notOurs(pid, startedAt)) return true;
   if (!groupAlive(pid)) return true;
   killGroup(pid);
   for (let i = 0; i < 30 && groupAlive(pid); i++) await sleep(100);
