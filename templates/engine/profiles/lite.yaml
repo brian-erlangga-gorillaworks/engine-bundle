@@ -6,7 +6,8 @@
 # Opus builder + Opus verifier cost 15-77M tokens per PR (median ~32M); Sonnet + Sonnet cost
 # 2-7M at the same round counts. Tokens per PR roughly doubled with each extra round.
 # The safety floor (ENGINE.md section 3), the review gate's reds, CI and the human lane are
-# unchanged: lite moves who does the work and how often, never what must be true to merge.
+# unchanged, and so is every verify.* check: lite moves who does the work and how often,
+# never what must be true to merge.
 
 models:
   roles:
@@ -14,7 +15,7 @@ models:
     # open once, or that stalls once, is replaced by a fresh one on the strongest tier (Opus).
     builder:  { tier: fast, effort: medium, escalate_after_failures: 1, escalate_tier: strongest }
     # High-risk tickets (review.high_risk_areas: money, auth, personal data...) keep an Opus
-    # verifier at high effort; so does a PR over 400 lines.
+    # verifier at high effort; a PR over 400 lines gets the Sonnet verifier at high effort.
     verifier: { tier: fast, effort: medium, high_risk_tier: coding, raise_effort_to: high, raise_when: [high-risk, lines-over-400] }
     specialist: { tier: fast, effort: medium }
 
@@ -23,11 +24,7 @@ review:
   full_rereview_lines: 150    # later rounds review the delta only
 
 verify:
-  comments: "off"             # no separate comment pass before each round
-  formal: "off"
-  property_ui: false          # ui-check (keyboard, focus, contrast, axe, reflow) still runs on UI tickets
-  fuzz: "off"
-  sampling: per-checkpoint
+  comments: "off"             # no separate comment pass before each round (not a merge check)
 
 flow:
   max_parallel_tickets: 4     # burns the week slower; cost per ticket is the same

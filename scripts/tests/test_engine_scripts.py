@@ -136,6 +136,15 @@ class ProfileTest(unittest.TestCase):
         self.write_run("overrides:\n  profile: full\n")
         self.assertEqual(engine_config.load_merged(self.team, self.run)["review"]["round_cap"], 2)
 
+    def test_lite_keeps_every_team_verify_check(self) -> None:
+        with open(self.team, "a", encoding="utf-8") as fh:
+            fh.write("profile: lite\nverify:\n  formal: required\n  fuzz: checkpoint\n  property_ui: true\n")
+        verify = engine_config.load_merged(self.team, None)["verify"]
+        self.assertEqual((verify["formal"], verify["fuzz"], verify["property_ui"]), ("required", "checkpoint", True))
+        with open(engine_config.profile_path("lite"), encoding="utf-8") as fh:
+            preset = engine_config.load_yaml(fh.read())
+        self.assertEqual(set(preset["verify"]), {"comments"})       # lite never loosens a merge check
+
     def test_unknown_profile_is_refused(self) -> None:
         self.write_run("overrides:\n  profile: cheap\n")
         with self.assertRaises(ValueError):
