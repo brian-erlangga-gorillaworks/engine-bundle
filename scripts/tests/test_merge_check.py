@@ -142,7 +142,8 @@ class MergeCheckTest(unittest.TestCase):
     def test_fixes_match_the_gates(self) -> None:
         # head-moved: a re-verify only for a merge-in or CI-fix push; any other push goes to the owner
         moved = run(fake(pr={"head": {"sha": OTHER}}))[1]["fix"]
-        for words in ("re-verify comment names this head", "merge-in or a CI fix", "Any other push: human lane (label needs-human-review), to the owner"):
+        for words in ("re-verify comment names this head", "merge-in or a CI fix", "Any other push: human lane (label needs-human-review), to the owner",
+                      "--owner-yes does not clear this verdict: the owner merges it themselves or names the next step"):
             self.assertIn(words, moved)
         # changes-requested: the owner decides; the old request keeps blocking until approved or dismissed
         req = {"user": {"login": "dev"}, "state": "CHANGES_REQUESTED"}

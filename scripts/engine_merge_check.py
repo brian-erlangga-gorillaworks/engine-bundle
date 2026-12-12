@@ -71,7 +71,7 @@ EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
 # What the coordinator does next, per verdict (skills/review-loop-runner section 5 points here).
 FIX = {
     "ready": "Merge with the gh api squash command at the reviewed sha.",
-    "head-moved": "Merge nothing. If the latest re-verify comment names this head, run again with that sha. If the push was an engine merge-in or a CI fix, a short re-verify of just that push (Gate 6). Any other push: human lane (label needs-human-review), to the owner with the PR link.",
+    "head-moved": "Merge nothing. If the latest re-verify comment names this head, run again with that sha. If the push was an engine merge-in or a CI fix, a short re-verify of just that push (Gate 6). Any other push: human lane (label needs-human-review), to the owner with the PR link; --owner-yes does not clear this verdict: the owner merges it themselves or names the next step (such as a re-verify).",
     "not-verified": "Merge nothing until the verifier's summary or re-verify comment names the reviewed sha.",
     "conflicts": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
     "changes-requested": "Merge nothing. The PR goes to the human lane (label needs-human-review): to the owner with the review's link; the request blocks until that reviewer approves or it is dismissed.",
