@@ -18,7 +18,7 @@ The second cut: model routing, two parts of the principles and the role table lo
 - **Principles on trigger** (`PRINCIPLES.md`). The coordinator loads Core, Delegation and Meta. Architecture and Verification (11 to 21) load when a report, finding, ticket or ruling names one of them, or when it writes a ticket or ruling on where code goes or how a thing is proven. Builders and verifiers load what they did.
 - **Role table on trigger** (`ENGINE.md` section 5). It loads when the coordinator is about to start a thread for a role other than builder or verifier, or to give a thread a skill its brief does not name. The one line it needs every wake, that every thread but bootstrap gets a dispatch line from `engine-dispatch.sh`, is already on `roles/coordinator.md`.
 - **One home per trigger.** The triggered reads `roles/coordinator.md` listed (engine-board, findings-log, explain, bug-intake, worktree-cleanup) are now rows in `ROUTER.md#coordinator`, and `scripts/router-baseline.json` lists their sections under `moved`, so the router check fails if a row goes.
-- Coordinator load: 10,368 to 9,181 words; its budget is now 9,900. Other roles unchanged. No section was renumbered and no heading changed.
+- Coordinator load: 10,368 to 9,185 words; its budget is now 9,900. Other roles unchanged. No section was renumbered and no heading changed.
 
 Not run for this release: the eval cases (new and existing ones for `coordinator-playbook` and `review-loop-runner`) against the old and new text.
 
