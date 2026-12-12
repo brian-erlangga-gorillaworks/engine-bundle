@@ -4,6 +4,14 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+The README is now an entry page: 4,900 words to about 1,240. `QUICKSTART.md` stays the way in.
+
+- **README** (`README.md`). It keeps what the engine is, who it is for (new), what you need, step one (`QUICKSTART.md`, then `KICKOFF.md`), what happens and when you are asked (the table, plus the human lane, `needs-dev`, milestone growth and the end-of-run hand-over, in the existing words), the full list of what the engine never does without your yes, the settings heading, a map of where things live (now with `ROUTER.md`, `QUICKSTART.md`, `CHANGELOG.md` and `docs/GUIDE.md`), how to pin a version, and This repo as it was. Every other section is one line pointing to its home.
+- **Guide** (`docs/GUIDE.md`, new, about 3,500 words). Sections holding facts found nowhere else moved here word for word, headings unchanged: Tickets an agent can finish, The review loop, Verification, The technique pack, Triage and merging, Testing, Speed and tokens, Where it runs, Several developers, one repo, and the Settings table.
+- **Pointers only**, since their home already says it all: Start a run (`KICKOFF.md`), Greenfield or brownfield (`skills/codebase-mode`), Models and effort (`skills/cost-usage-guard`), The board (`skills/engine-board`), Run out of usage (`HANDOFF.md`).
+- **Links kept true.** The README keeps `## Settings you will want to know`, now a pointer to the guide's table and to `templates/engine/config.yaml`. `QUICKSTART.md` step 5 links the guide for the full table (same word count). `test_quickstart.py` checks the heading on both pages and now checks links with a folder in them. A new `test_readme_links.py` checks every link, heading anchor and engine path in README, QUICKSTART and the guide, and holds the README at 1,500 words.
+- No rule changed. No role's up-front load changed: the README is in no `Load:` line.
+
 The load cuts were tested blind on a second runner model, and two wordings the test caught are fixed.
 
 - **Eval run of the load cuts** (`evals/RESULTS.md`). All 16 builder, verifier and coordinator cases, before and after PRs 21 to 28, on Sonnet runners with Opus judges: 177/180 on both texts for 14 cases. Two coordinator cases dropped and are fixed below; re-run at four samples they score 17/20 and 24/24 against 17/20 and 23/24 before.

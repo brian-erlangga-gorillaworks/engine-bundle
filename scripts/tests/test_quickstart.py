@@ -28,7 +28,7 @@ def lookup(key: str) -> object:
 class QuickstartTest(unittest.TestCase):
     def test_every_engine_path_exists(self) -> None:
         paths = set(re.findall(r"`((?:skills|templates|scripts)/[^`<]+)`", TEXT))
-        paths |= set(re.findall(r"\]\(([\w.]+\.md)\)", TEXT))
+        paths |= set(re.findall(r"\]\(([\w./]+\.md)\)", TEXT))
         self.assertGreaterEqual(len(paths), 8)
         for path in paths:
             self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
@@ -74,7 +74,9 @@ class QuickstartTest(unittest.TestCase):
         for label in ("agent-ready", "agent-blocked", "needs-dev"):
             self.assertIn(f"`{label}`", TEXT)
             self.assertIn(label, config, label)
-        self.assertIn("\n## Settings you will want to know\n", read("README.md"))
+        for page in ("README.md", "docs/GUIDE.md"):
+            self.assertIn("\n## Settings you will want to know\n", read(page), page)
+        self.assertIn("| `flow.max_parallel_tickets` |", read("docs/GUIDE.md"))
         self.assertIn('"Settings you will want to know"', TEXT)
         state = read("templates/briefs/STATE.md")
         for heading in ("Waiting on the owner", "Ledger:"):
