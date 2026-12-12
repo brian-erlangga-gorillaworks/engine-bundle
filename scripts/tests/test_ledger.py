@@ -365,6 +365,22 @@ class Ledger(unittest.TestCase):
         code, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--branch", "feat"], cfg_text=cfg)
         self.assertIn("moving 1/2", out)
 
+    def test_heartbeat_keeps_a_draft_slot_with_the_branch_from_run(self):
+        # The heartbeat passes --run and no --branch: the feature branch comes from run.yaml.
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "build")])
+        st = st.replace("| DEMO-1 | b | v | br |", "| DEMO-1 | b | v | feat--DEMO-1 |")
+        issues = [issue("DEMO-3", labels=["agent-ready"])]
+        pr = {"number": 9, "draft": True, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": "feat--DEMO-1"}, "base": {"ref": "feat"}}
+        with tempfile.TemporaryDirectory() as d:
+            run = os.path.join(d, "run.yaml")
+            with open(run, "w") as fh:
+                fh.write("repos:\n  - url: x\n    feature_branch: feat\n    primary: true\n")
+            cfg = "flow:\n  max_parallel_tickets: 2\n"
+            _, out, _ = self.run_ledger(issues, st, [pr], extra=["--slots-only", "--run", run], cfg_text=cfg)
+            self.assertIn("moving 2/2", out)
+            _, out, _ = self.run_ledger(issues, st, [dict(pr, draft=False)], extra=["--slots-only", "--run", run], cfg_text=cfg)
+            self.assertIn("moving 1/2", out)
+
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows), prs=[])
