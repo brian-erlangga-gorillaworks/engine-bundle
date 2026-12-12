@@ -576,6 +576,42 @@ class StaleClaim(unittest.TestCase):
         self.assertIn("idle-slots: 1 of 4 slots free while 2 dispatchable tickets wait: DEMO-1, DEMO-9", out)
         self.assertIn("moving 3/4", out)
 
+    def test_unpushed_branch_404_is_skipped_and_named(self):
+        # `gh api .../branches/<b>` writes this body to stdout for a branch not pushed yet; with it in the
+        # file the ledger must still run, not exit 2. A head time with no timezone is skipped too.
+        not_found = ('{"message":"Branch not found","documentation_url":'
+                     '"https://docs.github.com/rest/branches/branches#get-a-branch","status":"404"}')
+        pushed = json.dumps({"name": "br5", "commit": {"commit": {"committer": {"date": "2026-12-12T11:40:00Z"}}}})
+        naive = json.dumps({"name": "br6", "commit": {"commit": {"committer": {"date": "2026-12-12T11:40:00"}}}})
+        st = full_state([("DEMO-5", "br5", "build"), ("DEMO-6", "br6", "build")],
+                        [("DEMO-5", "running", "unknown"), ("DEMO-6", "running", "unknown")],
+                        [("DEMO-5", "2026-12-12T09:00:00Z"), ("DEMO-6", "2026-12-12T09:00:00Z")])
+        with tempfile.TemporaryDirectory() as d:
+            hp = os.path.join(d, "heads.json")
+            with open(hp, "w") as fh:
+                fh.write(pushed + "\n" + not_found + "\n" + naive + "\n")
+            code, out, err = self.run_ledger(self.issues("DEMO-5", "DEMO-6"), st, [],
+                                             extra=["--slots-only", "--branches", hp])
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("branch heads: skipped an entry (Branch not found), br6 (no timezone in 2026-12-12T11:40:00)", out)
+        self.assertNotIn("claim: DEMO-5", out)                # its push counts
+        self.assertIn("silent-claim: DEMO-6 has had no sign of life for 180 min", out)   # the zone-less push does not
+
+    def test_stale_rework_builder_restarts_on_its_open_pr(self):
+        # A CI-fix builder on an open PR died: it restarts on that PR, never as a new pair.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        st = full_state([("DEMO-4", "br4", "ci-fix builder")], [("DEMO-4", "ended", "unknown")], [("DEMO-4", "2026-12-12T09:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertIn("mark its row `waiting: slot, ci-fix builder, stale claim since <time>`", out)
+        self.assertIn("restarts later as a new ci-fix builder on its open PR, not a new pair", out)
+        self.assertIn("wait: DEMO-4 (", out)
+        # Next run: the row says waiting and the PR is still open. It must still be queued, never lost.
+        st = full_state([("DEMO-4", "br4", "waiting: slot, ci-fix builder, stale claim since 2026-12-12T12:00Z")],
+                        [("DEMO-4", "ended", "unknown")], [("DEMO-4", "2026-12-12T09:00:00Z")])
+        code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("idle-slots: 4 of 4 slots free while 1 dispatchable tickets wait: DEMO-4", out)
+
     def test_no_workers_table_or_no_time_is_named(self):
         code, out, _ = self.run_ledger(self.issues("DEMO-1"), state([("DEMO-1", "build")]), [])
         self.assertIn("stale claims: not checked, no Workers table", out)

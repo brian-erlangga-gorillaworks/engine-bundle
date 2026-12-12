@@ -38,7 +38,8 @@ any other branch (main, another person's work, `intake.target_branch`) are never
 Each open PR's `updated_at` is also a sign of life for its ticket (stale-claim, below).
 <heads.json> (optional) is ticket branch head commit times, one object per branch back to back as
 `gh api repos/<owner>/<repo>/branches/<branch>` writes them (`name`, `commit.commit.committer.date`),
-or one object `{"<branch>": "<ISO time>"}`: a push is then a sign of life too.
+or one object `{"<branch>": "<ISO time>"}`: a push is then a sign of life too. An error body (a
+branch not pushed yet), an object with no name or commit, and a time with no timezone are skipped and named.
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   idle-slots     a slot is free while tickets can start (claimed ones marked `waiting: slot` and
@@ -58,7 +59,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   stale-claim    a moving `In flight` ticket that no live thread holds: its `Workers` rows all
                  ended (State `ended`, or a number in Tokens) or it has none. It holds no slot:
                  it is counted neither as moving nor against `idle-slots`, and is named first
-                 among the tickets waiting. A builder row ended with Tokens `unknown` (no end
+                 among the tickets waiting (a CI-fix, merge-in or Continue builder restarts on its
+                 open PR, so a `waiting: slot` row with an open PR is queued). A builder row ended with Tokens `unknown` (no end
                  line) adds one to the ticket's stall count (skills/review-loop-runner 4c)
   silent-claim   a moving ticket with a live thread but no sign of life for over
                  `flow.stall_minutes` (0: off): no Workers report, dispatch (`Dispatch lines` At),
@@ -287,9 +289,11 @@ def times_in(*cells: str, naive: list | None = None) -> list[datetime]:
     return out
 
 
-def branch_heads(text: str, path: str) -> dict[str, datetime]:
-    """Branch head commit times: `gh api .../branches/<name>` objects back to back, or {name: time}."""
-    out, dec, i, items = {}, json.JSONDecoder(), 0, []
+def branch_heads(text: str, path: str, skipped: list | None = None) -> dict[str, datetime]:
+    """Branch head commit times: `gh api .../branches/<name>` objects back to back, or {name: time}.
+    An error body (a branch not pushed yet: `{"message": "Branch not found", ...}`), an object with
+    no name or commit, and a time with no timezone are skipped and named in `skipped`."""
+    out, dec, i, items, skip = {}, json.JSONDecoder(), 0, [], []
     while True:
         while i < len(text) and text[i].isspace():
             i += 1
@@ -300,14 +304,25 @@ def branch_heads(text: str, path: str) -> dict[str, datetime]:
     for item in items:
         if not isinstance(item, dict):
             raise ValueError(f"{path}: expected branch objects")
-        if "name" in item and isinstance(item.get("commit"), dict):
+        if "message" in item or "name" in item or "commit" in item:
+            if "message" in item or not item.get("name") or not isinstance(item.get("commit"), dict):
+                skip.append(f"{item.get('name') or 'an entry'} ({item.get('message') or 'no name or commit'})")
+                continue
             c = item["commit"].get("commit") or {}
             when = (c.get("committer") or {}).get("date") or (c.get("author") or {}).get("date")
             pairs = [(item["name"], when)] if when else []
         else:
             pairs = list(item.items())
         for name, when in pairs:
-            out[str(name)] = parse_time(str(when))
+            if not re.search(r"(Z|[+-]\d{2}:?\d{2})$", str(when)):
+                skip.append(f"{name} (no timezone in {when})")
+                continue
+            try:
+                out[str(name)] = parse_time(str(when))
+            except ValueError:
+                skip.append(f"{name} (bad time {when})")
+    if skip and skipped is not None:
+        skipped.append(f"branch heads: skipped {', '.join(skip)} in {path}")
     return out
 
 
@@ -415,10 +430,14 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             if not live:
                 r["moving"] = False
                 stale.append(r["ticket"])
+                rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
+                again = (f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
+                         if rework else "restarts later as a new pair ")
                 findings.append(f"stale-claim: {r['ticket']} is marked moving but holds no slot: no live thread in Workers "
                                 + ("(every row ended)" if mine else "(no row)") + ". Fix: mark its row `waiting: slot, "
-                                "stale claim since <time>` with a one-line comment on the ticket, and fill the slot now; it "
-                                "restarts later as a new pair with every count carried over: never reset them or close its PR. "
+                                + (f"{rework.group(0)} builder, " if rework else "")
+                                + "stale claim since <time>` with a one-line comment on the ticket, and fill the slot now; it "
+                                + again + "with every count carried over: never reset them or close its PR. "
                                 "A builder row ended with Tokens `unknown` adds one to its stall count (skills/review-loop-runner 4c)")
             elif not seen:
                 untimed.append(r["ticket"])
@@ -446,7 +465,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         # Claimed tickets waiting for a slot start before any unclaimed ticket (skills/engine-handoff
         # D5), and so does an adopted row no thread has picked up yet (outside the adoption phase).
         first = stale + [r["ticket"] for r in rows if in_scope(r["ticket"]) and not (by_id.get(r["ticket"]) or {}).get("done")
-                 and not (r["branches"] & pr_heads)                 # one ticket, one PR: never a second pair
+                 and (not (r["branches"] & pr_heads)                # one ticket, one PR: never a second pair, but
+                      or "waiting: slot" in r["next"])              # a stale CI-fix, merge-in or Continue builder restarts on it
                  and ("waiting: slot" in r["next"] or ("waiting:" not in r["next"] and not r["threads"]
                                                        and phase not in ("adopt", "adoption gate")))]
         rest = [i for i in work if ready_label in i["labels"] and i["open"]
@@ -616,10 +636,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.prs:
             with open(args.prs, encoding="utf-8") as fh:
                 prs = json_pages(fh.read(), args.prs)
-        heads = None
+        heads, heads_skipped = None, []
         if args.branches:
             with open(args.branches, encoding="utf-8") as fh:
-                heads = branch_heads(fh.read(), args.branches)
+                heads = branch_heads(fh.read(), args.branches, heads_skipped)
         now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
         accepted = {}
         for item in args.accept_growth:
@@ -632,6 +652,7 @@ def main(argv: list[str] | None = None) -> int:
                              "a date alone would count the tickets cut that day as growth")
         gate = parse_time(args.plan_gate) if args.plan_gate else None
         out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only, heads)
+        out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2
