@@ -16,7 +16,7 @@ A ticket changes any of these:
 - a config key, feature flag or environment variable other code reads;
 - a file format others read or write (exports, imports).
 
-The planner marks such tickets `Shared contract: yes` when folding. A builder who finds one mid-ticket marks it and tells the coordinator.
+The planner marks such tickets `Shared contract: yes` when folding, and puts the contract's files outside the fence on `Outside fence allowed:`. A builder who finds one mid-ticket stops before editing it and tells the coordinator; the planner marks the ticket and widens it.
 
 ## Steps (builder)
 1. **Name the contract** and the change in one line.

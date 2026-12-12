@@ -62,6 +62,7 @@ codebase:
 review:
   round_cap: 9                # a ceiling against threads that never converge, not a budget: rounds go on until no red is open or the ticket is stuck (skills/review-loop-runner 4b, 4c)
   merge_when: no-red          # no-red | no-red-no-amber (tighter)
+  full_rereview_lines: 150    # from round 2 the verifier reviews the delta since its last sha plus the callers it changes; a delta over this many changed lines gets a full review again (skills/pr-review-gate step 5). 0: every round is full
   high_risk_areas: [money, auth, permissions, personal data, accuracy figures, migrations, production config]
   human_review:               # any match sends the PR to the owner instead of auto-merge
     high_risk: true

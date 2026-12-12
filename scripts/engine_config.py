@@ -163,6 +163,8 @@ def migrate(overlay: Any) -> Any:
     A repo set up before v1.8 has design.mockups; see design.source.
     A repo set up before v1.9 has flow.max_parallel_threads (a builder and its verifier counted
     as two); v1.9 counts tickets in flow.max_parallel_tickets, so N threads read as N // 2 tickets.
+    A repo set up at v1.0 has models.tiers ids left as "": an empty id is dropped, so the
+    engine default for that tier applies.
     """
     if not isinstance(overlay, dict):
         return overlay
@@ -179,12 +181,53 @@ def migrate(overlay: Any) -> Any:
         mockups = design.pop("mockups")
         if mockups is False:
             design.setdefault("source", "off")
+    tiers = (overlay.get("models") or {}).get("tiers") if isinstance(overlay.get("models"), dict) else None
+    if isinstance(tiers, dict):
+        # v1.0 shipped every tier as an empty placeholder (""), and a repo set up then still has
+        # them; an empty id would replace the engine default with nothing. Empty means unset.
+        for platform in list(tiers):
+            ids = tiers[platform]
+            if isinstance(ids, dict):
+                for name in [k for k, v in ids.items() if v is None or (isinstance(v, str) and not v.strip())]:
+                    del ids[name]
     flow = overlay.get("flow")
     if isinstance(flow, dict) and "max_parallel_threads" in flow:
         threads = flow.pop("max_parallel_threads")
         if isinstance(threads, int) and not isinstance(threads, bool):
             flow.setdefault("max_parallel_tickets", max(1, threads // 2))
     return overlay
+
+
+ROLE_TIER_KEYS = ("tier", "small_tier", "high_risk_tier", "escalate_tier")
+
+
+def tier_problems(cfg: dict) -> list[str]:
+    """Every tier a role can be dispatched on that has no model id on a platform in use.
+
+    A run whose tiers are empty cannot start a single thread on the right model, so every
+    script that gates work (the ready check, dispatch) refuses rather than guess one.
+    """
+    models = cfg.get("models") if isinstance(cfg.get("models"), dict) else {}
+    platforms = models.get("platforms") or ["claude"]
+    if isinstance(platforms, str):
+        platforms = [platforms]
+    tiers = models.get("tiers") if isinstance(models.get("tiers"), dict) else {}
+    roles = models.get("roles") if isinstance(models.get("roles"), dict) else {}
+    needed: dict[str, list[str]] = {}
+    for role, spec in roles.items():
+        for key in ROLE_TIER_KEYS:
+            name = (spec or {}).get(key) if isinstance(spec, dict) else None
+            if name:
+                needed.setdefault(str(name), []).append(role)
+    problems = []
+    for platform in platforms:
+        ids = tiers.get(platform) if isinstance(tiers.get(platform), dict) else {}
+        for name, users in sorted(needed.items()):
+            value = ids.get(name)
+            if not isinstance(value, str) or not value.strip():
+                problems.append(f"models.tiers.{platform}.{name} has no model id ({', '.join(sorted(set(users)))} "
+                                f"run on it). Fix: delete the empty line so the engine default applies, or set a model id")
+    return problems
 
 
 def load_merged(team_config: str | None, run_file: str | None) -> dict:

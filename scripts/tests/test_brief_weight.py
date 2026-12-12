@@ -12,18 +12,19 @@ from contextlib import redirect_stderr, redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import engine_brief_weight as bw  # noqa: E402
+import engine_router_check as rc  # noqa: E402
 
 # Words each role may load up front. A brief edit that passes one fails here: trim, or raise
 # the budget in the same PR with the reason in CHANGELOG.md.
 BUDGET = {
-    "coordinator": 11500,
+    "coordinator": 11300,
     "bootstrap": 3600,
     "planner": 3300,
     "designer": 4700,
-    "builder": 9300,
-    "verifier": 8900,
+    "builder": 8400,
+    "verifier": 8200,
     "formal-verifier": 2500,
-    "auditor": 6400,
+    "auditor": 6700,
     "qa-regression": 3200,
 }
 
@@ -106,11 +107,22 @@ class Repo(unittest.TestCase):
             ("builder", "gate 6"), ("verifier", "gate 6"),   # verify-ticket: "new push means new proof (Gate 6)", the coordinator's merge gate
             ("builder", "gate 10"), ("verifier", "gate 10"), # PRINCIPLES.md 24 cites it; correct tickets bring skills/correct with them
         }
+        # A section a ROUTER.md leaf of the role loads counts as loaded: the leaf's trigger is
+        # where the thread reads it (scripts/engine_router_check.py proves the leaves resolve).
+        with open(os.path.join(bw.ROOT, "ROUTER.md"), encoding="utf-8") as fh:
+            leaves = rc.router_leaves(fh.read())
         for role in ("builder", "verifier"):
             row = bw.weigh(role, bw.ROOT, None)
             loaded = {p["file"]: p["file"].partition("#")[2].split(",") for p in row["parts"]}
-            gates = next(v for k, v in loaded.items() if k.startswith("gates/"))
-            engine = next(v for k, v in loaded.items() if k.startswith("ENGINE.md"))
+            gates = list(next(v for k, v in loaded.items() if k.startswith("gates/")))
+            engine = list(next(v for k, v in loaded.items() if k.startswith("ENGINE.md")))
+            for _, specs in leaves.get(role, []):
+                for spec in specs:
+                    path, _, sel = spec.partition("#")
+                    if path.startswith("gates/"):
+                        gates += sel.split(",")
+                    elif path == "ENGINE.md":
+                        engine += sel.split(",")
             for name in loaded:
                 path = name.partition("#")[0]
                 if path.startswith(("gates/", "ENGINE.md", "templates/engine/")):
