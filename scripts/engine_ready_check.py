@@ -477,7 +477,9 @@ def main(argv: list[str]) -> int:
     # After the claim takes both labels off, the coordinator's `Owner ready <date>: ...` line on the
     # ticket carries the owner's yes, so a re-fold of a claimed ticket never blocks it again.
     both = both or bool(args.claimed and OWNER_LINE.search(issue["description"]))
-    overridable = all(who == "po" for _, who, _ in miss)
+    # Goal and acceptance criteria are what the builder builds and the verifier drives: without them
+    # there is nothing to build to, so even the owner's yes cannot stand in for them.
+    overridable = all(who == "po" and key not in ("goal", "acceptance") for key, who, _ in miss)
     owner_ready = (verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and overridable)
     refused = verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and not overridable
     if verdict == "exempt":

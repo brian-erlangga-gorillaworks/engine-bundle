@@ -461,10 +461,24 @@ Hard stops: none
         self.assertEqual((code, data["verdict"]), (0, "owner-ready"), out)
         self.assertNotIn("agent-blocked", data["labels"]["add"])
         self.assertEqual(run(claimed, "--json")[0], 1)          # unclaimed, the labels decide
+        # Only a line that starts with it counts: prose that mentions it never overrides a block.
+        prose = issue("ui", labels=["ui"])
+        prose["description"] += "\nThe PO said this is not Owner ready until the screenshot lands: see thread.\n"
+        self.assertEqual(json.loads(run(prose, "--json", "--claimed")[1])["verdict"], "agent-blocked")
+        for line in ("> **Owner ready 2026-12-01:** builds as it stands", "- Owner ready 2026-12-01: builds as it stands"):
+            marked = issue("ui", labels=["ui"])
+            marked["description"] += "\n" + line + "\n"
+            self.assertEqual(json.loads(run(marked, "--json", "--claimed")[1])["verdict"], "owner-ready", line)
         stop = issue(labels=[])
         stop["description"] = stop["description"].replace("Hard stops: none", "Hard stops: a person's account") + \
             "\nOwner ready 2026-12-01: builds as it stands\n"
         self.assertEqual(run(stop, "--json", "--claimed")[0], 1)   # never over a hard stop
+
+    def test_the_override_never_covers_the_goal_or_criteria(self) -> None:
+        bare = issue(labels=["agent-ready", "agent-blocked"])
+        bare["description"] = "## Done check\n" + bare["description"].split("## Done check", 1)[1]
+        code, out = run(bare, "--json")
+        self.assertEqual((code, json.loads(out)["verdict"]), (1, "agent-blocked"), out)
 
     def test_tier_problems_shapes(self) -> None:
         from engine_config import tier_problems

@@ -63,6 +63,7 @@ class FenceCheckTest(unittest.TestCase):
         code, out, _ = run(ticket("`web/src/import`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
         self.assertEqual(code, 1)
         self.assertIn("outside fence: web/src/import-old/b.ts", out)
+        self.assertNotIn("web/src/import/a.ts", out)          # the folder's own files are inside
         for fence in ("`./payroll/`", "`/payroll/`", "`././payroll/a.py`"):   # a leading ./ or / is the repo root
             self.assertEqual(run(ticket(fence), ["payroll/a.py"])[0], 0, fence)
         code, out, _ = run(ticket("`web/src/import/`"), ["web/src/import/a.ts", "web/src/import-old/b.ts"])
@@ -219,6 +220,16 @@ class FenceCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("outside")),
                          ["outside fence: .engine/verifyx/a.ts", "outside fence: package.json"])
+
+    def test_only_the_tickets_own_shared_changes_file_is_free(self):
+        files = [".engine/runs/r/shared-changes/DEMO-9.md", ".engine/runs/r/notes/DEMO-9.md",
+                 ".engine/runs/r/shared-changes/DEMO-9.md.d/x.sh", ".engine/runs/r/shared-changes/DEMO-10.md"]
+        code, out, _ = run(ticket("`src/import/`"), files)
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(l[len("outside fence: "):] for l in out.splitlines() if l.startswith("outside")), sorted(files[1:]))
+
+    def test_a_new_item_names_its_path(self):
+        self.assertEqual(run(ticket("`new: src/import/parse.py, the parser`"), ["src/import/parse.py"])[0], 0)
 
     def test_a_ticket_saved_as_json_and_a_bad_base(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -81,6 +81,8 @@ class RouterCheck(unittest.TestCase):
         self.assertIn("1. One", rc.covered(text, ["1"]))
         with self.assertRaises(LookupError):      # "3" never falls back to "30."
             rc.covered(text, ["3"])
+        with self.assertRaises(LookupError):      # nor "1" to "10." once section 1 is gone
+            rc.covered("# T\n## 10. Owner commands\n", ["1"])
         with self.assertRaises(LookupError):      # a quoted heading is not a section
             rc.covered(text, ["2"])
 
