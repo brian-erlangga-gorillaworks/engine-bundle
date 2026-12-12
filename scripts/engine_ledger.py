@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The run's ledger: are the slots full, is the plan growing, are drafts going stale.
 
-  engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json>]
+  engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
                    [--accept-growth MILESTONE ...] [--now ISO] [--json]
                    [--run <run.yaml>] [--config FILE]
 
@@ -17,16 +17,21 @@ and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `mile
 says which tickets are moving (a row whose next-step cell has no `waiting:`), and its
 `Free slots:` line explains an empty slot.
 <prs.json> is the open PRs as `gh api repos/<owner>/<repo>/pulls?state=open&per_page=100`
-returns them (`number`, `draft`, `created_at`, `head.ref`).
+returns them (`number`, `draft`, `created_at`, `head.ref`, `base.ref`). Only PRs into the run's
+feature branch are checked: --branch, else the primary `repos[].feature_branch` in --run. PRs into
+any other branch (main, another person's work, `intake.target_branch`) are never the run's to judge.
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   idle-slots     a slot is free while `agent-ready` tickets wait unclaimed, and no `Free slots:`
                  line gives a reason the engine accepts (shared files, a contract ticket)
   over-slots     more tickets moving than `flow.max_parallel_tickets`
   growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
-                 `cut.growth_ask` of its planned ones; --accept-growth <milestone> once the
-                 owner has decided (their answer is in DECISIONS.md)
-  stale-draft    a draft PR open longer than `flow.stale_draft_hours`
+                 `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
+                 --accept-growth <milestone> once the owner has decided (their answer is in
+                 DECISIONS.md)
+  stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
+                 (0: not checked). The engine opens ready PRs there, so a draft is a leftover
+                 for the owner, never one to mark ready or close on the ledger's say-so
 Skipped checks are named (`slots: not checked, no --state`).
 
 Last line, always:
@@ -45,16 +50,17 @@ import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_merged  # noqa: E402
+from engine_config import load_merged, read  # noqa: E402
 
 DONE_TYPES = {"completed", "canceled", "cancelled"}
 DONE_NAMES = {"done", "canceled", "cancelled", "duplicate", "merged", "closed"}
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
+STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
 ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
 ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
-ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
+ID = re.compile(r"\b[A-Za-z][A-Za-z0-9]*-\d+\b")
 
 
 def _name(v) -> str:
@@ -83,12 +89,13 @@ def normalise(raw: dict) -> dict:
     milestone = _name(raw.get("projectMilestone") if raw.get("projectMilestone") is not None else raw.get("milestone")).strip()
     desc = str(raw.get("description") or "")
     origin = ORIGIN.search(desc)
+    done = stype in DONE_TYPES or status in DONE_NAMES
     return {
         "id": ident,
         "status": status,
         "type": stype,
-        "done": stype in DONE_TYPES or status in DONE_NAMES,
-        "open": stype in OPEN_TYPES or (not stype and status in {"backlog", "todo", "triage", "unstarted"}),
+        "done": done,
+        "open": not done and (stype in OPEN_TYPES if stype else status not in STARTED_NAMES),
         "labels": _labels(raw.get("labels")),
         "assigned": bool(_name(raw.get("assignee")) or raw.get("assigneeId")),
         "milestone": milestone,
@@ -132,9 +139,10 @@ def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None]:
             continue
         if all(set(c) <= set("-: ") for c in cells):
             continue
-        ticket = cells[0].strip("` ")
-        if not ID.match(ticket):
+        found = ID.search(cells[0])                      # plain, `code`, or a [T-1](link) mention
+        if not found or "<" in cells[0]:
             continue
+        ticket = found.group(0)
         last = cells[-1].lower()
         rows.append((ticket, "waiting:" not in last))
     return rows, free
@@ -146,7 +154,7 @@ def parse_time(s: str) -> datetime:
 
 
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
-           accepted: set[str], now: datetime) -> dict:
+           accepted: set[str], now: datetime, branch: str | None = None) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -170,7 +178,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         claimed = {t for t, _ in rows}
         moving = sum(1 for _, m in rows if m)
         waiting = len(rows) - moving
-        queue = [i["id"] for i in work if ready_label in i["labels"] and not i["done"]
+        queue = [i["id"] for i in work if ready_label in i["labels"] and i["open"]
                  and not i["assigned"] and i["id"] not in claimed]
         free = max(0, slots - moving)
         if moving > slots:
@@ -182,7 +190,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} agent-ready tickets wait: "
                             f"{shown}{why}. Fix: dispatch them now, or write the Free slots line that names the shared files")
-    ready_count = sum(1 for i in work if ready_label in i["labels"] and not i["done"] and not i["assigned"])
+    ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone
     per: dict[str, dict] = {}
@@ -197,7 +205,13 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         else:
             m["planned"] += 1
     for name, m in sorted(per.items()):
-        if m["planned"] and m["added"] > growth_ask * m["planned"] and name not in accepted:
+        if name in accepted or not m["added"]:
+            continue
+        if not m["planned"]:
+            findings.append(f"growth-over: milestone {name} holds only tickets added after the plan gate ({m['added']}). "
+                            "Fix: put it to the owner (accept, cut or move); once they decide, pass --accept-growth for it")
+            continue
+        if m["added"] > growth_ask * m["planned"]:
             by = ", ".join(f"{k} {v}" for k, v in sorted(m["origins"].items(), key=lambda kv: -kv[1]))
             findings.append(f"growth-over: milestone {name} planned {m['planned']}, added {m['added']} "
                             f"(+{round(100 * m['added'] / m['planned'])}%, ask at {round(100 * growth_ask)}%), by origin: {by}. "
@@ -209,16 +223,27 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     # Stale drafts
     if prs is None:
         skipped.append("drafts: not checked, no --prs")
+    elif stale_hours <= 0:
+        skipped.append("drafts: not checked, flow.stale_draft_hours is 0")
+    elif not branch:
+        skipped.append("drafts: not checked, no feature branch (--branch, or repos[].feature_branch in --run)")
     else:
         for pr in prs:
-            if not isinstance(pr, dict) or not pr.get("draft"):
+            if not isinstance(pr, dict) or not pr.get("draft") or not pr.get("created_at"):
                 continue
-            age = (now - parse_time(pr.get("created_at"))).total_seconds() / 3600
+            base = pr.get("base") if isinstance(pr.get("base"), dict) else {}
+            if str(base.get("ref") or "") != branch:
+                continue
+            try:
+                age = (now - parse_time(pr["created_at"])).total_seconds() / 3600
+            except ValueError:
+                continue
             if age > stale_hours:
-                ref = _name((pr.get("head") or {}).get("ref") if isinstance(pr.get("head"), dict) else "")
-                findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) has been a draft for "
-                                f"{int(age)} h, over {int(stale_hours)}. Fix: mark it ready with its summary, "
-                                "or close it and free its ticket")
+                head = pr.get("head") if isinstance(pr.get("head"), dict) else {}
+                ref = str(head.get("ref") or "")
+                findings.append(f"stale-draft: PR #{pr.get('number')} ({ref or 'no branch'}) into {branch} has been a draft "
+                                f"for {int(age)} h, over {int(stale_hours)}. Fix: put it in the next batched message with your "
+                                "pick; mark it ready only if its ticket's review is clean (no red open at its head), never close it yourself")
 
     total = len(work)
     summary = (f"engine-ledger: {done}/{total} done ({round(100 * done / total) if total else 0}%), "
@@ -228,6 +253,19 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     return {"findings": findings, "skipped": skipped, "summary": summary, "done": done, "total": total,
             "moving": moving, "slots": slots, "ready": ready_count, "waiting": waiting,
             "planned": planned, "added": added, "milestones": per}
+
+
+def run_branch(run: str | None) -> str | None:
+    """The primary repo's feature branch from run.yaml, if there is one."""
+    if not run:
+        return None
+    data = read(run) or {}
+    repos = data.get("repos") if isinstance(data, dict) else None
+    if not isinstance(repos, list):
+        return None
+    rows = [r for r in repos if isinstance(r, dict) and r.get("feature_branch")]
+    primary = next((r for r in rows if r.get("primary")), rows[0] if len(rows) == 1 else None)
+    return str(primary["feature_branch"]) if primary else None
 
 
 def resolve_config(args) -> str:
@@ -252,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--issues", required=True)
     ap.add_argument("--state")
     ap.add_argument("--prs")
+    ap.add_argument("--branch")
     ap.add_argument("--accept-growth", action="append", default=[])
     ap.add_argument("--now")
     ap.add_argument("--json", action="store_true")
@@ -275,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(prs, list):
                 raise ValueError(f"{args.prs}: expected a list of PRs")
         now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
-        out = ledger(issues, cfg, state, prs, set(args.accept_growth), now)
+        out = ledger(issues, cfg, state, prs, set(args.accept_growth), now, args.branch or run_branch(args.run))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
         return 2

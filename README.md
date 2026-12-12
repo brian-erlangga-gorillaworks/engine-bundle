@@ -142,7 +142,7 @@ A live run of about 260 PRs showed single tickets were quick (a median of 46 min
 - **The ledger** (`scripts/engine-ledger.sh`): at every wake the coordinator checks, from Linear and the state document, that free slots are filled while `agent-ready` tickets wait, that no milestone has grown past `cut.growth_ask` without your answer, and that no draft PR is going stale. Every finding is acted on before anything else, and its one-line total sits at the top of the state document.
 - **The heartbeat** (`flow.heartbeat_minutes`, default 30): the coordinator never ends a turn with work moving, or a free slot and a ready ticket, without scheduling its own next wake.
 - **Rollover** (`flow.rollover_after_merges`, default 25): a long coordinator session hands over to a fresh one, since every turn re-reads the whole session.
-- **Load lists**: each brief's `Load:` line names the sections a role needs, not whole files (`ENGINE.md` section 6). `scripts/engine-brief-weight.sh` counts them, and this repo's tests hold every role under a word budget. A builder starts on about 8,200 words instead of about 11,300.
+- **Load lists**: each brief's `Load:` line names the sections a role needs, not whole files (`ENGINE.md` section 6). `scripts/engine-brief-weight.sh` counts them, and this repo's tests hold every role under a word budget. A builder starts on about 9,100 words instead of about 11,300.
 
 ## Models and effort
 
@@ -196,6 +196,9 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `review.human_review.*` | see above | Which PRs wait for you |
 | `flow.plan_gate` | true | Your one approval before builds |
 | `flow.max_parallel_tickets` | 4 | Tickets moving at once, each with its own builder and verifier. A ticket waiting on you, a PO or CI holds no slot. Replaces `flow.max_parallel_threads` (an old value N reads as N/2) |
+| `flow.heartbeat_minutes` | 30 | The coordinator schedules its own next wake this far out whenever work is moving or a slot and a ready ticket are free. 0 turns it off |
+| `flow.rollover_after_merges` | 25 | A coordinator session hands over to a fresh one after this many merges. 0: only on its own call or yours |
+| `flow.stale_draft_hours` | 24 | A draft PR into the feature branch older than this is a ledger finding. 0 turns it off |
 | `flow.waiting_report_hours` | 24 | A ticket waiting this long with no slot comes to you with the coordinator's pick |
 | `cut.tasks_max`, `cut.setup_overrun`, `cut.growth_ask` | 5, 2, 0.25 | Tasks per ticket before it is cut again; setup tickets a run may add for one proof before asking you; how much a milestone may grow after the plan gate before you decide |
 | `design.source` | `po` | Who supplies UI mockups: `po` (the engine asks in Linear), `designer` (a designer thread draws them) or `"off"` (quote it). Replaces `design.mockups` |

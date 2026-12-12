@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -18,12 +19,12 @@ BUDGET = {
     "coordinator": 11300,
     "bootstrap": 3600,
     "planner": 3300,
-    "designer": 4300,
-    "builder": 8300,
-    "verifier": 8200,
-    "formal-verifier": 2100,
+    "designer": 4600,
+    "builder": 9300,
+    "verifier": 8900,
+    "formal-verifier": 2400,
     "auditor": 6300,
-    "qa-regression": 2800,
+    "qa-regression": 3100,
 }
 
 DOC = """# Title
@@ -97,6 +98,30 @@ class Repo(unittest.TestCase):
         for role, cap in BUDGET.items():
             words = bw.weigh(role, bw.ROOT, None)["words"]
             self.assertLessEqual(words, cap, f"{role} loads {words} words, budget {cap}")
+
+    def test_gates_and_engine_sections_named_by_loaded_files_are_loaded(self):
+        # A rule a thread's own files point to must be loaded, or listed here with the reason it
+        # is read on demand. This is what keeps a scoped Load line from silently losing a rule.
+        on_demand = {
+            ("builder", "gate 6"), ("verifier", "gate 6"),   # verify-ticket: "new push means new proof (Gate 6)", the coordinator's merge gate
+            ("builder", "gate 10"), ("verifier", "gate 10"), # PRINCIPLES.md 24 cites it; correct tickets bring skills/correct with them
+        }
+        for role in ("builder", "verifier"):
+            row = bw.weigh(role, bw.ROOT, None)
+            loaded = {p["file"]: p["file"].partition("#")[2].split(",") for p in row["parts"]}
+            gates = next(v for k, v in loaded.items() if k.startswith("gates/"))
+            engine = next(v for k, v in loaded.items() if k.startswith("ENGINE.md"))
+            for name in loaded:
+                path = name.partition("#")[0]
+                if path.startswith(("gates/", "ENGINE.md", "templates/engine/")):
+                    continue
+                with open(os.path.join(bw.ROOT, path), encoding="utf-8") as fh:
+                    text = fh.read()
+                for n in set(re.findall(r"Gate (\d+)", text)):
+                    if (role, f"gate {n}") not in on_demand:
+                        self.assertIn(n, gates, f"{role}: {path} names Gate {n}, which its Load line leaves out")
+                for n in set(re.findall(r"ENGINE\.md`? section (\d+)", text)):
+                    self.assertIn(n, engine, f"{role}: {path} names ENGINE.md section {n}, which its Load line leaves out")
 
     def test_every_role_has_a_budget(self):
         self.assertEqual(set(BUDGET), set(bw.SOURCES))

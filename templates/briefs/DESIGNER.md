@@ -3,7 +3,7 @@
 <dispatch line>
 First: confirm you run on that model and effort; switch if not.
 
-Engine: <engine repo> at <version>. Load: `ENGINE.md#3,6`, `roles/designer.md`, `skills/design-step`, `skills/design-step/craft.md`.
+Engine: <engine repo> at <version>. Load: `ENGINE.md#2,3,6`, `roles/designer.md`, `skills/design-step`, `skills/design-step/craft.md`.
 Flow: <screen or flow name>
 Tickets in this flow: <ids>
 Spec sections: <links or quotes>

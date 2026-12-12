@@ -9,18 +9,18 @@ Faster runs and lighter threads. The live run behind v1.9 had quick tickets (a m
 - **Ledger** (`scripts/engine-ledger.sh`, new, read-only; a teammate's ledger idea). From the project's issues, the state document and the open PRs it prints `idle-slots` (a slot free while `agent-ready` tickets wait, with no accepted `Free slots:` reason), `over-slots`, `growth-over` (a milestone past `cut.growth_ask`; `--accept-growth` once the owner has answered) and `stale-draft` (`flow.stale_draft_hours`, default 24), then one total line. The coordinator runs it at every wake before it dispatches and acts on each finding first; the total goes in the state document's new `**Ledger:**` header line (optional for `scripts/engine-state-check.sh`, so older documents still pass).
 - **Heartbeat** (`flow.heartbeat_minutes`, default 30). The coordinator never ends a turn with a ticket moving, or a free slot and an `agent-ready` ticket, without scheduling its own next wake. With nothing able to move it schedules none and says why in the batched message. A platform that cannot wake it is named once at bootstrap.
 - **Rollover by count** (`flow.rollover_after_merges`, default 25). A coordinator session hands over to a fresh one after that many merges, besides the old triggers (`skills/engine-handoff` G). Every turn re-reads the whole session, so a long one costs more on every turn.
-- **Load lists** (`ENGINE.md` section 6). Every brief, and the coordinator's role page, has one `Load:` line, and it is all the thread reads up front. `` `file#3,6` `` loads only those sections; the rest is read when a step points there. `skills/builder-ticket` and `skills/pr-review-gate` no longer carry their own longer read lists (both also told threads to read the whole of `skills/codebase-mode`, about 3,000 words); a thread now loads only its codebase mode's section. `PRINCIPLES.md` stays with the coordinator, planner, builder, verifier and auditor. The coordinator reads handoff, board, findings-log, explain, intake and worktree skills only when triggered.
+- **Load lists** (`ENGINE.md` section 6). Every brief, and the coordinator's role page, has one `Load:` line, and it is all the thread reads up front. `` `file#2,3,6` `` loads only those sections; the rest is read when a step points there. `skills/builder-ticket` and `skills/pr-review-gate` no longer carry their own longer read lists (both also told threads to read the whole of `skills/codebase-mode`, about 3,000 words); a thread now loads only `Which mode` and its own mode's sections. `PRINCIPLES.md` stays with the coordinator, planner, builder, verifier and auditor. The coordinator reads handoff, board, findings-log, explain, intake and worktree skills only when triggered.
 - **Brief weight** (`scripts/engine-brief-weight.sh`, new). Counts the words each role loads from its `Load:` line (`--repo` adds a product repo's `.engine/` files; `--max` fails over a limit). This repo's tests hold every role under a budget, so the lists cannot creep back. Before and after, engine files only (product `.engine/` files come on top of both):
 
   | Role | v1.9.0 | v1.10.0 |
   |---|---|---|
-  | builder | about 11,300 | 8,158 (-28%) |
-  | verifier | about 11,400 | 8,029 (-29%) |
-  | coordinator (with the skills it runs) | about 13,300 | 11,019 (-17%) |
-  | QA regression | about 5,100 | 2,707 |
-  | formal verifier | about 3,800 | 2,016 |
+  | builder | about 11,300 | 9,116 (-19%) |
+  | verifier | about 11,400 | 8,742 (-23%) |
+  | coordinator | about 13,300 | 11,043 (-17%) |
+  | QA regression | about 5,900 | 2,983 (-49%) |
+  | formal verifier | about 3,800 | 2,292 (-40%) |
 
-  The v1.9.0 figures add what the old brief, `ENGINE.md` section 6 and the skills' own read lists named.
+  The v1.9.0 builder, verifier, QA and formal-verifier figures add what the old brief, `ENGINE.md` section 6 (with `PRINCIPLES.md`) and the skills' own read lists named. The coordinator had no exact list: its v1.9.0 figure counts every skill the old `ENGINE.md` table said it runs, except the opt-in intake and worktree skills, read whole. Its main skills are still read whole up front; the saving is the handoff, board, explain and findings-log skills moving to on demand.
 
 Not changed, on purpose: review depth already scales with risk (one verifier at medium effort; high effort, mutation checks, a swarm and the human lane only on high-risk or large tickets), and the designer is already off by default (`design.source: po`) and costs nothing when off. The review loop is unchanged: only a red earns a round, up to `review.round_cap`.
 

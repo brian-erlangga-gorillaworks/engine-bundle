@@ -114,7 +114,7 @@ flow:
   heartbeat_minutes: 30       # the coordinator never ends a turn with a ticket moving, or a free slot and a ready ticket, without
                               # scheduling its own next wake this far out (skills/coordinator-playbook section 3); 0 = off
   rollover_after_merges: 25   # a coordinator session hands over to a fresh one after this many merges (skills/engine-handoff G); 0 = only on its own call
-  stale_draft_hours: 24       # a draft PR open longer than this is a ledger finding (scripts/engine-ledger.sh)
+  stale_draft_hours: 24       # a draft PR into the feature branch open longer than this is a ledger finding (scripts/engine-ledger.sh); 0 = off
   state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
   run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
   ticket_branch: "{feature}--{ticket}"

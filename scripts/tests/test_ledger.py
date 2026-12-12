@@ -122,6 +122,13 @@ class Ledger(unittest.TestCase):
         self.assertIn("slots: not checked, no --state", out)
         self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M1"])[0], 0)
 
+    def test_milestone_of_only_added_tickets(self):
+        issues = [issue("DEMO-1")] + [issue(f"DEMO-{n}", milestone="M2", origin="split DEMO-1") for n in (2, 3)]
+        code, out, _ = self.run_ledger(issues)
+        self.assertEqual(code, 1)
+        self.assertIn("growth-over: milestone M2 holds only tickets added after the plan gate (2)", out)
+        self.assertEqual(self.run_ledger(issues, extra=["--accept-growth", "M2"])[0], 0)
+
     def test_growth_at_the_line_passes(self):
         issues = [issue(f"DEMO-{n}") for n in range(1, 5)] + [issue("DEMO-10", origin="qa M1")]
         self.assertEqual(self.run_ledger(issues)[0], 0)
@@ -132,14 +139,63 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 1, out)
 
     def test_stale_draft(self):
-        prs = [{"number": 7, "draft": True, "created_at": "2026-12-10T12:00:00Z", "head": {"ref": "feat--DEMO-1"}},
-               {"number": 8, "draft": True, "created_at": "2026-12-12T06:00:00Z", "head": {"ref": "feat--DEMO-2"}},
-               {"number": 9, "draft": False, "created_at": "2026-12-01T00:00:00Z", "head": {"ref": "feat--DEMO-3"}}]
+        def pr(n, draft, created, base="feat", head=None):
+            return {"number": n, "draft": draft, "created_at": created, "head": {"ref": head or f"feat--DEMO-{n}"},
+                    "base": {"ref": base}}
+        prs = [pr(7, True, "2026-12-10T12:00:00Z"),
+               pr(8, True, "2026-12-12T06:00:00Z"),                        # young
+               pr(9, False, "2026-12-01T00:00:00Z"),                       # ready
+               pr(10, True, "2026-12-01T00:00:00Z", base="main", head="someone/wip"),   # not into the run's branch
+               pr(11, True, "2026-12-01T00:00:00Z", base="intake"),        # an intake draft
+               pr(12, True, None), pr(13, True, "not a date")]             # unreadable: skipped, not a crash
+        code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs, extra=["--branch", "feat"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-draft: PR #7 (feat--DEMO-7) into feat has been a draft for 48 h, over 24", out)
+        self.assertIn("never close it yourself", out)
+        for n in ("#8", "#9", "#10", "#11", "#12", "#13"):
+            self.assertNotIn(n, out)
+
+    def test_drafts_need_a_branch(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}]
         code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs)
-        self.assertEqual(code, 1)
-        self.assertIn("stale-draft: PR #7 (feat--DEMO-1) has been a draft for 48 h, over 24", out)
-        self.assertNotIn("#8", out)
-        self.assertNotIn("#9", out)
+        self.assertEqual(code, 0, out)
+        self.assertIn("drafts: not checked, no feature branch", out)
+
+    def test_branch_from_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = os.path.join(d, "run.yaml")
+            with open(run, "w") as fh:
+                fh.write("repos:\n  - url: x\n    feature_branch: feat\n    primary: true\n")
+            self.assertEqual(lg.run_branch(run), "feat")
+            prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}]
+            code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs, extra=["--run", run])
+        self.assertEqual(code, 1, out)
+        self.assertIn("stale-draft: PR #7", out)
+
+    def test_stale_draft_hours_zero_is_off(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs, extra=["--branch", "feat"],
+                                       cfg_text="flow:\n  stale_draft_hours: 0\n")
+        self.assertEqual(code, 0, out)
+        self.assertIn("flow.stale_draft_hours is 0", out)
+
+    def test_linked_and_code_ids_in_the_table(self):
+        issues = [issue("DEMO-1", "In Progress", labels=["agent-ready"]), issue("DEMO-2", "In Progress", labels=["agent-ready"])]
+        st = state([("[DEMO-1](https://example.test/issue/DEMO-1)", "build"), ("`DEMO-2`", "build")])
+        code, out, _ = self.run_ledger(issues, st)
+        self.assertEqual(code, 0, out)
+        self.assertIn("moving 2/4", out)
+
+    def test_started_ready_ticket_is_not_queued(self):
+        issues = [issue("DEMO-1", "In Progress", labels=["agent-ready"]),
+                  {"identifier": "DEMO-2", "state": {"name": "Doing", "type": "started"}, "labels": ["agent-ready"]}]
+        code, out, _ = self.run_ledger(issues, state([]))
+        self.assertEqual(code, 0, out)
+
+    def test_custom_open_status_name_is_queued(self):
+        code, out, _ = self.run_ledger([issue("DEMO-2", "Ready for dev", labels=["agent-ready"])], state([]))
+        self.assertEqual(code, 1, out)
+        self.assertIn("idle-slots", out)
 
     def test_linear_shapes(self):
         raw = {"nodes": [{"id": "DEMO-1", "state": {"name": "Started", "type": "started"},

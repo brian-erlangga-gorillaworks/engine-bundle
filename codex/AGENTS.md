@@ -26,7 +26,7 @@ merge rule. A run can move between Claude, Codex and ChatGPT at any time (see HA
 
 ## ENGINE.md
 
-The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, verifier, auditor, QA, specialist) reads what its `Load:` line names and nothing else up front: the line is in its brief (the coordinator's is on `roles/coordinator.md`). Most threads load only sections 3 and 6 of this file (section 6, Load lists).
+The entry file. Every session that works for the engine (coordinator, bootstrap, planner, designer, builder, verifier, auditor, QA, specialist) reads what its `Load:` line names and nothing else up front: the line is in its brief (the coordinator's is on `roles/coordinator.md`). Most threads load only sections 2, 3 and 6 of this file (section 6, Load lists).
 
 ### 1. Where things live
 
@@ -105,7 +105,7 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 ### 6. Thread rules (every thread)
 
 - First: confirm model and effort; check out the engine at the tag in `run.yaml` (`engine.version`); read your `Load:` line.
-- **Load lists.** A brief's `Load:` line is everything the thread reads before it starts work. `` `file#3,6` `` means the file's opening lines (before its first `##` heading) and sections 3 and 6 only; a selector matches a heading that starts with that number (`3.`, `Gate 3.`) or, for a word, a heading that starts with it (`#levels`). A skill folder means its `SKILL.md`; a folder ending in `/` means every `.md` file in it. When a step you run points into a file or section you did not load, read that part then, not before. `scripts/engine-brief-weight.sh` counts the words each role loads; this repo's tests fail when a role passes its budget, so the lists cannot creep back up.
+- **Load lists.** A brief's `Load:` line is everything the thread reads before it starts work. `` `file#2,3,6` `` means the file's opening lines (before its first `##` heading) and sections 2, 3 and 6 only; a selector matches a heading that starts with that number (`3.`, `Gate 3.`) or, for a word, a heading that starts with it (`#levels`). A skill folder means its `SKILL.md`; a folder ending in `/` means every `.md` file in it. When a step you run points into a file or section you did not load, read that part then, not before. `scripts/engine-brief-weight.sh` counts the words each role loads; this repo's tests fail when a role passes its budget, so the lists cannot creep back up.
 - Work in your own cloud container. Use the developer's machine only when `flow.run_on_device` is true and your brief says the step needs it, or when the owner asks, in their own words, for a step on a machine they name (`skills/worktree-cleanup`).
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.
