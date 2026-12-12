@@ -46,8 +46,10 @@ TICK = "\u0001"   # backticks, kept through engine_ready_check.field, which stri
 CODE = re.compile(TICK + r"([^" + TICK + r"\n]+)" + TICK)
 BARE = re.compile(r"(?<![\w./-])((?:[\w.*?-]+/)+[\w.*?-]*|[\w-][\w.-]*\.[A-Za-z0-9]{1,8})(?![\w/])")
 PREFIXES = re.compile(r"^(?:hook|change|fix|new)\s*:\s*", re.I)
-# A fence entry that allows every path of either set is the whole repo (all files, or every folder).
-PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"))
+# An entry that allows every path of any set is the whole repo: all files, every folder, or every
+# file with an extension.
+PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"),
+          ("a.x", "a/b.y", ".g/w/c.yml", "d/e/f/g.md"))
 
 
 def paths_in(value: str | None, code_only: bool = False) -> list[str]:
@@ -83,7 +85,11 @@ def paths_in(value: str | None, code_only: bool = False) -> list[str]:
 
 
 def glob_regex(pattern: str) -> re.Pattern:
-    """`**` is any number of folders (zero included), `*` and `?` stay inside one folder name."""
+    """`**` is any number of folders (zero included), `*` and `?` stay inside one folder name.
+
+    A glob that ends in `/` names folders and allows everything under them; any other glob names
+    files (`*.md` is the top-level markdown files, never a folder that happens to match).
+    """
     out, i = [], 0
     while i < len(pattern):
         if pattern.startswith("**/", i):
@@ -101,7 +107,7 @@ def glob_regex(pattern: str) -> re.Pattern:
         else:
             out.append(re.escape(pattern[i]))
             i += 1
-    return re.compile("".join(out) + "(?:/.*)?")
+    return re.compile("".join(out) + (".*" if pattern.endswith("/") else ""))
 
 
 def allows(entry: str, path: str) -> bool:
@@ -114,7 +120,9 @@ def allows(entry: str, path: str) -> bool:
 
 
 def whole_repo(entry: str) -> bool:
-    return entry.strip("/") in ("", ".") or any(all(allows(entry, p) for p in probes) for probes in PROBES)
+    bare = entry.strip("/")
+    return (bare in ("", ".") or set(bare) <= set("*?/")      # `*`, `?*`, `*/**`: meant as everything
+            or any(all(allows(entry, p) for p in probes) for probes in PROBES))
 
 
 ID = re.compile(r"^[A-Za-z][A-Za-z0-9]*-\d+$")
@@ -165,6 +173,9 @@ def fence_problem(description: str) -> tuple[str, list[str], str]:
     whole = [p for p in fence if whole_repo(p)]
     if whole:
         return f"a scope fence of {whole[0]!r} is the whole repo; name the files or folders the ticket may touch", fence, loop
+    wide = [p for p in paths_in(field(loop, "Outside fence allowed"), code_only=True) if whole_repo(p)]
+    if wide:
+        return f"`Outside fence allowed:` {wide[0]!r} is the whole repo; name the files the ticket may also touch", fence, loop
     return "", fence, loop
 
 

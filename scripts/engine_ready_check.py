@@ -467,8 +467,13 @@ def main(argv: list[str]) -> int:
     except Exception as exc:  # a shape the parser did not expect is bad input, never a verdict
         print(f"engine-ready-check: could not read the issue: {exc!r}", file=sys.stderr)
         return 2
-    owner_ready = (verdict != "agent-ready" and issue.get("kind") != "root"
-                   and names["ready"] in issue["labels"] and names["blocked"] in issue["labels"])
+    # The owner's override covers what a person supplies (the PO's parts). A hard stop, and a part
+    # the engine supplies itself (Loop fields, a usable fence), are never overridden: no agent may
+    # take a hard stop, and the scripts the run depends on cannot work without the Loop.
+    both = names["ready"] in issue["labels"] and names["blocked"] in issue["labels"]
+    overridable = all(who == "po" for _, who, _ in miss)
+    owner_ready = (verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and overridable)
+    refused = verdict not in ("agent-ready", "exempt") and issue.get("kind") != "root" and both and not overridable
     if verdict == "exempt":
         add, remove = [], []
     elif owner_ready:
@@ -488,6 +493,10 @@ def main(argv: list[str]) -> int:
         add, remove = [names["ready"]], [names["blocked"]]
     else:
         add, remove = [names["blocked"]], [names["ready"]]
+    if refused and not args.json and not args.comment:
+        kept = ", ".join(p for p, who, _ in miss if who != "po")
+        print(f"engine-ready-check: the owner's agent-ready cannot override {kept}: "
+              "a hard stop or a part the engine supplies; the planner fixes the ticket", file=sys.stderr)
     if args.json:
         print(json.dumps({
             "issue": issue["id"], "verdict": verdict,

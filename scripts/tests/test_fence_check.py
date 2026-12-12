@@ -106,8 +106,19 @@ class FenceCheckTest(unittest.TestCase):
             self.assertEqual(run(ticket(fence), [path])[0], want, (fence, path))
 
     def test_every_whole_repo_pattern_is_refused(self):
-        for fence in ("`*/**`", "`?*`", "`**/*`", "`./`", "`/`"):
+        for fence in ("`*/**`", "`?*`", "`**/*`", "`./`", "`/`", "`**/*.*`"):
             self.assertEqual(run(ticket(fence), ["a.ts"])[0], 2, fence)
+        # The allow line cannot hold the repo either: that would let any spill through.
+        code, _, err = run(ticket("`web/src/features/import/`", extra="Outside fence allowed: `**` (the lint fixer)\n"),
+                           ["web/src/features/vms/v1.tsx"])
+        self.assertEqual(code, 2)
+        self.assertIn("Outside fence allowed", err)
+
+    def test_a_file_glob_never_allows_a_folder_it_happens_to_match(self):
+        self.assertFalse(fc.allows("*.*", ".github/workflows/ci.yml"))
+        self.assertFalse(fc.allows("docs.*", "docs.old/secret.md"))
+        self.assertTrue(fc.allows("src/*/", "src/a/b.py"))
+        self.assertFalse(fc.allows("src/*/", "src/b.py"))
 
     def test_the_ticket_id_comes_from_the_flag_or_the_file_name(self):
         with tempfile.TemporaryDirectory() as tmp:

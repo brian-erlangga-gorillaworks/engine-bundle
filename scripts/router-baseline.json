@@ -41,7 +41,8 @@
    "skills/cost-usage-guard#1,2,3,report",
    "skills/writing-standard",
    "skills/review-loop-runner#2b",
-   "skills/cost-usage-guard#1b"
+   "skills/cost-usage-guard#1b",
+   "skills/engine-handoff"
   ]
  },
  "units": {
@@ -184,6 +185,15 @@
    "skills/cost-usage-guard/SKILL.md::2. Budget",
    "skills/cost-usage-guard/SKILL.md::3. Usage",
    "skills/cost-usage-guard/SKILL.md::Report",
+   "skills/engine-handoff/SKILL.md::(opening)",
+   "skills/engine-handoff/SKILL.md::A. Always on (no extra work)",
+   "skills/engine-handoff/SKILL.md::B. Pause for handoff (planned)",
+   "skills/engine-handoff/SKILL.md::C. Unplanned (usage ran out mid-step)",
+   "skills/engine-handoff/SKILL.md::D. Resume (any platform)",
+   "skills/engine-handoff/SKILL.md::E. Codex and ChatGPT",
+   "skills/engine-handoff/SKILL.md::F. Changing vendor and data",
+   "skills/engine-handoff/SKILL.md::G. Rollover (same platform, fresh coordinator)",
+   "skills/engine-handoff/SKILL.md::Never",
    "skills/review-loop-runner/SKILL.md::(opening)",
    "skills/review-loop-runner/SKILL.md::1. Dispatch",
    "skills/review-loop-runner/SKILL.md::2. Rounds (no PR, no CI)",

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import os
 import sys
 import tempfile
@@ -522,6 +523,25 @@ Hard stops: none
         # Blocked alone stays blocked; agent-ready alone on an incomplete issue is the engine's stale label.
         self.assertEqual(run(issue("ui", labels=["ui", "agent-blocked"]))[0], 1)
         self.assertEqual(run(issue("ui", labels=["ui", "agent-ready"]))[0], 1)
+
+    def test_owner_override_never_covers_a_hard_stop_or_an_engine_part(self):
+        stop = issue(labels=["agent-blocked", "agent-ready"])
+        stop["description"] = stop["description"].replace("Hard stops: none", "Hard stops: yes, 3 payments")
+        nofence = issue(labels=["agent-blocked", "agent-ready"])
+        nofence["description"] = re.sub(r"Scope fence:.*", "Scope fence: the whole front end", nofence["description"])
+        for data in (stop, nofence):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code, out = run(data)
+            self.assertEqual(code, 1, out)
+            self.assertIn("agent-blocked", out.splitlines()[-1])
+            self.assertIn("cannot override", err.getvalue())
+            self.assertEqual(json.loads(run(data, "--json")[1])["labels"], {"add": ["agent-blocked"], "remove": ["agent-ready"]})
+
+    def test_a_checkpoint_with_both_labels_is_still_exempt(self):
+        code, out = run(issue(labels=["checkpoint", "agent-blocked", "agent-ready"]), "--comment", "--lead", "lead")
+        self.assertEqual(code, 0)
+        self.assertNotIn("owner's word", out)
 
     def test_model_tiers_must_resolve(self) -> None:
         # v1.0 configs carry "" placeholders: empty means unset, so the defaults apply.
