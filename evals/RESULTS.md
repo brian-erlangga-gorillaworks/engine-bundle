@@ -2,6 +2,17 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.11.0 at 75c943a, 2026-12-12 (after review round 6)
+
+Review round 6 added a sentence to the delta step (in a file both changed, a merge-in's hunks show too and are not the ticket's) and trimmed its wording. The two delta-round cases ran again, judged blind beside the 75038cb replies.
+
+| Case | Opus 75038cb | Opus 75c943a | Sonnet 75038cb | Sonnet 75c943a |
+|---|---|---|---|---|
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 7/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 5/5 |
+
+The 75038cb Sonnet round-2 reply scored 8/8 in its own judging and 7/8 here, judged by a different thread. Both round-3 runs opened `Delta from <round-2 sha>` and caught S3. Every seeded bug was caught; P1 was not raised as red.
+
 ## v1.11.0 at 75038cb, 2026-12-12 (after review round 5)
 
 Review round 5 changed the delta command (the file list now comes from both shas, so a file put back to the feature branch's version is in the delta). The two delta-round cases ran again, judged blind beside the v1.10.0 replies.
