@@ -65,7 +65,9 @@ The misses left are the same before and after: on `ignores-model-split` judges w
 
 Limits: two samples per cell for the main table and four for the re-runs; one runner model per table; judges score against rubrics that this repo's authors wrote, and the cases were written by people who had read the rule text.
 
-## v1.11.0 (main at f3f887e) against v1.12.0, 2026-12-12
+## Live preview (PR 18): v1.11.0 (main at f3f887e) against the live preview branch, 2026-12-12
+
+In this section "v1.12.0" and "1.12" mean the live preview branch, which was written as v1.12.0; the released v1.12.0 tag holds other work, and the preview ships in the next release.
 
 ### After review round 1 (0cbbc12)
 

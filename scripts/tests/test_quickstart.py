@@ -90,7 +90,7 @@ class QuickstartTest(unittest.TestCase):
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as fh:
             parts = re.split(r"^## \[([^\]]+)\]", fh.read(), flags=re.M)
         sections = dict(zip(parts[1::2], parts[2::2]))
-        self.assertIn("QUICKSTART.md", sections.get("Unreleased", ""))
+        self.assertIn("QUICKSTART.md", sections.get("v1.12.0", ""))  # the release that first shipped it
         for version in set(re.findall(r"\bv\d+\.\d+\.\d+\b", TEXT)):
             self.assertIn("QUICKSTART.md", sections.get(version, ""), version)
         self.assertIn("`git ls-tree <tag> QUICKSTART.md templates/ci/engine-checks.yml`", TEXT)

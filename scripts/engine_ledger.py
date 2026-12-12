@@ -631,7 +631,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     if team_slots == OLD_DEFAULT and not recorded:
         notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
                      f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
-                     f"(CHANGELOG, Unreleased), or record their reason in DECISIONS.md: {OWNER_LINE}")
+                     f"(CHANGELOG, v1.12.0), or record their reason in DECISIONS.md: {OWNER_LINE}")
     ready_count = sum(1 for i in work if ready_label in i["labels"] and i["open"] and not i["assigned"])
 
     # Plan growth per milestone
