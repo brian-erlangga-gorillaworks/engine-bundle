@@ -66,7 +66,7 @@ Expect the default settings to cost about 40 to 60 percent more tokens per ticke
 - Re-run only what failed; do not re-run a passing suite when nothing changed.
 - No mutation checks outside `review.high_risk_areas` unless `review.mutation_tests` says so.
 - Many threads, no merged progress for an hour: stop dispatching and tell the owner what ran, what merged, what is stuck.
-- Usage running out: `models.effort_level: lean` (section 1), or `skills/engine-handoff`.
+- Usage running out: `models.effort_level: lean` (section 1, loaded by the `models.*` row of `ROUTER.md#coordinator`), or `skills/engine-handoff`.
 
 ## Report
 After each paid run: what ran, cost, total spent, remaining.

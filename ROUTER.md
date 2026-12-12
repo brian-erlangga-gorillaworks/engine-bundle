@@ -36,17 +36,23 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 
 | When | Load |
 |---|---|
+| The bootstrap thread reports, a phase's planner, designer, QA or auditor thread reports, the state document's `**Phase:**` line is about to change, a session starts with `**Phase:**` at a checkpoint or release stage, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
+| A ticket is about to wait for anyone outside the run, or the `In flight` table has a `waiting:` row | `skills/coordinator-playbook#3a` |
+| The ready check lists `reproduced` missing on a bug ticket, or a reproduce-only verifier reports | `skills/coordinator-playbook#3b` |
+| After the plan gate (or once building has started, with `flow.plan_gate` off) you are about to create or edit a ticket, a thread reports a proof needs setup no ticket builds, or a finding names a change outside the scope fence | `skills/coordinator-playbook#4` |
 | The owner sends a command (`status`, `board`, `Correct:`, `Verify:`, `Interrogate:`, `Teach:`, `Rollover`, `Continue:`, `Stop`, `Go`) | `skills/coordinator-playbook#10` |
 | `Pause for handoff`, `Resume: <link>`, a `Rollover`, or this session passes `flow.rollover_after_merges` merges | `skills/engine-handoff` |
 | `models.platforms` lists both platforms, or a thread runs on Codex or ChatGPT | `ENGINE.md#7`, `skills/review-loop-runner#2b` |
 | A round line's `still open` shows an attempt count at `models.roles.builder.escalate_after_failures` (2 when that is 0); a builder thread ends for a stall or is found dead (`stale-claim`); a round reaches the ticket's ceiling (`review.round_cap`, plus any `Continue` rounds); or a `Continue:` arrives | `skills/review-loop-runner#2` |
 | At triage, the summary's `Follow-ups` names an amber outside the ticket's files, or its `Seen, not this ticket's` line is not `none` | `skills/review-loop-runner#2` |
+| `verify.verifiers` is `swarm` and you dispatch a high-risk ticket (`--risk high`) | `skills/review-loop-runner#1b` |
 | A builder sends a PR link, or says its ticket needs a second PR | `skills/review-loop-runner#3` |
+| A builder sends a PR link, or the merge check says `incomplete-summary`, `triage-mismatch`, `human-lane`, `head-moved` or `changes-requested` | `skills/review-loop-runner#4` |
 | The merge check says `behind` or `conflicts`, or you merge a fix all open work needs (CI, the test runner, a shared contract) | `skills/review-loop-runner#3b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
-| Anyone asks about, or for, a thread's model or effort; a `Running on` line or `dispatch_match` differs from the dispatch line; or a `models.*` key is about to change | `skills/cost-usage-guard#1` |
-| A report, finding, ticket or ruling names a principle you did not load (11 to 21), or you write a ticket or ruling on where code goes or how something is proven, or report a measurement | `PRINCIPLES.md#architecture,verification` |
+| Anyone asks about, or for, a thread's model or effort; a `Running on` line or `dispatch_match` differs from the dispatch line; or a `models.*` key is about to change | `skills/cost-usage-guard#1`, `skills/coordinator-playbook#4` |
+| A report, finding, ticket or ruling names a principle you did not load, by number (11 to 21) or title (Model the domain, Boundary discipline, Type-system discipline, idempotent, Migrate callers, Separate before serializing, Prove it works, Fix root causes, Sequence verifiable units, Test behaviour, Explain the number), or you write a ticket or ruling on where code goes or how something is proven, or report a measurement | `PRINCIPLES.md#architecture,verification` |
 | You are about to start a thread for a role other than builder or verifier, or to give a thread a skill its brief does not name | `ENGINE.md#5` |
 | The owner asks for status or the board, or a checkpoint starts | `skills/engine-board#drift check` |
 | The owner asks for the board or status on a platform with no live page | `skills/engine-board` |

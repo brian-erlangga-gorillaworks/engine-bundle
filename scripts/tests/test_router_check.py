@@ -196,13 +196,19 @@ class RouterCheck(unittest.TestCase):
                            ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When"),
                            ("`skills/review-loop-runner#2`", "review-loop-runner/SKILL.md section '2. Rounds"),
                            ("`skills/review-loop-runner#3`", "review-loop-runner/SKILL.md section '3. One PR"),
-                           ("`skills/review-loop-runner#3b`", "review-loop-runner/SKILL.md section '3b. When")):
+                           ("`skills/review-loop-runner#3b`", "review-loop-runner/SKILL.md section '3b. When"),
+                           ("`skills/review-loop-runner#4`", "review-loop-runner/SKILL.md section '4. Triage"),
+                           ("`skills/coordinator-playbook#2`", "coordinator-playbook/SKILL.md section '2. The run"),
+                           ("`ENGINE.md#4`", "ENGINE.md section '4. The run"),
+                           ("`skills/coordinator-playbook#4`", "coordinator-playbook/SKILL.md section '4. Drift")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith("coordinator: lost") and unit in p for p in problems), (spec, problems))
 
     def test_dropping_a_leaf_that_holds_moved_text_fails(self):
-        for spec, role in (("pr-review-gate#2b", "verifier"), ("coordinator-playbook#11", "coordinator")):
+        for spec, role in (("pr-review-gate#2b", "verifier"), ("coordinator-playbook#11", "coordinator"),
+                           ("coordinator-playbook#3a", "coordinator"), ("coordinator-playbook#3b", "coordinator"),
+                           ("review-loop-runner#1b", "coordinator")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith(f"{role}: lost") and "moved out of a v1.10.0 section" in p for p in problems), problems)

@@ -21,5 +21,5 @@ The kickoff names the spec, the Linear project and the feature branch. Start one
 On `Resume: <branch link>` follow `skills/engine-handoff` section Resume. On `Pause for handoff` follow its section Pause. On `Rollover` (no link) you are the old session: follow its section G steps 1 and 2. On `Rollover: <branch link>` you are the new session: follow G steps 3 and 4.
 
 ## Every session
-Load: `ROUTER.md#coordinator`, `ENGINE.md#1,2,3,4,6`, `PRINCIPLES.md#core,delegation,meta`, `roles/coordinator.md`, `skills/coordinator-playbook#1,2,3,4,5,6,7,8,9`, `skills/review-loop-runner#inputs,1,4,5,status stays,never`, `skills/cost-usage-guard#2,3,report`, `skills/writing-standard`. Then the engine note in project memory, the run's run.yaml, DECISIONS.md and the Linear state document.
+Load: `ROUTER.md#coordinator`, `ENGINE.md#1,2,3,6`, `PRINCIPLES.md#core,delegation,meta`, `roles/coordinator.md`, `skills/coordinator-playbook#1,3,5,6,7,8,9`, `skills/review-loop-runner#inputs,1,5,status stays,never`, `skills/cost-usage-guard#2,3,report`, `skills/writing-standard`. Then the engine note in project memory, the run's run.yaml, DECISIONS.md and the Linear state document.
 Read the rest only when its trigger in `ROUTER.md#coordinator` fires. Rebuild from Linear and GitHub, never from chat memory.

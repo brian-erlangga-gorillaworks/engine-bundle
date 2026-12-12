@@ -13,7 +13,8 @@ The engine summary is read only from the PR body and from comments by the PR's a
 engine threads post as one account) or by a login named with --trust, so an outside comment
 cannot mark a PR verified.
 
-Output: one JSON line {"verdict": ..., "reason": ..., ...}. Exit code per verdict:
+Output: one JSON line {"verdict": ..., "reason": ..., "fix": ..., ...}; "fix" is what the
+coordinator does next for that verdict (FIX below). Exit code per verdict:
   0 ready             head is the reviewed sha, verified there, mergeable, every check green
   10 head-moved       the PR head is not the reviewed sha
   11 not-verified     no engine summary, or its verify.verified_at is not the reviewed sha
@@ -67,6 +68,22 @@ from typing import Any, Callable
 EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
         "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17,
         "incomplete-summary": 18, "human-lane": 19, "triage-mismatch": 20}
+# What the coordinator does next, per verdict (skills/review-loop-runner section 5 points here).
+FIX = {
+    "ready": "Merge with the gh api squash command at the reviewed sha.",
+    "head-moved": "Merge nothing. If the latest re-verify comment names this head, run again with that sha. If the push was an engine merge-in or a CI fix, a short re-verify of just that push (Gate 6). Any other push: human lane (label needs-human-review), to the owner with the PR link; --owner-yes does not clear this verdict: the owner merges it themselves or names the next step (such as a re-verify).",
+    "not-verified": "Merge nothing until the verifier's summary or re-verify comment names the reviewed sha.",
+    "conflicts": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
+    "changes-requested": "Merge nothing. The PR goes to the human lane (label needs-human-review): to the owner with the review's link; the request blocks until that reviewer approves or it is dismissed.",
+    "failing-checks": "Run scripts/engine-ci-triage.sh <owner/repo> <n> and act on its exit (review-loop-runner section 5).",
+    "pending-checks": "Wait for the checks and run again; if DECISIONS.md says the repo has no CI and none have reported, run again now with --no-ci.",
+    "behind": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
+    "blocked": "A draft engine PR: mark it ready (an adopted one: skills/adopt-project section 4); an Intake: draft is the person's, never merge it; else send the owner the reason.",
+    "incomplete-summary": "Fill triage and cost.tokens yourself (the ticket's Workers rows plus its Engine threads comment, or \"unknown: <reason>\"); take other missing keys from the verifier's summary and round lines, or start a short verifier thread.",
+    "human-lane": "Wait for the owner: they merge it, or you run again with --owner-yes <link to their yes>.",
+    "triage-mismatch": "Do what the reason says: human triage, the needs-human-review label, and the owner asked.",
+    "error": "Fix the input or the gh sign-in and run again; still failing, tell the owner.",
+}
 GOOD = {"success", "neutral", "skipped"}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -344,9 +361,9 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
         cfg = load_merged(paths["--config"], paths["--run"])
         result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg)
     except (RuntimeError, KeyError, ValueError, OSError) as exc:
-        print(json.dumps({"verdict": "error", "reason": str(exc)}))
+        print(json.dumps({"verdict": "error", "reason": str(exc), "fix": FIX["error"]}))
         return 2
-    print(json.dumps(result))
+    print(json.dumps({**result, "fix": FIX[result["verdict"]]}))
     return EXIT[result["verdict"]]
 
 
