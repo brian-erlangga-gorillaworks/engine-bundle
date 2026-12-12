@@ -19,7 +19,7 @@ With --plan-gate (the UTC time of the owner's plan-gate yes, from DECISIONS.md; 
 after it counts as added, so no description is needed; without it only an `Origin:` line in a
 saved description says so. Canceled and duplicate issues are left out of every count. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
-`createdAt`, `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
+`createdAt`, `parentId` (or `parent`), `priority`, `blockedBy` (ids or issues, where the connector gives it), and `description` when saved. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
 says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
 cell, and no ready PR on its branch (a draft into another branch, such as an intake draft, counts as
@@ -193,6 +193,9 @@ def normalise(raw: dict) -> dict:
         "intake": bool(INTAKE.search(desc)),
         "has_description": "description" in raw,
         "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
+        "parent": (str(raw["parent"].get("identifier") or raw["parent"].get("id") or "") if isinstance(raw.get("parent"), dict)
+                   else str(raw.get("parentId") or raw.get("parent") or "")),
+        "uuid": str(raw.get("id") or ""),
         "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
         "blocked_by": [str(b.get("identifier") or b.get("id") or "") if isinstance(b, dict) else str(b)
@@ -427,7 +430,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
            plan_gate: datetime | None = None, slots_only: bool = False,
            team_slots: int | None = None, recorded: bool = False,
-           heads: dict[str, datetime] | None = None) -> dict:
+           heads: dict[str, datetime] | None = None, team_profile: str = "full",
+           via_profile: bool = False) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -635,8 +639,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                             "tickets where the plan allows; list the parts only the owner or a PO can give in the next batched message")
     if team_slots is not None and slots < team_slots and not recorded:
         findings.append(f"override-below-team: run.yaml sets flow.max_parallel_tickets to {slots}, below the team config's "
-                        f"{team_slots}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
-    if team_slots == OLD_DEFAULT and not recorded:
+                        f"{team_slots}{' (profile ' + str(cfg.get('profile')) + ' in run.yaml; an owner line naming that profile also counts)' if via_profile else ''}. Fix: raise it in run.yaml, or record the owner's reason in DECISIONS.md: {OWNER_LINE}")
+    if team_slots == OLD_DEFAULT and not recorded and team_profile == "full":
         notes.append(f"note: the team config sets flow.max_parallel_tickets to {OLD_DEFAULT}, the old default "
                      f"(now 10). Fix: put it to the owner once, in the next batched message: raise it by PR to .engine/config.yaml "
                      f"(CHANGELOG, v1.12.0), or record their reason in DECISIONS.md: {OWNER_LINE}")
@@ -646,6 +650,9 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     per: dict[str, dict] = {}
     if slots_only:
         skipped.append("growth and drafts: not checked, --slots-only")
+    # A split closes its parent (Canceled) and its parts take the parent's place in the plan, so a
+    # part of a Canceled parent counts as planned, not added (skills/ticket-fold step 4).
+    canceled_ids = {k for i in issues if i["canceled"] for k in (i["id"], i["uuid"]) if k}
     for i in ([] if slots_only else work):
         if not i["milestone"]:
             continue
@@ -656,7 +663,10 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 late = parse_time(i["created"]) > plan_gate
             except ValueError:
                 late = False
-        if i["origin"] or late:
+        words = i["origin"].split()
+        split_of = words[1] if len(words) > 1 and words[0].lower() == "split" else i["parent"]
+        split_part = bool(split_of) and split_of in canceled_ids
+        if (i["origin"] or late) and not split_part:
             m["added"] += 1
             kind = i["origin"].split()[0].lower() if i["origin"] else "unknown"
             m["origins"][kind] = m["origins"].get(kind, 0) + 1
@@ -803,15 +813,25 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"--plan-gate {args.plan_gate}: give the time too (ISO-8601, UTC), not only the date: "
                              "a date alone would count the tickets cut that day as growth")
         gate = parse_time(args.plan_gate) if args.plan_gate else None
-        team = int((load_merged(config, None).get("flow") or {}).get("max_parallel_tickets") or 10)
+        team_cfg = load_merged(config, None)              # the team config under its own profile
+        team = int((team_cfg.get("flow") or {}).get("max_parallel_tickets") or 10)
+        # A run.yaml profile that differs from the team's may lower the slots to that profile's
+        # own count, excused by an owner line naming it; a cap below that is the run's own.
+        prof = str(cfg.get("profile", "full"))
+        via_profile = prof != team_cfg.get("profile", "full") and int(
+            (load_merged(config, None, prof).get("flow") or {}).get("max_parallel_tickets") or 10) == int(
+            (cfg.get("flow") or {}).get("max_parallel_tickets") or 10)
+        reasons = [re.compile(r"max_parallel_tickets")]
+        if via_profile:
+            reasons.append(re.compile(r"\bprofile:?\s+" + re.escape(prof) + r"\b"))
         recorded = False
         if args.run:
             decisions = os.path.join(os.path.dirname(os.path.abspath(args.run)), "DECISIONS.md")
             if os.path.isfile(decisions):
                 with open(decisions, encoding="utf-8") as fh:      # only the owner's own line counts
-                    recorded = any("max_parallel_tickets" in ln and OWNER.search(ln) for ln in fh)
+                    recorded = any(any(r.search(ln) for r in reasons) and OWNER.search(ln) for ln in fh)
         out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only,
-                     team, recorded, heads)
+                     team, recorded, heads, team_cfg.get("profile", "full"), via_profile)
         out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)

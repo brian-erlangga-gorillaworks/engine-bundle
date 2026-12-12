@@ -80,6 +80,105 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(cfg["models"]["tiers"]["codex"]["coding"], "gpt-6.2-sol")  # default kept
 
 
+class ProfileTest(unittest.TestCase):
+    """profile: lite lays templates/engine/profiles/lite.yaml over the team config, under run overrides."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.team = os.path.join(self.tmp.name, "config.yaml")
+        self.run = os.path.join(self.tmp.name, "run.yaml")
+        # A team config copied from the template spells out every key: the preset must still win.
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(TEAM + "flow:\n  max_parallel_tickets: 10\n")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def write_run(self, text: str) -> None:
+        with open(self.run, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def dispatch(self, *args: str) -> str:
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            code = engine_dispatch.main([*args, "--config", self.team, "--run", self.run])
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def test_preset_parses_the_same_without_pyyaml(self) -> None:
+        with open(engine_config.profile_path("lite"), encoding="utf-8") as fh:
+            text = fh.read()
+        subset = engine_config._SubsetLoader(text).load()
+        self.assertEqual(subset["verify"]["comments"], "off")
+        if engine_config.yaml is not None:
+            self.assertEqual(subset, engine_config.yaml.safe_load(text))
+
+    def test_full_is_the_default_and_changes_nothing(self) -> None:
+        cfg = engine_config.load_merged(self.team, None)
+        self.assertEqual(cfg["profile"], "full")
+        self.assertEqual(cfg["review"]["round_cap"], 2)
+        self.assertEqual(cfg["models"]["roles"]["builder"]["tier"], "coding")
+
+    def test_lite_from_run_beats_team_and_loses_to_run_overrides(self) -> None:
+        self.write_run("overrides:\n  profile: lite\n  flow:\n    heartbeat_minutes: 45\n")
+        cfg = engine_config.load_merged(self.team, self.run)
+        self.assertEqual(cfg["profile"], "lite")
+        self.assertEqual(cfg["review"]["round_cap"], 3)                  # over the team's 2
+        self.assertEqual(cfg["flow"]["max_parallel_tickets"], 4)         # over the team's 10
+        self.assertEqual(cfg["flow"]["heartbeat_minutes"], 45)           # the run's own override wins
+        self.assertTrue(cfg["models"]["roles"]["verifier"]["cross_family"])  # deep merge keeps other keys
+        self.assertEqual(cfg["models"]["tiers"]["claude"]["coding"], "model-code")  # tiers are the team's
+
+    def test_lite_from_team_and_run_can_turn_it_off(self) -> None:
+        with open(self.team, "a", encoding="utf-8") as fh:
+            fh.write("profile: lite\n")
+        self.assertEqual(engine_config.load_merged(self.team, None)["review"]["round_cap"], 3)
+        self.write_run("overrides:\n  profile: full\n")
+        self.assertEqual(engine_config.load_merged(self.team, self.run)["review"]["round_cap"], 2)
+
+    def test_lite_keeps_every_team_verify_check(self) -> None:
+        with open(self.team, "a", encoding="utf-8") as fh:
+            fh.write("profile: lite\nverify:\n  formal: required\n  fuzz: checkpoint\n  property_ui: true\n")
+        with open(self.team, encoding="utf-8") as fh:
+            text = fh.read().replace("  round_cap: 2\n", "  round_cap: 2\n  full_rereview_lines: 0\n")
+        with open(self.team, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        cfg = engine_config.load_merged(self.team, None)
+        self.assertEqual(cfg["review"]["full_rereview_lines"], 0)   # every round full stays full
+        verify = cfg["verify"]
+        self.assertEqual((verify["formal"], verify["fuzz"], verify["property_ui"]), ("required", "checkpoint", True))
+        with open(engine_config.profile_path("lite"), encoding="utf-8") as fh:
+            preset = engine_config.load_yaml(fh.read())
+        self.assertEqual(set(preset["verify"]), {"comments"})       # lite never loosens a merge check
+
+    def test_unknown_profile_is_refused(self) -> None:
+        self.write_run("overrides:\n  profile: cheap\n")
+        with self.assertRaises(ValueError):
+            engine_config.load_merged(self.team, self.run)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(engine_dispatch.main(["T-1", "builder", "--config", self.team, "--run", self.run]), 2)
+
+    def test_lite_dispatch_lines(self) -> None:
+        self.write_run("overrides:\n  profile: lite\n")
+        fast = engine_config.load_merged(None, None)["models"]["tiers"]["claude"]["fast"]
+        self.assertIn(f"tier=fast model={fast} effort=medium", self.dispatch("T-1", "builder", "--lines", "500"))
+        self.assertIn(f"tier=fast model={fast} effort=medium", self.dispatch("T-1", "verifier", "--lines", "200"))
+        # High-risk keeps an Opus-tier verifier at high effort; so does a large PR (effort only).
+        self.assertIn("tier=deep model=claude-opus-5-5 effort=high", self.dispatch("T-1", "verifier", "--risk", "high"))
+        self.assertIn("tier=fast", self.dispatch("T-1", "verifier", "--lines", "500"))
+        self.assertIn("effort=high", self.dispatch("T-1", "verifier", "--lines", "500"))
+        # Risk alone never moves a builder; one failed fix does.
+        self.assertIn("tier=fast", self.dispatch("T-1", "builder", "--risk", "high"))
+        self.assertIn("tier=escalate model=claude-opus-5-5 effort=high", self.dispatch("T-1", "builder", "--failed", "1"))
+        # Codex: Sol is the Opus-class slot; Astra only for the one escalation; 6.3 nowhere
+        tiers = engine_config.load_merged(None, None)["models"]["tiers"]["codex"]
+        self.assertEqual((tiers["deep"], tiers["escalate"]), ("gpt-6.2-sol", "gpt-6.2-astra"))
+        self.assertNotIn("gpt-6.3-astra", tiers.values())
+        roles = engine_config.load_merged(self.team, self.run)["models"]["roles"]
+        self.assertEqual({roles[r]["tier"] for r in ("coordinator", "planner", "auditor", "designer", "formal-verifier")}, {"coding"})
+        self.assertEqual(roles["planner"]["effort"], "high")                  # deep merge keeps the effort
+
+
 class DispatchTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

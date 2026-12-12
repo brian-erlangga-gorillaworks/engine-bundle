@@ -4,6 +4,11 @@
 # in .engine/runs/<feature-slug>/run.yaml under `overrides:`.
 # Safety-floor rules (ENGINE.md section 3) cannot be loosened here.
 
+# full: every key as written below. lite: templates/engine/profiles/lite.yaml goes over this
+# file (Sonnet builders and verifiers, Opus on high-risk and after a failed fix, 3 rounds,
+# 4 slots, fewer wakes); a run.yaml override still beats it. Set it here or in run.yaml.
+profile: full
+
 models:
   # Tier -> real model id per platform. These are the engine's defaults (checked 2026-12);
   # change them here when newer models ship. Rules: builders never escalate to a bigger model on
@@ -15,12 +20,16 @@ models:
       coding: claude-opus-5-5        # builders and verifiers
       fast: claude-sonnet-5-5        # QA, and builders on small tickets that are not high-risk
       small: claude-haiku-5-5        # clerical work
+      deep: claude-opus-5-5          # lite only: high-risk verifiers
+      escalate: claude-opus-5-5      # lite only: the one fresh builder after a failed fix
       design: claude-opus-5-5        # the designer only; Opus by default. Fable (claude-fable-5-2) only when a team sets it here
     codex:
       strongest: gpt-6.2-astra
       coding: gpt-6.2-sol
-      fast: gpt-6.2-sol
+      fast: gpt-6.2-sol              # gpt-6.1-terra is half Sol's price; try it here once a run shows its builds pass review
       small: gpt-6-luna
+      deep: gpt-6.2-sol              # lite only: Sol is Codex's Opus-class coder
+      escalate: gpt-6.2-astra        # lite only: once per ticket, each use listed daily; Astra burns plan usage fast (6.3 faster still)
       design: gpt-6.2-astra
   # Platforms this team can start threads on. With both listed, roles marked cross_family
   # (the verifier) run on the other platform from the builder: a different model family

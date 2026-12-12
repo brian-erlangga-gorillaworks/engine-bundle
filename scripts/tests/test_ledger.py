@@ -263,6 +263,32 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("growth-over: milestone M1 planned 4, added 2", out)
 
+    def test_split_parts_replace_their_canceled_parent(self):
+        raw = [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                "createdAt": "2026-12-01T00:00:00Z"} for n in range(1, 9)]
+        raw[0]["status"] = "Canceled"                                     # DEMO-1 split into DEMO-20 and DEMO-21
+        raw += [{"identifier": f"DEMO-{n}", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                 "createdAt": "2026-12-05T00:00:00Z", "parentId": "DEMO-1"} for n in (20, 21)]
+        code, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertNotIn("growth-over", out)
+        raw[-1]["parentId"] = "DEMO-2"                                    # a child of an open ticket is still growth
+        raw.append({"identifier": "DEMO-22", "status": "Todo", "labels": [], "projectMilestone": "M1",
+                    "createdAt": "2026-12-05T00:00:00Z", "parentId": "DEMO-3"})
+        code, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertIn("planned 8, added 2 (+25%)", out)
+        issues = [issue(f"DEMO-{n}") for n in range(1, 6)] + [issue("DEMO-9", origin="split DEMO-1")]
+        issues[0]["status"] = "Canceled"                                  # by Origin line, no parent link
+        _, out, _ = self.run_ledger(issues)
+        self.assertIn("planned 5, added 0", out)
+        raw = [dict(r) for r in raw[:8]]                                  # parent as an object, or as a uuid
+        raw[0]["id"] = "9f1c-uuid"
+        raw += [{"identifier": "DEMO-20", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-05T00:00:00Z",
+                 "parent": {"id": "9f1c-uuid", "identifier": "DEMO-1", "title": "Build the settings screen"}},
+                {"identifier": "DEMO-21", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-05T00:00:00Z",
+                 "parentId": "9f1c-uuid"}]
+        _, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertIn("planned 9, added 0", out)
+
     def test_done_rows_and_merge_into_hold_no_slot(self):
         issues = [issue("DEMO-1", "In Review", assignee="a"), issue("DEMO-2", "Done"), issue("DEMO-3", "In Progress", assignee="a"),
                   issue("DEMO-4", labels=["agent-ready"])]
@@ -621,6 +647,39 @@ class Ledger(unittest.TestCase):
         st = state([], free="2, nothing dispatchable: DEMO-3 shares files with DEMO-9")
         _, out, _ = self.run_ledger(issues, st, [])
         self.assertIn("wait: DEMO-2 (blocker DEMO-7 open), DEMO-3 (shares files with DEMO-9), DEMO-4 (the Free", out)
+
+    def test_lite_profile_in_run_needs_the_owners_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            team, run = os.path.join(d, "config.yaml"), os.path.join(d, "run.yaml")
+            with open(team, "w") as fh:
+                fh.write("flow:\n  max_parallel_tickets: 10\n")
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 4, below the team config's 10 "
+                          "(profile lite in run.yaml", out)
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:
+                fh.write("- 2026-12-12, owner: profile lite to save usage\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertNotIn("override-below-team", out)
+            with open(run, "a") as fh:      # a cap below the lite preset is still the run's own
+                fh.write("  flow:\n    max_parallel_tickets: 1\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team: run.yaml sets flow.max_parallel_tickets to 1, below the team config's 10.", out)
+            with open(run, "w") as fh:
+                fh.write("overrides:\n  profile: lite\n")
+            with open(os.path.join(d, "DECISIONS.md"), "w") as fh:   # naming another profile is no reason
+                fh.write("- 2026-12-01, owner: profile full stays, no lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--run", run, "--config", team])
+            self.assertIn("override-below-team", out)
+
+    def test_lite_team_profile_is_not_the_old_default(self):
+        with tempfile.TemporaryDirectory() as d:
+            team = os.path.join(d, "config.yaml")
+            with open(team, "w") as fh:
+                fh.write("profile: lite\n")
+            _, out, _ = self.run_ledger([issue("DEMO-1", "Done")], extra=["--config", team])
+            self.assertNotIn("old default", out)
 
     def test_run_override_below_team(self):
         with tempfile.TemporaryDirectory() as d:
