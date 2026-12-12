@@ -39,7 +39,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | The bootstrap thread reports, a phase's planner, designer, QA or auditor thread reports, the state document's `**Phase:**` line is about to change, a session starts with `**Phase:**` at a checkpoint or release stage, or a gate is reached (plan or adoption gate, a milestone's last merge, a checkpoint closing, a release stage) | `skills/coordinator-playbook#2`, `ENGINE.md#4` |
 | A ticket is about to wait for anyone outside the run, or the `In flight` table has a `waiting:` row | `skills/coordinator-playbook#3a` |
 | The ready check lists `reproduced` missing on a bug ticket, or a reproduce-only verifier reports | `skills/coordinator-playbook#3b` |
-| Once building has started you are about to create or edit a ticket, a thread reports a proof needs setup no ticket builds, or a finding names a change outside the scope fence | `skills/coordinator-playbook#4` |
+| After the plan gate (or once building has started, with `flow.plan_gate` off) you are about to create or edit a ticket, a thread reports a proof needs setup no ticket builds, or a finding names a change outside the scope fence | `skills/coordinator-playbook#4` |
 | The owner sends a command (`status`, `board`, `Correct:`, `Verify:`, `Interrogate:`, `Teach:`, `Rollover`, `Continue:`, `Stop`, `Go`) | `skills/coordinator-playbook#10` |
 | `Pause for handoff`, `Resume: <link>`, a `Rollover`, or this session passes `flow.rollover_after_merges` merges | `skills/engine-handoff` |
 | `models.platforms` lists both platforms, or a thread runs on Codex or ChatGPT | `ENGINE.md#7`, `skills/review-loop-runner#2b` |
