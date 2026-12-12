@@ -19,12 +19,12 @@ BUDGET = {
     "coordinator": 11300,
     "bootstrap": 3600,
     "planner": 3300,
-    "designer": 4600,
+    "designer": 4700,
     "builder": 9300,
     "verifier": 8900,
-    "formal-verifier": 2400,
+    "formal-verifier": 2500,
     "auditor": 6400,
-    "qa-regression": 3100,
+    "qa-regression": 3200,
 }
 
 DOC = """# Title

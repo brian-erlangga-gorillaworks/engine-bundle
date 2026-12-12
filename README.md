@@ -142,7 +142,7 @@ A live run of about 260 PRs showed single tickets were quick (a median of 46 min
 - **The ledger** (`scripts/engine-ledger.sh`): on every heartbeat and after every merge the coordinator checks, from Linear and the state document, that free slots are filled while `agent-ready` tickets wait, that no milestone has grown past `cut.growth_ask` without your answer, and that no draft PR is going stale. Every finding is acted on before anything else, and its one-line total sits at the top of the state document.
 - **The heartbeat** (`flow.heartbeat_minutes`, default 30): the coordinator never ends a turn with work moving, or a free slot and a ready ticket, without scheduling its own next wake.
 - **Rollover** (`flow.rollover_after_merges`, default 25): a long coordinator session hands over to a fresh one, since every turn re-reads the whole session.
-- **Load lists**: each brief's `Load:` line names the sections a role needs, not whole files (`ENGINE.md` section 6). `scripts/engine-brief-weight.sh` counts them, and this repo's tests hold every role under a word budget. A builder starts on about 9,100 words instead of about 11,300.
+- **Load lists**: each brief's `Load:` line names the sections a role needs, not whole files (`ENGINE.md` section 6). `scripts/engine-brief-weight.sh` counts them, and this repo's tests hold every role under a word budget. A builder starts on about 9,200 words instead of about 11,300.
 
 ## Models and effort
 

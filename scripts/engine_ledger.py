@@ -5,16 +5,18 @@
                    [--accept-growth MILESTONE ...] [--now ISO] [--json]
                    [--run <run.yaml>] [--config FILE]
 
-Read-only. The coordinator runs it at every wake, after the ready check and before it
-dispatches (skills/coordinator-playbook section 3), and acts on every finding it prints.
+Read-only. The coordinator runs it on every heartbeat wake and after every merge, after the
+ready check and before it dispatches (skills/coordinator-playbook section 3), and acts on every finding it prints.
 
 <issues.json> is every issue of the run's Linear project as the Linear connector returns it
-(all pages joined into one list, or one object holding `issues` or `nodes`), saved to a scratch
+(all pages joined into one list, or one object holding `issues` or `nodes`, and no `hasNextPage: true`), saved to a scratch
 file outside the repo. Read per issue: `identifier` (or `id`), `status` (or `state` with `name`
 and `type`, or `statusType`), `labels`, `assignee`, `projectMilestone` (or `milestone`),
 `description`. Nothing else, and nothing from it is printed but ids and counts.
 <state.md> is the Linear state document (`templates/briefs/STATE.md`): its `In flight` table
-says which tickets are moving (a row whose next-step cell has no `waiting:`), its
+says which tickets are moving: a row with a builder or verifier, no `waiting:` in its next-step
+cell, and no open ready PR on its branch (unless the next step names a CI-fix, merge-in or
+Continue builder); its
 `Free slots:` line explains an empty slot, and its `**Phase:**` line says what may start:
 in `build` (or with no Phase line) every ready ticket; in `checkpoint <milestone>` only that
 milestone's (QA fixes); in a plan or adoption gate nothing, so a free slot is no finding there.
@@ -28,7 +30,8 @@ any other branch (main, another person's work, `intake.target_branch`) are never
 
 Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
   idle-slots     a slot is free while `agent-ready` tickets wait unclaimed, and no `Free slots:`
-                 line gives a reason the engine accepts (shared files, a contract ticket)
+                 line gives a reason the engine accepts (shared files, a contract ticket, or
+                 `nothing dispatchable` naming every waiting ticket and why)
   over-slots     more tickets moving than `flow.max_parallel_tickets`
   growth-over    a milestone's tickets added after the plan gate (an `Origin:` line) pass
                  `cut.growth_ask` of its planned ones, or a milestone holds only added tickets;
@@ -63,6 +66,7 @@ DONE_NAMES = {"done", "canceled", "cancelled", "duplicate", "merged", "closed"}
 OPEN_TYPES = {"backlog", "unstarted", "triage"}
 STARTED_NAMES = {"in progress", "in review", "started", "review", "blocked"}   # read only when Linear gives no status type
 ACCEPTED_FREE = ("shares files", "draining for", "changes a contract", "runs alone")
+REWORK = ("ci-fix", "ci fix", "merge-in", "merge in", "continue")     # next-step words for a builder back on an open PR
 ORIGIN = re.compile(r"^\s*(?:\*\*)?Origin:(?:\*\*)?\s*(\S.*)$", re.M)
 INTAKE = re.compile(r"^\s*Intake:", re.M)
 ROOT = re.compile(r"^\s*(?:\*\*)?Type:(?:\*\*)?\s*root\b", re.M | re.I)
@@ -131,6 +135,9 @@ def load_issues(path: str) -> list[dict]:
     with open(path, encoding="utf-8") as fh:
         data = json.load(fh)
     if isinstance(data, dict):
+        info = data.get("pageInfo") if isinstance(data.get("pageInfo"), dict) else data
+        if info.get("hasNextPage"):
+            raise ValueError(f"{path}: only one page of issues; fetch every page (pass the cursor) and join them")
         data = data.get("issues", data.get("nodes"))
         if isinstance(data, dict):
             data = data.get("nodes")
@@ -139,9 +146,9 @@ def load_issues(path: str) -> list[dict]:
     return [normalise(x) for x in data]
 
 
-def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None, set[str]]:
-    """(ticket, moving) per In flight row, the Free slots line's reason, and the rows' branches."""
-    rows, free, inside, header, branches = [], None, False, None, set()
+def in_flight(text: str) -> tuple[list[dict], str | None]:
+    """The In flight rows and the Free slots line's reason."""
+    rows, free, inside, header = [], None, False, None
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("#"):
@@ -164,13 +171,16 @@ def in_flight(text: str) -> tuple[list[tuple[str, bool]], str | None, set[str]]:
         found = ID.search(cells[0])                      # plain, `code`, or a [T-1](link) mention
         if not found or "<" in cells[0]:
             continue
-        ticket = found.group(0)
-        last = cells[-1].lower()
-        rows.append((ticket, "waiting:" not in last))
-        col = next((k for k, h in enumerate(header) if h.strip().lower() == "branch"), None)
-        if col is not None and col < len(cells):
-            branches.update(b.strip("` ") for b in re.split(r"[\s,]+", cells[col]) if b.strip("` "))
-    return rows, free, branches
+        def cell(name: str) -> str:
+            col = next((k for k, h in enumerate(header) if h.strip().lower() == name), None)
+            return cells[col] if col is not None and col < len(cells) else ""
+        rows.append({
+            "ticket": found.group(0),
+            "next": cells[-1].lower(),
+            "threads": bool(cell("builder").strip("` -") or cell("verifier").strip("` -")),
+            "branches": {b.strip("` ") for b in re.split(r"[\s,]+", cell("branch")) if b.strip("` ")},
+        })
+    return rows, free
 
 
 def paused(text: str) -> str:
@@ -213,17 +223,28 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
 
     # Slots
     moving = waiting = 0
-    rows: list[tuple[str, bool]] = []
+    rows: list[dict] = []
     branches: set[str] = set()
+    pr_heads = {str((pr.get("head") or {}).get("ref") or "") for pr in (prs or [])
+                if isinstance(pr, dict) and not pr.get("draft") and isinstance(pr.get("head"), dict)}
     if state is None:
         skipped.append("slots: not checked, no --state")
     else:
-        rows, free_line, branches = in_flight(state)
+        rows, free_line = in_flight(state)
         phase = phase_of(state)
         stop = paused(state)
-        claimed = {t for t, _ in rows}
-        moving = sum(1 for _, m in rows if m)
-        waiting = len(rows) - moving
+        claimed = {r["ticket"] for r in rows}
+        for r in rows:
+            branches |= r["branches"]
+            # A slot is held from dispatch until the PR opens, and again while a CI-fix, merge-in or
+            # Continue builder works on it (skills/coordinator-playbook section 3). A row with no
+            # thread yet (an adopted row at round 0) holds none.
+            pr_open = bool(r["branches"] & pr_heads) and not any(k in r["next"] for k in REWORK)
+            r["moving"] = "waiting:" not in r["next"] and r["threads"] and not pr_open
+        moving = sum(1 for r in rows if r["moving"])
+        waiting = sum(1 for r in rows if "waiting:" in r["next"])
+        if prs is None:
+            skipped.append("slots: rows with an open PR counted as moving, no --prs")
         checkpoint = phase[len("checkpoint"):].strip() if phase.startswith("checkpoint") else None
         queue = [i["id"] for i in work if ready_label in i["labels"] and i["open"]
                  and not i["assigned"] and i["id"] not in claimed
@@ -237,7 +258,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
             skipped.append(f"idle slots: not checked, {stop}")
         elif phase and phase != "build" and checkpoint is None:
             skipped.append(f"idle slots: not checked, phase is {phase}")
-        elif free and queue and not any(k in reason for k in ACCEPTED_FREE):
+        elif free and queue and not any(k in reason for k in ACCEPTED_FREE) \
+                and not ("nothing dispatchable" in reason and all(q.lower() in reason for q in queue)):
             shown = ", ".join(queue[:6]) + (f" and {len(queue) - 6} more" if len(queue) > 6 else "")
             why = f" (the Free slots line says: {free_line})" if free_line else " (no Free slots line)"
             findings.append(f"idle-slots: {free} of {slots} slots free while {len(queue)} agent-ready tickets wait: "
@@ -286,6 +308,8 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         skipped.append("drafts: not checked, flow.stale_draft_hours is 0")
     elif not branch:
         skipped.append("drafts: not checked, no feature branch (--branch, or repos[].feature_branch in --run)")
+    elif state is not None and phase_of(state) in ("adopt", "adoption gate"):
+        skipped.append("drafts: not checked during adoption (adopted drafts are marked ready when their review starts)")
     else:
         for pr in prs:
             if not isinstance(pr, dict) or not pr.get("draft") or not pr.get("created_at"):

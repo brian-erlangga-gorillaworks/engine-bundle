@@ -162,6 +162,39 @@ class Ledger(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("growth: not checked, no issue has a description", out)
 
+    def test_open_pr_and_threadless_rows_hold_no_slot(self):
+        issues = [issue("DEMO-9", labels=["agent-ready"])]
+        st = state([("DEMO-1", "verifier round 2"), ("DEMO-2", "round 1"), ("DEMO-3", "round 3"),
+                    ("DEMO-4", "CI then merge, coordinator"), ("DEMO-5", "CI-fix builder")])
+        st = st.replace("| DEMO-4 | b | v | br |", "| DEMO-4 | b | v | br4 |").replace("| DEMO-5 | b | v | br |", "| DEMO-5 | b | v | br5 |")
+        st += "\n## In flight\n| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |\n|---|---|---|---|---|---|---|---|\n| DEMO-6 | | | br6 | a | 0 | | adopted, review next |\n"
+        prs = [{"number": n, "draft": False, "created_at": "2026-12-12T00:00:00Z", "head": {"ref": f"br{n}"},
+                "base": {"ref": "feat"}} for n in (4, 5)]
+        code, out, _ = self.run_ledger(issues, st, prs, extra=["--branch", "feat"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("moving 4/4", out)       # 1, 2, 3 and the CI-fix on 5; not 4 (PR open) or 6 (no thread)
+        self.assertNotIn("over-slots", out)
+        code, out, _ = self.run_ledger(issues, st.replace("CI-fix builder", "merge when CI is green"), prs, extra=["--branch", "feat"])
+        self.assertIn("idle-slots: 1 of 4 slots free", out)
+        _, out, _ = self.run_ledger(issues, st)
+        self.assertIn("rows with an open PR counted as moving, no --prs", out)
+
+    def test_nothing_dispatchable_naming_every_ticket(self):
+        issues = [issue("DEMO-2", labels=["agent-ready"])]
+        code, out, _ = self.run_ledger(issues, state([], free="4, nothing dispatchable: DEMO-2 needs re-fold"))
+        self.assertEqual(code, 0, out)
+
+    def test_one_page_of_many_is_refused(self):
+        code, _, err = self.run_ledger({"issues": [issue("DEMO-1")], "pageInfo": {"hasNextPage": True}})
+        self.assertEqual(code, 2)
+        self.assertIn("only one page", err)
+
+    def test_adoption_skips_drafts(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}, "head": {"ref": "x"}}]
+        code, out, _ = self.run_ledger([issue("DEMO-1")], state([], phase="adoption gate"), prs, extra=["--branch", "feat"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("drafts: not checked during adoption", out)
+
     def test_over_slots(self):
         rows = [(f"DEMO-{n}", "build") for n in range(1, 6)]
         code, out, _ = self.run_ledger([issue("DEMO-1")], state(rows))

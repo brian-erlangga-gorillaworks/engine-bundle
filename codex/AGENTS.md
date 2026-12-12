@@ -111,12 +111,11 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 - Update the state document at every step boundary you own (the coordinator owns the document; threads send it one line and it writes).
 - Report to the coordinator in two lines: outcome and head sha; then what it unblocks or what is open.
 - Never: merge, deploy, push to a branch your brief does not name, touch another ticket's files, quote real data.
+- **A step a platform cannot do** (a tool, a connector, a browser, a subagent type that does not exist there): skip that one step with a row in the state document's `Skipped steps` table and one line in the report (`Skipped <step> on <platform>: <why>; <what covers it instead or who must do it>`), and go on. Never invent an equivalent silently; never stop the run for it unless the step is a gate. (A thread sends that line to the coordinator, who writes the row.)
 
 ### 7. Codex and ChatGPT
 
 The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), verifier passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.
-
-**A step a platform cannot do** (a tool, a connector, a browser, a subagent type that does not exist there): skip that one step with a row in the state document's `Skipped steps` table and one line in the report (`Skipped <step> on <platform>: <why>; <what covers it instead or who must do it>`), and go on. Never invent an equivalent silently; never stop the run for it unless the step is a gate.
 
 ---
 <!-- source: PRINCIPLES.md -->
