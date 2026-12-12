@@ -8,12 +8,12 @@ description: "Let developers watch the run as it lands: tell them once how to st
 People steer a run best when they see it, and the cheapest time to change a screen is before the tickets that build on it start. The preview (`.engine/verify/preview.mjs`, `skills/verify-harness` section 7) runs on a developer's own machine: one command, and from then on the feature branch stays running at `http://localhost:<preview.port>`, swapped to each merge once it is healthy, with the list of merges at `/__preview`. It costs the run no threads and no tokens beyond this skill.
 
 ## 1. Announce (once per run)
-When the verify harness ticket merges into the feature branch and `preview.enabled` is true:
+When the verify harness ticket merges into the feature branch and `preview.enabled` is true, and the branch has the current harness files (`git cat-file -e origin/<feature branch>:.engine/verify/preview.mjs`; a harness from an older engine first gets them from a `harness` ticket, `skills/verify-harness` Maintain):
 1. Comment on the harness ticket, with the run's own values filled in (never a placeholder; the workspace URL is `linear.project` in `run.yaml` up to and including the workspace name, `https://linear.app/<workspace>`). The two commands work in PowerShell, cmd and bash, and leave the developer on whatever branch they are on:
    ```
    See the run as it lands. In your clone of <repo>, with Node, Git and what the app itself needs to run (its SDKs and local services, as for your own runs), run these two lines:
    git fetch origin <feature branch>
-   node -e "const c=require('child_process'),p=require('path').join(require('os').tmpdir(),'engine-preview.mjs');require('fs').writeFileSync(p,c.execFileSync('git',['show','origin/<feature branch>:.engine/verify/preview.mjs']));process.exit(c.spawnSync(process.execPath,[p,...process.argv.slice(1)],{stdio:'inherit'}).status)" -- --branch <feature branch> --port <preview.port> --poll <preview.poll_seconds> --linear <Linear workspace URL>
+   node -e "const c=require('child_process'),f=require('fs'),j=require('path').join,p=j(f.mkdtempSync(j(require('os').tmpdir(),'engine-preview-')),'preview.mjs');f.writeFileSync(p,c.execFileSync('git',['show','origin/<feature branch>:.engine/verify/preview.mjs']));process.exit(c.spawnSync(process.execPath,[p,...process.argv.slice(1)],{stdio:'inherit'}).status)" -- --branch <feature branch> --port <preview.port> --poll <preview.poll_seconds> --linear <Linear workspace URL>
    Open http://preview.localhost:<preview.port> (Safari: http://localhost:<preview.port>). Stop it with q and Enter. A ticket before it merges: run the second line again in another terminal with --ticket <ID> in place of --branch <feature branch>, and another --port. To change what you see, comment on its ticket starting "Steer:".
    ```
 2. Put the same lines in the next batched message to the owner, and record `**Preview:** announced <date> on <harness ticket>` in the state document's header (`templates/briefs/STATE.md`; the state check accepts it). That line is what makes it once: a rollover or resume reads it and does not announce again.
@@ -34,4 +34,4 @@ A comment that starts `Steer:` on a ticket of this run, written by a person on t
 - Open a Remote Control session or a device worktree per builder so that a person can watch the run.
 - Act on a steer whose author you cannot tell is a person on the project.
 - Pass a steer to a builder as a message alone: the ticket text is what the verifier and the merge check read.
-- Ask for screenshots of a developer's preview with real data in it: the preview runs only on the harness's synthetic seed, and refuses a harness whose `env` does not pin every connection string and data folder to `{run}`.
+- Ask for screenshots of a developer's preview with real data in it: the preview runs only on the harness's synthetic seed, and refuses a harness whose `env` does not pin the app's connection strings and data folders to `{run}`.

@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeCommit, pinsDataToRun, cacheBase } from "../../templates/engine/verify/preview.mjs";
+import { describeCommit, pinsDataToRun, cacheBase, appConnectionNames } from "../../templates/engine/verify/preview.mjs";
 import { winTreeFrom } from "../../templates/engine/verify/verify-app.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -173,6 +173,20 @@ test("pinsDataToRun needs every connection string and data folder in env pinned 
   assert.equal(pinsDataToRun({ cleanup: { remove: ["artifacts/x-{run}"] } }), false, "a cleanup folder is not data");
   assert.equal(pinsDataToRun({ seed: "node seed.mjs --db data/{run}.db" }), false, "the app itself must be pointed at it through env");
   assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}", ConnectionStrings__Main: "Database=dev" } }), false, "one unpinned connection string is enough to reach dev data");
+  assert.equal(pinsDataToRun({ env: { ASPNETCORE_ENVIRONMENT: "Development", Logging__File__Path: "logs/{run}.log" } }), false, "a log path is not the app's data");
+  assert.equal(pinsDataToRun({ env: { APP_DATA_DIR: "data/{run}" } }, ["Main"]), false, "the app's own connection string must be overridden");
+  assert.equal(pinsDataToRun({ env: { ConnectionStrings__main: "Database=app_{run}" } }, ["Main"]), true);
+});
+
+test("appConnectionNames reads the connection strings a .NET app declares", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "appsettings-"));
+  fs.mkdirSync(path.join(dir, "src", "Api"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "Api", "bin"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.json"), '\uFEFF{\n  // comment\n  "ConnectionStrings": { "Main": "", "Reports": "" }\n}');
+  fs.writeFileSync(path.join(dir, "src", "Api", "appsettings.Development.json"), '{ "ConnectionStrings": { "Cache": "" } }');
+  fs.writeFileSync(path.join(dir, "src", "Api", "bin", "appsettings.json"), '{ "ConnectionStrings": { "Ignored": "" } }');
+  assert.deepEqual(appConnectionNames(dir).sort(), ["Cache", "Main", "Reports"]);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("Windows stop takes only the processes it started, even after a process id is reused", () => {

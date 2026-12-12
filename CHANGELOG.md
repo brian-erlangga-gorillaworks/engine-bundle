@@ -9,7 +9,7 @@ Developers see the run as it lands, and steer it early, from the first merge ins
 - **Live preview** (`templates/engine/verify/preview.mjs`, new; `skills/verify-harness` section 7). `node .engine/verify/preview.mjs --branch <feature branch>` on a developer's machine:
   - follows the feature branch, checking every `--poll` seconds (default 60);
   - builds each new head in one of two hidden checkouts in the user's cache folder (`ENGINE_PREVIEW_HOME` overrides it), never inside the repo, so the developer's working copy and their tools never see it, running the harness config's new optional `install` command first;
-  - starts it with `verify-app up --no-browser` (same `{port}` and `{run}` isolation, synthetic seed only), and refuses a harness whose `env` does not pin every connection string and data folder to `{run}` (env wins over the app's settings and .NET user secrets), dropping any `ConnectionStrings__*` the developer's shell sets, so it never opens the developer's own dev database (`--allow-shared-data` overrides);
+  - starts it with `verify-app up --no-browser` (same `{port}` and `{run}` isolation, synthetic seed only), and refuses a harness whose `env` does not pin the app's connection strings and data folders to `{run}` (at least one, all pinned, and for .NET one `ConnectionStrings__<Name>` per name the app's `appsettings*.json` declares; env wins over the app's settings and user secrets), dropping the same keys from the developer's shell (`--allow-shared-data` overrides); it also refuses a version whose `verify-app.mjs` predates `--no-browser`;
   - each branch or ticket has its own checkouts, run ids, ref and lock (a lock left by a crash or reboot is stale unless its preview still answers), so a `--branch` and a `--ticket` preview run side by side and a second preview of the same branch is refused without touching the first;
   - a merge that fails to start is tried twice more with growing waits, then waits for the next push; an app that dies under it is started again;
   - proxies http and https apps (a loopback dev certificate is accepted) and websockets (hot reload, SignalR);
@@ -28,7 +28,7 @@ Developers see the run as it lands, and steer it early, from the first merge ins
 - **State document and scope guard**: `**Preview:**` is an optional header line (`templates/briefs/STATE.md`; `scripts/engine-state-check.sh` accepts it), and a ticket made from a steer carries `Origin: steer <ticket>`.
 
 Upgrading:
-- A run in progress: copy `templates/engine/verify/preview.mjs` and the new `verify-app.mjs` into `.engine/verify/` (the harness Maintain step does this at the next checkpoint), and add `install` to `verify.config.json` if a fresh checkout needs one. Then the coordinator posts the command once. If builders were moved onto a developer's machine only so someone could watch, move them back to the cloud.
+- A run in progress: copy `templates/engine/verify/preview.mjs` and the new `verify-app.mjs` into `.engine/verify/` (the harness Maintain step does this as a `harness` ticket at the first wake after the upgrade, before the preview is announced), and add `install` to `verify.config.json` if a fresh checkout needs one. Then the coordinator posts the command once. If builders were moved onto a developer's machine only so someone could watch, move them back to the cloud.
 - Teams that do not want the announcement set `preview.enabled: false`.
 
 ## [v1.11.0] - unreleased

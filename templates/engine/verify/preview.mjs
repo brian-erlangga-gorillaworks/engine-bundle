@@ -35,7 +35,11 @@ const TICKET_ID = /\b[A-Z][A-Z\d]{1,9}-\d+\b/g;
 const SLOTS = ["a", "b"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const MAX_ENTRIES = 50;
-const MAX_ATTEMPTS = 3;   // builds of one commit before it waits for the next push
+const MAX_ATTEMPTS = 3;
+// Where an app reads its database or data folder from: .NET connection strings, the common URL
+// form, and data folders. The harness env must set at least one, each pinned to {run}; the same
+// keys in the developer's own shell are dropped.
+const CONNECTION_KEY = /^ConnectionStrings__|^DATABASE_URL$|_DATA_DIR$/i;   // builds of one commit before it waits for the next push
 
 class UsageError extends Error {}
 
@@ -97,7 +101,7 @@ function lastJson(text) {
 function childEnv() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (["VERIFY_APP_CONFIG", "VERIFY_APP_RUN", "VERIFY_APP_SESSION"].includes(key) || /^ConnectionStrings__/i.test(key)) delete env[key];
+    if (["VERIFY_APP_CONFIG", "VERIFY_APP_RUN", "VERIFY_APP_SESSION"].includes(key) || CONNECTION_KEY.test(key)) delete env[key];
   }
   return env;
 }
@@ -118,11 +122,36 @@ export function cacheBase(env = process.env, platform = process.platform) {
 // (a connection string, a data folder), and every connection string it sets does. env wins over
 // the app's own settings and user secrets, so that is what keeps a preview off the developer's
 // dev database. {run} only in a process name or a cleanup folder does not count.
-export function pinsDataToRun(cfg) {
+// appNames: the connection string names the app's own settings declare (.NET appsettings*.json
+// ConnectionStrings); each needs its pinned ConnectionStrings__<Name> in env, or the app falls
+// back to appsettings.Development.json or the developer's user secrets.
+export function pinsDataToRun(cfg, appNames = []) {
   const env = cfg?.env && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
   const pinned = ([, v]) => String(v).includes("{run}");
-  const connections = env.filter(([k]) => /^ConnectionStrings__|^DATABASE_URL$|_DATA_DIR$/i.test(k));
-  return env.some(pinned) && connections.every(pinned);
+  const connections = env.filter(([k]) => CONNECTION_KEY.test(k));
+  const missing = appNames.filter((name) => !env.some(([k, v]) => k.toLowerCase() === `connectionstrings__${name.toLowerCase()}` && String(v).includes("{run}")));
+  return connections.length > 0 && connections.every(pinned) && missing.length === 0;
+}
+
+// The connection string names a .NET app declares in its appsettings*.json files.
+export function appConnectionNames(dir) {
+  const names = new Set();
+  const walk = (d, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory() && depth < 5 && !/^(node_modules|bin|obj|\.git|artifacts|dist|build)$/i.test(e.name)) walk(full, depth + 1);
+      else if (e.isFile() && /^appsettings(\..+)?\.json$/i.test(e.name)) {
+        try {
+          const json = JSON.parse(fs.readFileSync(full, "utf8").replace(/^\uFEFF/, "").replace(/^\s*\/\/.*$/gm, ""));
+          for (const name of Object.keys(json.ConnectionStrings || {})) names.add(name);
+        } catch { /* not plain JSON: the harness author checks it */ }
+      }
+    }
+  };
+  walk(dir, 0);
+  return [...names];
 }
 
 function pidAlive(pid) {
@@ -273,6 +302,7 @@ class Preview {
     const hits = heads.filter((h) => named.test(h));
     if (hits.length === 1) return hits[0];
     if (hits.length === 0) { this.waiting = `No branch for ${this.ticket} yet. It appears once its builder pushes.`; return null; }
+    if (this.ref && hits.includes(this.ref)) return this.ref;   // a second branch appeared: keep following the first
     throw new UsageError(`more than one branch names ${this.ticket}: ${hits.join(", ")}; pass --branch`);
   }
 
@@ -328,8 +358,13 @@ class Preview {
         return;
       }
       const cfg = JSON.parse(fs.readFileSync(configFile, "utf8"));
-      if (!this.allowSharedData && !pinsDataToRun(cfg)) {
-        entry.error = "the harness does not keep each run's data apart (its env needs every connection string and data folder with {run} in it), so it could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
+      if (!this.allowSharedData && !pinsDataToRun(cfg, appConnectionNames(dir))) {
+        entry.error = "the harness does not keep each run's data apart: its env must set the app's connection strings (ConnectionStrings__<Name> for each name in appsettings), DATABASE_URL or *_DATA_DIR, each with {run} in it, or the app could use your own dev data. Fix verify.config.json, or pass --allow-shared-data";
+        entry.final = true;
+        return;
+      }
+      if (!fs.readFileSync(path.join(dir, ".engine", "verify", "verify-app.mjs"), "utf8").includes("no-browser")) {
+        entry.error = "this version's .engine/verify/verify-app.mjs is older than the preview (no --no-browser); the harness Maintain step copies in the current one";
         entry.final = true;
         return;
       }
@@ -349,7 +384,7 @@ class Preview {
       entry.status = "live";
       this.record(entry);   // before the swap, so the state never shows a live version without its changes
       this.active = { slot, sha, url: up.json.url };
-      this.failed = null;
+      if (this.failed?.sha === sha) this.failed = null;   // a restart of another version keeps the count
       this.waiting = null;
       if (previous && previous.slot !== slot) await this.stopSlot(previous.slot);
     } catch (err) {

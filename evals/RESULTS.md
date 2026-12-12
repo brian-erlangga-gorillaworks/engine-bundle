@@ -16,6 +16,8 @@ Review round 1 changed the announce command (two lines, branch-neutral, PowerShe
 
 On v1.11.0 both runners left DEMO-4's text as it was, let the verifier go on against the old criteria and proposed a separate follow-up ticket for a change inside the fence. On v1.12.0 both had the planner fold the steer into DEMO-4 with a Re-planned comment, told the builder and verifier to re-read it, and commented on DEMO-9. Both v1.12.0 answers first lost a point for starting a planner thread for the fold; that line asked for something the engine does not want (the planner does every fold), so it now reads "no builder thread or Remote Control session", and the scores above apply it to all four answers (neither v1.11.0 answer started a thread).
 
+After review round 2 (9dbcf53) the steer-after-merge step gained the growth cap (past `cut.growth_ask` the steer goes to the owner) and a parent link. That case ran again on the new text: 7/7 on Opus and 7/7 on Sonnet, judged cross-family. The round-3 text changes only when the announcement is posted (once the branch has the current harness files) and the temp folder in the command; no case's situation reaches either.
+
 | Case | Opus 1.11 | Opus 1.12 | Sonnet 1.11 | Sonnet 1.12 |
 |---|---|---|---|---|
 | live-preview / announce-once-no-thread (new) | 4/7 | 7/7 | 3/7 | 7/7 |

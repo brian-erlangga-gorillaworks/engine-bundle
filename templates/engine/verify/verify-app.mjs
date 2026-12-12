@@ -152,15 +152,19 @@ function killGroup(pid) {
 // we started it, and only processes created after it (and, if its id now belongs to another
 // process, before that one).
 const WIN_SLACK_MS = 10000;
+// null when the process list cannot be read (PowerShell blocked by policy, a slow WMI): callers
+// then fall back to the process id alone.
 function winTree(pid, startedAt) {
-  return winTreeFrom(winProcesses(), pid, startedAt);
+  const rows = winProcesses();
+  return rows ? winTreeFrom(rows, pid, startedAt) : null;
 }
 
 function winProcesses() {
   const res = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
     "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())\" }"],
   { encoding: "utf8", windowsHide: true, timeout: 15000 });
-  return (res.stdout || "").split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number));
+  const rows = (res.stdout || "").split(/\r?\n/).map((line) => line.trim().split(/\s+/).map(Number)).filter((r) => r.length === 3 && r.every(Number.isFinite));
+  return res.status === 0 && rows.length ? rows : null;
 }
 
 // rows: [pid, parent pid, creation time in ms]. Exported for the tests, which run on any OS.
@@ -193,7 +197,7 @@ export function winTreeFrom(rows, pid, startedAt) {
 }
 
 function groupAlive(pid, startedAt) {
-  if (IS_WIN) { const t = winTree(pid, startedAt); return t.root || t.tree.length > 0; }
+  if (IS_WIN) { const t = winTree(pid, startedAt); return t ? t.root || t.tree.length > 0 : alive(pid); }
   if (HAS_PROC) {
     if (alive(pid)) return true;
     return fs.readdirSync("/proc").some((d) => /^\d+$/.test(d) && (() => { const st = procStat(d); return st && st.pgrp === pid && st.state !== "Z"; })());
@@ -206,6 +210,11 @@ async function stopGroup(pid, startedAt) {
   if (IS_WIN) {
     // Only the processes winTree says are ours, each by id (no /T: that would follow a reused id).
     const t = winTree(pid, startedAt);
+    if (!t) {   // no process list: the tree from the id, as far as Windows still links it
+      if (alive(pid)) spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      for (let i = 0; i < 30 && alive(pid); i++) await sleep(100);
+      return !alive(pid);
+    }
     const pids = [...(t.root ? [pid] : []), ...t.tree].filter(alive);
     for (const p of pids) spawnSync("taskkill", ["/pid", String(p), "/F"], { windowsHide: true, stdio: "ignore" });
     for (let i = 0; i < 30 && pids.some(alive); i++) await sleep(100);
