@@ -6,6 +6,7 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 - **LICENSE** (MIT). The repo had none, so nobody outside it could reuse it.
 - **Release notes, not essays** (`CHANGELOG.md`). v1.12.0's 7,165 words are now short notes; every release heading carries its tag date. `scripts/tests/test_changelog.py` keeps `[Unreleased]` under 400 words and fails on a release heading without a date. The full reasoning for each change stays in its PR.
+- **Self-test on Linux** (`.github/workflows/engine-self-test.yml`). `ui-scripts` adds `--with-deps` only when it runs as root or `sudo -n` works. Otherwise it says why it skipped, and the runner must already have Chromium's system libraries, as the header says. Before this, every `ui-scripts` run on such a runner failed at `sudo: A terminal is required to authenticate`.
 
 ## [v1.12.0] - 2026-12-12
 
