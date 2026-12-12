@@ -184,6 +184,20 @@ class RouterCheck(unittest.TestCase):
         root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if "cost-usage-guard#1b" not in l))
         self.assertTrue(any("cost-usage-guard/SKILL.md section '1b." in p for p in rc.check(root)["problems"]))
 
+    def test_dropping_a_coordinator_leaf_cut_from_its_core_fails(self):
+        # Rows holding each spec are dropped; the unit is the section the check must then miss.
+        for spec, unit in (("`skills/cost-usage-guard#1`", "cost-usage-guard/SKILL.md section '1. Model routing"),
+                           ("`PRINCIPLES.md#architecture,verification`", "PRINCIPLES.md section 'Verification"),
+                           ("`ENGINE.md#5`", "ENGINE.md section '5. Which role"),
+                           ("`skills/engine-board", "engine-board/SKILL.md section 'Drift check"),
+                           ("`skills/findings-log`", "findings-log/SKILL.md section 'After each merge"),
+                           ("`skills/explain`", "explain/SKILL.md section 'Teach"),
+                           ("`skills/bug-intake`", "bug-intake/SKILL.md section 'Who runs it"),
+                           ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When")):
+            root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
+            problems = rc.check(root)["problems"]
+            self.assertTrue(any(p.startswith("coordinator: lost") and unit in p for p in problems), (spec, problems))
+
     def test_dropping_a_leaf_that_holds_moved_text_fails(self):
         for spec, role in (("pr-review-gate#2b", "verifier"), ("coordinator-playbook#11", "coordinator")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))

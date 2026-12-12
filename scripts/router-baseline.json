@@ -1,5 +1,5 @@
 {
- "note": "Every section each role loaded at v1.10.0 (681e330), frozen as file::heading units resolved from that commit's Load lines in both codebase modes (the greenfield part included), plus the sections the briefs and roles/coordinator.md named for their triggered reads. `moved` lists the sections v1.11.0 moved text into under a new heading (the old heading stays, so the units alone would not notice the new one going). scripts/engine_router_check.py fails when one of these headings is gone from its file, or when the role's core and leaves no longer reach it. A heading renamed or removed on purpose is updated here in the same PR, with the reason in CHANGELOG.md.",
+ "note": "Every section each role loaded at v1.10.0 (681e330), frozen as file::heading units resolved from that commit's Load lines in both codebase modes (the greenfield part included), plus the sections the briefs and roles/coordinator.md named for their triggered reads. `moved` lists the sections v1.11.0 moved text into under a new heading (the old heading stays, so the units alone would not notice the new one going), and the coordinator's triggered reads that moved from roles/coordinator.md into ROUTER.md rows. scripts/engine_router_check.py fails when one of these headings is gone from its file, or when the role's core and leaves no longer reach it. A heading renamed or removed on purpose is updated here in the same PR, with the reason in CHANGELOG.md.",
  "version": "v1.10.0",
  "commit": "681e330",
  "specs": {
@@ -218,7 +218,38 @@
    "skills/pr-review-gate/SKILL.md::2b. UI tickets (`UI ticket: yes`)"
   ],
   "coordinator": [
-   "skills/coordinator-playbook/SKILL.md::11. Engine upgrades"
+   "skills/coordinator-playbook/SKILL.md::11. Engine upgrades",
+   "skills/bug-intake/SKILL.md::(opening)",
+   "skills/bug-intake/SKILL.md::1. Triage (one verdict per report)",
+   "skills/bug-intake/SKILL.md::2. Reproduce (only `bug` verdicts)",
+   "skills/bug-intake/SKILL.md::3. Existing fix?",
+   "skills/bug-intake/SKILL.md::4. Draft PR (small, reproduced, no existing fix)",
+   "skills/bug-intake/SKILL.md::Never",
+   "skills/bug-intake/SKILL.md::Settings (`.engine/config.yaml`, section `intake`)",
+   "skills/bug-intake/SKILL.md::Who runs it",
+   "skills/engine-board/SKILL.md::(opening)",
+   "skills/engine-board/SKILL.md::Drift check (coordinator, at each status request and checkpoint)",
+   "skills/engine-board/SKILL.md::Publish (once)",
+   "skills/engine-board/SKILL.md::Text form",
+   "skills/engine-board/SKILL.md::What it shows (in this order)",
+   "skills/explain/SKILL.md::(opening)",
+   "skills/explain/SKILL.md::In your own words",
+   "skills/explain/SKILL.md::Plain",
+   "skills/explain/SKILL.md::Reframe",
+   "skills/explain/SKILL.md::Sharpen",
+   "skills/explain/SKILL.md::Teach",
+   "skills/findings-log/SKILL.md::(opening)",
+   "skills/findings-log/SKILL.md::After each merge (coordinator)",
+   "skills/findings-log/SKILL.md::Lesson file",
+   "skills/findings-log/SKILL.md::Pruning",
+   "skills/findings-log/SKILL.md::The core checklist (always on, every builder)",
+   "skills/findings-log/SKILL.md::Where",
+   "skills/worktree-cleanup/SKILL.md::(opening)",
+   "skills/worktree-cleanup/SKILL.md::1. Audit (read-only)",
+   "skills/worktree-cleanup/SKILL.md::2. Check what is in use",
+   "skills/worktree-cleanup/SKILL.md::3. Ask, then remove only what was named",
+   "skills/worktree-cleanup/SKILL.md::Never",
+   "skills/worktree-cleanup/SKILL.md::When"
   ]
  }
 }

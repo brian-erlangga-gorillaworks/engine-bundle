@@ -41,6 +41,15 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `models.platforms` lists both platforms, or a thread runs on Codex or ChatGPT | `ENGINE.md#7`, `skills/review-loop-runner#2b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
+| Anyone asks about, or for, a thread's model or effort; a `Running on` line or `dispatch_match` differs from the dispatch line; or a `models.*` key is about to change | `skills/cost-usage-guard#1` |
+| A report, finding, ticket or ruling names a principle you did not load (11 to 21), or you write a ticket or ruling on where code goes or how something is proven, or report a measurement | `PRINCIPLES.md#architecture,verification` |
+| You are about to start a thread for a role other than builder or verifier, or to give a thread a skill its brief does not name | `ENGINE.md#5` |
+| The owner asks for status or the board, or a checkpoint starts | `skills/engine-board#drift check` |
+| The owner asks for the board or status on a platform with no live page | `skills/engine-board` |
+| You have just merged a PR | `skills/findings-log` |
+| The owner asks why | `skills/explain` |
+| `intake.enabled` is true and this wake runs bug intake | `skills/bug-intake` |
+| `flow.run_on_device` is true | `skills/worktree-cleanup` |
 | Harness ticket merged, a `Steer:` comment, or a request to watch live | `skills/live-preview` |
 
 ## Leaf format (read this only to add or change a leaf)
