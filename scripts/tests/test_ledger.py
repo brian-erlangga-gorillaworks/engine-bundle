@@ -405,6 +405,13 @@ class Ledger(unittest.TestCase):
         for n in ("#8", "#9", "#10", "#11", "#12", "#13"):
             self.assertNotIn(n, out)
 
+    def test_draft_waiting_in_the_run_is_not_stale(self):
+        prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"},
+                "head": {"ref": "feat--DEMO-7"}}]
+        st = full_state([("DEMO-7", "feat--DEMO-7", "waiting: PR #6, since 2026-12-12T10:00Z")])
+        code, out, _ = self.run_ledger([issue("DEMO-7")], st=st, prs=prs, extra=["--branch", "feat"])
+        self.assertNotIn("stale-draft", out)
+
     def test_drafts_need_a_branch(self):
         prs = [{"number": 7, "draft": True, "created_at": "2026-12-01T00:00:00Z", "base": {"ref": "feat"}}]
         code, out, _ = self.run_ledger([issue("DEMO-1")], prs=prs)
