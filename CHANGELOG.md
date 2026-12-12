@@ -5,35 +5,41 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 ## [Unreleased]
 
 - **LICENSE** (MIT). The repo had none, so nobody outside it could reuse it.
-- **Release notes, not essays** (`CHANGELOG.md`). v1.12.0's 9,000 words are now short notes; every release heading carries its tag date. `scripts/tests/test_changelog.py` keeps `[Unreleased]` under 400 words and fails on a release heading without a date. The full reasoning for each change stays in its PR.
+- **Release notes, not essays** (`CHANGELOG.md`). v1.12.0's 7,165 words are now short notes; every release heading carries its tag date. `scripts/tests/test_changelog.py` keeps `[Unreleased]` under 400 words and fails on a release heading without a date. The full reasoning for each change stays in its PR.
 
 ## [v1.12.0] - 2026-12-12
 
-Threads read about half as much before they start, more tickets move at once, and a stalled run says why.
+The coordinator reads half as much before it starts (builder and verifier a quarter to a third less), more tickets move at once, and a stalled run says why.
 
 **Speed and slots**
-- 10 slots by default (`flow.max_parallel_tickets`, was 4). A run that sets fewer than its team config, without the owner's reason in `DECISIONS.md`, is a ledger finding. A slot cap in ticket or project prose goes to the owner and is not obeyed meanwhile (`ENGINE.md` section 2).
-- The ledger counts working threads (`working <n>`) and finds `stale-claim` (a dead ticket holding a slot), `thin-queue` and `override-below-team`; `idle-slots` says why each waiting ticket can't start.
+- 10 slots by default (`flow.max_parallel_tickets`, was 4). More slots cost more tokens per hour, not per ticket. A run that sets fewer than its team config, without the owner's reason in `DECISIONS.md`, is a ledger finding. A slot cap in ticket or project prose goes to the owner and is not obeyed meanwhile (`ENGINE.md` section 2).
+- **Upgrade:** a team config copied from an earlier version says `max_parallel_tickets: 4` itself, so the new default never reaches it. Raise it to 10 by PR to `.engine/config.yaml`, or keep 4 and record the owner's reason in `DECISIONS.md`. Until then the ledger prints a note.
+- The ledger counts working threads (`working <n>`) and finds `stale-claim` (a dead ticket holding a slot, freed), `silent-claim` (a live thread silent longer than `flow.stall_minutes`, default 45: it keeps its slot and the coordinator runs the stall check), `thin-queue` (new key `flow.ready_queue_min`, unset means the slot count) and `override-below-team`; `idle-slots` says why each waiting ticket can't start.
 - A broken self-hosted runner no longer stalls a run: `scripts/engine-ci-triage.sh` sorts each failed check into `infra` or `code`, and the coordinator re-runs infra failures once before asking the owner. `templates/ci/runner-hygiene.md` keeps runners clean.
 
 **Checks that run themselves**
 - `scripts/engine-pr-size.sh` measures a PR's real diff; builders run it before review, and the merge check flags an under-reported size.
-- `templates/ci/engine-checks.yml` runs the size, file-size and summary checks on every PR, with stable job names to make required. Actions are pinned to a full sha.
+- `templates/ci/engine-checks.yml` runs the size, file-size and summary checks on every PR into the feature branch, with stable job names to make required. It reads `engine.version` from the feature branch's `run.yaml` (empty fails). Use it on private repos only (self-hosted runners run fork PRs' code), with CODEOWNERS on `.github/` and a ruleset requiring the workflow. Actions are pinned to a full sha.
 - No tokens, no merge: `cost.tokens` must be a number or a stated `unknown: <reason>`. `scripts/engine-report.sh` gives every merged PR a wall time split by phase, plus median and p90 cost per PR.
 - Each merge-check verdict prints a `fix:` line saying what to do next.
+
+**Rules that changed**
+- A merge-in conflict that changes the PR's own diff goes to the owner (human lane), where it was a new review round.
+- `head-moved` gets a re-verify only after an engine merge-in or CI fix; any other push goes to the owner, and `--owner-yes` does not clear it.
+- A pause starts no new merge; a merge already running finishes its after-merge steps.
 
 **Less to read up front** (words, before and after)
 - Coordinator 11,282 to 5,610; builder 8,332 to 5,519; verifier 8,134 to 6,165. Each fact has one home; parts needed only at a known moment load from `ROUTER.md` rows, and the router check fails if a row goes.
 
 **Easier to adopt**
-- `QUICKSTART.md` (new) is the way in. The README is a 1,245-word entry page; its detail moved word for word to `docs/GUIDE.md`. Links, anchors and engine paths are tested.
+- `QUICKSTART.md` (new) is the way in. The README is a short entry page (about 1,260 words); its detail moved word for word to `docs/GUIDE.md`. Links, anchors and engine paths are tested.
 - Tag examples use a placeholder and name the quick start's check.
 
 **Evals**
 - The load cuts were run blind on Sonnet runners with Opus judges: 177/180 before and after for 14 cases; two wordings the run caught are fixed (the fast tier is "not high-risk and 150 lines or fewer").
 - Six held-out cases written by a thread that never read the rules. They caught a pause reply that left the owner not knowing what was paused; it now lists each ticket and its paused sha.
 
-Not run for this release: the new CI workflow and the triage on a live product repo, and the ledger on a live state document.
+Not run for this release: the new CI workflow, the CI triage, the report and the PR-size check on a live product repo or run; the ledger on a live state document; eval cases for `engine-setup` and `engine-handoff`.
 
 ## [v1.11.0] - 2026-12-12
 

@@ -111,7 +111,7 @@ flow:
   max_parallel_tickets: 10    # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3);
                               # more costs more tokens per hour, not per ticket. A run.yaml value below the team's needs the owner's reason in DECISIONS.md
                               # replaces max_parallel_threads (v1.9): an old value N reads as N/2 tickets, at least 1
-                              # a team copy still at 4 kept the old default: raise it by PR (CHANGELOG, Unreleased; the ledger notes it)
+                              # a team copy still at 4 kept the old default: raise it by PR (CHANGELOG, v1.12.0; the ledger notes it)
   ready_queue_min: null       # agent-ready tickets wanted waiting (at least the free slots); null = max_parallel_tickets (scripts/engine-ledger.sh thin-queue)
   waiting_report_hours: 24    # a claimed ticket that has held no slot this long goes to the owner with a pick
   stall_minutes: 45           # a silent thread is asked, then ended; a moving ticket with no sign of life this long is a ledger silent-claim
