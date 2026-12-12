@@ -164,12 +164,15 @@ class ProfileTest(unittest.TestCase):
         self.assertIn(f"tier=fast model={fast} effort=medium", self.dispatch("T-1", "builder", "--lines", "500"))
         self.assertIn(f"tier=fast model={fast} effort=medium", self.dispatch("T-1", "verifier", "--lines", "200"))
         # High-risk keeps an Opus-tier verifier at high effort; so does a large PR (effort only).
-        self.assertIn("tier=coding model=model-code effort=high", self.dispatch("T-1", "verifier", "--risk", "high"))
+        self.assertIn("tier=deep model=claude-opus-5-5 effort=high", self.dispatch("T-1", "verifier", "--risk", "high"))
         self.assertIn("tier=fast", self.dispatch("T-1", "verifier", "--lines", "500"))
         self.assertIn("effort=high", self.dispatch("T-1", "verifier", "--lines", "500"))
         # Risk alone never moves a builder; one failed fix does.
         self.assertIn("tier=fast", self.dispatch("T-1", "builder", "--risk", "high"))
-        self.assertIn("tier=strongest model=model-strong effort=high", self.dispatch("T-1", "builder", "--failed", "1"))
+        self.assertIn("tier=deep model=claude-opus-5-5 effort=high", self.dispatch("T-1", "builder", "--failed", "1"))
+        # Codex: deep is 6.3 Astra, strongest stays 6.2 Astra (6.3 costs more Codex usage)
+        tiers = engine_config.load_merged(None, None)["models"]["tiers"]["codex"]
+        self.assertEqual((tiers["deep"], tiers["strongest"]), ("gpt-6.3-astra", "gpt-6.2-astra"))
 
 
 class DispatchTest(unittest.TestCase):

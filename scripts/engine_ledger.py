@@ -193,7 +193,9 @@ def normalise(raw: dict) -> dict:
         "intake": bool(INTAKE.search(desc)),
         "has_description": "description" in raw,
         "created": str(raw.get("createdAt") or raw.get("created_at") or ""),
-        "parent": _name(raw.get("parent")) if isinstance(raw.get("parent"), dict) else str(raw.get("parentId") or raw.get("parent") or ""),
+        "parent": (str(raw["parent"].get("identifier") or raw["parent"].get("id") or "") if isinstance(raw.get("parent"), dict)
+                   else str(raw.get("parentId") or raw.get("parent") or "")),
+        "uuid": str(raw.get("id") or ""),
         "priority": _priority(raw.get("priority")),
         "root": bool(ROOT.search(desc)),
         "blocked_by": [str(b.get("identifier") or b.get("id") or "") if isinstance(b, dict) else str(b)
@@ -650,7 +652,7 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
         skipped.append("growth and drafts: not checked, --slots-only")
     # A split closes its parent (Canceled) and its parts take the parent's place in the plan, so a
     # part of a Canceled parent counts as planned, not added (skills/ticket-fold step 4).
-    canceled_ids = {i["id"] for i in issues if i["canceled"]}
+    canceled_ids = {k for i in issues if i["canceled"] for k in (i["id"], i["uuid"]) if k}
     for i in ([] if slots_only else work):
         if not i["milestone"]:
             continue

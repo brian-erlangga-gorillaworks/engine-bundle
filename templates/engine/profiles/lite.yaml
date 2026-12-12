@@ -12,11 +12,11 @@
 models:
   roles:
     # Builders and verifiers on the fast tier (Sonnet). A builder whose fix leaves the same red
-    # open once, or that stalls once, is replaced by a fresh one on the strongest tier (Opus).
-    builder:  { tier: fast, effort: medium, escalate_after_failures: 1, escalate_tier: strongest }
+    # open once, or that stalls once, is replaced by a fresh one on the deep tier (Opus; Codex gpt-6.3-astra).
+    builder:  { tier: fast, effort: medium, escalate_after_failures: 1, escalate_tier: deep }
     # High-risk tickets (review.high_risk_areas: money, auth, personal data...) keep an Opus
     # verifier at high effort; a PR over 400 lines gets the Sonnet verifier at high effort.
-    verifier: { tier: fast, effort: medium, high_risk_tier: coding, raise_effort_to: high, raise_when: [high-risk, lines-over-400] }
+    verifier: { tier: fast, effort: medium, high_risk_tier: deep, raise_effort_to: high, raise_when: [high-risk, lines-over-400] }
     specialist: { tier: fast, effort: medium }
 
 review:

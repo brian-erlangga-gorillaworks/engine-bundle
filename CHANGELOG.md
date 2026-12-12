@@ -6,7 +6,7 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 - **Splits at fold, not mid-build** (`skills/ticket-fold` step 4, `skills/coordinator-playbook` sections 4 and 11). On the live run, 12 of a day's 41 new tickets were planned tickets cut again while being built, and their parents stayed open, so the project's progress barely moved on a 54-close day. A split now happens when the ticket is folded and closes its parent; upgrading re-folds every planned ticket not yet started in one pass.
 - **Every state, every language** (`skills/verify-ticket` step 6, `skills/pr-review-gate` section 2b). 12 more were bugs found the same day in merged code: a question that never cleared, a French warning missing its text. Builders and verifiers now drive each touched screen through the states the change can reach, in every language, named in the ticket or not.
-- **Codex strongest and design tiers: `gpt-6.3-astra`** (was 6.2; same price, faster).
+- **`deep` tier** (`models.tiers.*.deep`: Opus; Codex `gpt-6.3-astra`). Lite's high-risk verifiers and second builders use it; nothing else does, since 6.3 costs more Codex usage than 6.2.
 
 ## [v1.14.0] - 2026-12-12
 

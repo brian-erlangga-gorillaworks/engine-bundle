@@ -280,6 +280,14 @@ class Ledger(unittest.TestCase):
         issues[0]["status"] = "Canceled"                                  # by Origin line, no parent link
         _, out, _ = self.run_ledger(issues)
         self.assertIn("planned 5, added 0", out)
+        raw = [dict(r) for r in raw[:8]]                                  # parent as an object, or as a uuid
+        raw[0]["id"] = "9f1c-uuid"
+        raw += [{"identifier": "DEMO-20", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-05T00:00:00Z",
+                 "parent": {"id": "9f1c-uuid", "identifier": "DEMO-1", "title": "Build the settings screen"}},
+                {"identifier": "DEMO-21", "status": "Todo", "labels": [], "projectMilestone": "M1", "createdAt": "2026-12-05T00:00:00Z",
+                 "parentId": "9f1c-uuid"}]
+        _, out, _ = self.run_ledger(raw, extra=["--plan-gate", "2026-12-03T00:00:00Z"])
+        self.assertIn("planned 9, added 0", out)
 
     def test_done_rows_and_merge_into_hold_no_slot(self):
         issues = [issue("DEMO-1", "In Review", assignee="a"), issue("DEMO-2", "Done"), issue("DEMO-3", "In Progress", assignee="a"),

@@ -20,13 +20,15 @@ models:
       coding: claude-opus-5-5        # builders and verifiers
       fast: claude-sonnet-5-5        # QA, and builders on small tickets that are not high-risk
       small: claude-haiku-5-5        # clerical work
+      deep: claude-opus-5-5          # lite only: high-risk verifiers and a builder after a failed fix
       design: claude-opus-5-5        # the designer only; Opus by default. Fable (claude-fable-5-2) only when a team sets it here
     codex:
-      strongest: gpt-6.3-astra
+      strongest: gpt-6.2-astra
       coding: gpt-6.2-sol
       fast: gpt-6.2-sol              # gpt-6.1-terra is half Sol's price; try it here once a run shows its builds pass review
       small: gpt-6-luna
-      design: gpt-6.3-astra
+      deep: gpt-6.3-astra            # lite only (above); costs more plan usage than 6.2 in Codex, so used nowhere else
+      design: gpt-6.2-astra
   # Platforms this team can start threads on. With both listed, roles marked cross_family
   # (the verifier) run on the other platform from the builder: a different model family
   # catches more than the same model at a higher effort.
