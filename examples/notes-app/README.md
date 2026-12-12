@@ -11,7 +11,7 @@ A small, made-up run to try the engine end to end. Nothing here is real data.
 ## Kick off
 
 ```
-Run engine-bundle (<engine repo URL>) at v1.0.0.
+Run engine-bundle (<engine repo URL>) at <tag>.
 Spec: I want a note-taking app.
 Linear: <your project link>
 GitHub: <your repo URL>/tree/feature/notes-app

@@ -4,7 +4,9 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
-- **README tag example** (`README.md`, Pin a version). It showed `at v1.0.0`, a tag without the quick start; it now says to pin a tag that passes the quick start's check, and shows `at <tag>`.
+Tag examples now match the quick start.
+
+- **Tag examples** (`README.md` Pin a version, `KICKOFF.md`, `examples/notes-app/README.md`). They showed `v1.0.0`, a tag without the quick start; they now show `<tag>` and point to the check at the top of `QUICKSTART.md`. KICKOFF's "name `main` before the first tag" now needs the engine owner's say-so, as the quick start already did.
 
 Six eval cases written without the rules, and the pause reply they showed was too thin.
 
