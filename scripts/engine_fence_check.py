@@ -8,12 +8,14 @@ The ticket allows a path when its `## Loop` section's `Scope fence:` names it, o
 `Outside fence allowed:` line does. Write each path in backticks. A code span's path is its first
 word after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
 names src/pay/rate.py). Only code spans count, on both lines, so words like "not web/" never
-widen a fence; a fence line with no code span is bad input.
+widen a fence; a fence line with no path in backticks is bad input.
 A path that ends in `/`, or names a folder, allows everything under it. In a glob `*` and `?` stay
 inside one folder name and `**` spans any number of folders. Three engine paths are always allowed: the ticket's own
-`.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and `.engine/verify/` (V2
-tickets add their properties there, and a ticket that touches start-up, seed, sign-in or the UI
-checks keeps the harness current: skills/verify-harness section Maintain).
+`.engine/runs/<run>/shared-changes/<ticket>.md`, `.engine/feature-map/` and
+`.engine/verify/properties.ts` (V2 tickets add their properties there). A ticket that maintains the
+rest of the harness carries `.engine/verify/` on its allow line. A code span after "not", "never",
+"except" and the like on the fence line is excluded: it never widens the fence, and a file under it
+is outside even inside a fenced folder.
 
 The changed files are `git diff --name-only --no-renames <base>...<head>` (head defaults to
 HEAD): the three dots leave out what a merge-in of the base brought, and a rename counts as
@@ -53,24 +55,38 @@ PROBES = (("a", "a.x", ".x", "a/b", "a/b/c.x"), ("a/b", "a/b/c.x", "z/.y/c"),
           ("a.x", "a/b.y", ".g/w/c.yml", "d/e/f/g.md"))
 
 
-def paths_in(value: str | None) -> list[str]:
-    """The paths a fence-like value names: in each code span, the first word after an optional
-    `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding` names
-    src/pay/rate.py). Words outside code spans never count.
+NEGATION = re.compile(r"\b(?:not|never|except|excluding|without|outside|but not)\b", re.I)
+BOUNDARY = re.compile(r"[,;.()]")
+
+
+def entries(value: str | None) -> tuple[list[str], list[str]]:
+    """(named, excluded) paths of a fence-like value. A path is the first word of a code span
+    after an optional `hook:`, `change:`, `fix:` or `new:` (so `fix: src/pay/rate.py, the rounding`
+    names src/pay/rate.py); words outside code spans never count. A span after "not", "never",
+    "except" and the like, in the same clause, is excluded, so "`web/` only, never `web/shared/`"
+    allows web/ but not web/shared/: an excluded path never widens a fence, and it narrows one.
     """
-    found = []
-    for span in CODE.findall(value or ""):
-        word = re.split(r"[\s,;]+", PREFIXES.sub("", span.strip()), maxsplit=1)[0]
-        if word:
-            found.append(word)
-    out = []
-    for p in found:
-        p = p.strip()
-        while p.startswith("./"):
-            p = p[2:]
-        if p not in out:
-            out.append(p)
-    return out
+    named, excluded, neg, last = [], [], False, 0
+    value = value or ""
+    for m in CODE.finditer(value):
+        between = value[last:m.start()]
+        last = m.end()
+        parts = BOUNDARY.split(between)
+        neg = bool(NEGATION.search(parts[-1])) if len(parts) > 1 else (neg or bool(NEGATION.search(between)))
+        word = re.split(r"[\s,;]+", PREFIXES.sub("", m.group(1).strip()), maxsplit=1)[0].strip()
+        while word.startswith("./"):
+            word = word[2:]
+        if not word:
+            continue
+        target = excluded if neg else named
+        if word not in target:
+            target.append(word)
+    return named, excluded
+
+
+def paths_in(value: str | None) -> list[str]:
+    """The paths a fence-like value names (excluded ones left out): see entries()."""
+    return entries(value)[0]
 
 
 def glob_regex(pattern: str) -> re.Pattern:
@@ -135,9 +151,10 @@ def ticket_parts(path: str, ticket: str | None = None) -> tuple[str, str]:
     return ticket or name, text
 
 
-# Engine folders any ticket may change: the feature map, and the verify harness (V2 properties,
-# ui-check.mjs, the harness files: skills/verify-harness section Maintain).
-ALWAYS = (".engine/feature-map/", ".engine/verify/")
+# Engine paths any ticket may change: the feature map, and the V2 properties file. The rest of the
+# verify harness goes on the allow line of the tickets that maintain it (skills/idea-to-linear).
+ALWAYS = (".engine/feature-map/",)
+ALWAYS_FILES = {".engine/verify/properties.ts"}
 
 
 def changed_files(repo: str, base: str, head: str) -> list[str]:
@@ -180,10 +197,14 @@ def check(ticket: str, description: str, files: list[str]) -> dict:
         raise ValueError(f"{ticket}: {problem} (the planner fixes the ticket)")
     # The allow line is prose with paths in it: only its code spans count, so its "why" never widens it.
     allowed = fence + paths_in(field(loop, "Outside fence allowed"))
+    # A path the fence line excludes stays outside even under a fenced folder; only the allow line can let it in.
+    excluded = entries(field(loop, "Scope fence"))[1]
+    extra = paths_in(field(loop, "Outside fence allowed"))
     own = re.compile(rf"^\.engine/runs/[^/]+/shared-changes/{re.escape(ticket)}\.md$", re.I)
     outside = [f for f in files
-               if not own.match(f) and not f.startswith(ALWAYS)
-               and not any(allows(e, f) for e in allowed)]
+               if not own.match(f) and not f.startswith(ALWAYS) and f not in ALWAYS_FILES
+               and (not any(allows(e, f) for e in allowed)
+                    or (any(allows(e, f) for e in excluded) and not any(allows(e, f) for e in extra)))]
     return {"ticket": ticket, "fence": fence, "allowed": allowed, "changed": len(files), "outside": outside}
 
 

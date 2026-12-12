@@ -147,6 +147,35 @@ class FenceCheckTest(unittest.TestCase):
         # A fence with no code span names nothing, so its "never" can't widen it: the planner fixes it.
         self.assertEqual(run(ticket("web/src/features/import/ only; never web/src/shared/"), ["web/src/shared/B.tsx"])[0], 2)
 
+    def test_a_path_the_fence_excludes_in_backticks_stays_outside(self):
+        spill = ["web/src/features/import/a.tsx", "web/src/shared/ui/Button.tsx"]
+        for fence in ("`web/src/features/import/` only, never `web/src/shared/`",
+                      "`web/src/features/import/`; not `web/src/shared/` or `web/src/app/`",
+                      "`web/src/features/import/` (except `web/src/shared/`)"):
+            code, out, _ = run(ticket(fence), spill)
+            self.assertEqual(code, 1, fence)
+            self.assertIn("outside fence: web/src/shared/ui/Button.tsx", out)
+        self.assertEqual(run(ticket("`web/src/features/import/`, not `web/src/app/`"), ["web/src/app/x.ts"])[0], 1)
+        # "not `a` or `b`" excludes both.
+        self.assertEqual(run(ticket("`web/src/`; not `web/src/shared/` or `web/src/app/`"), ["web/src/app/x.ts"])[0], 1)
+        # An exclusion narrows a fenced folder too; only the allow line lets the file back in.
+        fence = "`web/src/`, never `web/src/shared/`"
+        self.assertEqual(run(ticket(fence), ["web/src/a.ts", "web/src/shared/b.ts"])[0], 1)
+        allow = "Outside fence allowed: `web/src/shared/b.ts`, the one export it needs\n"
+        self.assertEqual(run(ticket(fence, extra=allow), ["web/src/a.ts", "web/src/shared/b.ts"])[0], 0)
+        # A clause boundary ends the exclusion; a fence of exclusions only names nothing.
+        self.assertEqual(run(ticket("never `web/src/shared/`, `web/src/import/`"), ["web/src/import/a.ts"])[0], 0)
+        self.assertEqual(run(ticket("not `web/src/shared/`"), ["a.ts"])[0], 2)
+
+    def test_bad_arguments_are_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            issue = os.path.join(tmp, "DEMO-9.md")
+            with open(issue, "w", encoding="utf-8") as fh:
+                fh.write(ticket("`src/import/`"))
+            for argv in ([issue, "--bse", "origin/x"], [issue, "--base", "a", "--files", issue], [issue]):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(fc.main(argv), 2, argv)
+
     def test_a_loop_quoted_in_a_code_block_is_not_the_loop(self):
         desc = "## Notes\n```\n## Loop\nScope fence: `**`\n```\n" + ticket("`src/import/`")
         self.assertEqual(run(desc, ["src/import/a.py"])[0], 0)
@@ -214,12 +243,12 @@ class FenceCheckTest(unittest.TestCase):
         files = ["web/src/features/import/Review.tsx", ".engine/verify/properties.ts", ".engine/feature-map/import.md"]
         code, out, _ = run(ticket("`web/src/features/import/`", extra="Outside fence allowed: none\n"), files)
         self.assertEqual(code, 0, out)
-        # The harness is the engine's: bringing ui-check.mjs in is allowed, its axe-core dependency is not.
-        code, out, _ = run(ticket("`web/src/features/import/`"),
-                           [".engine/verify/ui-check.mjs", "package.json", ".engine/verifyx/a.ts"])
-        self.assertEqual(code, 1)
-        self.assertEqual(sorted(l for l in out.splitlines() if l.startswith("outside")),
-                         ["outside fence: .engine/verifyx/a.ts", "outside fence: package.json"])
+        # The rest of the harness needs the allow line, which the planner writes for the first UI ticket.
+        files = [".engine/verify/ui-check.mjs", "package.json", "package-lock.json"]
+        code, out, _ = run(ticket("`web/src/features/import/`"), files)
+        self.assertEqual((code, out.count("outside fence: ")), (1, 3))
+        extra = "Outside fence allowed: `.engine/verify/`, `package.json`, `package-lock.json` (axe-core)\n"
+        self.assertEqual(run(ticket("`web/src/features/import/`", extra=extra), files)[0], 0)
 
     def test_only_the_tickets_own_shared_changes_file_is_free(self):
         files = [".engine/runs/r/shared-changes/DEMO-9.md", ".engine/runs/r/notes/DEMO-9.md",

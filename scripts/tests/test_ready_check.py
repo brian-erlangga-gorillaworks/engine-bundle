@@ -479,6 +479,12 @@ Hard stops: none
         bare["description"] = "## Done check\n" + bare["description"].split("## Done check", 1)[1]
         code, out = run(bare, "--json")
         self.assertEqual((code, json.loads(out)["verdict"]), (1, "agent-blocked"), out)
+        err = io.StringIO()
+        with redirect_stderr(err):
+            run(bare)
+        self.assertIn("cannot override goal, acceptance", err.getvalue())
+        self.assertIn("the PO writes them", err.getvalue())
+        self.assertNotIn("planner fixes", err.getvalue())
 
     def test_tier_problems_shapes(self) -> None:
         from engine_config import tier_problems
