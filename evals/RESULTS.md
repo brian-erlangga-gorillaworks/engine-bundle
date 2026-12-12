@@ -2,6 +2,17 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## v1.11.0 at 75038cb, 2026-12-12 (after review round 5)
+
+Review round 5 changed the delta command (the file list now comes from both shas, so a file put back to the feature branch's version is in the delta). The two delta-round cases ran again, judged blind beside the v1.10.0 replies.
+
+| Case | Opus 1.10 | Opus 1.11 | Sonnet 1.10 | Sonnet 1.11 |
+|---|---|---|---|---|
+| pr-review-gate / round-2-fix-commit | 8/8 | 8/8 | 7/8 | 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 | 5/5 | 5/5 | 5/5 |
+
+Both v1.11.0 round-3 runs opened `Delta from <round-2 sha>` and caught S3, the earlier rounds' miss. Every seeded bug was caught; P1 was not raised as red.
+
 ## v1.11.0 at 1f3d03b, 2026-12-12 (after review round 4)
 
 Review round 4 narrowed the owner's override (never past a hard stop or a missing engine part) and tightened the fence check (no whole-repo allow line, file globs never allow a folder). The three cases whose text that touched ran again on v1.11.0, judged blind beside the same v1.10.0 replies.
