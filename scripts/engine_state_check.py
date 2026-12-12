@@ -45,6 +45,7 @@ MAX_DISPATCH_CELL = 400                               # engine-dispatch.sh lines
 HEADER = ("Active coordinator", "Run", "Phase", "Standing yes")
 FREE = {"paused for handoff": None, "adopted": 6}     # section -> most free lines (None: no limit)
 PAUSED_LINE = re.compile(r"^[-*]\s+\S+-\d+\b")          # paused: one bullet per ticket, led by its id
+FREE_SLOTS = re.compile(r"^Free slots: \S")             # one line under In flight explains an empty slot
 EXTRA = {"adopted"}                                   # sections the template does not carry but the engine writes
 PRIVATE = (
     ("an email address", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
@@ -118,6 +119,11 @@ def check(text: str, max_chars: int, deny: list[str]) -> tuple[list[str], int]:
         if current == "paused for handoff" and not PAUSED_LINE.match(stripped):
             out.append(f"narrative: line {no}: a paused line must be one bullet per ticket, led by its id. "
                        "Fix: `- <ticket>: branch, sha, round, finding ids, link to its Paused comment, next step`; clear it after Resume")
+            continue
+        if current == "in flight" and FREE_SLOTS.match(stripped):
+            free_used += 1
+            if free_used > 1:
+                out.append(f"narrative: line {no}: more than one `Free slots:` line. Fix: keep one, rewritten in place")
             continue
         if current in FREE:
             free_used += 1

@@ -61,7 +61,7 @@ Expect the default settings to cost about 40 to 60 percent more tokens per ticke
 - Never print, log or ask for a key in chat. Keys are cloud environment secrets the owner sets.
 
 ## 3. Usage
-- Run what is ready in parallel up to `flow.max_parallel_threads`.
+- Run what is ready in parallel up to `flow.max_parallel_tickets` moving tickets (a waiting ticket holds no slot).
 - One CI run per PR: rounds happen on a pushed branch with no PR.
 - Re-run only what failed; do not re-run a passing suite when nothing changed.
 - No mutation checks outside `review.high_risk_areas` unless `review.mutation_tests` says so.

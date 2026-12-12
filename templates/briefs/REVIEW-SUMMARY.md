@@ -30,7 +30,7 @@ Blast radius: <n consumers, all proven | n/a>
 
 ### Round 1 at <sha>
 - RED <file>:<line> <claim>. Scenario: <inputs -> wrong outcome>. Fix: <fix>. Fixed at <sha>.
-- AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up <ticket id>.
+- AMBER <file>:<line> <claim>. Fixed at <sha> | Follow-up list <milestone>.
 Round 1, mutants <M>
 
 ### Round 2 at <sha>
@@ -39,7 +39,7 @@ Round 1, mutants <M>
 Round 2, mutants <M>
 
 ### Follow-ups
-- <ticket id>: <one line> | none
+- Follow-up list <milestone>: <finding id>, <one line> | none
 
 <!-- engine-summary
 ticket: <id>
@@ -62,7 +62,7 @@ root_cause: "<the Cause line | n/a>"
 high_risk: <false | area>
 models: { builder: "<Running on line from the Checklist note>", verifier: "<what the verifier runs on; under a swarm, every verifier's, comma separated>", dispatch_match: <true|false> }
 fresh_start: <true|false>
-cost: { builder_rounds: <n>, verifier_rounds: <n>, builders: <1 | 2 after a fresh start>, verifiers: <1 | 3>, formal: <true|false>, tokens: <n | unknown> }
+cost: { builder_rounds: <n>, verifier_rounds: <n>, builders: <1 | 2 after a fresh start | 3+ after a directed Continue; restarts after a wait or a handoff do not count>, verifiers: <1 | 3>, formal: <true|false>, tokens: <n | unknown> }
 trust: <new | proven, from trust.level at triage>
 triage: <auto | human: trigger>
 ci_run: <link>[, <second run link and why, after a merge-in>]

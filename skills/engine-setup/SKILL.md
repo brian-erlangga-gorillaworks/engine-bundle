@@ -33,7 +33,7 @@ Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yam
 
 ## 6. Linear
 - Create the project document `Engine state: <feature-slug>` from `templates/briefs/STATE.md`, with `Active coordinator` set to the platform this run started on and the coordinator session's start time.
-- Create labels if missing: `needs owner`, `needs-human-review`, `proof-owed`, `high-risk`, `follow-up`, `checkpoint`, and every name in `issues.labels` (by default `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `needs-dev`, `ui`, `bug`).
+- Create labels if missing: `needs owner`, `needs-human-review`, `proof-owed`, `high-risk`, `checkpoint`, and every name in `issues.labels` (by default `agent-ready`, `agent-blocked`, `needs-po`, `needs-po-critical`, `po-followup`, `follow-up`, `needs-dev`, `ui`, `bug`).
 - Put the feature branch link and the board link in the project description, under a heading `Engine`.
 
 ## 7. Board

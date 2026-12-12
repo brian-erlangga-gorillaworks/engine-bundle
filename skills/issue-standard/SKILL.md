@@ -19,7 +19,7 @@ The template is `templates/linear/ISSUE.md`. The top half is for people; the `##
 - **Out of scope:** what the agent must not decide or touch, or `none`.
 - **Questions:** `none` at cut. The builder fills it (section 5).
 - **Loop:** the fields in section 2.
-- **Linear fields:** project, milestone (none only for an `Intake:` issue), priority (sets the queue order: Urgent, High, Medium, Low; never "No priority"), and the type label (`ui`, `bug`, or neither for a feature or chore). Add `high-risk` when the issue touches `review.high_risk_areas`.
+- **Linear fields:** project, milestone (none only for an `Intake:` issue or a `Follow-ups: <milestone>` list, which is never built), priority (sets the queue order: Urgent, High, Medium, Low; never "No priority"), and the type label (`ui`, `bug`, or neither for a feature or chore). Add `high-risk` when the issue touches `review.high_risk_areas`.
 - Implementation detail goes in a collapsible `Agent notes` section after the Loop section, never in the top half.
 
 ### UI change (label `ui`)
@@ -91,6 +91,7 @@ On a `blocked` result:
 | `needs-po` | A business question; the agent built its best answer and wrote the assumption | The builder | The PO agrees (removes it), or a checkpoint opens a follow-up |
 | `needs-po-critical` | The same, on `review.high_risk_areas` (money, permissions, personal data) or anything hard to undo | The builder; the planner on a critical question's follow-up | The PO agrees (the planner removes it); on a follow-up, when it merges (the coordinator removes it, section 8). Until then the feature cannot merge into main or a release branch (`skills/release-readiness`) |
 | `po-followup` | The PO disagreed; a linked follow-up issue holds the change | The checkpoint | Never; it marks the issue as handled |
+| `follow-up` | The milestone's `Follow-ups: <milestone>` list of review findings outside their ticket's files; never built | The coordinator | The checkpoint empties the list and closes it (`skills/checkpoint-replan` step 5b) |
 | `needs-dev` | The review loop stopped with a red open (stuck, or at the round ceiling); the comment lists the reds and the ways on | The coordinator | A developer answers `Continue` or takes it over (`skills/review-loop-runner` step 5) |
 
 `agent-ready` and `agent-blocked` never sit on one issue together. `agent-blocked` means the issue is not ready to start; `needs-dev` means work is under way and a developer's word moves it on. Neither stops other tickets.
