@@ -66,7 +66,8 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
                  --accept-growth <milestone>=<count> once the owner has accepted that many
                  (DECISIONS.md), and it is flagged again when more are added
   stale-draft    a draft PR into the feature branch open longer than `flow.stale_draft_hours`
-                 (0: not checked). The engine opens ready PRs there, so a draft there is a
+                 (0: not checked). An engine draft is marked ready the wake its review is
+                 clean, and in-flight branches are skipped, so a draft there is a
                  leftover: it goes to the owner, who decides; the coordinator never marks it
                  ready or closes it on the ledger's word
   stale-claim    a moving `In flight` ticket that no live thread holds: its `Workers` rows all

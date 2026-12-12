@@ -20,10 +20,10 @@ Label names live in `issues.labels`, so a workspace can rename them without touc
 
 Every ticket gets **a builder thread and a verifier thread, each in its own cloud machine**. They never share a machine, and the verifier never sees the builder's reasoning.
 
-1. The builder pushes the ticket branch. **No PR is open**, so no CI runs.
+1. The builder pushes the ticket branch. No PR is open, so no CI runs, unless your repo's reviewer or CI only runs on ready PRs: then the builder may open a **draft** now.
 2. The verifier checks out that exact commit, runs the tests itself, **drives the running app itself**, and reviews against the ticket and the spec.
 3. The builder fixes and pushes; repeat for as many rounds as it takes.
-4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary. That is the PR's one CI run.
+4. When no blocker is left, the builder opens **one PR, ready for review**, with the full review summary (or marks its draft ready in the same wake once CI is green), unless it needs work that has not merged yet. Without an early draft, that is the PR's one CI run.
 
 There is no fixed number of rounds. The loop stops when it is stuck, not when a counter runs out. A builder that fails twice at the same red is replaced, once: a fresh builder gets the original brief and the verifier's last report, none of the old thread's reasoning, and the strongest tier (the same model on a Claude-only default) with one more effort step. If that one fails twice too, work stops, the ticket is labelled `needs-dev` and the decision comes to you. A ceiling of 9 rounds (`review.round_cap`) guards against a pair of threads that never converge. Either way, `Continue: <ticket>` moves it on: more rounds at the ceiling, or a fresh builder with your one line of direction when it is stuck. Nothing ever merges with a red open. A PR that needed a fresh builder, or more than 4 rounds, always comes to you.
 
