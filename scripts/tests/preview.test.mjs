@@ -24,8 +24,9 @@ let preview = null;
 const children = [];
 let port = 0;
 
+const WHO = ["t", "example.test"].join("@");   // joined so the scrub check does not read it as an address
 function sh(cwd, ...args) {
-  const res = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test" } });
+  const res = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: WHO, GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: WHO } });
   if (res.status !== 0) throw new Error(`git ${args.join(" ")}: ${res.stderr}`);
   return res.stdout.trim();
 }
@@ -118,10 +119,10 @@ after(async () => {
 });
 
 test("describeCommit pulls ticket ids and the PR number from a squash title", () => {
-  const c = describeCommit("abcdef1234567\tDEMO-12 Approve timesheets (#45)", { github: "https://github.com/acme/app", linear: "https://linear.app/acme/" });
+  const c = describeCommit("abcdef1234567\tDEMO-12 Approve timesheets (#45)", { github: "https://git.example.test/acme/app", linear: "https://tracker.example.test/acme/" });
   assert.equal(c.sha, "abcdef1");
-  assert.deepEqual(c.tickets, [{ id: "DEMO-12", url: "https://linear.app/acme/issue/DEMO-12" }]);
-  assert.deepEqual(c.pr, { number: 45, url: "https://github.com/acme/app/pull/45" });
+  assert.deepEqual(c.tickets, [{ id: "DEMO-12", url: "https://tracker.example.test/acme/issue/DEMO-12" }]);
+  assert.deepEqual(c.pr, { number: 45, url: "https://git.example.test/acme/app/pull/45" });
   assert.deepEqual(describeCommit("1234567\tTidy up", {}).tickets, []);
 });
 

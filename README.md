@@ -155,6 +155,10 @@ Each role gets a tier and an effort by its work. The defaults: Opus 5.5 (Claude)
 
 A live page that reads your Linear project each time it opens: percent done, finished and new in 24 hours, what needs you, what is moving (with review round), checkpoints, milestones, and what just finished. It is published once per run. Open `board/index.html?demo=1` to see it with made-up data.
 
+## Watch it as it lands
+
+From the moment the verify harness ticket merges, one command on your own machine keeps the feature branch running locally: `node .engine/verify/preview.mjs --branch <feature branch>`. The coordinator posts the exact line on that ticket. It builds each merge in a hidden checkout (your working copy is never touched), starts it through the harness with its synthetic seed, and swaps it in at `http://localhost:4400` only once it is healthy, so a broken merge leaves the last good version running. A small notice on the page says when a new version is ready, and `/__preview` lists every merge with links to its ticket and PR. `--ticket <ID>` shows one ticket's branch before it merges. To change what you see, comment on the ticket starting `Steer:`; the coordinator turns it into a ticket in the milestone and flags the tickets that build on it. Builders stay in the cloud: watching never needs them on your machine (`skills/live-preview`). Node and Git are all it needs.
+
 ## Where it runs
 
 In the cloud by default: each thread's own Claude container, or Codex cloud tasks. Developer laptops are not used (`flow.run_on_device: false`). If a build needs a private package feed, the planner makes a `needs owner` ticket for the token to be added to the cloud environment. VPN-only services are mocked or done by a person.
@@ -211,6 +215,7 @@ All in `.engine/config.yaml`; a run can override any of them in `run.yaml`.
 | `design.direction` | `.engine/design/DESIGN.md` | This product's users, look, words and learned design rules |
 | `design.critique`, `design.worst_case` | true | Designer only: it scores and fixes its own mockups; screens are also drawn with worst-case data |
 | `ui.viewports` | [1440, 390] | |
+| `preview.enabled`, `preview.port`, `preview.poll_seconds` | true, 4400, 60 | The coordinator posts the live preview command when the harness merges; false: never. The port and poll go into that command |
 | `ui.detector` | `impeccable` | Generic-look detector on mockups (amber only); `off` to skip |
 | `product.languages` | [en] | Every screen checked in each |
 | `budget.cap` | 0 | No paid API runs without your yes |
@@ -249,4 +254,4 @@ examples/notes-app/  a small made-up run to try it
 examples/feature-map/ a filled-in feature map file
 ```
 
-**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it).
+**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it) and `node --test scripts/tests/preview.test.mjs` (Node and Git only).

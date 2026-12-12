@@ -41,6 +41,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | `models.platforms` lists both platforms, or a thread runs on Codex or ChatGPT | `ENGINE.md#7`, `skills/review-loop-runner#2b` |
 | The owner asks for a newer engine version, or `run.yaml` pins a tag older than the one the owner named | `skills/coordinator-playbook#11` |
 | The owner asks what verification costs, or what turning a verify stage down would save | `skills/cost-usage-guard#1b` |
+| The harness ticket merges, a `Steer:` comment, or a request to watch the run live | `skills/live-preview` |
 
 ## Leaf format (read this only to add or change a leaf)
 

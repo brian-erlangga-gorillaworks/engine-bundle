@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const TICKET_ID = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g;
+const TICKET_ID = /\b[A-Z][A-Z\d]{1,9}-\d+\b/g;
 const SLOTS = ["a", "b"];
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const MAX_ENTRIES = 50;
@@ -142,7 +142,7 @@ class Preview {
     const heads = (await git(this.root, "ls-remote", "--heads", this.remote)).split("\n").filter(Boolean)
       .map((l) => l.split("\t")[1].replace(/^refs\/heads\//, ""));
     // The id as a whole word: feature/notes--DEMO-7 and claude/demo-7-approve match DEMO-7, DEMO-70 does not.
-    const id = this.ticket.replace(/[^A-Z0-9-]/g, "");
+    const id = this.ticket.replace(/[^A-Z\d-]/g, "");
     const named = new RegExp(`(^|[^a-z0-9])${id}($|[^0-9])`, "i");
     const hits = heads.filter((h) => named.test(h));
     if (hits.length === 1) return hits[0];

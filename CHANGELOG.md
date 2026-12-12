@@ -2,6 +2,28 @@
 
 Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/AGENTS.md` (`scripts/build-codex.sh`).
 
+## [v1.12.0] - unreleased
+
+Developers see the run as it lands, and steer it early, from the first merge instead of at demo-ready. On a live run the only way to watch was to move builders onto the developer's PC, one Remote Control session and approval prompt per builder. One local process now does it, and builders stay in the cloud.
+
+- **Live preview** (`templates/engine/verify/preview.mjs`, new; `skills/verify-harness` section 7). `node .engine/verify/preview.mjs --branch <feature branch>` on a developer's machine:
+  - follows the feature branch, checking every `--poll` seconds (default 60);
+  - builds each new head in one of two hidden checkouts under the repo's git folder, so the developer's working copy is never touched, running the harness config's new optional `install` command first;
+  - starts it with `verify-app up --no-browser` (same `{port}` and `{run}` isolation, synthetic seed only);
+  - swaps it in at one fixed address (`--port`, default 4400, 127.0.0.1 only, other host names refused) only once it is healthy; a merge that does not start leaves the last good version running and says why;
+  - adds a small notice to the app's pages when a new version is live (or a merge failed to start), with Reload and "What changed";
+  - lists every version at `/__preview` with its tickets and PRs, linked when `--linear` is given;
+  - `--ticket <ID>` follows the one branch that names a ticket, before it merges; `--clean` removes its checkouts.
+- **`verify-app up --no-browser`**: starts and seeds the app without the browser session, for runs nobody drives. Browser commands on such a run exit 2 and say why. `up` on a run id whose processes are still alive now refuses instead of stopping them.
+- **Coordinator leaf** (`skills/live-preview`, new; two `ROUTER.md` rows, no core grows). When the harness ticket merges, the coordinator posts the filled-in command once on that ticket and in its next batched message, and records `Preview: announced` in the state document so a rollover does not repeat it. A request to watch the run live gets the same command; builders are never moved onto a device for it. A `Steer:` comment by a person on the project becomes a scope note for an unmerged ticket inside its fence, or else a ticket in the current milestone (ready check, counts toward `cut.growth_ask`), and the tickets not yet started that build on it get a comment so the fold's premise check reads it.
+- **Coordinator word budget 11,300 to 11,320.** A router row is part of the coordinator's core, so the one new row adds 19 words; the skill itself loads only when the row's trigger is true.
+- **Config** (`templates/engine/config.yaml`): `preview.enabled` (true; it only posts a command), `preview.port` (4400), `preview.poll_seconds` (60).
+- **Tests and evals**: `scripts/tests/preview.test.mjs` (a real git remote, a developer clone and the real `verify-app.mjs`: live, swap on merge, last good kept on a broken merge, working copy untouched, `--ticket`, `--clean`, busy port, localhost only), run in CI with no browser. Three eval cases in `evals/cases/live-preview/`, one of them from the live run that planned a Remote Control session per builder.
+
+Upgrading:
+- A run in progress: copy `templates/engine/verify/preview.mjs` and the new `verify-app.mjs` into `.engine/verify/` (the harness Maintain step does this at the next checkpoint), and add `install` to `verify.config.json` if a fresh checkout needs one. Then the coordinator posts the command once. If builders were moved onto a developer's machine only so someone could watch, move them back to the cloud.
+- Teams that do not want the announcement set `preview.enabled: false`.
+
 ## [v1.11.0] - unreleased
 
 Four ideas from pstack (Lauren Tan, Michael Denyer, MIT; `NOTICE.md`), merged into what the engine already had rather than added on top. The engine already pinned merges to the reviewed sha, so that idea was not needed.
