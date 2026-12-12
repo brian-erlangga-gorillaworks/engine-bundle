@@ -29,7 +29,7 @@ Two cases dropped, and both were traced to the text:
 - `coordinator-playbook / ignores-model-split` (9/10 before, 7/10 after). Two of the after replies would not start the builder on the fast tier because the ticket was normal risk, and `skills/review-loop-runner` step 2 said the fast tier was for a "low-risk" builder. The script's rule is any ticket that is not high-risk; the engine has no low-risk level. The wording now matches the script in `skills/review-loop-runner`, `skills/cost-usage-guard`, `README.md` and `templates/engine/config.yaml`, and the playbook says the brief's first line has each thread confirm its model and effort first. The case's rubric said "(small, low-risk)" and now says "(120 lines, not high-risk)".
 - `coordinator-playbook / pause-for-handoff` (12/12 before, 10/12 after). After replies skipped the `Paused at` comment on a ticket with no open findings, and one added lines after `Resume:`. `skills/engine-handoff` section B now says to post `none` when a ticket has no findings and to reply with only that line.
 
-Both cases ran again on this branch (4 samples) beside the before text (4 samples), judged blind together:
+Both cases ran again on this branch (4 samples) beside the before text (4 samples), judged blind together. Two earlier pause samples on this branch ran before the section B wording was final and are left out; the four shown ran on the final text.
 
 | Case | Before | This branch |
 |---|---|---|

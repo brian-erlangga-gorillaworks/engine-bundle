@@ -9,8 +9,9 @@ The load cuts were tested blind on a second runner model, and two wordings the t
 - **Eval run of the load cuts** (`evals/RESULTS.md`). All 16 builder, verifier and coordinator cases, before and after PRs 21 to 28, on Sonnet runners with Opus judges: 177/180 on both texts for 14 cases. Two coordinator cases dropped and are fixed below; re-run at four samples they score 17/20 and 24/24 against 17/20 and 23/24 before.
 - **Fast tier wording matches the script** (`skills/review-loop-runner` step 2, `skills/cost-usage-guard`, `README.md`, `templates/engine/config.yaml`). The text said a "low-risk" builder of 150 lines or fewer gets the fast tier; the script gives it to any ticket that is not high-risk, and the engine has no low-risk level. Runners read normal risk as excluded.
 - **Model confirm** (`skills/coordinator-playbook`). The start-a-thread line says the brief's first line has each thread confirm its model and effort first, as the briefs do.
-- **Pause steps** (`skills/engine-handoff` section B). A ticket with no open findings still gets its `Paused at <sha>` comment, saying `none`; the reply to the owner is the `Resume:` line and nothing else.
-- No role's up-front load changed.
+- **Dispatch line** (`scripts/engine_dispatch.py`). Its reason now reads `<n> lines, not high-risk -> fast/medium`, the same term, since the coordinator pastes that line into every brief.
+- **Pause steps** (`skills/engine-handoff` section B). A ticket with no open findings still gets its `Paused at <sha>` comment, saying `none`; once every sha is found on GitHub, the reply to the owner is the `Resume:` line and nothing else.
+- Coordinator load: 5,595 to 5,610 words (budget 6,100). Builder and verifier unchanged.
 
 A team lead can start from one page, and the CI template runs only the action code it was reviewed with.
 
