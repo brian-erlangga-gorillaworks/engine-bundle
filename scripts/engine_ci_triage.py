@@ -4,9 +4,9 @@
   engine-ci-triage.sh <owner/repo> <pr number> [--sha <sha>]
 
 Reads the check runs on the PR head (or --sha) and, for each failed one, its job log. A
-failure is `infra` only when every failing part of the log is a runner-level message, or an
-infra pattern inside a setup, checkout or cleanup step (`INFRA` below, the one list). A
-failing test or build step is `code` even when its output holds such a pattern. A check
+failure is `infra` only when every failing step of the log shows GitHub's own runner message, or
+an infra pattern inside a setup step (`INFRA` below, the one list). A `run:` step is `code`
+even when its command or output holds such a pattern. A check
 whose app is not github-actions, and a failed commit status, is `unknown` and counts as code.
 
 Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
@@ -35,10 +35,12 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from engine_merge_check import GOOD, Fetch, gh_fetch, pages  # noqa: E402
 
-# (pattern, scope). "runner" counts in any step; "step" only in a setup, checkout or cleanup step.
+# (pattern, scope). "runner" is GitHub's own wording, at a line start, in any step; "step" counts
+# only in a setup step: an `actions/checkout`, `actions/setup-*` or `actions/cache` step, or
+# GitHub's own "Set up job" and "Post job cleanup" phases. A `run:` script is never a setup step.
 INFRA = [
-    (r"The runner has received a shutdown signal", "runner"),
-    (r"lost communication with the server", "runner"),
+    (r"^##\[error\]The runner has received a shutdown signal", "runner"),
+    (r"^(##\[error\])?The self-hosted runner: \S+ lost communication with the server", "runner"),
     (r"not a git repository", "step"),
     (r"--local can only be used inside a git repository", "step"),
     (r"/git' failed with exit code 128|git\S* failed with exit code 128", "step"),
@@ -46,7 +48,7 @@ INFRA = [
     (r"Permission denied|EACCES", "step"),
     (r"Could not resolve host|getaddrinfo|Failed to download action|unable to access 'https?://", "step"),
 ]
-INFRA_STEP = re.compile(r"checkout|clean|chown|actions/(setup-|cache)|^set up job$|^post job cleanup", re.I)
+INFRA_STEP = re.compile(r"^(actions/checkout|actions/setup-[\w-]+|actions/cache)@|^(set up job|post job cleanup|complete job)$")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ")
 
 
@@ -65,25 +67,26 @@ def segments(log: str) -> list[tuple[str, list[str]]]:
         m = re.match(r"##\[group\]Run (.+)", line)
         if m:
             out.append((m.group(1).strip(), []))
-        elif line.startswith("Post job cleanup"):
-            out.append(("post job cleanup", []))
+        elif line.startswith(("Post job cleanup", "Complete job")):
+            out.append((line.rstrip(".").lower(), []))
         out[-1][1].append(line)
     return out
 
 
 def classify(log: str, notes: list[str]) -> tuple[str, str | None]:
-    """(class, pattern) for one failed job's log and its annotation messages."""
-    for text in notes:
-        for pat, scope in INFRA:
-            if scope == "runner" and re.search(pat, text):
-                return "infra", pat
+    """(class, pattern) for one failed job's log and its annotation messages.
+
+    Annotations count only when the log shows no failing step (a lost runner often leaves no
+    log): a problem matcher turns test output into annotations, so they never override a step."""
     failing = [(step, lines) for step, lines in segments(log) if any("##[error]" in x for x in lines)]
     if not failing:
-        return "code", None
+        hit = next((pat for text in notes for pat, scope in INFRA
+                    if scope == "runner" and re.search(pat, text, re.M)), None)
+        return ("infra", hit) if hit else ("code", None)
     found = None
     for step, lines in failing:
         text = "\n".join(lines)
-        hit = next((pat for pat, scope in INFRA if re.search(pat, text)
+        hit = next((pat for pat, scope in INFRA if re.search(pat, text, re.M)
                     and (scope == "runner" or INFRA_STEP.search(step))), None)
         if hit is None:
             return "code", None

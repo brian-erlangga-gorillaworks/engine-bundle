@@ -108,6 +108,23 @@ class Triage(unittest.TestCase):
                            notes={4: ["The self-hosted runner: runner-3 lost communication with the server."]})
         self.assertEqual((code, out["failed"][0]["class"], out["failed"][0]["runner"]), (30, "infra", "api-runner"))
 
+    def test_run_step_named_like_setup_is_code(self):
+        # A `run:` command holding "clean", "checkout" or "cleanup", or test output with runner words.
+        for name in ("make-clean-code.log", "checkout-spec-code.log", "cleanup-test-code.log", "lost-text-code.log"):
+            code, out, _ = run([check(1, "test")], logs={1: log(name)})
+            self.assertEqual((code, out["failed"][0]["class"], out["rerun"]), (31, "code", []), name)
+
+    def test_annotation_never_overrides_a_failing_step(self):
+        code, out, _ = run([check(1, "test")], logs={1: log("test-step-code.log")},
+                           notes={1: ["The self-hosted runner: runner-3 lost communication with the server."]})
+        self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
+
+    def test_setup_actions_and_job_phases_are_setup_steps(self):
+        for step in ("actions/setup-node@v4", "actions/cache@v4", "set up job", "post job cleanup", "complete job"):
+            self.assertTrue(ct.INFRA_STEP.search(step), step)
+        for step in ("make clean test", "npm run checkout", "echo actions/checkout@v4"):
+            self.assertFalse(ct.INFRA_STEP.search(step), step)
+
     def test_missing_log_is_code(self):
         code, out, _ = run([check(1, "build")])
         self.assertEqual((code, out["failed"][0]["class"]), (31, "code"))
