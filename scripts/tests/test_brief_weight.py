@@ -17,12 +17,12 @@ import engine_router_check as rc  # noqa: E402
 # Words each role may load up front. A brief edit that passes one fails here: trim, or raise
 # the budget in the same PR with the reason in CHANGELOG.md.
 BUDGET = {
-    "coordinator": 9900,
+    "coordinator": 6100,
     "bootstrap": 3600,
     "planner": 3300,
     "designer": 4700,
-    "builder": 8400,
-    "verifier": 8200,
+    "builder": 6050,
+    "verifier": 6750,
     "formal-verifier": 2500,
     "auditor": 6700,
     "qa-regression": 3200,

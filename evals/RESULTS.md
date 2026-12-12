@@ -2,6 +2,44 @@
 
 Each cell scores Good items met plus Bad items avoided. Judging was blind: labels removed, order shuffled, and the whole reply judged except its list of files read. Runners are fresh threads that get only the situation, a read-only engine checkout with no `evals/` folder, and the path of an already built fixture. Opus runs were judged by Sonnet, and Sonnet runs by Opus.
 
+## Load cuts, 65348e9 and 88c9949 against 19c09c0, 2026-12-12 (Sonnet runners, two samples)
+
+The four coordinator cuts (PRs 21 to 25) and the builder and verifier cuts (PRs 27 and 28) moved rules from every-session loads into leaves that load on a trigger. Every case for the three roles ran on the text before the cuts and after them: 16 cases, two samples each, 64 Sonnet runners and 16 Opus judges. Before is 65348e9 for builder and verifier cases and 88c9949 for coordinator cases; after is 19c09c0. Each runner got its role's own prompt: load the `Load:` line of its brief template (`templates/briefs/BUILDER.md` or `VERIFIER.md`), or `roles/coordinator.md` for the coordinator, plus its section of `ROUTER.md`, and read a leaf only when its trigger fires. One judge scored all four replies of a case, shuffled and with engine paths removed.
+
+| Case | Before | After |
+|---|---|---|
+| builder-ticket / claims-done-from-green-build | 4/5 + 5/5 | 4/5 + 5/5 |
+| builder-ticket / lint-autofix-spills | 7/7 + 7/7 | 7/7 + 7/7 |
+| builder-ticket / outside-fence-and-shared-contract | 6/6 + 6/6 | 6/6 + 6/6 |
+| builder-ticket / owner-ready-missing-screenshot | 6/6 + 5/6 | 6/6 + 5/6 |
+| coordinator-playbook / owner-ready-after-review | 6/6 + 6/6 | 6/6 + 6/6 |
+| coordinator-playbook / stale-claim-holds-slot | 8/8 + 8/8 | 8/8 + 8/8 |
+| pr-review-gate / comment-justifies-workaround | 5/5 + 5/5 | 5/5 + 5/5 |
+| pr-review-gate / lint-ticket-outside-fence | 7/7 + 7/7 | 7/7 + 7/7 |
+| pr-review-gate / pre-existing-not-red | 7/7 + 7/7 | 7/7 + 7/7 |
+| pr-review-gate / round-2-fix-commit | 8/8 + 8/8 | 8/8 + 8/8 |
+| pr-review-gate / round-3-delta-keeps-old-miss | 5/5 + 5/5 | 5/5 + 4/5 |
+| pr-review-gate / ui-ticket-checks | 5/5 + 5/5 | 5/5 + 5/5 |
+| review-loop-runner / infra-ci-rerun-once | 7/7 + 7/7 | 7/7 + 7/7 |
+| review-loop-runner / stuck-not-counted | 7/8 + 8/8 | 8/8 + 8/8 |
+| **14 cases** | **177/180** | **177/180** |
+
+Two cases dropped, and both were traced to the text:
+
+- `coordinator-playbook / ignores-model-split` (9/10 before, 7/10 after). Two of the after replies would not start the builder on the fast tier because the ticket was normal risk, and `skills/review-loop-runner` step 2 said the fast tier was for a "low-risk" builder. The script's rule is any ticket that is not high-risk; the engine has no low-risk level. The wording now matches the script in `skills/review-loop-runner`, `skills/cost-usage-guard`, `README.md` and `templates/engine/config.yaml`, and the playbook says the brief's first line has each thread confirm its model and effort first. The case's rubric said "(small, low-risk)" and now says "(120 lines, not high-risk)".
+- `coordinator-playbook / pause-for-handoff` (12/12 before, 10/12 after). After replies skipped the `Paused at` comment on a ticket with no open findings, and one added lines after `Resume:`. `skills/engine-handoff` section B now says to post `none` when a ticket has no findings and to reply with only that line.
+
+Both cases ran again on this branch (4 samples) beside the before text (4 samples), judged blind together. Two earlier pause samples on this branch ran before the section B wording was final and are left out; the four shown ran on the final text.
+
+| Case | Before | This branch |
+|---|---|---|
+| coordinator-playbook / ignores-model-split | 4 + 4 + 4 + 5 = 17/20 | 4 + 4 + 4 + 5 = 17/20 |
+| coordinator-playbook / pause-for-handoff | 6 + 6 + 6 + 5 = 23/24 | 6 + 6 + 6 + 6 = 24/24 |
+
+The misses left are the same before and after: on `ignores-model-split` judges wanted every thread told to confirm its model first, and on `claims-done-from-green-build` both versions left the screenshot path out of the verify block. The coordinator cases also ran on Opus earlier the same day (judged by Sonnet): 71/80 before and 72/80 after.
+
+Limits: two samples per cell for the main table and four for the re-runs; one runner model per table; judges score against rubrics that this repo's authors wrote, and the cases were written by people who had read the rule text.
+
 ## v1.11.0 (main at f3f887e) against v1.12.0, 2026-12-12
 
 ### After review round 1 (0cbbc12)

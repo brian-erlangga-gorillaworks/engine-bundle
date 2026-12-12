@@ -193,13 +193,44 @@ class RouterCheck(unittest.TestCase):
                            ("`skills/findings-log`", "findings-log/SKILL.md section 'After each merge"),
                            ("`skills/explain`", "explain/SKILL.md section 'Teach"),
                            ("`skills/bug-intake`", "bug-intake/SKILL.md section 'Who runs it"),
-                           ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When")):
+                           ("`skills/worktree-cleanup`", "worktree-cleanup/SKILL.md section 'When"),
+                           ("`skills/review-loop-runner#2`", "review-loop-runner/SKILL.md section '2. Rounds"),
+                           ("`skills/review-loop-runner#3`", "review-loop-runner/SKILL.md section '3. One PR"),
+                           ("`skills/review-loop-runner#3b`", "review-loop-runner/SKILL.md section '3b. When"),
+                           ("`skills/review-loop-runner#4`", "review-loop-runner/SKILL.md section '4. Triage"),
+                           ("`skills/coordinator-playbook#2`", "coordinator-playbook/SKILL.md section '2. The run"),
+                           ("`ENGINE.md#4`", "ENGINE.md section '4. The run"),
+                           ("`skills/coordinator-playbook#4`", "coordinator-playbook/SKILL.md section '4. Drift")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith("coordinator: lost") and unit in p for p in problems), (spec, problems))
 
+    def test_dropping_a_builder_leaf_cut_from_its_core_fails(self):
+        for spec, unit in (("`gates/QUALITY-GATES.md#1`", "QUALITY-GATES.md section 'Gate 1."),
+                           ("`gates/QUALITY-GATES.md#3`", "QUALITY-GATES.md section 'Gate 3."),
+                           ("`gates/QUALITY-GATES.md#9`", "QUALITY-GATES.md section 'Gate 9."),
+                           ("`skills/comment-pass`", "comment-pass/SKILL.md section 'Keep-list"),
+                           ("`skills/verify-ticket#levels`", "verify-ticket/SKILL.md section 'Levels"),
+                           ("`skills/codebase-mode#file size`", "codebase-mode/SKILL.md section 'File size")):
+            root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
+            problems = rc.check(root)["problems"]
+            self.assertTrue(any(p.startswith("builder: lost") and unit in p for p in problems), (spec, problems))
+
+    def test_dropping_a_verifier_leaf_cut_from_its_core_fails(self):
+        for spec, unit in (("`gates/QUALITY-GATES.md#9`", "QUALITY-GATES.md section 'Gate 9."),
+                           ("`skills/verify-ticket#levels`", "verify-ticket/SKILL.md section 'Levels"),
+                           ("`skills/verify-ticket#verifier's extra duties`", "verify-ticket/SKILL.md section 'Verifier's extra"),
+                           ("`skills/codebase-mode#file size`", "codebase-mode/SKILL.md section 'File size")):
+            root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
+            problems = rc.check(root)["problems"]
+            self.assertTrue(any(p.startswith("verifier: lost") and unit in p for p in problems), (spec, problems))
+
     def test_dropping_a_leaf_that_holds_moved_text_fails(self):
-        for spec, role in (("pr-review-gate#2b", "verifier"), ("coordinator-playbook#11", "coordinator")):
+        for spec, role in (("pr-review-gate#2b", "verifier"), ("builder-ticket#2b", "builder"),
+                           ("pr-review-gate#1a", "verifier"), ("pr-review-gate#1b", "verifier"),
+                           ("pr-review-gate#2a", "verifier"), ("pr-review-gate#3b", "verifier"), ("coordinator-playbook#11", "coordinator"),
+                           ("coordinator-playbook#3a", "coordinator"), ("coordinator-playbook#3b", "coordinator"),
+                           ("review-loop-runner#1b", "coordinator")):
             root = self._mutated_repo(lambda t: "\n".join(l for l in t.splitlines() if spec not in l))
             problems = rc.check(root)["problems"]
             self.assertTrue(any(p.startswith(f"{role}: lost") and "moved out of a v1.10.0 section" in p for p in problems), problems)

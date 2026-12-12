@@ -77,7 +77,7 @@ Run it:
 - by any worker before it claims an issue.
 
 On a `blocked` result:
-1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread the coordinator starts, `skills/coordinator-playbook` section 3), the failing test's name. Then check again.
+1. Fill what the engine supplies itself: Loop fields (planner), the bug reproduction (a verifier thread the coordinator starts, `skills/coordinator-playbook` section 3b), the failing test's name. Then check again.
 2. What is still missing goes to a person, in Linear, never in a chat: label `agent-blocked`, remove `agent-ready`, and post the comment `--comment` prints (it names each missing part and tags the PO display names (@handles) in `issues.po`, or the project lead passed as `--lead`, with a notifying mention; with neither it refuses rather than tag no one). Never invent the missing part. With nobody to tag (no `issues.po` and no project lead), the check refuses the comment: put the PO's parts in the next owner message instead.
 3. Linear sends no event when a PO edits an issue, so the coordinator re-runs the check on every `agent-blocked` ticket of the run at each wake, before it dispatches (`skills/coordinator-playbook` section 3). When the parts are there, the check swaps `agent-blocked` for `agent-ready` (once the ticket's blockers have merged, section 4). On a ticket a run already claimed, run it with `--claimed`: it never prints `agent-ready`.
 

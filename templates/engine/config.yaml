@@ -13,7 +13,7 @@ models:
     claude:
       strongest: claude-opus-5-5     # coordinator, planner, auditor, formal checks
       coding: claude-opus-5-5        # builders and verifiers
-      fast: claude-sonnet-5-5        # QA, and builders on small low-risk tickets
+      fast: claude-sonnet-5-5        # QA, and builders on small tickets that are not high-risk
       small: claude-haiku-5-5        # clerical work
       design: claude-opus-5-5        # the designer only; Opus by default. Fable (claude-fable-5-2) only when a team sets it here
     codex:
