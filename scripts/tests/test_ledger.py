@@ -671,7 +671,8 @@ class StaleClaim(unittest.TestCase):
         prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
         st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")],
                         [("DEMO-4", "ended 2026-12-12T11:40Z", "30k"),
-                         ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")])
+                         ("DEMO-4", "ended 2026-12-12T11:50Z", "unknown", "verifier")],
+                        [("DEMO-4", "2026-12-12T07:00:00Z"), ("DEMO-4", "2026-12-12T11:20:00Z")])
         code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
         self.assertEqual(code, 1, out)
         self.assertIn("mark its row `waiting: slot, re-verify after merge-in, stale claim since <time>`", out)
@@ -689,6 +690,18 @@ class StaleClaim(unittest.TestCase):
                         [("DEMO-4", "ended", "30k"), ("DEMO-4", "ended", "unknown", "verifier")])
         code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
         self.assertIn("1 dispatchable tickets wait: DEMO-4", out)
+
+    def test_first_builder_of_the_pr_is_not_the_rework_builder(self):
+        # Rows stay until triage: the PR's first builder ended with a count, then its verifier. The merge-in
+        # was written but its builder never ran, so a new merge-in builder starts, not a re-verify.
+        prs = [{"number": 4, "draft": False, "created_at": "2026-12-12T08:00:00Z", "head": {"ref": "br4"}, "base": {"ref": "feat"}}]
+        rows = [("DEMO-4", "ended 2026-12-12T09:00Z", "200k"), ("DEMO-4", "ended 2026-12-12T09:10Z", "90k", "verifier")]
+        for dispatched in ([], [("DEMO-4", "2026-12-12T07:00:00Z")]):
+            st = full_state([("DEMO-4", "br4", "merge-in, re-verify at def")], rows, dispatched)
+            code, out, _ = self.run_ledger(self.issues("DEMO-4"), st, prs, extra=["--slots-only"])
+            self.assertIn("mark its row `waiting: slot, merge-in builder, stale claim since <time>`", out)
+            self.assertIn("restarts later as a new merge-in builder on its open PR", out)
+            self.assertNotIn("re-verify after", out)
 
     def test_untimed_live_row_beside_a_timed_one_is_named(self):
         st = full_state([("DEMO-2", "br2", "build")],

@@ -437,9 +437,17 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                 r["moving"] = False
                 stale.append(r["ticket"])
                 rework = REWORK.search(r["next"]) if r["branches"] & pr_heads else None
-                # Every builder row ended with a count (its push is done) and the verifier died: only the re-verify is left.
-                reverify = bool(rework and built and len(built) < len(mine)
-                                and all(COUNT.match(w.get("tokens", "")) for w in built))
+                # The rework builder ended with a count (its push is done) and the verifier died: only the re-verify
+                # is left. Rows stay until triage, so the PR's first builder is still there: a builder counts as the
+                # rework's only if it ended after a builder was dispatched on the open PR.
+                opened = [t for pr in prs or [] if isinstance(pr, dict) and isinstance(pr.get("head"), dict)
+                          and pr["head"].get("ref") in r["branches"] for t in times_in(str(pr.get("created_at") or ""))]
+                sent = [t for d in dispatched if (m := ID.search(next(iter(d.values()), ""))) and m.group(0) == r["ticket"]
+                        and "builder" in d.get("role", "").lower() for t in times_in(" ".join(d.values()))
+                        if opened and t > min(opened)]
+                reverify = bool(rework and sent and len(built) < len(mine) and any(
+                    COUNT.match(w.get("tokens", "")) and any(t > max(sent) for t in times_in(" ".join(w.values())))
+                    for w in built))
                 again = ("restarts later as a re-verify on its open PR, not a new pair, " if reverify
                          else f"restarts later as a new {rework.group(0)} builder on its open PR, not a new pair, "
                          if rework else "restarts later as a new pair ")
