@@ -19,10 +19,12 @@ models:
     verifier: { tier: fast, effort: medium, high_risk_tier: deep, raise_effort_to: high, raise_when: [high-risk, lines-over-400] }
     specialist: { tier: fast, effort: medium }
     # The coding tier is Opus on Claude (same as strongest) and Sol on Codex, so Astra stays
-    # off the coordinator, planner and auditor in lite.
+    # off every role but the one escalation in lite.
     coordinator: { tier: coding }
     planner: { tier: coding }
     auditor: { tier: coding }
+    designer: { tier: coding }
+    formal-verifier: { tier: coding }
 
 review:
   round_cap: 3                # then needs-dev: the owner's Continue or Stop

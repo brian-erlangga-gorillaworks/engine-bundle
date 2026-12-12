@@ -175,7 +175,7 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual((tiers["deep"], tiers["escalate"]), ("gpt-6.2-sol", "gpt-6.2-astra"))
         self.assertNotIn("gpt-6.3-astra", tiers.values())
         roles = engine_config.load_merged(self.team, self.run)["models"]["roles"]
-        self.assertEqual({roles[r]["tier"] for r in ("coordinator", "planner", "auditor")}, {"coding"})
+        self.assertEqual({roles[r]["tier"] for r in ("coordinator", "planner", "auditor", "designer", "formal-verifier")}, {"coding"})
         self.assertEqual(roles["planner"]["effort"], "high")                  # deep merge keeps the effort
 
 
