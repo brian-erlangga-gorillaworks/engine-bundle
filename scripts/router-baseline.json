@@ -219,6 +219,9 @@
   ],
   "coordinator": [
    "skills/coordinator-playbook/SKILL.md::11. Engine upgrades",
+   "skills/coordinator-playbook/SKILL.md::3a. Waiting tickets",
+   "skills/coordinator-playbook/SKILL.md::3b. Reproduce-only",
+   "skills/review-loop-runner/SKILL.md::1b. Swarm (`verify.verifiers: swarm`, high-risk tickets only)",
    "skills/bug-intake/SKILL.md::(opening)",
    "skills/bug-intake/SKILL.md::1. Triage (one verdict per report)",
    "skills/bug-intake/SKILL.md::2. Reproduce (only `bug` verdicts)",
