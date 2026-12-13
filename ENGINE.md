@@ -90,4 +90,4 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 
 ## 7. Codex and ChatGPT
 
-The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), verifier passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.
+The generated `codex/AGENTS.md` is this file and the role pages, flattened. The coordinator starts roles in separate project chats when the owner requests them. Local runs and cloud tasks also support isolated roles. Give the independent verifier the ticket, branch, diff and proof. Workers with authorized project messaging exchange review handoffs directly and record the outcome in the same Linear state document. Linear is required there too.

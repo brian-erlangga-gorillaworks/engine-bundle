@@ -33,7 +33,7 @@ On `Resume: <feature branch link>`:
 7. Reply to the owner once: one line per in-flight ticket, and anything lost.
 
 ## E. Codex and ChatGPT
-- Codex reads `codex/AGENTS.md` (generated from this repo at each tag). It has no threads: the coordinator runs each role as its own clean pass (a separate `codex exec` or cloud task per role), and a verifier pass gets only the ticket, the branch and the diff. Builder and verifier passes still run in separate cloud tasks.
+- Codex reads `codex/AGENTS.md` (generated from this repo at each tag). Start each role in its own project chat when requested, or use separate local runs or cloud tasks. Give the independent verifier the ticket, branch, diff and proof. Restore counterpart chat IDs on resume so authorized workers can communicate directly.
 - ChatGPT: one chat is the coordinator with `codex/AGENTS.md` as project instructions. Everything that needs a shell goes to Codex cloud tasks: builder and verifier work, dispatch lines, the Gate 1 fold check and the Gate 6 pinned merge. The chat decides and records. Linear through its connector is required there too.
 - Same Linear document, same branches, same summary format, same merge rule: a run can go Claude, then Codex, then Claude again.
 

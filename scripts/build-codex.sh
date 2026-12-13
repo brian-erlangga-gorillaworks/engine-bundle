@@ -23,13 +23,12 @@ merge rule. A run can move between Claude, Codex and ChatGPT at any time (see HA
 ## How roles run here
 - One coordinator: a ChatGPT chat with this file as its instructions, or a Codex session at
   the product repo root with this file as AGENTS.md. Linear is connected; it is required.
-- Every other role (bootstrap, planner, designer, builder, verifier, auditor, QA) is its own
-  clean pass: a separate Codex cloud task, or a separate \`codex exec\` run, started with the
-  role's brief from \`templates/briefs/\`. Never run two roles in one pass.
-- Builder and verifier passes run in separate cloud tasks. A verifier pass gets the ticket,
-  the ticket branch and the Checklist note, never the builder's reasoning.
-- Passes cannot message each other: the coordinator carries "Ready for round N at <sha>",
-  the findings, and "No red open at <sha>" between them, word for word.
+- Start each role with its own brief in a fresh project chat when the owner requests project
+  chats. Other supported environments use separate cloud tasks or local Codex runs.
+- Give the independent verifier the ticket, ticket branch and Checklist. Give the builder
+  and verifier their counterpart's chat ID. In authorized connected chats, send findings,
+  revision hashes and review results directly. When direct messaging is unavailable,
+  the coordinator relays the same messages word for word. The coordinator owns the merge.
 - Model routing: \`scripts/engine-dispatch.sh <ticket> <role> --platform codex\`. Start each
   pass on the model and reasoning effort the line names.
 - Skills are plain files here: "run skills/<name>" means read \`skills/<name>/SKILL.md\` in
