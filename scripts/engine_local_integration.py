@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from contextlib import contextmanager
 import hashlib
 import json
@@ -332,13 +333,16 @@ def activation(opt, base, run_file, fetch=gh_fetch):
     if template_checks & opt["hosted_checks"].keys():
         workflow = git("show", f"{base}:.github/workflows/engine-checks.yml").decode()
         need(template_checks <= opt["hosted_checks"].keys()
-             and workflow.count("engine_local_integration.py ci --event") == 3,
+             and workflow.count('engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" --annotate') == 3,
              "install the aggregate-aware engine CI jobs on the target before opting in")
         pin = read(run_file)["engine"]
         repo = re.sub(r"^(https://github\.com/|git@github\.com:)|\.git$", "", pin["repo"])
         need(matches(r"[\w.-]+/[\w.-]+", repo) and bool(pin["version"]), "invalid engine pin for hosted template")
         path = f"repos/{repo}/contents/scripts/engine_local_integration.py?ref={quote(pin['version'], safe='')}"
-        need(fetch(path).get("type") == "file", "pinned engine lacks the aggregate CI entry point")
+        source = fetch(path)
+        need(source.get("type") == "file" and source.get("encoding") == "base64"
+             and b'add_argument("--annotate"' in base64.b64decode(source.get("content", "")),
+             "pinned engine lacks the aggregate CI attestation command")
 
 
 def pr_gate(opt, manifest, number, fetch=gh_fetch, merged=False):

@@ -1,5 +1,6 @@
 import contextlib
 import copy
+import base64
 import hashlib
 import http.server
 import io
@@ -24,6 +25,30 @@ route = "identity" if sys.argv[1] == "identity" else "acceptance"
 with urllib.request.urlopen("http://127.0.0.1:PORT/" + route, timeout=3) as response:
     print(response.read().decode())
 """
+
+
+class ActivationTest(unittest.TestCase):
+    def test_aggregate_template_requires_an_attestation_capable_engine_pin(self):
+        workflow = Path(lane.__file__).resolve().parents[1] / "templates/ci/engine-checks.yml"
+        config = {"repo": "example/sample", "target": "feature/demo", "legacy_prs": [41],
+                  "hosted_checks": dict.fromkeys(("engine-pr-size", "engine-file-size", "engine-summary"), 15368)}
+        source = {"type": "file", "encoding": "base64", "content": base64.b64encode(b"old engine").decode()}
+
+        def fetch(path):
+            if path == "repos/example/sample":
+                return {"allow_squash_merge": True}
+            if "/pulls?" in path:
+                return [{"number": 41}]
+            self.assertEqual(path, "repos/example/engine/contents/scripts/engine_local_integration.py?ref=v1")
+            return source
+
+        with patch.object(lane, "git", return_value=workflow.read_bytes()), patch.object(
+            lane, "read", return_value={"engine": {"repo": "https://github.com/example/engine", "version": "v1"}}
+        ):
+            with self.assertRaisesRegex(ValueError, "attestation command"):
+                lane.activation(config, "a" * 40, Path("run.yaml"), fetch)
+            source["content"] = base64.b64encode(Path(lane.__file__).read_bytes()).decode()
+            lane.activation(config, "a" * 40, Path("run.yaml"), fetch)
 
 
 class LocalIntegrationTest(unittest.TestCase):
