@@ -1,0 +1,110 @@
+# Feature Studio HQ
+
+Open [the studio floor](../board/studio.html) for the illustrated demo. Click a department or desk to see the work behind it. The demo runs from disk. For a real feature, attach a checkout as described below.
+
+## See the GPT agents on this PC
+
+Start the dashboard from a Codex session, using the engine checkout as your working directory. The environment variable identifies the current coordinator thread. Its child agents populate the floor automatically.
+
+```powershell
+python scripts/engine_studio_live.py serve --repo . --codex-root $env:CODEX_THREAD_ID --port 8766
+```
+
+For independent chats attached to the same Desktop project, replace `--codex-root` and its value with `--codex-project <project UUID>`. That scope includes active and finished turns of non-archived project threads and their eligible descendants. A root scope is useful when unrelated features share a project.
+
+The loopback page polls a read-only local Codex adapter every two seconds for recorded turn starts, completions and interruptions. Each desk has a stable worker identity and the observed model. A closed ticket or a recent Git commit cannot light a desk. If the local records are unavailable or an open turn goes stale, the UI should say so. The adapter reads selected fields from the local thread index and turn metadata tables. An old in-progress turn becomes stale after its freshness window. The local metadata schema is version-specific and needs a compatibility check after Codex upgrades. Chat text, tool arguments and reasoning are outside the adapter's data contract.
+
+An optional assignments file gives a known local thread a department, alias, role and short task. Use `--codex-assignments assignments.json`. A missing assignment leaves the agent visible in Unassigned. Mapping a desk is independent of reporting activity. You can keep a private mapping outside Git.
+
+```json
+{
+  "version": 1,
+  "assignments": {
+    "<local thread UUID>": {
+      "alias": "UI builder",
+      "role": "Builder",
+      "department": "Frontend",
+      "task": "Implement the review screen"
+    }
+  }
+}
+```
+
+## Decision
+
+Pilot four departments on one feature. Frontend owns browser interactions, Backend owns services and storage, Design owns interaction specifications and review artifacts, and QA owns workflow coverage and verification receipts. Coordination has its own desk for cross-department work. Untagged tickets remain visible under Unassigned.
+
+Use a department to answer **where the work belongs**. Use the existing engine role to answer **what this worker may do**. A Frontend builder and an independent verifier can work on the same issue at the same time. The coordinator still allocates slots and owns dispatch. A worker can move desks when their assignment changes.
+
+## Audit
+
+| Source | What it already does | What the studio adds |
+| --- | --- | --- |
+| [Engine board](../skills/engine-board/SKILL.md) | Reads project issues and state from Linear in a connected host. Counts closed issues, displays checkpoints and asks for owner decisions. | A department floor, workers at desks, their reports, and inspection of evidence alongside the work. |
+| [Run manifest](../templates/engine/run/run.yaml) | Binds one feature to a Linear project and one or more repositories with a primary branch. | Attach the studio to an existing checkout by repo and run slug. No dashboard deployment in each product. |
+| [State document](../templates/briefs/STATE.md) | Records assigned roles, active and ended workers, dispatch times, open findings and waiting work. At triage, worker rows move to the issue history. | A saved observation can populate the floor. A local check-in adds presence since that observation. A fresh browser poll alone supplies no evidence that a worker is still active. |
+| [Dispatch and review](../skills/coordinator-playbook/SKILL.md) | Enforces one active coordinator, capacity, file fences and independent review. | Department views give the coordinator visibility into handoffs. The display has no power to start a worker, approve a PR or close a ticket. |
+| Supplied studio preview | Local worker check-ins, illustrated rooms, Git activity and a review gallery. Its per-worker record is replaced on each check-in. | Keeps its floor metaphor and sprite artwork. Adds a run-scoped activity history, a view of the existing issue inventory, and an explicit distinction between imported data and local updates. |
+
+The feature that prompted this pilot had a green browser suite while its real-file saved-row check remained outstanding. A closed-ticket percentage answered a planning question. A demo owner needed the separate answer to “Has this workflow ever produced the expected stored result?” Show the proof kind, environment or scope in its title, revision and verdict. A missing receipt stays visible as missing. Worker count, ticket count and passed-test count have different denominators.
+
+## Linear setup for the pilot
+
+1. Keep the existing home team, feature project, root issue where applicable, and vertical milestones. A milestone should deliver a user workflow across departments.
+2. Use one primary department label on a pilot issue. The studio understands `Frontend`, `Backend`, `Design`, `QA` and `Coordination`. Add project-scoped saved views filtered by those labels. An unlabeled or ambiguously labeled issue belongs in Unassigned until its owner classifies it.
+3. Keep a single issue through design, implementation and independent verification. Show contributors as workers attached to it. Split a child issue when it has its own deliverable, dependency or acceptance criterion. A department handoff by itself needs one assignment change.
+4. Keep readiness, owner decisions, proof owed and release gates in their existing records. Record a business decision once in the project's decision record and link it from affected issues.
+5. Consider a separate Linear team when a department actually needs distinct membership, access, workflow administration or a persistent backlog spanning projects. Team creation is a separate organizational decision. See the Teams and Custom Views pages in Linear's documentation.
+
+## Attach an existing feature
+
+Run these commands from the engine checkout. Use Python 3.10+ and Git. The example uses PowerShell and a repo with an existing `.engine/runs/<slug>/run.yaml`.
+
+```powershell
+$repo = 'X:/path/to/product'
+$run = 'your-feature-slug'
+python scripts/engine_studio_live.py serve --repo $repo --run $run --port 8766
+```
+
+Open the printed loopback address. The server reads the selected run from that worktree. A checkout with a different branch can describe a different revision of the same run. For private work, keep exports and receipts outside source control.
+
+To populate the ticket and worker inventory, add `--issues path/to/issues.json --state path/to/state.md` to the serve command. Supply the project's complete, paginated issue list and corresponding Engine state document through the existing authorized connector. Prefer selected issue fields and sanitized worker titles. Preserve the collection time when sharing a snapshot. Updating the files updates the next poll. This connector export is a point-in-time source. The existing hosted board remains the live Linear view.
+
+For a portable snapshot, run the exporter and load the resulting JSON from the studio page.
+
+```powershell
+python scripts/engine_studio_snapshot.py --repo $repo --run $run --issues issues.json --state state.md --output studio.json
+```
+
+## Review evidence
+
+To display evidence beside a live floor, pass `--proofs path/to/proofs.json`. Each row records a title, kind, issue, revision, and status. An optional GitHub or Linear evidence link opens the source. In the example, a UI receipt and a pending saved-result check can share the same revision. Only the first has passed.
+
+```json
+[
+  {"title":"Review page on phone","kind":"ui-workflow","issue":"DEMO-42","revision":"a12b345","status":"proven"},
+  {"title":"Saved rows read back from the isolated service","kind":"persisted-result","issue":"DEMO-42","revision":"a12b345","status":"pending"}
+]
+```
+
+Each supplied verdict is an attestation. The viewer validates its structure and exposes the source link so a reviewer can examine it.
+
+## Worker movement
+
+For agents without native telemetry, the coordinator can record an observed start in a second terminal. The worker or coordinator can report changes to the same handle. Give distinct attempts distinct IDs.
+
+```powershell
+python scripts/engine_studio_live.py check-in --repo $repo --run $run --worker frontend-builder --role builder --department Frontend --status active --issue DEMO-42
+python scripts/engine_studio_live.py check-in --repo $repo --run $run --worker frontend-builder --role builder --department Frontend --status done --issue DEMO-42
+python scripts/engine_studio_live.py check-in --repo $repo --run $run --worker qa-verifier --role verifier --department QA --status active --issue DEMO-42
+```
+
+Check in when work starts, waits, resumes, changes hands or ends. Record active check-ins only following an actual report. Teams using manual check-ins can also work without a native session feed. The same machine's linked worktrees share one per-run SQLite file in the Git common directory. Remote chats appear through the imported state or a coordinator relaying observed updates. The PC adapter and manual check-in store are local to this computer. Stopping the loopback server ends viewing and retains local history.
+
+## Pilot exit criteria
+
+- Select a worker and trace its current issue, role, department and report time. Compare the roster to independently enumerated workers, including unreported or stale sessions.
+- Observe one cross-department handoff on the same issue identifier, a waiting assignment, a completed worker, and an expired check-in. Verify that a browser refresh creates no activity.
+- Compare the board's issue inventory with the source project. Check desktop and phone access to unassigned tickets, inactive workers, and evidence.
+- Ask a demo owner to find an outstanding persisted-result proof and its next owner. Track how long the lookup takes, how many sessions are missing, and how many tickets have conflicting department labels. Compare against the existing board on the same feature before expanding.
+- Compare native presence with the worker roster from another device or agent provider. If cross-machine gaps affect delivery, add an authenticated provider feed with stable worker IDs and timestamps before splitting Linear teams.

@@ -32,3 +32,7 @@ Just finished: <id> <title> (<PR>)
 
 ## Drift check (coordinator, at each status request and checkpoint)
 The page cannot see GitHub. The coordinator checks that every Done ticket has a merged PR into the feature branch and every In Review ticket an open PR; a mismatch goes under Need you in the text form and into the state document.
+
+## Local studio floor
+
+When the owner uses Feature Studio HQ, open the [local studio guide](../../docs/FEATURE-STUDIO.md). The coordinator can mirror observed dispatches, handoffs and ends into the local roster. A missing check-in does not release a slot. The Linear state document remains the dispatch record.
