@@ -502,6 +502,7 @@ function signal(text,tone) {
 }
 function show(raw,source) {
   const next=normalize(raw);
+  next.loops=Array.isArray(raw.loops)?raw.loops:null;
   if (source==='live' && raw.pickup?.source==='saved-engine-ledger') next.pickup=raw.pickup;
   const reset=mode!==source || source!=='live' || data.pc!==next.pc || data.feature!==next.feature || data.paused!==next.paused;
   if(next.pc) next.workers.sort((a,b)=>Number(active(b))-Number(active(a)));
@@ -509,11 +510,10 @@ function show(raw,source) {
     manual=false;
     deskPages.clear();
     department=filter=selected='';
-    agents=next.pc || (!next.items.length && next.workers.length>0);
+    agents=next.pc;
   }
-  if(!next.items.length && next.workers.length) agents=true;
-  if(!next.workers.length && next.items.length && !next.pc) agents=false;
-  const changed=reset || JSON.stringify({...data,asOf:''})!==JSON.stringify({...next,asOf:''});
+  if(!next.items.length || !next.workers.length) agents=next.pc || next.workers.length>0;
+  const changed=reset || document.body.classList.contains('disconnected') || JSON.stringify({...data,asOf:''})!==JSON.stringify({...next,asOf:''});
   data=next;
   mode=source;
   document.body.classList.toggle('pc',data.pc);
@@ -541,6 +541,7 @@ function show(raw,source) {
   else if (mode==='live') signal(data.pc?'Local Codex':'Live local feed','pass');
   else signal(mode==='demo'?'Illustrative snapshot':'Imported snapshot','review');
   if (changed) {
+    if(typeof renderLoops==='function') renderLoops();
     renderPickup(data.pickup);
     render();
   }
@@ -567,8 +568,10 @@ async function poll() {
       if(get('notice').dataset.source==='feed') get('notice').hidden=true;
     }
   } catch {
-    if(token===generation) document.body.classList.add('disconnected');
-    if(token===generation) signal(mode==='live'?'Refresh failed · last snapshot':mode==='file'?'Offline · imported snapshot':mode==='demo'?'Offline · illustrative snapshot':'Live feed unavailable','fail');
+    if(token!==generation) return;
+    document.body.classList.add('disconnected');
+    if(data && typeof renderLoops==='function') renderLoops();
+    signal(mode==='live'?'Refresh failed · last snapshot':mode==='file'?'Offline · imported snapshot':mode==='demo'?'Offline · illustrative snapshot':'Live feed unavailable','fail');
   } finally {
     if (token===generation) timer=setTimeout(poll,2000);
   }

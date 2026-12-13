@@ -43,6 +43,7 @@ test("Studio opens the bundled demo and inspects a desktop desk", { skip: noPlay
   t.after(() => browser.close());
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(new URL("studio.html", board).href);
@@ -77,7 +78,7 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
     id: "worker-" + (index + 1),
     name,
     department,
-    role: "Builder",
+    role: name === "Dana" ? "Verifier" : "Builder",
     status,
     model: "test-model",
     task: "Initial assignment",
@@ -90,7 +91,24 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
     asOf: "2026-01-01T00:00:00Z",
     pc: { workerCount: 8, activeCount: 6, rootThreadId: "synthetic-root" },
     workers,
-    items: [],
+    items: [
+      { id: "DEMO-3", title: "Verify uploaded timesheet", status: "blocked", department: "QA" },
+      { id: "DEMO-1", title: "Finished fixture", status: "done", department: "QA" },
+    ],
+    loops: [
+      {
+        id: "current-round", issue: "DEMO-3", status: "verifying", active: true,
+        round: 2, sha: "123abc4", reds: 0, ambers: 1,
+        seats: [{ id: "worker-4", role: "Verifier", active: true, source: "native-pc" }],
+        provenance: { status: "native-pc", active: "native-pc" },
+      },
+      {
+        id: "saved-round", issue: "DEMO-1", status: "waiting", active: false,
+        round: 1, sha: "789def0", reds: 2, ambers: 0,
+        seats: [{ id: "former-verifier", role: "Verifier", active: false, source: "saved-state" }],
+        provenance: { status: "saved-state", active: "saved-state" },
+      },
+    ],
     events: [],
     proofs: [],
   };
@@ -100,6 +118,7 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
       ["/", "studio.html", "text/html"],
       ["/studio.css", "studio.css", "text/css"],
       ["/studio.js", "studio.js", "text/javascript"],
+      ["/studio-loops.js", "studio-loops.js", "text/javascript"],
     ].map(async ([route, file, type]) => [
       route, { type, body: await readFile(new URL(file, board)) },
     ])),
@@ -133,12 +152,31 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
     isMobile: true,
     hasTouch: true,
   });
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("http://127.0.0.1:" + server.address().port + "/");
   await page.getByText("Local Codex", { exact: true }).waitFor();
   await page.getByRole("heading", { level: 1, name: "Synthetic Studio" }).waitFor();
   assert.equal(await page.locator("#project").textContent(), "studio-smoke · This chat and its child agents");
+
+  const loops = page.locator("#loops");
+  await loops.getByRole("heading", { name: "Verification loops" }).waitFor();
+  await page.locator("#loopStatus").filter({ hasText: /^1 active verification loop$/ }).waitFor();
+  const activeRound = loops.locator(".loop").filter({ hasText: "DEMO-3" });
+  const savedRound = loops.locator(".loop").filter({ hasText: "DEMO-1" });
+  await activeRound.getByText(/Round 2/).waitFor();
+  await activeRound.getByText(/123abc4/).waitFor();
+  await activeRound.getByText("Active · Local Codex turn", { exact: true }).waitFor();
+  await activeRound.getByText("1 amber", { exact: true }).waitFor();
+  await activeRound.getByRole("button", { name: /Dana/ }).click();
+  await page.locator("#stage").getByRole("heading", { name: "Dana" }).waitFor();
+  await savedRound.getByText("Recorded · Waiting", { exact: true }).waitFor();
+  await savedRound.getByText(/Round 1/).waitFor();
+  await savedRound.getByText(/789def0/).waitFor();
+  await savedRound.getByText("2 red", { exact: true }).waitFor();
+  assert.equal(await savedRound.getByRole("button", { name: /former-verifier/i }).count(), 0);
+  await page.getByRole("button", { name: "All teams" }).click();
 
   const backend = page.getByRole("button", { name: "Backend · 2 active / 4 assigned" });
   await backend.click();
@@ -199,6 +237,10 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
   await page.locator("#pauseInfo").filter({ hasText: /Production work paused/i }).waitFor();
   await page.getByRole("button", { name: "QA · 3 issues" }).waitFor();
   await inspector.getByRole("heading", { name: "Verify uploaded timesheet" }).waitFor();
+  await page.locator("#loopStatus").filter({ hasText: /Production paused/i }).waitFor();
+  await savedRound.getByText(/789def0/).waitFor();
+  await savedRound.getByText("2 red", { exact: true }).waitFor();
+  assert.equal(await activeRound.locator(".loop-seat").count(), 0);
   assert.equal(await page.locator("#floor .station").count(), 0);
   assert.equal(await page.locator(".metrics button").count(), 0);
   assert.equal(await roster.count(), 0);

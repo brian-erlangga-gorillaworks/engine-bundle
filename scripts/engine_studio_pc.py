@@ -20,7 +20,7 @@ ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,59}")
 TASK = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _,().+-]{0,79}")
 SEAT = re.compile(r"[A-Za-z0-9_-]{1,40}")
 MODEL = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,63}")
-ISSUE = re.compile(r"[A-Z][0-9A-Z]{0,11}-[1-9][0-9]{0,8}")
+ISSUE_REFERENCE = re.compile(r"(?:[A-Z][0-9A-Z]{0,11}-[1-9][0-9]{0,8}|#[1-9][0-9]{0,8})")
 RECORDED_STATES = {
     "inProgress": "active",
     "completed": "completed",
@@ -82,7 +82,7 @@ def _agent_seat(agent_path: object) -> str:
 
 
 def _assignment_fields(fields: object) -> dict[str, str]:
-    patterns = {"alias": ALIAS, "role": ALIAS, "department": ALIAS, "task": TASK, "issue": ISSUE}
+    patterns = {"alias": ALIAS, "role": ALIAS, "department": ALIAS, "task": TASK, "issue": ISSUE_REFERENCE}
     if not isinstance(fields, dict) or fields.keys() - patterns.keys():
         raise CodexPcError("Codex assignment metadata is unavailable or invalid.")
     cleaned = {key: _optional_label(value, patterns[key]) for key, value in fields.items()}

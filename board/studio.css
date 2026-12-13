@@ -109,6 +109,33 @@ section {
   #queueRows small { display:inline; margin-left:6px }
 }
 .qa { --accent: var(--gold) }
+#loops { margin-bottom:var(--gap); padding-bottom:0; --accent:var(--green) }
+#loops .heading { min-height:44px }
+#loopStatus { color:var(--tone,var(--soft)); font-size:13px; font-weight:600 }
+#loopRows { max-height:198px; overflow:auto }
+.loop {
+  display:grid; grid-template-columns:minmax(100px,.75fr) 1fr 1.5fr 1.2fr; align-items:center;
+  gap:10px 22px; border-top:1px solid var(--edge); padding:10px 3px;
+}
+.loop > div { display:flex; align-items:flex-start; flex-direction:column; gap:3px; min-width:0 }
+.loop small { color:var(--soft); font-size:12px }
+.loop strong { font-weight:600; color:var(--tone,var(--ink)) }
+.loop button { text-align:left; color:var(--blue); text-decoration:underline; text-underline-offset:3px }
+.loop button:hover { color:var(--green) }
+.loop button:focus-visible { outline-offset:0 }
+.loop code { color:var(--soft); font:12px var(--mono); user-select:all }
+.loop .observed { color:var(--green) }
+.loop .red { color:var(--red) }
+.loop .amber { color:var(--gold) }
+@media(max-width:900px) {
+  .loop { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  #loopRows { max-height:245px }
+}
+@media(max-width:520px) {
+  .loop { gap:8px 12px }
+  .loop button { padding:4px 0 }
+  #loopRows { max-height:290px }
+}
 .heading { min-height: clamp(50px, 3.1vw, 70px); padding: 8px 0 }
 h2 { font-size: clamp(16px, 1.12vw, 22px); letter-spacing: -.025em; line-height: 1.2 }
 h3 { font-size: 14px }

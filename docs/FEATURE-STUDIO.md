@@ -2,6 +2,8 @@
 
 Open [the studio floor](../board/studio.html) for the illustrated demo. Click a department or desk to see the work behind it. The demo runs from disk. For a real feature, attach a checkout as described below.
 
+A studio run can cover an entire new product or one outcome inside an existing application. A command-line tool, game, library and service can all use the same planner, builder and verifier workflow. Pick departments that describe who does the work and an acceptance test that fits the deliverable. The `feature.slug` field is the stable run identifier for both new and existing software.
+
 ## Use the engine from a product repo
 
 Keep one engine checkout alongside your product. The product owns its feature branch, run manifest, issue project and worker scope. All features use the same dashboard files from the engine checkout.
@@ -109,6 +111,12 @@ For a portable snapshot, run the exporter and load the resulting JSON from the s
 ```powershell
 python scripts/engine_studio_snapshot.py --repo $repo --run $run --issues issues.json --state state.md --output studio.json
 ```
+
+## Watch verification loops
+
+The Verification loops panel joins an issue's saved review stage with current native verifier activity when available. It can identify an active independent verifier by its assigned role and open local turn. Give the seat its actual issue ID or pull request number so the viewer can connect the worker to the right loop. Selecting the worker opens its desk. Selecting the issue opens the work item.
+
+A recorded round, revision or finding count carries its own provenance. Missing counts stay unknown. A saved “verifying” row alone cannot light a desk. An active verifier with no linked ticket appears separately. At the end of the native turn the active indicator clears. The independent review verdict still belongs in the issue or PR.
 
 ## Review evidence
 

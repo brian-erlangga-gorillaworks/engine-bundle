@@ -79,6 +79,9 @@ class StudioLiveTest(unittest.TestCase):
                     with opener.open(f"{origin}/studio.js", timeout=10) as script:
                         self.assertEqual(script.headers["Content-Type"], "text/javascript; charset=utf-8")
                         self.assertIn(b"/api/snapshot", script.read())
+                    with opener.open(f"{origin}/studio-loops.js", timeout=10) as loop_script:
+                        self.assertEqual(loop_script.headers["Content-Type"], "text/javascript; charset=utf-8")
+                        self.assertTrue(loop_script.read())
 
                     def snapshot():
                         with opener.open(f"{origin}/api/snapshot", timeout=10) as response:
@@ -93,6 +96,7 @@ class StudioLiveTest(unittest.TestCase):
                     initial = snapshot()
                     self.assertEqual(initial["repo"], "target")
                     self.assertEqual(initial["feature"], "studio-demo")
+                    self.assertEqual(initial["loops"], [])
                     self.assertEqual(initial["displayName"], "Studio Demo")
                     self.assertIn({"label": "Feature branch", "value": "feature/studio-demo"}, initial["evidence"])
                     self.assertEqual(initial["proofs"], [dict(proof, url=None)])
@@ -117,14 +121,14 @@ class StudioLiveTest(unittest.TestCase):
                     self.assertEqual(nested.returncode, 1)
                     self.assertFalse(private.exists())
 
-                    subprocess.run(self.check_in(linked, "studio-demo", "worker-one", "active"),
+                    subprocess.run(self.check_in(linked, "studio-demo", "worker-one", "active", "#44"),
                                    check=True, capture_output=True, timeout=15)
                     seen = snapshot()
                     self.assertEqual(seen["items"], initial["items"])
                     self.assertEqual(seen["evidence"], initial["evidence"])
                     worker = next(worker for worker in seen["workers"] if worker["id"] == "local-worker:worker-one")
                     self.assertEqual((worker["role"], worker["department"], worker["status"], worker["issue"]),
-                                     ("builder", "Backend", "active", "DEMO-42"))
+                                     ("builder", "Backend", "active", "#44"))
                     self.assertRegex(worker["updatedAt"], r"T.*Z$")
 
                     with subprocess.Popen(self.check_in(linked, "studio-demo", "worker-one", "done")) as first:
@@ -138,10 +142,14 @@ class StudioLiveTest(unittest.TestCase):
                     self.assertEqual(workers["local-worker:worker-one"]["status"], "done")
                     self.assertEqual(workers["local-worker:worker-two"]["status"], "active")
                     self.assertNotIn("local-worker:other-worker", workers)
-                    titles = {item["title"] for item in current["events"] if item["issue"] == "DEMO-42"}
-                    self.assertEqual(titles, {"worker-one checked in as active", "worker-one checked in as done",
-                                              "worker-two checked in as active"})
-                    check_in_events = [event for event in current["events"] if event["issue"] == "DEMO-42"]
+                    check_in_events = [
+                        event for event in current["events"] if event["issue"] in {"#44", "DEMO-42"}
+                    ]
+                    self.assertEqual({(event["issue"], event["title"]) for event in check_in_events}, {
+                        ("#44", "worker-one checked in as active"),
+                        ("DEMO-42", "worker-one checked in as done"),
+                        ("DEMO-42", "worker-two checked in as active"),
+                    })
                     self.assertTrue(all(event["role"] == "builder" and event["department"] == "Backend"
                                         for event in check_in_events))
                     database = private / "run-studio-demo.sqlite3"
@@ -207,7 +215,7 @@ class StudioLiveTest(unittest.TestCase):
             db.close()
             assignment = home / "assignments.json"
             assignment.write_text(json.dumps({"version": 1, "assignments": {child: {
-                "alias": "Studio builder", "role": "Builder", "department": "Frontend", "issue": "DEMO-42",
+                "alias": "Studio verifier", "role": "Verifier", "department": "Frontend",
             }}}), encoding="utf-8")
             before = state.read_bytes(), history.read_bytes()
             opener = build_opener(ProxyHandler({}))
@@ -264,9 +272,14 @@ class StudioLiveTest(unittest.TestCase):
                             self.assertEqual(payload["pc"]["activeCount"], 1)
                             self.assertEqual(payload["proofs"], [])
                             self.assertEqual(payload["items"], [])
-                            builder = next(worker for worker in payload["workers"] if worker["name"] == "Studio builder")
-                            self.assertEqual((builder["department"], builder["status"]), ("Frontend", "active"))
-                            self.assertTrue(any(event["issue"] == "DEMO-42" for event in payload["events"]))
+                            verifier = next(worker for worker in payload["workers"] if worker["name"] == "Studio verifier")
+                            self.assertEqual((verifier["department"], verifier["status"]), ("Frontend", "active"))
+                            self.assertTrue(any(event["workerId"] == verifier["id"] for event in payload["events"]))
+                            self.assertEqual(len(payload["loops"]), 1)
+                            loop = payload["loops"][0]
+                            self.assertTrue(loop["active"])
+                            self.assertIsNone(loop["issue"])
+                            self.assertEqual([seat["id"] for seat in loop["seats"] if seat["active"]], [verifier["id"]])
                         finally:
                             server.terminate()
                             server.wait(timeout=10)
@@ -296,6 +309,7 @@ class StudioLiveTest(unittest.TestCase):
               patch("engine_studio_proofs.load_proofs", return_value=[proof])):
             snapshot = live.live_snapshot(args, Path("reports.sqlite3"))
         self.assertEqual(snapshot["workers"], [native])
+        self.assertEqual(snapshot["loops"], [])
         self.assertEqual(snapshot["events"], [saved_event, local_event, native_event])
         self.assertEqual(snapshot["items"], [item])
         self.assertEqual(snapshot["proofs"], [proof])
@@ -404,7 +418,9 @@ class StudioLiveTest(unittest.TestCase):
                 "# Engine state: studio-demo\n\n## Workers\n\n"
                 "| Title | Role | Ticket | State |\n|---|---|---|---|\n"
                 f"| Previous report | Builder | DEMO-42 | running, last report {at} |\n\n"
-                "## In flight\n\n| Ticket | Next step, owner |\n|---|---|\n| DEMO-42 | waiting: owner |\n\n"
+                "## In flight\n\n| Ticket | Builder | Verifier | Last sha | Round | Open red / amber | Next step, owner |\n"
+                "|---|---|---|---|---|---|---|\n"
+                "| DEMO-42 | previous-builder | previous-verifier | 1d906a65a7 | 2 | 1 red / 2 amber | waiting: owner |\n\n"
                 "## Dispatch lines\n\n| Ticket | Role | At |\n|---|---|---|\n"
                 f"| DEMO-42 | Builder | {at} |\n",
                 encoding="utf-8",
@@ -432,6 +448,12 @@ class StudioLiveTest(unittest.TestCase):
                     self.assertEqual(snapshot["feature"], "studio-demo")
                     self.assertEqual(snapshot["displayName"], "Product name")
                     self.assertEqual(snapshot["workers"], [])
+                    self.assertEqual(len(snapshot["loops"]), 1)
+                    loop = snapshot["loops"][0]
+                    self.assertEqual((loop["issue"], loop["round"], loop["sha"], loop["reds"], loop["ambers"]),
+                                     ("DEMO-42", 2, "1d906a65a7", 1, 2))
+                    self.assertFalse(loop["active"])
+                    self.assertFalse(any(seat["active"] for seat in loop["seats"]))
                     self.assertEqual([item["id"] for item in snapshot["items"]], ["DEMO-42"])
                     self.assertEqual(snapshot["proofs"], [dict(proof, url=None)])
                     self.assertEqual({event["title"] for event in snapshot["events"]},

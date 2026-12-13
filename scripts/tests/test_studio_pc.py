@@ -179,6 +179,22 @@ class StudioPcTest(unittest.TestCase):
         named = next(worker for worker in project["workers"] if worker["name"] == "Frontend builder")
         self.assertEqual((named["role"], named["department"]), ("Builder", "Frontend"))
 
+    def test_seats_and_uuid_assignments_accept_github_issue_references(self):
+        assignments = self.home / "assignments.json"
+        assignments.write_text(json.dumps({"version": 1, "seats": {
+            "studio-ui": {"role": "Builder", "issue": "#44"},
+        }, "assignments": {
+            GRANDCHILD: {"role": "Verifier", "issue": "#44"},
+        }}), encoding="utf-8")
+        data = self.snapshot(assignments=assignments)
+        workers = {worker["name"]: worker for worker in data["workers"]}
+        self.assertEqual((workers["studio-ui"]["role"], workers["studio-ui"]["issue"]), ("Builder", "#44"))
+        self.assertEqual((workers["review"]["role"], workers["review"]["issue"]), ("Verifier", "#44"))
+        self.assertEqual(
+            {event["workerId"] for event in data["events"] if event["issue"] == "#44"},
+            {workers["studio-ui"]["id"], workers["review"]["id"]},
+        )
+
     def test_project_adds_registered_standalone_and_unassigned_descendants(self):
         with closing(sqlite3.connect(self.state)) as conn, conn:
             conn.execute("INSERT INTO thread_spawn_edges VALUES (?, ?)", (ROOT, UNRELATED))

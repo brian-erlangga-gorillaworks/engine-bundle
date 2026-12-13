@@ -17,6 +17,8 @@ import sys
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
+from engine_studio_loops import build_loops
+from engine_studio_pc import ISSUE_REFERENCE
 from engine_studio_snapshot import build_snapshot, read_run, repo_file, text, timestamp, utc
 
 
@@ -308,6 +310,12 @@ def live_snapshot(args, database: Path | None) -> dict:
     snapshot["events"].sort(
         key=lambda event: timestamp(event["at"]) or datetime.min.replace(tzinfo=timezone.utc), reverse=True,
     )
+    pc_connected = "pc" in snapshot
+    snapshot["loops"] = build_loops(
+        snapshot["workers"] if pc_connected else [],
+        state_path=args.state if args.run is not None else None,
+        paused=args.paused, pc_connected=pc_connected, run=args.run,
+    )
     snapshot["proofs"] = []
     if args.proofs is not None:
         from engine_studio_proofs import load_proofs
@@ -329,6 +337,8 @@ def serve(args, database):
                     self.respond(200, "text/css; charset=utf-8", BOARD.with_suffix(".css").read_bytes())
                 elif self.path == "/studio.js":
                     self.respond(200, "text/javascript; charset=utf-8", BOARD.with_suffix(".js").read_bytes())
+                elif self.path == "/studio-loops.js":
+                    self.respond(200, "text/javascript; charset=utf-8", BOARD.with_name("studio-loops.js").read_bytes())
                 elif self.path == "/api/snapshot":
                     snapshot = live_snapshot(args, database)
                     self.respond(200, "application/json; charset=utf-8", json.dumps(snapshot).encode("utf-8"))
@@ -391,7 +401,7 @@ def main(argv=None):
     check_in.add_argument("--department", required=True, type=named_value(DEPARTMENTS), help=", ".join(DEPARTMENTS))
     check_in.add_argument("--status", required=True, type=named_value(STATUSES), help=", ".join(STATUSES))
     check_in.add_argument("--issue", default="", type=identifier(
-        r"(?:[A-Z][0-9A-Z]{1,11}-[1-9][0-9]{0,8}|#[1-9][0-9]{0,8})", "use an issue such as DEMO-42 or #42",
+        ISSUE_REFERENCE.pattern, "use an issue such as DEMO-42 or #42",
     ))
     args = parser.parse_args(argv)
     if args.command == "serve":
