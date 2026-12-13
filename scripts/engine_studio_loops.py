@@ -91,8 +91,10 @@ def load_rows(path: Path | None, run: str | None) -> tuple[list[dict], bool]:
 def recorded_seats(row: dict[str, str], issue: str) -> list[dict]:
     seats = []
     for role in ("Builder", "Verifier"):
-        value = row.get(role, "").strip().casefold()
-        if value.strip("` -–—") not in ("", "unknown", "none", "n/a") and not value.startswith("<"):
+        value = row.get(role, "").strip("` -–—").casefold()
+        if (value not in ("", "?", "unknown", "none", "n/a", "unassigned", "pending", "tbd", "recorded",
+                          "not assigned", "no verifier", "verifier", "builder")
+                and not value.startswith("<")):
             seats.append({"id": f"saved-{issue}-{role.lower()}", "role": role, "active": False, "source": SAVED})
     return seats
 
@@ -142,13 +144,19 @@ def build_loops(workers: list[dict], state_path: Path | None = None, paused: boo
         elif issue is None and role != "Builder" and not paused:
             unlinked.append(seat)
 
-    def loop(ident: str, issue: str | None, row: dict | None, current: list[dict]) -> dict:
+    def loop(ident: str, issue: str | None, row: dict | None, current: list[dict]) -> dict | None:
         fields = saved_fields(row or {})
+        seats = recorded_seats(row or {}, issue) if issue else []
+        native_review = [seat for seat in current if seat["role"] != "Builder"]
+        saved_review = (any(seat["role"] == "Verifier" for seat in seats)
+                        or fields["status"] in ("verifying", "builder-fixing")
+                        or any((fields[key] or 0) > 0 for key in ("round", "reds", "ambers")))
+        if not saved_review and not native_review:
+            return None
         provenance = {key: SAVED if value is not None and value != "unknown" else UNAVAILABLE
                       for key, value in fields.items()}
-        seats = recorded_seats(row or {}, issue) if issue else []
         seats = [seat for seat in seats if not any(other["role"] == seat["role"] for other in current)] + current
-        active = any(seat["active"] and seat["role"] != "Builder" for seat in current)
+        active = any(seat["active"] for seat in native_review)
         if paused:
             fields.update(status="paused", nextStep="Run paused.")
             provenance.update(status=PAUSED, nextStep=PAUSED)
@@ -159,7 +167,7 @@ def build_loops(workers: list[dict], state_path: Path | None = None, paused: boo
         provenance["seats"] = sorted({seat["source"] for seat in seats})
         return {"id": ident, "issue": issue, "active": active, **fields, "seats": seats, "provenance": provenance}
 
-    loops = [loop(f"ticket-{issue}", issue, by_issue.get(issue), linked.get(issue, []))
-             for issue in dict.fromkeys((*by_issue, *linked))]
-    loops.extend(loop(f"unlinked-{seat['id']}", None, None, [seat]) for seat in unlinked)
+    loops = [entry for issue in dict.fromkeys((*by_issue, *linked))
+             if (entry := loop(f"ticket-{issue}", issue, by_issue.get(issue), linked.get(issue, []))) is not None]
+    loops.extend(entry for seat in unlinked if (entry := loop(f"unlinked-{seat['id']}", None, None, [seat])) is not None)
     return sorted(loops, key=lambda row: (not row["active"], row["issue"] is None))

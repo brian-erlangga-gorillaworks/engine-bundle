@@ -17,7 +17,7 @@ STATE = """# Engine state: feature-example
 | DEMO-1 | Private Builder Name | Private Verifier Name | 012345abc | 3 (failed runs: 1) | 2 / 1 | builder fixes the private findings |
 | DEMO-2 | | | unknown | | 1 red / unknown | waiting: CI, private note |
 | DEMO-3 | | recorded | | | 3 | verifier round 1, private notes |
-| DEMO-4 | | | | | | customer asks to verify |
+| DEMO-4 | | Named reviewer fixture | | | | customer asks to verify |
 """
 
 
@@ -103,6 +103,32 @@ class StudioLoopsTest(unittest.TestCase):
                 self.assertEqual(len(loops), 1)
                 self.assertEqual(loops[0]["provenance"]["sha"], "unavailable")
                 self.assertEqual(loops[0]["status"], "verification-observed")
+
+    def test_sparse_flight_rows_do_not_create_review_loops(self):
+        sparse = STATE.split("| DEMO-1", 1)[0] + (
+            "| DEMO-1 | Builder fixture | | 012345abc | | | ordinary build |\n"
+            "| DEMO-2 | | `<verifier>` | | | | waiting: CI |\n"
+            "| DEMO-3 | | pending | | 0 | 0 / 0 | planning |\n"
+        )
+        self.state.write_text(sparse, encoding="utf-8")
+        builder = worker("a", "Builder", "DEMO-1")
+        self.assertEqual(build_loops([builder], self.state, pc_connected=True, run="feature-example"), [])
+        self.assertEqual(build_loops([], self.state, paused=True, run="feature-example"), [])
+
+        reviewer = worker("b", "Verifier", "DEMO-1")
+        loops = build_loops([builder, reviewer], self.state, pc_connected=True, run="feature-example")
+        self.assertEqual([item["issue"] for item in loops], ["DEMO-1"])
+        first = loops[0]
+        self.assertTrue(first["active"])
+        self.assertEqual((first["sha"], first["provenance"]["sha"]), ("012345abc", "saved-state"))
+        self.assertIsNone(first["round"])
+        self.assertIsNone(first["reds"])
+
+    def test_positive_round_alone_is_admitted_without_current_activity(self):
+        self.state.write_text(STATE.split("| DEMO-1", 1)[0] +
+                              "| DEMO-1 | | | | 2 | | waiting: owner |\n", encoding="utf-8")
+        loops = build_loops([], self.state, run="feature-example")
+        self.assertEqual([(row["round"], row["status"], row["active"]) for row in loops], [(2, "waiting", False)])
 
 
 if __name__ == "__main__":
