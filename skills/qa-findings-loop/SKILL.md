@@ -16,6 +16,13 @@ The coordinator starts a QA thread (`roles/qa-regression.md`, dispatched with `s
 5. Each failure: one Linear ticket in the milestone, written as a bug to the issue standard (`templates/linear/ISSUE.md`: its `## Reproduction` filled from your run, `Reproduced: twice at <sha>` when you saw it twice), with the failing test or screenshot, severity (red or amber), and `Escaped from: [<ticket id | unknown>]`, always in brackets: the merged ticket whose change let the defect in (follow the failing lines back with `git log -L` or `git blame` to a squash commit, whose title names the ticket). Its fix PR copies the bracketed list as it is into the summary's `escaped_from` (`[unknown]` still counts as an escape; a bare `unknown` means the field was never filled), which is how the run counts escaped defects. Group duplicates. Never fix in place.
 6. Report to the coordinator: what ran, pass and fail counts, the new tickets. The checkpoint stays open while a red QA ticket is open; the fixes go through `skills/review-loop-runner` like any ticket.
 
+## Target-platform playtest
+
+1. Name one driver and one current build, with the commit or revision, an artifact or launch link, and the target platform. Use the existing target session when suitable. Retain an identifiable last-known-good build when one exists.
+2. Follow a short representative path from ordinary startup through a user action to its observable result. Use the actual target runtime and input. Record the build, platform, steps, and outcome with a short capture or runtime trace in the existing checkpoint or state document. Reuse an existing run only if it proves the same build, platform, and path.
+3. On failure, record the first failed step, including evidence of what happened. Route a product defect through the existing QA findings loop and replay the same path on the fix. If access, a device, or the host session prevents a run, record the specific missing dependency and leave the affected proof pending. Send the designated human driver one short run recipe when their help is required. Promote the affected build or sign off the milestone's required playability proof only after that path passes.
+4. Keep the project-specific launch, inputs, and device coverage in the project recipe. Mockups, simulations, and startup-only screenshots do not establish that the path is playable on the target.
+
 ## B. Staging QA (release stage, owner approves the deploy)
 1. Only after the owner's own yes for the staging deploy. Never production here.
 2. Record the build, commit and config version.

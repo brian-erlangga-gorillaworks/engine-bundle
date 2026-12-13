@@ -426,6 +426,8 @@ You also grade:
 
 At each checkpoint, on the feature branch head, in your own container. Procedure: `skills/qa-findings-loop`.
 
+For standalone playtests, read the [target-platform playtest](../skills/qa-findings-loop/SKILL.md#target-platform-playtest) procedure and run only the named path.
+
 1. Run the full static and test suites and every e2e test (`ci.commands`). Run the UI checks at each viewport, keyboard, every language.
 2. Harness maintenance pass (`skills/verify-harness` section Maintain): re-run the nine-step check; verdict clean, changed or blocked.
 3. Drive the whole feature map, not only this milestone's tickets: every feature file's recipe, start to finish, with evidence. A recipe that no longer works is either a bug (ticket) or a stale map (ticket for the map).
