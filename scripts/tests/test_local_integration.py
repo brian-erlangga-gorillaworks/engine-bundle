@@ -63,7 +63,8 @@ class LocalIntegrationTest(unittest.TestCase):
         self.opt = {
             "version": 1, "approval": "https://example.com/owner", "repo": "example/sample",
             "target": "feature/demo", "case_set_sha256": self.hash(self.roster),
-            "adapter_sha256": self.hash(self.adapter), "hosted_checks": {"test": 1, "lint": 1},
+            "adapter_sha256": self.hash(self.adapter), "hosted_checks": {"test": 15368, "lint": 15368},
+            "hosted_attestors": {"lint": "test"},
             "final_reviewers": ["final-reviewer"], "max_lines": 10, "target_guard": "exclusive-writer",
             "guard_evidence": "https://example.com/policy", "legacy_prs": [41], "legacy_tickets": ["DEMO-99"]
         }
@@ -73,8 +74,9 @@ class LocalIntegrationTest(unittest.TestCase):
         self.run_file.write_text(
             "feature:\n  slug: demo\nlocal_integration:\n"
             + "".join(f"  {key}: {json.dumps(value)}\n" for key, value in self.opt.items()
-                      if key != "hosted_checks")
-            + "  hosted_checks: {test: 1, lint: 1}\n", encoding="utf-8"
+                      if key not in ("hosted_checks", "hosted_attestors"))
+            + "  hosted_checks: {test: 15368, lint: 15368}\n  hosted_attestors: {lint: test}\n",
+            encoding="utf-8"
         )
         self.config.write_text("# use engine defaults\n", encoding="utf-8")
         Path("shared.py").write_text("".join(f"# line {i}\n" for i in range(40)), encoding="utf-8")
@@ -93,6 +95,8 @@ class LocalIntegrationTest(unittest.TestCase):
         self.remote_reads = []
         self.jobs = []
         self.reviews = []
+        self.annotations = {}
+        self.run_check_ids = []
         for func in ("target", "activation", "pr_gate"):
             original = getattr(lane, func)
             stub = patch.object(lane, func, lambda *a, original=original, **kw: original(*a, fetch=self.fetch, **kw))
@@ -119,7 +123,9 @@ class LocalIntegrationTest(unittest.TestCase):
         output = io.StringIO()
         with patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
             code = lane.main()
-        return code, json.loads(output.getvalue()) if output.getvalue() else None
+        lines = output.getvalue().splitlines()
+        self.notices = lines[:-1]
+        return code, json.loads(lines[-1]) if lines else None
 
     def integrate(self, number, shared=False, depends=False):
         start = self.plan["tickets"][-1]["integrated"] if self.plan["tickets"] else self.base
@@ -162,6 +168,12 @@ class LocalIntegrationTest(unittest.TestCase):
             return {"parents": [{"sha": self.base}], "commit": {"tree": self.rev("HEAD^{tree}")}}
         if "/check-runs?" in path:
             return {"check_runs": self.jobs}
+        if "/annotations?" in path:
+            check = int(path.split("/check-runs/")[1].split("/")[0])
+            return self.annotations.get(check, [])
+        if "/actions/runs/17/jobs?" in path:
+            return {"jobs": [{"run_id": 17, "check_run_url": f"https://api.github.com/repos/example/sample/check-runs/{i}"}
+                             for i in self.run_check_ids]}
         if "/reviews?" in path:
             return self.reviews
         if path.endswith("/pulls/42"):
@@ -182,10 +194,14 @@ class LocalIntegrationTest(unittest.TestCase):
         self.reviews = [{"id": 1, "state": "APPROVED", "commit_id": head,
                          "user": {"login": "final-reviewer"}, "body": "engine-local-proof: " + manifest["proof"]}]
         self.jobs = [
-            {"name": name, "id": i, "app": {"id": 1}, "head_sha": head, "status": "completed", "conclusion": "success",
+            {"name": name, "id": i, "app": {"id": app}, "head_sha": head, "status": "completed", "conclusion": "success",
+             "details_url": f"https://github.com/example/sample/actions/runs/17/job/{100 + i}",
              "pull_requests": [{"number": 42, "head": source, "base": target}]}
-            for i, name in enumerate(self.opt["hosted_checks"], 1)
+            for i, (name, app) in enumerate(self.opt["hosted_checks"].items(), 1)
         ]
+        self.annotations = {1: [{"title": lane.PROOF_ANNOTATION, "annotation_level": "notice",
+                                 "message": manifest["proof"]}]}
+        self.run_check_ids = [1, 2]
 
     def test_two_local_tickets_and_a_single_final_pr(self):
         self.assertEqual(self.cli("preflight", "--estimated-lines", "2")[0], 0)
@@ -214,7 +230,8 @@ class LocalIntegrationTest(unittest.TestCase):
 
         event = self.root / "event.json"
         self.write(event, {"pull_request": self.pr})
-        self.assertEqual(self.cli("ci", "--event", str(event))[0], 0)
+        self.assertEqual(self.cli("ci", "--event", str(event), "--annotate")[0], 0)
+        self.assertTrue(self.notices[0].endswith(report["manifest"]["proof"]))
         legacy = {**self.pr, "number": 41}
         self.write(event, {"pull_request": legacy})
         self.assertEqual(self.cli("ci", "--event", str(event))[0], 2)
@@ -230,6 +247,13 @@ class LocalIntegrationTest(unittest.TestCase):
         self.jobs.append(wrong_base)
         self.assertIn("stale", self.cli("check-pr", "--pr", "42")[1]["reason"])
         self.jobs.pop()
+        self.run_check_ids = [1]
+        self.assertIn("different workflow run", self.cli("check-pr", "--pr", "42")[1]["reason"])
+        self.run_check_ids = [1, 2]
+        current_annotation = self.annotations[1][0]["message"]
+        self.annotations[1][0]["message"] = "a" * 64
+        self.assertIn("current proof annotation", self.cli("check-pr", "--pr", "42")[1]["reason"])
+        self.annotations[1][0]["message"] = current_annotation
         self.assertEqual(self.cli("check-pr", "--pr", "42")[1]["verdict"], "ready")
         self.remote_base = "c" * 40
         self.assertEqual(self.cli("check-pr", "--pr", "42")[1]["verdict"], "unscored")

@@ -25,6 +25,8 @@ DIGEST = r"[a-f0-9]{64}"
 ID = r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}"
 LINK = r"https?://[^\s<>]+"
 MARKER = "engine-local-integration"
+PROOF_ANNOTATION = "engine-local-proof"
+ACTIONS_APP_ID = 15368
 
 
 def need(condition, reason):
@@ -78,7 +80,7 @@ def config(path):
     value = read(path)
     opt = value.get("local_integration") if isinstance(value, dict) else None
     fields(opt, "version approval repo target case_set_sha256 adapter_sha256 "
-                "hosted_checks final_reviewers max_lines target_guard guard_evidence legacy_prs legacy_tickets",
+                "hosted_checks hosted_attestors final_reviewers max_lines target_guard guard_evidence legacy_prs legacy_tickets",
            "run.yaml needs an explicit local_integration opt-in")
     slug = (value.get("feature") or {}).get("slug")
     need(type(opt["version"]) is int and opt["version"] == 1 and matches(ID, slug),
@@ -96,6 +98,11 @@ def config(path):
     need(isinstance(checks, dict) and checks and all(
         isinstance(name, str) and name.strip() and type(app) is int and app > 0
         for name, app in checks.items()), "configure the full check name to GitHub App ID map")
+    attestors = opt["hosted_attestors"]
+    need(isinstance(attestors, dict) and all(
+        isinstance(attestor, str) and name in checks and attestor in checks and attestor not in attestors
+        and checks[name] == checks[attestor] == ACTIONS_APP_ID for name, attestor in attestors.items()),
+         "carried checks need a direct GitHub Actions attestor from the same workflow run")
     need(isinstance(reviewers, list) and reviewers and all(matches(ID, r) for r in reviewers),
          "configure independent final GitHub reviewers")
     need(isinstance(opt["legacy_prs"], list) and all(type(n) is int and n > 0 for n in opt["legacy_prs"])
@@ -359,11 +366,12 @@ def pr_gate(opt, manifest, number, fetch=gh_fetch, merged=False):
     need(all(r["state"] != "CHANGES_REQUESTED" for r in latest.values()), "PR has changes requested")
     eligible = {r.casefold() for r in opt["final_reviewers"]} - {pr["user"]["login"].casefold()}
     eligible -= {t["builder_login"].casefold() for t in manifest["plan"]["tickets"]}
-    proof_line = "engine-local-proof: " + manifest["proof"]
+    proof_line = PROOF_ANNOTATION + ": " + manifest["proof"]
     need(any(user in eligible and r["state"] == "APPROVED" and r["commit_id"] == head
              and proof_line in (r.get("body") or "").splitlines()
              for user, r in latest.items()), "independent approval at the candidate head is required")
     jobs = pages(fetch, f"{root}/commits/{head}/check-runs", "check_runs")
+    checked = {}
     for name, app in opt["hosted_checks"].items():
         selected = [j for j in jobs if j["name"] == name and j["app"]["id"] == app]
         need(selected, f"missing required hosted check: {name}")
@@ -371,8 +379,33 @@ def pr_gate(opt, manifest, number, fetch=gh_fetch, merged=False):
         need(job["head_sha"] == head and job["status"] == "completed" and job["conclusion"] == "success"
              and any(p["number"] == number and p["head"]["sha"] == head and p["base"]["sha"] == base
                      for p in job["pull_requests"]), f"hosted check is stale or did not succeed: {name}")
+        checked[name] = job
+    workflows = {}
+    for name, job in checked.items():
+        attestor = opt["hosted_attestors"].get(name)
+        if attestor:
+            attesting_job = checked[attestor]
+            run_id = actions_run(opt["repo"], attesting_job)
+            if run_id not in workflows:
+                run_jobs = pages(fetch, f"{root}/actions/runs/{run_id}/jobs?filter=all", "jobs")
+                workflows[run_id] = {j["check_run_url"].casefold() for j in run_jobs
+                                     if j.get("run_id") == int(run_id) and j.get("check_run_url")}
+            need(all(f"https://api.github.com/{root}/check-runs/{j['id']}".casefold() in workflows[run_id]
+                     for j in (job, attesting_job)), f"hosted check is from a different workflow run than its attestor: {name}")
+        else:
+            annotations = pages(fetch, f"{root}/check-runs/{job['id']}/annotations")
+            proofs = {a.get("message") for a in annotations if a.get("title") == PROOF_ANNOTATION
+                      and a.get("annotation_level") == "notice"}
+            need(proofs == {manifest["proof"]}, f"hosted check lacks the current proof annotation: {name}")
     target(opt, base, fetch)
     return True
+
+
+def actions_run(repo, job):
+    url = job.get("details_url") or ""
+    result = re.fullmatch(r"https://github\.com/" + re.escape(repo) + r"/actions/runs/(\d+)/job/\d+", url, re.I)
+    need(result is not None, "carried check lacks a GitHub Actions run identity")
+    return result.group(1)
 
 
 def local(args, slug, opt, cfg):
@@ -491,6 +524,7 @@ def main():
     parser.add_argument("--previous")
     parser.add_argument("--estimated-lines", type=int)
     parser.add_argument("--event", type=Path)
+    parser.add_argument("--annotate", action="store_true", help="emit the validated proof as a GitHub Actions notice")
     parser.add_argument("--pr", type=int)
     args = parser.parse_args()
     try:
@@ -509,6 +543,8 @@ def main():
                  and event["base"]["repo"]["full_name"].casefold() == opt["repo"].casefold(),
                  "CI event does not identify the opted-in repository, branch and head")
             validate_manifest(manifest, head, base, opt, cfg)
+            if args.annotate:
+                print(f"::notice file=.engine/config.yaml,line=1,title={PROOF_ANNOTATION}::{manifest['proof']}")
             output = {"verdict": "manifest-checked", "head": head, "base": base}
         else:
             need(args.plan and args.cases and (args.adapter or args.action == "verify-squash"),

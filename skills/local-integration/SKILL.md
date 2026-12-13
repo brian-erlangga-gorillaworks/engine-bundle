@@ -21,7 +21,11 @@ organization and engine rules and the exact check names and app IDs. For the eng
 CI template, install the opt-in-aware workflow and pin the supporting engine on the
 target. For custom CI, check it applies its normal gates to the combined candidate,
 consumes the pinned head/base pair and emits its results as PR-associated GitHub check
-runs at the candidate head. If policy requires a PR per ticket, a lower aggregate cap,
+runs at the candidate head. Each configured check validates and annotates the current
+manifest with `ci --annotate`, or is mapped in `hosted_attestors` to an annotating job
+in the same GitHub Actions workflow run. Include that job in `hosted_checks` too.
+An independently running workflow needs its own annotation. Each configured workflow
+must start a new PR event run when the manifest is edited. If policy requires a PR per ticket, a lower aggregate cap,
 or an unsupported check identity, stop before dispatch and record the conflict. Budget
 the full batch against the approved aggregate cap. The file-size gate applies to the
 combined diff as well as the ticket diffs.
@@ -155,7 +159,9 @@ independent of the PR opener, integrator and constituent builders. The CLI exclu
 the opener and the recorded builder accounts. Record an approval at that SHA with a line
 `engine-local-proof: <manifest.proof>` in the GitHub review body. Posting a normal
 comment does not count. Run `check-pr --pr <number>` while the tested session is
-available. A complete named set of exact-head, exact-base hosted checks must succeed.
+available. A complete named set of exact-head, exact-base hosted checks must succeed
+and attest the current manifest's proof digest. For a carried check, GitHub's Actions
+jobs API must place that exact check and its attesting check in the same workflow run.
 If an identity or the target changes, rebuild and re-prove, update the manifest,
 request new review and rerun final CI.
 

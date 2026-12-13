@@ -112,7 +112,7 @@ jobs:
         run: |
           set +e
           if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
-            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" --annotate \
               --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
             exit "$?"
           fi
@@ -155,7 +155,7 @@ jobs:
         run: |
           base="origin/$BASE_REF"
           if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
-            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" --annotate \
               --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" || exit "$?"
             base="$BASE_SHA"
           fi
@@ -189,7 +189,7 @@ jobs:
         run: |
           set +e
           if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
-            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" --annotate \
               --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
             exit "$?"
           fi

@@ -36,6 +36,7 @@ overrides: {}                 # any config.yaml key, for this run only
 #   case_set_sha256: <exact JSON file SHA-256>
 #   adapter_sha256: <reviewed adapter SHA-256>
 #   hosted_checks: {engine-pr-size: 15368, engine-file-size: 15368, engine-summary: 15368}  # example only; verify the complete inventory and app IDs
+#   hosted_attestors: {}  # job name to an annotating job in the same GitHub Actions run, if needed
 #   final_reviewers: [<independent GitHub login>]
 #   max_lines: 800
 #   target_guard: exclusive-writer
