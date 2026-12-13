@@ -114,6 +114,13 @@ class CiTemplateYamlTest(unittest.TestCase):
         self.assertLessEqual({"opened", "synchronize", "edited", "labeled", "ready_for_review"}, types)
         self.assertEqual(on["pull_request"]["branches"], ["<feature branch>"])
 
+    def test_workflow_name_witnesses_the_raw_pr_event(self) -> None:
+        name = self.wf["run-name"]
+        self.assertTrue(name.startswith("engine-ci/v1 "))
+        fields = ["action", "pull_request.draft", "pull_request.number", "pull_request.head.sha",
+                  "pull_request.base.sha", "pull_request.base.ref", "pull_request.updated_at"]
+        self.assertEqual(name, "engine-ci/v1 " + " ".join("${{ github.event." + field + " }}" for field in fields))
+
     def test_permissions_are_read_only(self) -> None:
         self.assertTrue(self.wf["permissions"])
         self.assertEqual(set(self.wf["permissions"].values()), {"read"})

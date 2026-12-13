@@ -34,6 +34,7 @@
 # Each action is pinned to a full commit sha, its tag in the comment, so a moved tag cannot change
 # what runs on your runner. To update one, take the sha its new release tag points to.
 name: engine-checks
+run-name: "engine-ci/v1 ${{ github.event.action }} ${{ github.event.pull_request.draft }} ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.updated_at }}"
 
 on:
   pull_request:
@@ -194,8 +195,10 @@ jobs:
             exit "$?"
           fi
           out="$RUNNER_TEMP/merge-check.json"
+          summary_mode=
+          if [ -f .engine-src/scripts/engine_pr_ci.py ]; then summary_mode=--summary-only; fi
           .engine-src/scripts/engine-merge-check.sh "$GITHUB_REPOSITORY" "$PR" "$HEAD_SHA" \
-            --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" > "$out"
+            --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" $summary_mode > "$out"
           code=$?
           cat "$out"
           .engine-src/scripts/engine-ci-gate.sh "$code" "$out"

@@ -3,7 +3,7 @@
 
   engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run .engine/runs/<slug>/run.yaml
                         [--config <team config.yaml>] [--trust login,login] [--no-ci]
-                        [--owner-yes <link to the owner's own yes for this PR>]
+                        [--owner-yes <link to the owner's own yes for this PR>] [--ci-base <tested sha>]
 
 --run is required: the run's overrides can tighten triage (review.human_review.always). The team
 config is read from .engine/config.yaml beside the run's folder (two levels above run.yaml's
@@ -50,8 +50,10 @@ and lines_over reads the larger of the two, so a low self-report never keeps a P
 
 --owner-yes must be a link (http or https) to the owner's own message or card for this PR.
 
---no-ci accepts a head with no checks at all, for a repo that has no CI (engine-setup records
-that in DECISIONS.md). A check that ran and failed or is still running is never accepted.
+The CI inventory is ci.required_workflows. --ci-base permits a disjoint target advance only
+after the engine checks every intervening commit. --no-ci is for repos whose owner recorded
+no hosted CI and only works with an empty inventory and no observed checks.
+--summary-only is the hosted engine-summary job's mode. It cannot issue a merge-ready verdict.
   2 error             bad input, the API could not be read, or GitHub listed fewer files than the PR changed (3000 cap)
 Reads only. Uses `gh api` (REST), so it works wherever gh is signed in.
 """
@@ -61,22 +63,22 @@ import fnmatch
 import json
 import os
 import re
-import subprocess
 import sys
-from typing import Any, Callable
+from urllib.parse import quote
 
 EXIT = {"ready": 0, "head-moved": 10, "not-verified": 11, "conflicts": 12,
         "changes-requested": 13, "failing-checks": 14, "pending-checks": 15, "behind": 16, "blocked": 17,
-        "incomplete-summary": 18, "human-lane": 19, "triage-mismatch": 20}
+        "incomplete-summary": 18, "human-lane": 19, "triage-mismatch": 20, "summary-checked": 0}
 # What the coordinator does next, per verdict (skills/review-loop-runner section 5 points here).
 FIX = {
     "ready": "Merge with the gh api squash command at the reviewed sha.",
+    "summary-checked": "Run the ordinary merge check before merging.",
     "head-moved": "Merge nothing. If the latest re-verify comment names this head, run again with that sha. If the push was an engine merge-in or a CI fix, a short re-verify of just that push (Gate 6). Any other push: human lane (label needs-human-review), to the owner with the PR link; --owner-yes does not clear this verdict: the owner merges it themselves or names the next step (such as a re-verify).",
     "not-verified": "Merge nothing until the verifier's summary or re-verify comment names the reviewed sha.",
     "conflicts": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
     "changes-requested": "Merge nothing. The PR goes to the human lane (label needs-human-review): to the owner with the review's link; the request blocks until that reviewer approves or it is dismissed.",
     "failing-checks": "Run scripts/engine-ci-triage.sh <owner/repo> <n> and act on its exit (review-loop-runner section 5).",
-    "pending-checks": "Wait for the checks and run again; if DECISIONS.md says the repo has no CI and none have reported, run again now with --no-ci.",
+    "pending-checks": "Wait for the checks and run again. Resolve missing workflow evidence before merging. If DECISIONS.md says the repo has no CI and the inventory and observed checks are empty, run again now with --no-ci.",
     "behind": "Merge-in (review-loop-runner section 3b): a clerical builder merges the feature branch in, then a short re-verify.",
     "blocked": "An Intake: draft is the person's: never mark it ready or merge it. Any other draft engine PR whose latest round is clean at this head (an adopted one: or its own review was clean, skills/adopt-project section 4), with its summary posted, and that needs nothing not yet on the feature branch (an unmerged Linear blocker, or a route or contract it calls, open PR or not): mark it ready yourself now and run this check again in the same wake. A clean draft that needs one waits: its In flight row says `waiting: <that PR or ticket>, since <time>, none` (no Waiting at comment: nothing is open), and in the wake that one merges you mark it ready, no new pair (then the usual merge-in if it is behind). No other clean draft waits. A draft with a red open goes back to its review loop. Not a draft (a required review): send the owner the reason.",
     "incomplete-summary": "Fill triage and cost.tokens yourself (the ticket's Workers rows plus its Engine threads comment, or \"unknown: <reason>\"); take other missing keys from the verifier's summary and round lines, or start a short verifier thread.",
@@ -87,31 +89,10 @@ FIX = {
 GOOD = {"success", "neutral", "skipped"}
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from engine_config import load_merged  # noqa: E402
+from engine_config import load_merged, read  # noqa: E402
+from engine_pr_ci import Fetch, SHA, configured_target, disjoint_base, gh_fetch, pages, readiness, required_ci, workload  # noqa: E402
 from engine_pr_size import complete, github_rows, measure  # noqa: E402
 from engine_report import blocks, merge_blocks, parse_block, tokens_unknown, _num, _placeholder  # noqa: E402
-
-Fetch = Callable[[str], Any]
-
-
-def gh_fetch(path: str) -> Any:
-    res = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
-    if res.returncode != 0:
-        raise RuntimeError(f"gh api {path}: {res.stderr.strip()[:300]}")
-    return json.loads(res.stdout or "null")
-
-
-def pages(fetch: Fetch, path: str, key: str | None = None) -> list:
-    items, page = [], 1
-    sep = "&" if "?" in path else "?"
-    while True:
-        data = fetch(f"{path}{sep}per_page=100&page={page}")
-        batch = data.get(key, []) if key else data
-        items.extend(batch)
-        if len(batch) < 100:
-            return items
-        page += 1
-
 
 def verified_at(texts: list[str]) -> str | None:
     """The verify.verified_at sha from the last engine-summary block found."""
@@ -245,13 +226,18 @@ def human_triggers(data: dict, cfg: dict, files: list[str], measured: int | None
 
 
 def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset(),
-           no_ci: bool = False, owner_yes: str | None = None, cfg: dict | None = None) -> dict:
+           no_ci: bool = False, owner_yes: str | None = None, cfg: dict | None = None,
+           tested_base: str | None = None, summary_only: bool = False, expected_target: str | None = None) -> dict:
     reviewed = reviewed.lower()
-    pr = fetch(f"repos/{repo}/pulls/{number}")
+    root = f"repos/{repo}"
+    route = f"{root}/pulls/{number}"
+    pr = fetch(route)
     head = pr["head"]["sha"].lower()
     base = {"pr": number, "head": head, "reviewed": reviewed}
-    if pr.get("draft"):
-        return {**base, "verdict": "blocked", "reason": "the PR is a draft; drafts are never merged by the engine"}
+    if pr.get("draft") is not False or pr.get("state") != "open":
+        return {**base, "verdict": "blocked", "reason": "the PR must be open and ready; it is a draft or closed"}
+    if re.search(r"^\s*```engine-local-integration", pr.get("body") or "", re.M):
+        return {**base, "verdict": "blocked", "reason": "use the local integration publication gate for this PR"}
     if not head.startswith(reviewed) and not reviewed.startswith(head):
         return {**base, "verdict": "head-moved", "reason": "the PR head is not the sha the verifier cleared"}
 
@@ -270,6 +256,7 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
                 "reason": "fill these in the last machine block, then run the check again: " + ", ".join(gaps)
                 + (TOKENS_HOW if "cost.tokens" in gaps else "")}
     triage = str(data["triage"]).strip()
+    listed = None
     if triage.lower() == "auto":
         listed = complete(pages(fetch, f"repos/{repo}/pulls/{number}/files"), pr)
         files = [name for f in listed for name in (f.get("filename", ""), f.get("previous_filename", ""))]
@@ -279,6 +266,9 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
             return {**base, "verdict": "triage-mismatch",
                     "reason": "triage says auto but these send it to the human lane: " + ", ".join(fired)
                     + f"; set `triage: \"human: {fired[0].split(' (')[0]}\"` in the last machine block, label it needs-human-review, and ask the owner"}
+
+    if summary_only:
+        return {**base, "verdict": "summary-checked", "reason": "review summary checked"}
 
     if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
         return {**base, "verdict": "conflicts", "reason": "GitHub reports a merge conflict"}
@@ -291,19 +281,75 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     if blocking:
         return {**base, "verdict": "changes-requested", "reason": f"changes requested by {', '.join(blocking)}"}
 
-    runs = pages(fetch, f"repos/{repo}/commits/{head}/check-runs", "check_runs")
-    status = fetch(f"repos/{repo}/commits/{head}/status")
+    spec = workload(cfg)
+    if spec and no_ci:
+        return {**base, "verdict": "blocked", "reason": "--no-ci cannot bypass declared required workflows"}
+    target = pr["base"]
+    if (number != pr["number"] or target["repo"]["full_name"].lower() != repo.lower()
+            or target["ref"] != expected_target):
+        raise ValueError("PR metadata differs from the run's authorized repository or feature branch")
+    ref = f"{root}/branches/{quote(target['ref'], safe='')}"
+    live_branch = fetch(ref)
+    live = live_branch["commit"]["sha"]
+    tested = tested_base or live
+    if not SHA.fullmatch(head) or not SHA.fullmatch(live) or not SHA.fullmatch(tested):
+        raise ValueError("head, target and tested base must be full commit SHAs")
+    base.update(tested_base=tested, target_head=live, protected=live_branch.get("protected"))
+    epoch = readiness(root, pr, fetch)
+    if epoch is None:
+        return {**base, "verdict": "pending-checks", "reason": "GitHub readiness transition is missing or ambiguous"}
+    if live != tested:
+        if listed is None:
+            listed = complete(pages(fetch, f"{route}/files"), pr)
+        if not disjoint_base(root, tested, live, listed, fetch):
+            return {**base, "verdict": "behind", "reason": "cannot prove intervening target commits are disjoint"}
+    failed_work, pending_work, accepted = required_ci(repo, pr, tested, spec, epoch, fetch)
+
+    runs = pages(fetch, f"{root}/commits/{head}/check-runs", "check_runs")
+    statuses = pages(fetch, f"{root}/commits/{head}/statuses")
     failed = [r["name"] for r in runs if r.get("status") == "completed" and r.get("conclusion") not in GOOD]
-    failed += [s["context"] for s in status.get("statuses", []) if s.get("state") in ("failure", "error")]
+    # The status endpoint returns newest first. Older attempts cannot override the latest one.
+    latest_status: dict[str, str] = {}
+    for status in statuses:
+        latest_status.setdefault(status["context"], status["state"])
+    failed += [name for name, state in latest_status.items() if state in ("failure", "error")]
+    failed += failed_work
     if failed:
         return {**base, "verdict": "failing-checks", "reason": "failed: " + ", ".join(sorted(failed))}
     pending = [r["name"] for r in runs if r.get("status") != "completed"]
-    pending += [s["context"] for s in status.get("statuses", []) if s.get("state") == "pending"]
-    if pending or pr.get("mergeable") is None:
-        why = "running: " + ", ".join(sorted(pending)) if pending else "GitHub is still computing mergeability"
-        return {**base, "verdict": "pending-checks", "reason": why}
-    if not runs and not status.get("statuses") and not no_ci:
+    pending += [name for name, state in latest_status.items() if state not in ("success", "failure", "error")]
+    pending += pending_work
+    if pending:
+        return {**base, "verdict": "pending-checks", "reason": "waiting for: " + ", ".join(sorted(pending))}
+    if no_ci and (runs or latest_status):
+        return {**base, "verdict": "blocked", "reason": "--no-ci cannot bypass observed hosted checks"}
+    if not runs and not latest_status and not no_ci:
         return {**base, "verdict": "pending-checks", "reason": "no checks have reported on this head yet"}
+    if not spec and not no_ci:
+        return {**base, "verdict": "pending-checks", "reason": "set ci.required_workflows to the complete applicable inventory"}
+
+    for run in accepted.values():
+        current_run = fetch(f"{root}/actions/runs/{run['id']}")
+        if (current_run.get("id") != run["id"] or current_run.get("run_attempt") != run["attempt"]
+                or current_run.get("status") != "completed" or current_run.get("conclusion") != "success"):
+            return {**base, "verdict": "pending-checks", "reason": "required workflow changed while observing CI"}
+    latest_pr = fetch(route)
+    latest_epoch = readiness(root, latest_pr, fetch)
+    latest_live = fetch(ref)["commit"]["sha"]
+
+    def revision(side: dict) -> tuple:
+        return side["sha"], side["ref"], side["repo"]["id"]
+
+    if revision(latest_pr["head"]) != revision(pr["head"]):
+        return {**base, "verdict": "head-moved", "reason": "PR head moved during the merge check"}
+    if (revision(latest_pr["base"]) != revision(target) or latest_live != live or latest_pr.get("draft") is not False
+            or latest_pr.get("state") != "open" or latest_epoch != epoch):
+        return {**base, "verdict": "pending-checks", "reason": "PR readiness or target moved during the merge check"}
+    pr = latest_pr
+    if pr.get("mergeable") is None:
+        return {**base, "verdict": "pending-checks", "reason": "GitHub is still computing mergeability"}
+    if pr.get("mergeable") is False or pr.get("mergeable_state") == "dirty":
+        return {**base, "verdict": "conflicts", "reason": "GitHub reports a merge conflict"}
     if pr.get("mergeable_state") == "behind":
         return {**base, "verdict": "behind", "reason": "protection requires the branch to be up to date: merge the feature branch in (Gate 6)"}
     if pr.get("mergeable_state") == "blocked":
@@ -311,7 +357,8 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     if triage.lower().startswith("human") and not owner_yes:
         return {**base, "verdict": "human-lane",
                 "reason": f"triage is `{triage}`: merge only with --owner-yes <link to the owner's own yes for this PR>"}
-    ready = {**base, "verdict": "ready", "reason": f"{len(runs)} check runs green, verified at the head"}
+    ready = {**base, "verdict": "ready", "reason": "observed all required checks at the reviewed head",
+             "workflow_runs": accepted, "ready_event": epoch[1]}
     return {**ready, "owner_yes": owner_yes} if owner_yes else ready
 
 
@@ -319,8 +366,9 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     trusted: frozenset[str] = frozenset()
     owner_yes: str | None = None
     no_ci = "--no-ci" in argv
-    argv = [a for a in argv if a != "--no-ci"]
-    paths: dict[str, str | None] = {"--run": None, "--config": None}
+    summary_only = "--summary-only" in argv
+    argv = [a for a in argv if a not in ("--no-ci", "--summary-only")]
+    paths: dict[str, str | None] = {"--run": None, "--config": None, "--ci-base": None, "--target": None}
     for flag in paths:
         if flag in argv:
             i = argv.index(flag)
@@ -329,7 +377,7 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
                 break
             paths[flag] = argv[i + 1]
             argv = argv[:i] + argv[i + 2:]
-            if not os.path.isfile(paths[flag] or ""):
+            if flag in ("--run", "--config") and not os.path.isfile(paths[flag] or ""):
                 print(f"engine-merge-check: {flag} {paths[flag]}: no such file", file=sys.stderr)
                 return 2
     if "--owner-yes" in argv:
@@ -345,9 +393,12 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
         else:
             trusted = frozenset(x for x in argv[i + 1].split(",") if x)
             argv = argv[:i] + argv[i + 2:]
-    if len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit() or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2]):
+    if (len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit()
+            or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2])
+            or paths["--ci-base"] is not None and not SHA.fullmatch(paths["--ci-base"] or "")):
         print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run <run.yaml> [--trust login,login] [--no-ci] "
-              "[--owner-yes <link>] [--config <config.yaml>]", file=sys.stderr)
+              "[--owner-yes <link>] [--config <config.yaml>] [--target <feature branch>] "
+              "[--ci-base <tested sha>] [--summary-only]", file=sys.stderr)
         return 2
     if not paths["--run"]:
         print("engine-merge-check: --run <run.yaml> is required (its overrides can tighten triage)", file=sys.stderr)
@@ -359,8 +410,10 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
             return 2
     try:
         cfg = load_merged(paths["--config"], paths["--run"])
-        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg)
-    except (RuntimeError, KeyError, ValueError, OSError) as exc:
+        expected_target = None if summary_only else configured_target(argv[0], read(paths["--run"]), paths["--target"])
+        result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg,
+                        paths["--ci-base"], summary_only, expected_target)
+    except (RuntimeError, KeyError, ValueError, TypeError, AttributeError, OSError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc), "fix": FIX["error"]}))
         return 2
     print(json.dumps({**result, "fix": FIX[result["verdict"]]}))

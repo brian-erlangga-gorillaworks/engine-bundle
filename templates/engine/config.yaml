@@ -170,6 +170,10 @@ ui:
   ignore: []                  # ui-check rule ids this product accepts, each with its reason in DESIGN.md
 
 ci:
+  required_workflows: []       # complete ordinary PR inventory kept on the trusted target
+  # - workflow: engine-checks.yml
+  #   freshness: ready        # ready | head. Use ready for jobs that must run after the PR is ready.
+  #   jobs: [engine-pr-size, engine-file-size, engine-summary]
   commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
     static: ""                # types, lint and dependency rules, fastest first; runs before every round
     test: ""
