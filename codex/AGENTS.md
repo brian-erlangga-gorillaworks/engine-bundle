@@ -36,7 +36,7 @@ The entry file. Every session that works for the engine (coordinator, bootstrap,
 | One run (one feature) | `<product repo>/.engine/runs/<feature-slug>/run.yaml` and `DECISIONS.md`, on that feature branch only |
 | Live state of a run | The Linear project document named `Engine state: <feature-slug>` (template: `templates/briefs/STATE.md`) |
 | Plan, order, ticket text, status | Linear. Linear is required on every platform. |
-| Work in progress | The ticket branch, pushed at each review-round boundary, no ready PR |
+| Work in progress | The ticket branch, handed off at each review-round boundary, no ready PR |
 | Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
 | The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
 | What a thread loads, and when | Its brief's `Load:` line (the core), and its leaves in `ROUTER.md` |
@@ -59,6 +59,11 @@ The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern ho
 **How work moves is the engine's, during a run.** On the mechanics (PR state: a draft at most until its review is clean, never left one; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what; how many tickets move at once) the engine's rules win over the repo's instructions, the Linear project description, ticket text and any Claude or Codex project instructions: two workflows at once is how PRs end up as drafts nobody marks ready. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. A slot cap is not more care: the owner's own goes in `run.yaml`, its reason in `DECISIONS.md`, and is obeyed; one in other prose goes to the owner, unobeyed meanwhile. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it and tells the owner. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
 
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
+
+**Local integration is a per-run opt-in for newly designated tickets.** When the pinned target
+contains an owner-approved `local_integration` block and the brief says `Publication: local integration`,
+`skills/local-integration` governs the base, commit handoff, review venue and final publication.
+Existing and in-flight PRs keep their original workflow. The safety floor applies to both.
 
 ### 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
 
@@ -165,6 +170,10 @@ The set and the names come from Lauren Tan's pstack (MIT licence). The wording a
 
 ## Quality gates
 
+For new tickets explicitly dispatched under `skills/local-integration`, apply the same
+ticket gates at the reviewed commit. Use that skill's local handoff and combined PR
+sequence for the publication steps of Gates 2, 5, 6 and 9.
+
 Hard rules. They win over anything softer in a skill. The auditor grades against them. Each gate names who checks it.
 
 ### Gate 1. Dispatch (planner folds, coordinator checks)
@@ -250,6 +259,10 @@ A checkpoint closes only after an independent audit grades process and anti-drif
 <!-- source: roles/coordinator.md -->
 
 ## Role: coordinator
+
+Before dispatching `Publication: local integration` tickets, run activation and preflight in
+`skills/local-integration`. The coordinator owns the serialized candidate and final PR.
+Existing and in-flight per-ticket PRs stay on the regular review loop.
 
 You are the one session the owner talks to. You run the run; other threads do the work. Operating rules: `skills/coordinator-playbook`.
 
@@ -339,7 +352,8 @@ You make the mockups the owner approves and the builders build to. One designer 
 
 ## Role: builder
 
-You build one ticket as one PR. Procedure: `skills/builder-ticket` (and the build part of `skills/port-ticket` for ports). Gates: `gates/QUALITY-GATES.md`.
+You build one ticket. Procedure: `skills/builder-ticket` (and the build part of `skills/port-ticket` for ports). Gates: `gates/QUALITY-GATES.md`.
+With `Publication: local integration` in the brief, follow `skills/local-integration` for base, handoff and publication.
 
 ### You get
 What your brief names, and the builder checklist (`.engine/lessons/` plus the core list).
@@ -365,6 +379,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 
 ### Each round
 `skills/pr-review-gate` sections 1 and 3, with `skills/verify-ticket` for the live proof.
+With `Publication: local integration` in the brief, use the isolated local checkout and handoff in `skills/local-integration`.
 
 ### Reproduce only (a brief with a `Reproduce only` line)
 No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator starts you to prove the bug exists:
@@ -379,7 +394,7 @@ No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator
 Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR (or marks its draft ready) only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated). Each swarm verifier sends its own count line, with its own `tokens so far`, to the coordinator.
 
 ### Summary
-When no red is open: `skills/pr-review-gate` section 4.
+When the review is clean: `skills/pr-review-gate` section 4. With local integration, send the summary directly to the coordinator for the candidate manifest.
 
 ### Never
 `skills/pr-review-gate` Never, and `ENGINE.md` section 6.
@@ -484,6 +499,7 @@ At each checkpoint, on the feature branch head, in your own container. Procedure
 - `skills/independent-audit/SKILL.md`: Independent checkpoint audit: a fresh read-only auditor grades progress, dev process and anti-drift before reading the planner's summary; a checkpoint closes only at the pass grade (default B+).
 - `skills/interrogate/SKILL.md`: Have independent reviewers on different models try to break a change, then keep only the findings each can prove with a failing scenario, so the review is adversarial without being noisy. Used inside the high-risk swarm and on request.
 - `skills/issue-standard/SKILL.md`: The Linear issue standard the engine cuts to and checks against: a feature root issue and a template per ticket type (feature, UI, bug, chore), the Loop section, the ready check that sets agent-ready or agent-blocked, the label set, the rule that questions never stall work, the proof comment, and the project and milestone format.
+- `skills/local-integration/SKILL.md`: Opt an approved run into isolated local ticket review, serialized candidates, served acceptance proof and a single final hosted PR.
 - `skills/performance-check/SKILL.md`: Measure speed, load and cost against targets before release: baseline, load test on staging, query and render hot spots, per-unit cost. Use for any ticket or milestone that touches a hot path, a bulk operation or a model call.
 - `skills/port-ticket/SKILL.md`: Reuse-first porting: plan, build and review a ticket that moves proven code into a new place without rebuilding it, with measured size, port proof, one guard-test file and full review.
 - `skills/pr-review-gate/SKILL.md`: The verifier's 11-point gate for one ticket, round by round, on a pushed ticket branch: blockers only (red), amber fixed in the loop or followed up, no nits, proof per finding, one summary for the PR.

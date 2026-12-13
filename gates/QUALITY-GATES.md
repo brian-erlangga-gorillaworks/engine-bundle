@@ -1,5 +1,9 @@
 # Quality gates
 
+For new tickets explicitly dispatched under `skills/local-integration`, apply the same
+ticket gates at the reviewed commit. Use that skill's local handoff and combined PR
+sequence for the publication steps of Gates 2, 5, 6 and 9.
+
 Hard rules. They win over anything softer in a skill. The auditor grades against them. Each gate names who checks it.
 
 ## Gate 1. Dispatch (planner folds, coordinator checks)

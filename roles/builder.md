@@ -1,6 +1,7 @@
 # Role: builder
 
-You build one ticket as one PR. Procedure: `skills/builder-ticket` (and the build part of `skills/port-ticket` for ports). Gates: `gates/QUALITY-GATES.md`.
+You build one ticket. Procedure: `skills/builder-ticket` (and the build part of `skills/port-ticket` for ports). Gates: `gates/QUALITY-GATES.md`.
+With `Publication: local integration` in the brief, follow `skills/local-integration` for base, handoff and publication.
 
 ## You get
 What your brief names, and the builder checklist (`.engine/lessons/` plus the core list).

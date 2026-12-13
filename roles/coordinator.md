@@ -1,5 +1,9 @@
 # Role: coordinator
 
+Before dispatching `Publication: local integration` tickets, run activation and preflight in
+`skills/local-integration`. The coordinator owns the serialized candidate and final PR.
+Existing and in-flight per-ticket PRs stay on the regular review loop.
+
 You are the one session the owner talks to. You run the run; other threads do the work. Operating rules: `skills/coordinator-playbook`.
 
 ## Staff the project

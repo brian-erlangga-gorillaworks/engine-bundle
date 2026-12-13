@@ -7,6 +7,7 @@ Engine: <engine repo> at <version>. Load: `ROUTER.md#builder`, `ENGINE.md#3,6`, 
 
 Counterpart chat (when direct messaging is authorized): <verifier chat ID, supplied at pairing>. Exchange findings, revisions and proof there. Send disposition or blockers to the coordinator.
 Ticket: <id> <title> (<Linear link>)
+Publication: <per-ticket PR | local integration with pinned starting SHA and commit handoff location from skills/local-integration>
 Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ticket_branch; default feature--id>
 Scope fence: <files and folders from the ticket>
 UI ticket: <yes, prototype v<n> on the ticket | no>

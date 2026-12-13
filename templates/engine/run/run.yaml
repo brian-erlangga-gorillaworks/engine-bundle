@@ -26,3 +26,19 @@ codebase_base: <feature branch head sha before the run started, or at adoption; 
 board: <board link, filled by engine-setup>
 
 overrides: {}                 # any config.yaml key, for this run only
+
+# Optional, only after owner approval and a policy preflight (skills/local-integration).
+# local_integration:
+#   version: 1
+#   approval: <owner approval URL for this policy, cap and case set digest>
+#   repo: <github owner/repo>
+#   target: <feature branch>
+#   case_set_sha256: <exact JSON file SHA-256>
+#   adapter_sha256: <reviewed adapter SHA-256>
+#   hosted_checks: {engine-pr-size: 15368, engine-file-size: 15368, engine-summary: 15368}  # example only; verify the complete inventory and app IDs
+#   final_reviewers: [<independent GitHub login>]
+#   max_lines: 800
+#   target_guard: exclusive-writer
+#   guard_evidence: <URL to verified target policy and authority>
+#   legacy_prs: []       # list already-open PR numbers
+#   legacy_tickets: []   # list tickets already on the per-ticket PR workflow

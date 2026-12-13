@@ -11,6 +11,8 @@
 #   engine-summary    the engine summary is complete, at open and on every push, edit and label
 #                     (scripts/engine-merge-check.sh). Triage is filled later by a comment edit, which
 #                     re-runs nothing, so the coordinator's merge check (Gate 6) is the authority on triage.
+# An opted-in final integration PR uses the approved base config, an exact-head manifest
+# and the ticket/combined limits. File size still applies to the combined diff.
 #
 # Each job checks out the engine at the tag the run pins (engine.version in .engine/runs/*/run.yaml)
 # and reads run.yaml and .engine/config.yaml from the feature branch, never from the PR. The
@@ -47,6 +49,7 @@ permissions:
 
 env:
   BASE_REF: ${{ github.event.pull_request.base.ref }}
+  BASE_SHA: ${{ github.event.pull_request.base.sha }}
   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
   PR: ${{ github.event.pull_request.number }}
   GH_TOKEN: ${{ github.token }}
@@ -68,9 +71,15 @@ jobs:
         id: pin
         run: &pin |
           set -eu
-          runs=$(git ls-tree -r --name-only "origin/$BASE_REF" .engine/runs | grep '/run\.yaml$' || true)
+          source="origin/$BASE_REF"
+          local_mode=false
+          if [ -n "${GITHUB_EVENT_PATH:-}" ]; then
+            local_mode=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["pull_request"]; print(str(any(l.strip().startswith(chr(96)*3+"engine-local-integration") for l in (p.get("body") or "").splitlines())).lower())' "$GITHUB_EVENT_PATH")
+          fi
+          if [ "$local_mode" = true ]; then source="$BASE_SHA"; fi
+          runs=$(git ls-tree -r --name-only "$source" .engine/runs | grep '/run\.yaml$' || true)
           if [ "$(printf '%s\n' "$runs" | grep -c .)" -gt 1 ]; then   # several runs: the one on this branch
-            runs=$(printf '%s\n' "$runs" | while IFS= read -r r; do git show "origin/$BASE_REF:$r" \
+            runs=$(printf '%s\n' "$runs" | while IFS= read -r r; do git show "$source:$r" \
               | awk '$1=="feature_branch:" { v=$2; gsub(/["\047]/, "", v); if (v == ENVIRON["BASE_REF"]) f=1 } END { exit !f }' \
               && printf '%s\n' "$r" || true; done)
           fi
@@ -78,8 +87,8 @@ jobs:
             echo "::error::need exactly one .engine/runs/*/run.yaml for $BASE_REF, found: ${runs:-none}"; exit 2
           fi
           dir="$RUNNER_TEMP/engine-run"; mkdir -p "$dir/runs/x"
-          git show "origin/$BASE_REF:$runs" > "$dir/runs/x/run.yaml"
-          git show "origin/$BASE_REF:.engine/config.yaml" > "$dir/config.yaml"
+          git show "$source:$runs" > "$dir/runs/x/run.yaml"
+          git show "$source:.engine/config.yaml" > "$dir/config.yaml"
           field() { awk -v k="$1:" '/^engine:/{e=1;next} /^[^ #]/{e=0} e && $1==k {print $2; exit}' "$dir/runs/x/run.yaml" | tr -d "\"'"; }
           repo=$(field repo | sed -E 's#^(https://github\.com/|git@github\.com:)##; s#\.git$##')
           version=$(field version)
@@ -90,6 +99,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "run=$dir/runs/x/run.yaml" >> "$GITHUB_OUTPUT"
           echo "config=$dir/config.yaml" >> "$GITHUB_OUTPUT"
+          echo "local_mode=$local_mode" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           repository: ${{ steps.pin.outputs.repo }}
@@ -101,6 +111,11 @@ jobs:
           BODY: ${{ github.event.pull_request.body }}
         run: |
           set +e
+          if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+              --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
+            exit "$?"
+          fi
           .engine-src/scripts/engine-pr-size.sh "$GITHUB_REPOSITORY" "$PR" \
             --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
           code=$?
@@ -138,7 +153,13 @@ jobs:
           path: .engine-src
       - name: File size
         run: |
-          .engine-src/scripts/engine-file-size.sh "origin/$BASE_REF" --head "$HEAD_SHA" \
+          base="origin/$BASE_REF"
+          if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+              --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" || exit "$?"
+            base="$BASE_SHA"
+          fi
+          .engine-src/scripts/engine-file-size.sh "$base" --head "$HEAD_SHA" \
             --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
       - name: Clean up the work folder
         if: always()
@@ -167,6 +188,11 @@ jobs:
       - name: Summary and triage
         run: |
           set +e
+          if [ "${{ steps.pin.outputs.local_mode }}" = true ]; then
+            python3 .engine-src/scripts/engine_local_integration.py ci --event "$GITHUB_EVENT_PATH" \
+              --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}"
+            exit "$?"
+          fi
           out="$RUNNER_TEMP/merge-check.json"
           .engine-src/scripts/engine-merge-check.sh "$GITHUB_REPOSITORY" "$PR" "$HEAD_SHA" \
             --run "${{ steps.pin.outputs.run }}" --config "${{ steps.pin.outputs.config }}" > "$out"

@@ -5,6 +5,10 @@ description: "Run one ticket from dispatch to merge: a builder thread and a veri
 
 # Review loop runner
 
+For newly designated `Publication: local integration` tickets, use `skills/local-integration`
+for dispatch base, handoff, serialized integration and final publication. Use the review
+rounds, stop rules and triage criteria here.
+
 The coordinator runs this for every ticket. It decides the two threads, carries their messages, triages the finished PR and merges the auto lane. The builder follows `skills/builder-ticket`; the verifier follows `skills/pr-review-gate`. Gates: `gates/QUALITY-GATES.md`.
 
 ## Inputs

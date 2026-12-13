@@ -43,8 +43,17 @@ HEAD
   done
   printf '\n---\n## Skills (read the file when a step names it)\n\n'
   for d in "$root"/skills/*/; do
-    name="$(basename "$d")"
-    desc="$(sed -n 's/^description: "\(.*\)"$/\1/p' "$d/SKILL.md" | head -1)"
+    name="${d%/}"
+    name="${name##*/}"
+    desc=""
+    while IFS= read -r line; do
+      line="${line%$'\r'}"
+      if [[ "$line" == 'description: "'*'"' ]]; then
+        desc="${line#description: \"}"
+        desc="${desc%\"}"
+        break
+      fi
+    done < "$d/SKILL.md"
     printf -- '- `skills/%s/SKILL.md`: %s\n' "$name" "$desc"
   done
 }
