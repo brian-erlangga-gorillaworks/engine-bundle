@@ -89,7 +89,7 @@ def timestamp(text: str) -> datetime:
 
 
 def readiness(root: str, pr: dict, fetch: Fetch) -> tuple[str, int, datetime] | None:
-    events = pages(fetch, f"{root}/issues/{pr['number']}/timeline")
+    events = pages(fetch, f"{root}/issues/{pr['number']}/events")
     states = [(event["event"], event["id"], timestamp(event["created_at"]))
               for event in events if event.get("event") in TRANSITIONS]
     if not states:
@@ -145,10 +145,10 @@ def approved_workflow(root: str, file: str, head: str, base: str, fetch: Fetch) 
     return bool(source.get("sha")) and reviewed.get("type") == "file" and reviewed.get("sha") == source["sha"]
 
 
-def workflow_jobs(root: str, run_id: int, head: str, fetch: Fetch) -> dict[str, list[dict]]:
+def workflow_jobs(root: str, run_id: int, attempt: int, head: str, fetch: Fetch) -> dict[str, list[dict]]:
     jobs = {}
-    for job in pages(fetch, f"{root}/actions/runs/{run_id}/jobs?filter=all", "jobs"):
-        if job.get("run_id") == run_id and job.get("head_sha") == head and type(job.get("run_attempt")) is int:
+    for job in pages(fetch, f"{root}/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"):
+        if job.get("run_id") == run_id and job.get("head_sha") == head and job.get("run_attempt") == attempt:
             jobs.setdefault(job["name"], []).append(job)
     return jobs
 
@@ -178,21 +178,18 @@ def required_ci(repo: str, pr: dict, tested_base: str, spec: list[dict],
         if type(run.get("run_attempt")) is not int:
             pending.append(f"{file} (missing workflow attempt)")
             continue
-        jobs = workflow_jobs(root, run["id"], head, fetch)
+        jobs = workflow_jobs(root, run["id"], run["run_attempt"], head, fetch)
         accepted_jobs = {}
         for name in item["jobs"]:
             named = jobs.get(name, [])
-            latest = [job for job in named if job["run_attempt"] == max(row["run_attempt"] for row in named)]
             label = f"{file} / {name}"
-            red = [job for job in latest if job.get("status") == "completed" and job.get("conclusion") != "success"]
+            red = [job for job in named if job.get("status") == "completed" and job.get("conclusion") != "success"]
             if red:
                 failed.append(f"{label} ({red[0].get('conclusion') or 'no conclusion'})")
-            elif len(latest) != 1 or latest[0].get("status") != "completed":
-                pending.append(label)
-            elif latest[0]["run_attempt"] > run["run_attempt"]:
+            elif len(named) != 1 or named[0].get("status") != "completed":
                 pending.append(label)
             else:
-                accepted_jobs[name] = latest[0]["id"]
+                accepted_jobs[name] = named[0]["id"]
         if len(accepted_jobs) == len(item["jobs"]):
             accepted[file] = {"id": run["id"], "attempt": run["run_attempt"], "jobs": accepted_jobs}
     return failed, pending, accepted

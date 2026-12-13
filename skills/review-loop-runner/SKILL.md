@@ -83,9 +83,28 @@ Otherwise the **auto lane**. Write the lane and the trigger into the summary's `
 Human lane: add the `needs-human-review` label to the PR and ticket, put it on the board's "need you" list, and include it in the next batched message to the owner with one line on why. On `head-moved`, `--owner-yes` does not clear the verdict: the owner merges it or names the next step.
 
 ## 5. Merge (coordinator only)
+Before checking an ordinary PR, follow the Ordinary hosted CI evidence section below.
+
+Check Gate 6 by hand on the PR: head equals the reviewed sha, the summary's `verify.verified_at` equals that sha, every required check green on it, no red open, auto lane (or the owner's own yes for a human-lane PR). `scripts/engine-merge-check.sh <owner/repo> <n> <reviewed sha> --run .engine/runs/<feature-slug>/run.yaml [--trust <engine login>] [--owner-yes <link>]` does the reading (it reads the summary only from the PR's author: `--trust` the engine's posting account when someone else opened it) and prints one typed verdict with a `fix` line; merge only on `ready`, and on any other verdict do what its `fix` says. `scripts/engine-ci-triage.sh` (the `failing-checks` fix) exits: 30 (infra only): re-run each `rerun` once, even with `suspect_runners`, and wait; no red, round or builder. No `rerun`, or a suspect runner failing again: owner row naming the runner; PR waits, slot freed. 31 goes to the builder, except a red `engine-pr-size` under the owner's size exception: owner, human-lane, with its link. That builder is a short thread on the same ticket branch, then a verifier re-verify (not a round) on the new head with a comment (`templates/briefs/REVIEW-SUMMARY.md`); that head becomes the reviewed sha and the extra run goes in the new machine block's `ci_run` line. Any other exit: re-run the merge check; still failing is 31. Editing the summary comment does not move the head. Then:
+
+```
+gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha>
+```
+
+Verify the squash parent against the observed target before closing.
+
+After the merge: the `Merged` line added to the builder's proof comment, or replied under it where the coordinator cannot edit it (Gate 5), the ticket to Done, `needs-po-critical` removed when the ticket is the linked follow-up of a PO's different answer (the hold on main ends with its merge; `skills/issue-standard` section 8), the state document and board updated, the summary's finding kinds counted by `skills/findings-log` (a kind at 2 becomes a `correct` ticket, Gate 10).
+
+## Ordinary hosted CI evidence
 Open the ordinary PR ready, or mark its cleared draft ready, before collecting the
 merge evidence. A draft's check results can omit work that starts on the Ready
-event. For ordinary PRs, keep the complete applicable hosted workflow and job
+event. Before marking a draft ready, record the prior readiness event ID (if any).
+After marking ready, wait for the new `ready_for_review` ID from
+`gh api repos/<owner>/<repo>/issues/<n>/events --paginate`. Pass that ID as
+`--ready-event <id>` on the merge check. After a reopen, record the new
+`reopened` ID. Use `--ready-event 0` only for a PR opened ready with no later
+readiness transition. Carry the recorded event ID through same-PR pushes until
+the next transition. For ordinary PRs, keep the complete applicable hosted workflow and job
 inventory in the approved run or team config under `ci.required_workflows`.
 Copy the `run-name` from `templates/ci/engine-checks.yml` to each configured
 workflow through the repository's normal CI approval process. This records the
@@ -98,16 +117,12 @@ Set `freshness: ready` for workflows that run when a draft becomes ready. They n
 qualifying non-draft `synchronize` or `reopened` execution for subsequent work.
 Set `freshness: head` for workflows whose exact-head work applies from draft.
 For conditional or matrix jobs, name an unconditional result job that checks all
-applicable instances. A required job must report success. Empty, ambiguous, queued or
-failed CI holds the merge. The summary-only CI job validates summary fields and
+applicable instances. Each required job must report success in the selected run's
+current attempt. Rerun the full workflow after an infrastructure failure so all
+required jobs can report. Empty, ambiguous, queued or failed CI holds the merge.
+The summary-only CI job validates summary fields and
 does not issue a merge-ready verdict. Existing runs need the approved witness and
 inventory installed before using this version of the gate.
-
-Check Gate 6 by hand on the PR: head equals the reviewed sha, the summary's `verify.verified_at` equals that sha, every required check green on it, no red open, auto lane (or the owner's own yes for a human-lane PR). `scripts/engine-merge-check.sh <owner/repo> <n> <reviewed sha> --run .engine/runs/<feature-slug>/run.yaml [--trust <engine login>] [--owner-yes <link>]` does the reading (it reads the summary only from the PR's author: `--trust` the engine's posting account when someone else opened it) and prints one typed verdict with a `fix` line; merge only on `ready`, and on any other verdict do what its `fix` says. `scripts/engine-ci-triage.sh` (the `failing-checks` fix) exits: 30 (infra only): re-run each `rerun` once, even with `suspect_runners`, and wait; no red, round or builder. No `rerun`, or a suspect runner failing again: owner row naming the runner; PR waits, slot freed. 31 goes to the builder, except a red `engine-pr-size` under the owner's size exception: owner, human-lane, with its link. That builder is a short thread on the same ticket branch, then a verifier re-verify (not a round) on the new head with a comment (`templates/briefs/REVIEW-SUMMARY.md`); that head becomes the reviewed sha and the extra run goes in the new machine block's `ci_run` line. Any other exit: re-run the merge check; still failing is 31. Editing the summary comment does not move the head. Then:
-
-```
-gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha>
-```
 
 Use the run's authorized branch in `repos` (or its explicitly authorized `--target` for
 an older run file). If the live target moved, pass `--ci-base <tested-sha>` to check
@@ -118,8 +133,6 @@ a race after the final read because GitHub's squash API pins the head and does n
 atomically compare the observed CI, readiness event or base. Read the resulting
 squash commit and verify its parent matches the gate's `target_head` before closing
 the ticket. A mismatch goes to the coordinator and holds closure.
-
-After the merge: the `Merged` line added to the builder's proof comment, or replied under it where the coordinator cannot edit it (Gate 5), the ticket to Done, `needs-po-critical` removed when the ticket is the linked follow-up of a PO's different answer (the hold on main ends with its merge; `skills/issue-standard` section 8), the state document and board updated, the summary's finding kinds counted by `skills/findings-log` (a kind at 2 becomes a `correct` ticket, Gate 10).
 
 ## Status stays true in Linear
 In Progress at dispatch; In Review when the PR is ready; Done only after the merge and the proof comment. Waiting on a decision: stays In Progress with a comment saying on what. Only the planner moves a ticket backwards or rewrites its text, except the parts the issue standard gives others: the builder's `## Questions` and the Actual column of `Prototype vs actual`, and a verifier's or QA's `## Reproduction` (`skills/issue-standard`).

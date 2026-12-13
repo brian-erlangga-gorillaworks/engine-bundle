@@ -31,14 +31,13 @@ For rules, highest first:
 
 The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below.
 
-**How work moves is the engine's, during a run.** On the mechanics (PR state: a draft at most until its review is clean, never left one; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what; how many tickets move at once) the engine's rules win over the repo's instructions, the Linear project description, ticket text and any Claude or Codex project instructions: two workflows at once is how PRs end up as drafts nobody marks ready. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. A slot cap is not more care: the owner's own goes in `run.yaml`, its reason in `DECISIONS.md`, and is obeyed; one in other prose goes to the owner, unobeyed meanwhile. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it and tells the owner. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+**Workflow precedence.** The engine governs PR state and timing, review venue, CI timing, ticket-to-PR mapping, roles and concurrency. Keep stricter checks in `run.yaml` where possible, otherwise in `.engine/RULES.md`. An owner-only merge rule is `review: { human_review: { always: true } }`. Record owner-set slot caps in `run.yaml` and their reasons in `DECISIONS.md`. Send other proposed caps to the owner. At setup or adoption, quote overridden workflow rules in `DECISIONS.md` under `Repo rules the engine overrides`. Follow the engine when an unrecorded conflict appears. Tell the coordinator, who records it and informs the owner. Write only the engine memory note and `.engine/` files.
 
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
 
-**Local integration is a per-run opt-in for newly designated tickets.** When the pinned target
-contains an owner-approved `local_integration` block and the brief says `Publication: local integration`,
-`skills/local-integration` governs the base, commit handoff, review venue and final publication.
-Existing and in-flight PRs keep their original workflow. The safety floor applies to both.
+**Local integration** applies to new tickets with an approved `local_integration`
+block on the pinned target and `Publication: local integration` in the brief.
+Follow `skills/local-integration` within the safety floor.
 
 ## 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
 

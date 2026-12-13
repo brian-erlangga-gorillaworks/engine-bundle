@@ -31,7 +31,8 @@ with open(NO_CI, "w") as _fh:
 def M(args, fetch):
     """mc.main with the fixture run file, unless the test names its own --run."""
     return mc.main(list(args) + ([] if "--run" in args else ["--run", RUN])
-                   + ([] if "--target" in args else ["--target", "feature"]), fetch)
+                   + ([] if "--target" in args else ["--target", "feature"])
+                   + ([] if "--ready-event" in args else ["--ready-event", "0"]), fetch)
 
 SHA = "a" * 40
 OTHER = "b" * 40
@@ -75,14 +76,15 @@ def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=N
     reads = {}
     data = {
         "issues/7/comments": comments if comments is not None else [{"body": SUMMARY, "user": {"login": "engine-bot"}}],
-        "issues/7/timeline": timeline or [],
+        "issues/7/events": timeline or [],
         "pulls/7/reviews": reviews or [],
         "check-runs": {"check_runs": runs if runs is not None else [{"name": "test", "status": "completed", "conclusion": "success"}]},
         "/statuses": statuses or [],
         "pulls/7/files": [f if isinstance(f, dict) else {"filename": f} for f in (files or ["src/app.ts"])],
         "branches/feature": {"commit": {"sha": current_base}, "protected": False},
         "actions/workflows/ci.yml/runs": {"workflow_runs": rows},
-        f"actions/runs/{current['id']}/jobs": {"jobs": default_jobs if jobs is None else jobs},
+        f"actions/runs/{current['id']}/attempts/{current['run_attempt']}/jobs": {
+            "jobs": default_jobs if jobs is None else jobs},
         f"actions/runs/{current['id']}": current,
     }
 
@@ -247,13 +249,14 @@ class MergeCheckTest(unittest.TestCase):
 
     def test_ready_requires_the_fresh_named_workflow(self):
         timeline = [{"event": "ready_for_review", "id": 281, "created_at": READY_AT}]
+        ready = ["--ready-event", "281"]
         old = workflow_run(draft="true")
         new = workflow_run(action="ready_for_review", event_at=READY_AT, created_at=RUN_AT, run_id=72)
         for state, code in [("queued", 15), ("in_progress", 15), ("failure", 14), ("timed_out", 14),
                             ("cancelled", 14), ("skipped", 14), ("success", 0)]:
             row = {**new, "status": state if code == 15 else "completed",
                    "conclusion": None if code == 15 else state}
-            got, result = run(fake(workflows=[old, row], timeline=timeline))
+            got, result = run(fake(workflows=[old, row], timeline=timeline), args=ready)
             self.assertEqual(got, code, result)
             if not code:
                 self.assertEqual(result["ready_event"], 281)
@@ -262,12 +265,21 @@ class MergeCheckTest(unittest.TestCase):
                      [workflow_run(action="edited", event_at=READY_AT, created_at=RUN_AT)],
                      [{**new, "event": "push"}], [{**new, "pull_requests": []}],
                      [workflow_run(action="ready_for_review", base=OTHER, event_at=READY_AT, created_at=RUN_AT)]):
-            self.assertEqual(run(fake(workflows=rows, timeline=timeline))[0], 15, rows)
+            self.assertEqual(run(fake(workflows=rows, timeline=timeline), args=ready)[0], 15, rows)
         synchronized = workflow_run(action="synchronize", event_at=RUN_AT, created_at=RUN_AT)
-        self.assertEqual(run(fake(workflows=[synchronized], timeline=timeline))[0], 0)
+        self.assertEqual(run(fake(workflows=[synchronized], timeline=timeline), args=ready)[0], 0)
         self.assertEqual(run(fake(workflows=[new], timeline=timeline + [
             {"event": "convert_to_draft", "id": 280, "created_at": READY_AT}
-        ]))[0], 15)
+        ]), args=ready)[0], 15)
+        self.assertIn("expected Ready epoch", run(fake(workflows=[new], timeline=timeline),
+                                                args=["--ready-event", "300"])[1]["reason"])
+
+    def test_ready_inventory_requires_an_explicit_epoch(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = mc.main(["o/r", "7", SHA, "--run", RUN, "--target", "feature"], fake())
+        self.assertEqual(code, 15)
+        self.assertIn("--ready-event", json.loads(out.getvalue())["reason"])
 
     def test_default_title_and_candidate_changed_witness_do_not_attest(self):
         for fetch in (fake(workflow_source="name: CI"), fake(reviewed_blob="f" * 40)):
@@ -299,6 +311,16 @@ class MergeCheckTest(unittest.TestCase):
         self.assertEqual(run(fake(jobs=[green, skipped]))[0], 14)
         self.assertEqual(run(fake(jobs=[{**job, "status": "in_progress"}]))[0], 15)
         self.assertEqual(run(fake(jobs=[{**green, "run_id": 55}]))[0], 15)
+
+    def test_successful_previous_attempt_cannot_fill_the_current_attempt(self):
+        last = workflow_run(run_attempt=2)
+        previous_job = {"id": 90, "name": "test", "head_sha": SHA, "run_id": 71, "run_attempt": 1,
+                        "status": "completed", "conclusion": "success"}
+        self.assertEqual(run(fake(workflows=[last], jobs=[previous_job]))[0], 15)
+        current_job = {**previous_job, "id": 100, "run_attempt": 2}
+        code, result = run(fake(workflows=[last], jobs=[current_job]))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["workflow_runs"]["ci.yml"], {"id": 71, "attempt": 2, "jobs": {"test": 100}})
 
     def test_latest_target_and_workflow_are_reobserved_before_ready(self):
         def move(path, read):

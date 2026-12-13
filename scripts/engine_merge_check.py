@@ -4,6 +4,7 @@
   engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run .engine/runs/<slug>/run.yaml
                         [--config <team config.yaml>] [--trust login,login] [--no-ci]
                         [--owner-yes <link to the owner's own yes for this PR>] [--ci-base <tested sha>]
+                        [--ready-event <GitHub event id | 0 for opened ready>]
 
 --run is required: the run's overrides can tighten triage (review.human_review.always). The team
 config is read from .engine/config.yaml beside the run's folder (two levels above run.yaml's
@@ -227,7 +228,8 @@ def human_triggers(data: dict, cfg: dict, files: list[str], measured: int | None
 
 def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozenset[str] = frozenset(),
            no_ci: bool = False, owner_yes: str | None = None, cfg: dict | None = None,
-           tested_base: str | None = None, summary_only: bool = False, expected_target: str | None = None) -> dict:
+           tested_base: str | None = None, summary_only: bool = False, expected_target: str | None = None,
+           expected_ready: int | None = None) -> dict:
     reviewed = reviewed.lower()
     root = f"repos/{repo}"
     route = f"{root}/pulls/{number}"
@@ -298,6 +300,10 @@ def decide(repo: str, number: int, reviewed: str, fetch: Fetch, trusted: frozens
     epoch = readiness(root, pr, fetch)
     if epoch is None:
         return {**base, "verdict": "pending-checks", "reason": "GitHub readiness transition is missing or ambiguous"}
+    if any(item["freshness"] == "ready" for item in spec) and expected_ready is None:
+        return {**base, "verdict": "pending-checks", "reason": "pass --ready-event for the recorded Ready epoch"}
+    if expected_ready is not None and epoch[1] != expected_ready:
+        return {**base, "verdict": "pending-checks", "reason": "GitHub has not reported the expected Ready epoch"}
     if live != tested:
         if listed is None:
             listed = complete(pages(fetch, f"{route}/files"), pr)
@@ -368,7 +374,8 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     no_ci = "--no-ci" in argv
     summary_only = "--summary-only" in argv
     argv = [a for a in argv if a not in ("--no-ci", "--summary-only")]
-    paths: dict[str, str | None] = {"--run": None, "--config": None, "--ci-base": None, "--target": None}
+    paths: dict[str, str | None] = {"--run": None, "--config": None, "--ci-base": None,
+                                   "--target": None, "--ready-event": None}
     for flag in paths:
         if flag in argv:
             i = argv.index(flag)
@@ -395,10 +402,11 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
             argv = argv[:i] + argv[i + 2:]
     if (len(argv) != 3 or "/" not in argv[0] or not argv[1].isdigit()
             or not re.fullmatch(r"[0-9a-fA-F]{7,40}", argv[2])
-            or paths["--ci-base"] is not None and not SHA.fullmatch(paths["--ci-base"] or "")):
+            or paths["--ci-base"] is not None and not SHA.fullmatch(paths["--ci-base"] or "")
+            or paths["--ready-event"] is not None and not re.fullmatch(r"[0-9]+", paths["--ready-event"] or "")):
         print("usage: engine-merge-check.sh <owner/repo> <pr number> <reviewed sha> --run <run.yaml> [--trust login,login] [--no-ci] "
               "[--owner-yes <link>] [--config <config.yaml>] [--target <feature branch>] "
-              "[--ci-base <tested sha>] [--summary-only]", file=sys.stderr)
+              "[--ci-base <tested sha>] [--ready-event <id>] [--summary-only]", file=sys.stderr)
         return 2
     if not paths["--run"]:
         print("engine-merge-check: --run <run.yaml> is required (its overrides can tighten triage)", file=sys.stderr)
@@ -411,8 +419,9 @@ def main(argv: list[str], fetch: Fetch = gh_fetch) -> int:
     try:
         cfg = load_merged(paths["--config"], paths["--run"])
         expected_target = None if summary_only else configured_target(argv[0], read(paths["--run"]), paths["--target"])
+        expected_ready = int(paths["--ready-event"]) if paths["--ready-event"] is not None else None
         result = decide(argv[0], int(argv[1]), argv[2], fetch, trusted, no_ci, owner_yes, cfg,
-                        paths["--ci-base"], summary_only, expected_target)
+                        paths["--ci-base"], summary_only, expected_target, expected_ready)
     except (RuntimeError, KeyError, ValueError, TypeError, AttributeError, OSError) as exc:
         print(json.dumps({"verdict": "error", "reason": str(exc), "fix": FIX["error"]}))
         return 2
