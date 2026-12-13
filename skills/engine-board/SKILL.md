@@ -35,12 +35,4 @@ The page cannot see GitHub. The coordinator checks that every Done ticket has a 
 
 ## Local studio floor
 
-When the owner uses Feature Studio HQ, open the [local studio guide](../../docs/FEATURE-STUDIO.md). The coordinator can mirror observed dispatches, handoffs and ends into the local roster. A missing check-in does not release a slot. The Linear state document remains the dispatch record.
-
-### Optional native verifier handoff
-
-Dispatch the independent verifier through the normal review loop with the ticket or PR link, exact reviewed revision, and checklist. In Studio, give the verifier an optional visible assignment using the portable seat file or the local v1 file supplied with `--codex-assignments`. A named seat matches the actual agent name. An assignment by native thread UUID overrides the seat's fields for that worker. Keep issue-specific values with the thread assignment when reusing a seat.
-
-Use the same issue identifier for the builder and verifier. The optional `issue` field accepts a Linear ID such as `DEMO-42` or a repository-local GitHub reference such as `#44`. When the PR number is the only reference, both workers can use it. Set the verifier's display `role` to `Verifier` and keep the exact PR link and head in the normal brief and proof.
-
-Read the review loop in the dashboard to see which worker is assigned and which state was recorded. Use the independent verifier's current-head review and evidence for the disposition. The coordinator keeps responsibility for releasing slots and applying review gates. Studio registration remains optional.
+Use the [Feature Studio guide](../../docs/FEATURE-STUDIO.md) to mirror observed handoffs and verifier assignments. Keep the independent review and slot checks. Linear remains the dispatch record.

@@ -16,7 +16,7 @@ python X:/tools/engine-bundle/scripts/engine_studio_live.py serve
 
 The command discovers the product's single run manifest. For a repo with several runs, pass `--run <feature-slug>`. Add `--codex-root <feature-coordinator-thread-id>` to show native workers for that feature. An optional `--feature-name` gives it a display title. Each agent's department is an assignment and its role identifies the work it performs.
 
-A team developing the engine itself can launch a second instance on another port for its own worker tree. That instance belongs to the engine-maintenance project. A product team typically runs just its product dashboard. A paused feature can use `--paused` alongside its saved issue and proof inputs to preserve the feature view while its production work is stopped.
+For an owner-requested setup, share the loopback address printed by the product's Studio process. A team developing the engine itself can launch a second instance on another port for its own worker tree. That instance belongs to the engine-maintenance project. A product team typically runs just its product dashboard. A paused feature can use `--paused` alongside its saved issue and proof inputs to preserve the feature view while its production work is stopped.
 
 ## Open a clone on another computer
 
@@ -115,6 +115,10 @@ python scripts/engine_studio_snapshot.py --repo $repo --run $run --issues issues
 ## Watch verification loops
 
 The Verification loops panel joins an issue's saved review stage with current native verifier activity when available. It can identify an active independent verifier by its assigned role and open local turn. Give the seat its actual issue ID or pull request number so the viewer can connect the worker to the right loop. Selecting the worker opens its desk. Selecting the issue opens the work item.
+
+Dispatch the independent verifier through the usual review loop with the ticket or PR link, exact revision, and checklist. To show the assignment in Studio, use the portable seat file or the local v1 file supplied with `--codex-assignments`. A named seat matches the actual agent name. A native thread UUID assignment overrides that worker's seat fields. Put issue-specific values in the thread assignment when reusing a seat.
+
+Give the builder and verifier the same `issue` value, such as `DEMO-42` or a repository-local GitHub reference like `#44`. Set the independent verifier's display role to `Verifier`. Keep the exact PR link and head in the normal brief and proof. The verifier's current-head review and evidence determine disposition. The coordinator applies gate and slot checks. A missing check-in leaves the dispatch record and slot ownership as recorded in Linear.
 
 A recorded round, revision or finding count carries its own provenance. Missing counts stay unknown. A saved “verifying” row alone cannot light a desk. An active verifier with no linked ticket appears separately. At the end of the native turn the active indicator clears. The independent review verdict still belongs in the issue or PR.
 
