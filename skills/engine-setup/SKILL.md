@@ -39,6 +39,8 @@ Write `.engine/runs/<feature-slug>/run.yaml` (from `templates/engine/run/run.yam
 ## 7. Board
 Publish `board/index.html` once as a page that reads this Linear project live (`skills/engine-board`). Note its link. Where this platform cannot publish a page (no artifact or page tool, or the publish fails), do not stop and do not retry in a loop: the board is the text form (`skills/engine-board`), sent on `status`, and `run.yaml` `board:` says `text`. Say so in the hand back.
 
+If the owner requests the local Studio floor, launch the [shared viewer](../../docs/FEATURE-STUDIO.md) from the product checkout with its run slug. Use the product feature title and select its coordinator thread for live presence. Give the owner its loopback URL. A separate engine-maintenance session has its own scope and port. A consumer keeps using the same engine checkout across features.
+
 ## 8. Engine note (Claude projects)
 Save one page to project memory, titled `Engine`: the engine repo and tag, where `run.yaml` lives, the Linear project, the state document, the board, the kickoff permission in the owner's words, and: "Every session: read the `Load:` line of your brief at the tag (the coordinator: the one on `roles/coordinator.md`), and nothing else up front." On platforms without memory, the coordinator reads the same from `run.yaml`.
 

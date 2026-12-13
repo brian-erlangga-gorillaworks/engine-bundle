@@ -2,7 +2,33 @@
 
 Open [the studio floor](../board/studio.html) for the illustrated demo. Click a department or desk to see the work behind it. The demo runs from disk. For a real feature, attach a checkout as described below.
 
-## See the GPT agents on this PC
+## Use the engine from a product repo
+
+Keep one engine checkout alongside your product. The product owns its feature branch, run manifest, issue project and worker scope. All features use the same dashboard files from the engine checkout.
+
+From a product checkout with one declared run, the usual launch is:
+
+```powershell
+python X:/tools/engine-bundle/scripts/engine_studio_live.py serve
+```
+
+The command discovers the product's single run manifest. For a repo with several runs, pass `--run <feature-slug>`. Add `--codex-root <feature-coordinator-thread-id>` to show native workers for that feature. An optional `--feature-name` gives it a display title. Each agent's department is an assignment and its role identifies the work it performs.
+
+A team developing the engine itself can launch a second instance on another port for its own worker tree. That instance belongs to the engine-maintenance project. A product team typically runs just its product dashboard. A paused feature can use `--paused` alongside its saved issue and proof inputs to preserve the feature view while its production work is stopped.
+
+## Open a clone on another computer
+
+Clone the engine branch that contains this guide, then open `board/studio.html` in a browser. The artwork, monitor animations, department rooms, and browser code are included. The interactive demo works offline. A new account sees its own recorded agents when live mode starts.
+
+From the engine checkout, open a local floor for the past hour of Codex activity:
+
+```sh
+python scripts/engine_studio_live.py serve --repo . --codex-pc --codex-assignments templates/engine/studio-seats.example.json --port 8766
+```
+
+Open the loopback address printed in the terminal. Use Python 3.10 or higher and Git. Live mode reads the current user's compatible Codex Desktop metadata. With a custom Codex data directory, add `--codex-home <directory>`. Stop the server with Ctrl+C.
+
+## Focus on one coordinator or project
 
 Start the dashboard from a Codex session, using the engine checkout as your working directory. The environment variable identifies the current coordinator thread. Its child agents populate the floor automatically.
 
@@ -13,6 +39,8 @@ python scripts/engine_studio_live.py serve --repo . --codex-root $env:CODEX_THRE
 For independent chats attached to the same Desktop project, replace `--codex-root` and its value with `--codex-project <project UUID>`. That scope includes active and finished turns of non-archived project threads and their eligible descendants. A root scope is useful when unrelated features share a project.
 
 The loopback page polls a read-only local Codex adapter every two seconds for recorded turn starts, completions and interruptions. Each desk has a stable worker identity and the observed model. A closed ticket or a recent Git commit cannot light a desk. If the local records are unavailable or an open turn goes stale, the UI should say so. The adapter reads selected fields from the local thread index and turn metadata tables. An old in-progress turn becomes stale after its freshness window. The local metadata schema is version-specific and needs a compatibility check after Codex upgrades. Chat text, tool arguments and reasoning are outside the adapter's data contract.
+
+The [portable department seats](../templates/engine/studio-seats.example.json) map stable agent names such as `frontend_builder` to desks. When starting a worker, use a seat name that fits its assigned work. The seat controls display only. Keep the normal builder and independent verifier briefs. You can copy this file into an attached product repo for consistent assignments on other machines.
 
 An optional assignments file gives a known local thread a department, alias, role and short task. Use `--codex-assignments assignments.json`. A missing assignment leaves the agent visible in Unassigned. Mapping a desk is independent of reporting activity. You can keep a private mapping outside Git.
 
@@ -56,6 +84,12 @@ The feature that prompted this pilot had a green browser suite while its real-fi
 4. Keep readiness, owner decisions, proof owed and release gates in their existing records. Record a business decision once in the project's decision record and link it from affected issues.
 5. Consider a separate Linear team when a department actually needs distinct membership, access, workflow administration or a persistent backlog spanning projects. Team creation is a separate organizational decision. See the Teams and Custom Views pages in Linear's documentation.
 
+## Pick parallel work
+
+Use the normal [ticket fold](../skills/ticket-fold/SKILL.md) and [coordinator playbook](../skills/coordinator-playbook/SKILL.md). For example, a milestone could end when a reviewer can submit a corrected record and verify the stored result. With the interface settled, a frontend interaction and backend state transition can proceed in parallel when their file fences are disjoint and each has an independent test. Keep the integrated journey at the milestone checkpoint. If they share a contract that must change first, land that change and release the dependent tickets afterward.
+
+The ledger can explain pickup from its existing priority order, claimed work, wait records and slot accounting. Supply the inputs used for a normal ledger check and add `--explain-pickup --json`. Save the complete report and pass `--pickup path/to/ledger.json` to the studio for the same feature repo and branch. The queue carries its original capture time. The coordinator still checks readiness, dependencies, independent verification and file conflicts before dispatch. Waiting for an exclusive proof environment can leave other independent tickets available. Compare time waiting for a slot, review, hosted CI and access to the proof environment separately during the pilot.
+
 ## Attach an existing feature
 
 Run these commands from the engine checkout. Use Python 3.10+ and Git. The example uses PowerShell and a repo with an existing `.engine/runs/<slug>/run.yaml`.
@@ -78,7 +112,7 @@ python scripts/engine_studio_snapshot.py --repo $repo --run $run --issues issues
 
 ## Review evidence
 
-To display evidence beside a live floor, pass `--proofs path/to/proofs.json`. Each row records a title, kind, issue, revision, and status. An optional GitHub or Linear evidence link opens the source. In the example, a UI receipt and a pending saved-result check can share the same revision. Only the first has passed.
+To display evidence beside a live floor, pass `--proofs path/to/proofs.json`. Each row records a title, kind, revision and status. Add the issue identifier when the receipt concerns a ticket. An optional GitHub or Linear evidence link opens the source. In the example, a UI receipt and a pending saved-result check can share the same revision. Only the first has passed.
 
 ```json
 [

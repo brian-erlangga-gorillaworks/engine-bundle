@@ -44,8 +44,8 @@ SOFTWARE.
         <path fill="#ffb18c" d="M21 34h6v5h-6z"/>
       </svg>
       <div>
-        <div class="eyebrow" id="project"></div>
-        <h1>Feature Studio HQ</h1>
+        <div class="brand-line"><span id="brandName">Feature Studio HQ</span><span id="project"></span></div>
+        <h1></h1>
       </div>
     </div>
     <div class="summary">
@@ -56,6 +56,7 @@ SOFTWARE.
       </div>
     </div>
   </header>
+  <p id="pauseInfo" hidden><strong>Production work paused</strong> Review saved issues, activity and evidence by department.</p>
   <p id="notice" role="alert" hidden></p>
   <noscript>Enable JavaScript to view the studio.</noscript>
   <main>
@@ -78,6 +79,12 @@ SOFTWARE.
     </section>
     <section class="history" aria-labelledby="activity">
       <div class="heading"><h2 id="activity"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5v1c0 8-12 2-12 8"/></svg>Work activity</h2><span class="tools" id="eventCount"></span></div>
+      <div id="pickup" role="region" aria-labelledby="pickupTitle" hidden>
+        <div class="queue-heading"><h3 id="pickupTitle">Pickup queue</h3><strong id="capacity"></strong></div>
+        <p id="ledgerState"></p>
+        <ol id="queueRows" tabindex="0" aria-label="Ranked and waiting work across all teams"></ol>
+        <p>Planning only. Dispatch requires coordinator preflight and a separate independent verifier per ticket.</p>
+      </div>
       <ol id="timeline"></ol>
     </section>
     <section class="qa" aria-labelledby="evidence">

@@ -98,18 +98,20 @@ function normalize(raw) {
   const result = {};
   const fields = {
     proofs:'title kind issue revision status url',
-    workers:'id name role department status issue updatedAt model recordedStatus source task',
+    workers:'id name role department status issue updatedAt model recordedStatus source task origin',
     items:'id title department status owner url',
     events:'id at title issue workerId department role status source', evidence:'label value'
   };
-  result.pc = !!(raw.pc && typeof raw.pc==='object' && !Array.isArray(raw.pc));
+  result.pc = !!(raw?.pc && typeof raw.pc==='object' && !Array.isArray(raw.pc));
+  result.scope = result.pc && typeof raw.pc.scope==='string' ? raw.pc.scope : '';
+  if (raw?.pc?.rootThreadId || result.scope==='root and descendants') result.scope='This chat and its child agents';
   if (!raw || !Object.keys(fields).some(key=>Array.isArray(raw[key]))) throw Error();
   function read(obj,key) {
     if (obj[key] == null) return '';
     if (!['string','number','boolean'].includes(typeof obj[key])) throw Error();
     return String(obj[key]).trim();
   }
-  for(const key of ['repo','feature','asOf']) result[key] = read(raw,key);
+  for(const key of ['repo','feature','asOf','displayName']) result[key] = read(raw,key);
   for(const [key,names] of Object.entries(fields)) {
     const list = raw[key] ?? [];
     if (!Array.isArray(list)) throw Error();
@@ -123,16 +125,28 @@ function normalize(raw) {
       return obj;
     });
   }
+  result.paused=raw.runState==='paused';
+  if (result.paused) {result.workers=[]; result.pc=false;}
   return result;
 }
 let data, mode, department='', filter='', selected='', visible=[], generation=0, timer, agents=false;
+let manual=false;
+const active=w=>w.status.toLowerCase()==='active';
 const metrics = document.querySelector('.metrics');
 const deskPages = new Map();
 const dialog = document.querySelector('dialog');
 const press = (node,pressed)=>node.setAttribute('aria-pressed',String(pressed));
 const state = status=>el('span',status,'state '+group(status));
 const keyFor = item=>item.id || item.name || item.title;
+function usefulIssue(item) {
+  return item.title && item.title.toLowerCase()!==item.id.toLowerCase();
+}
+function initialIssue(items) {
+  const open=i=>group(i.status)!=='done' && !/^(cancelled|canceled|duplicate|archived|resolved|wontfix)$/i.test(i.status);
+  return items.find(i=>usefulIssue(i) && open(i)) || items.find(usefulIssue) || items.find(open) || items[0];
+}
 function inspect(entry,isAgent) {
+  manual=true;
   agents=isAgent;
   selected=keyFor(entry);
   if (department && entry.department!==department) department=entry.department;
@@ -140,8 +154,9 @@ function inspect(entry,isAgent) {
   render();
   get('expand').focus();
 }
-get('switch').onclick=()=>{agents=!agents; selected=''; render();};
+get('switch').onclick=()=>{agents=!agents; selected=''; manual=false; render();};
 function choose(team,kind) {
+  manual=false;
   department=team;
   if (kind!==filter) deskPages.clear();
   filter=kind;
@@ -164,6 +179,7 @@ function render() {
     ready:'Ready', offline:'Offline', unknown:'Unknown', other:'Other'};
   metrics.replaceChildren();
   for(const [key,label] of Object.entries(buttons)) {
+    if (data.paused) break;
     const count = staff.filter(w=>group(w.status)===key).length;
     if (!count && filter!==key && !(data.pc?['working','done']:['working','review','done','blocked']).includes(key)) continue;
     const b = el('button');
@@ -176,12 +192,12 @@ function render() {
   }
   get('floor').replaceChildren();
   const ordered=[...teams];
-  if (data.pc) ordered.sort((a,b)=>b[1].staff.length-a[1].staff.length);
+  if (data.pc) ordered.sort((a,b)=>b[1].staff.filter(active).length-a[1].staff.filter(active).length || b[1].staff.length-a[1].staff.length);
   for(const [name,team] of ordered) {
     const b = el('button',null,'room');
     b.dataset.key=name;
     b.style.setProperty('--team',team.color);
-    const members = team.staff.filter(w=>!filter || group(w.status)===filter);
+    const members = data.pc ? team.staff.filter(active) : team.staff.filter(w=>!filter || group(w.status)===filter);
     const pageCount = Math.ceil(members.length/3);
     const page = (deskPages.get(name) || 0) % (pageCount || 1);
     const shown = members.slice(page*3,page*3+3);
@@ -190,9 +206,12 @@ function render() {
     art.monitors.forEach((monitor,i)=>monitor.setAttribute('class',i<shown.length?'screens':'vacant'));
     const head = el('span',null,'room-head');
     const tone = ['failed','blocked','working','review','interrupted','done'].find(s=>members.some(w=>group(w.status)===s));
-    head.append(el('span',name),el('span',members.length,'room-count '+(tone||'')));
+    const issueCount=data.paused && data.items.filter(i=>i.department===name).length;
+    const count=data.paused ? issueCount+(issueCount===1?' issue':' issues')
+      : data.pc?members.length+' active / '+team.staff.length+' assigned':members.length;
+    head.append(el('span',name),el('span',count,'room-count '+(tone||'')));
     b.append(head,art.svg);
-    b.title=name+' · '+members.length+' workers'+(filter?' · '+buttons[filter]:'');
+    b.title=name+' · '+(data.pc || data.paused?count:count+' workers'+(filter?' · '+buttons[filter]:''));
     b.setAttribute('aria-label',b.title);
     b.setAttribute('aria-controls','roster stage');
     press(b,department===name);
@@ -212,22 +231,19 @@ function render() {
       const desk=el('button',null,'station '+group(w.status));
       desk.dataset.key='station-'+keyFor(w);
       desk.style.left=[50,26,74][i]+'%';
-      desk.title=[w.name,w.model,w.status].filter(Boolean).join(' · ');
+      desk.title=[w.name,w.origin,w.role,w.model,w.status].filter(Boolean).join(' · ');
       desk.setAttribute('aria-label','Inspect '+desk.title);
       desk.onclick=()=>inspect(w,true);
       if (group(w.status)==='working' && (mode==='demo' || mode==='live' && data.pc)) {
         art.monitors[i].classList.add('lit');
         art.staff[i].classList.add('typing');
-      } else if (data.pc) {
-        art.monitors[i].setAttribute('opacity','.3');
-        art.staff[i].setAttribute('opacity','.7');
       }
       office.append(desk);
     });
     get('floor').append(office);
   }
   press(get('all'),!department && !filter);
-  get('focus').textContent=department || 'Worker check-ins';
+  get('focus').textContent=data.pc?(department || 'All teams')+' roster':department || 'Worker check-ins';
   get('detail').textContent=list.length+' of '+staff.length+(filter?' · '+buttons[filter]:'');
   get('roster').replaceChildren();
   for(const w of list) {
@@ -241,7 +257,7 @@ function render() {
     desk.onclick=()=>inspect(w,true);
     who.append(desk,el('small',w.department));
     status.append(state(w.status),el('small',w.updatedAt));
-    task.append(el('span',w.issue,'ticket'),w.role || w.model,el('small',w.id,'ticket'));
+    task.append([w.origin,w.role || w.model,w.issue].filter(Boolean).join(' · '),el('small',w.id,'ticket'));
     row.append(el('span',name.slice(0,2).toUpperCase(),'avatar'),who,task,status);
     get('roster').append(row);
   }
@@ -249,12 +265,17 @@ function render() {
   const items = data.items.filter(i=>!department || i.department===department);
   visible = agents ? list : items;
   const ids = new Set([...items.map(i=>i.id),...staff.map(w=>w.issue)].filter(Boolean));
-  if (!visible.some(i=>keyFor(i)===selected)) selected=visible.length?keyFor(visible[0]):'';
+  if (!visible.some(i=>keyFor(i)===selected)) {manual=false; selected=visible.length?keyFor(visible[0]):'';}
+  if (!agents && !manual && visible.length && mode!=='demo') selected=keyFor(initialIssue(visible));
+  if (data.pc && agents && !filter && !manual) {
+    const first=visible.find(active);
+    selected=first?keyFor(first):'';
+  }
   review();
   const teamIds = new Set(staff.map(w=>w.id).filter(Boolean));
   const events = data.events.filter(e=>!department || (e.department?e.department===department:
     e.workerId?teamIds.has(e.workerId):ids.has(e.issue)));
-  get('eventCount').textContent=events.length+' events';
+  get('eventCount').textContent=events.length+(events.length===1?' event':' events');
   get('timeline').replaceChildren();
   for(const event of events) {
     const li = el('li');
@@ -302,6 +323,47 @@ function render() {
     (match || (dialog.open?get('close'):get('all'))).focus({preventScroll:true});
   }
 }
+function renderPickup(queue) {
+  const panel=get('pickup'), rows=get('queueRows');
+  panel.hidden=!queue;
+  rows.replaceChildren();
+  if (!queue) return;
+  const text=value=>typeof value==='string'?value.trim():'';
+  const ids=value=>Array.isArray(value)?value.map(text).filter(Boolean):[];
+  const slots=Number.isSafeInteger(queue.freeSlots) && queue.freeSlots>=0 ? queue.freeSlots : 'unknown';
+  const estimate=queue.status==='pull-requests-unavailable' && slots!=='unknown';
+  get('capacity').textContent=(estimate?'Estimated free slots':'Free slots')+' · '+slots;
+  const captured=text(queue.capturedAt);
+  get('ledgerState').textContent=['Saved ledger',text(queue.run),captured || 'Capture time unknown',
+    text(queue.phase),text(queue.status).replaceAll('-',' '),text(queue.runHold)].filter(Boolean).join(' · ');
+  const departments=new Map(data.items.map(i=>[i.id,i.department]));
+  function add(entry,waiting) {
+    const id=text(entry?.id);
+    if (!id) return;
+    const li=el('li');
+    const rank=Number.isSafeInteger(entry.rank)?'#'+entry.rank:'Rank unknown';
+    const label=el('span',(waiting?'Waiting':rank)+' · '+id,'ticket');
+    const team=departments.get(id);
+    if (team && team!=='Unassigned') label.append(el('small',team));
+    const held=waiting || entry.status==='recorded-hold';
+    const notes=[text(entry.recordedReason) || (held?'Hold reason unavailable':'Needs preflight')];
+    if (entry.basis==='claimed') notes.unshift('Claimed');
+    const open=ids(entry.openBlockers), unknown=ids(entry.unverifiedBlockers);
+    if (open.length) notes.push('Open blockers · '+open.join(', '));
+    if (unknown.length) notes.push('Unverified blockers · '+unknown.join(', '));
+    li.append(label,el('span',notes.join(' / '),held?'hold':''));
+    rows.append(li);
+  }
+  for (const entry of Array.isArray(queue.ranked)?queue.ranked:[]) add(entry,false);
+  for (const entry of Array.isArray(queue.waiting)?queue.waiting:[]) add(entry,true);
+  const candidates=ids(queue.foldCandidates);
+  if (candidates.length) {
+    const fold=el('li');
+    fold.append(el('span','Planner review','ticket'),el('span',candidates.join(', ')));
+    rows.append(fold);
+  }
+  if (!rows.childElementCount) rows.append(el('li','No recorded queue entries.','empty'));
+}
 function illustration(index) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 480 254');
@@ -339,15 +401,24 @@ function illustration(index) {
   box(350,213,112,29,accent);label(376,232,'Save draft',12,'white');
   return svg;
 }
+function displayTime(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'});
+}
 function workerDetail(w) {
   const card=el('article',null,'profile');
   const line=el('div',null,'caption');
-  line.append(el('span',w.department,'ticket'),state(w.status));
-  card.append(line,el('h3',w.name || w.id),el('p',[w.role,w.model].filter(Boolean).join(' · ')));
+  line.append(el('span',[w.origin,w.department].filter(Boolean).join(' · '),'ticket'),state(w.status));
+  card.append(line,el('h3',w.name || w.id),el('p','Role · '+(w.role || 'Unassigned')+(w.model?'  /  '+w.model:'')));
   if (w.task) card.append(el('strong',w.task));
   if (w.recordedStatus && w.recordedStatus!==w.status) card.append(el('p','Last recorded state · '+w.recordedStatus));
-  if (w.updatedAt) card.append(el('time',w.updatedAt));
-  if (w.id) card.append(el('code',w.id));
+  if (w.updatedAt) {
+    const seen = el('time', 'Last change · '+displayTime(w.updatedAt));
+    seen.title=w.updatedAt;
+    card.append(seen);
+  }
+  if (w.source) card.append(el('small',w.source));
   const assignment=w.issue && data.items.find(i=>i.id===w.issue);
   if (assignment) {
     const jump=el('button',w.issue+' · '+assignment.title+' ↗','ticket');
@@ -356,11 +427,15 @@ function workerDetail(w) {
     card.append(jump);
   } else if(w.issue) card.append(el('span',w.issue,'ticket'));
   const recent=data.events.filter(e=>w.id && e.workerId===w.id);
-  for(const e of recent.slice(0,3)) card.append(el('p',[e.at,e.title].filter(Boolean).join(' · '),'turn'));
+  for(const e of recent.slice(0,3)) card.append(el('p',[displayTime(e.at),e.title].filter(Boolean).join(' · '),'turn'));
   return card;
 }
 function detail(item) {
   const article=el('article');
+  if (!item && agents && data.pc && (!filter || filter==='working')) {
+    article.append(el('h3','No active turns'+(department?' in '+department:'')),el('p','Choose a worker from the roster to see their last recorded turn.'));
+    return article;
+  }
   if (!item) return el('p',agents?'No matching worker check-ins.':'No items in this department.','empty');
   if (agents) return workerDetail(item);
   article.append(el('span',[item.id,item.department].filter(Boolean).join('  /  '),'ticket'),el('h3',item.title),state(item.status));
@@ -381,24 +456,24 @@ function review() {
   get('switch').hidden=!data.workers.length || !data.items.length;
   get('switch').textContent=agents?'Items':'Agents';
   get('strip').setAttribute('aria-label',agents?'Workers':'Work items');
-  get('counter').textContent=(index+1)+' / '+visible.length;
-  get('next').hidden=get('prev').hidden=visible.length<2;
+  get('counter').textContent=item?(index+1)+' / '+visible.length:'';
+  get('next').hidden=get('prev').hidden=!item || visible.length<2;
   get('expand').hidden=!item;
   get('stage').replaceChildren(item && mode==='demo' && !agents?illustration(data.items.indexOf(item)):detail(item));
   get('caption').replaceChildren();
   if(item && !agents) get('caption').append(el('h3',item.title),state(item.status));
-  get('caption').hidden=agents;
+  get('caption').hidden=agents || mode!=='demo';
   if(dialog.open) get('expanded').replaceChildren(detail(item));
   const strip=get('strip');
   const focus=strip.contains(document.activeElement);
   strip.replaceChildren();
   visible.forEach((entry,i)=>{
     const b=el('button',agents?entry.name || entry.id:entry.id || entry.title,group(entry.status));
-    b.append(el('small',agents?entry.status:entry.department));
+    b.append(el('small',agents?entry.status:data.paused && usefulIssue(entry)?entry.title:entry.department));
     b.title=agents?[entry.name,entry.model,entry.status].filter(Boolean).join(' · '):entry.title;
     b.dataset.key=keyFor(entry);
     press(b,i===index);
-    b.onclick=()=>{selected=keyFor(entry);review();};
+    b.onclick=()=>{manual=true;selected=keyFor(entry);review();};
     strip.append(b);
   });
   const chosen=strip.children[index];
@@ -408,11 +483,12 @@ function review() {
   }
 }
 for(const [id,step] of [['prev',-1],['next',1]]) get(id).onclick=()=>{
+  manual=true;
   const index=visible.findIndex(i=>keyFor(i)===selected);
   selected=keyFor(visible[(index+step+visible.length)%visible.length]);
   review();
 };
-get('expand').onclick=()=>{dialog.showModal();review();};
+get('expand').onclick=()=>{manual=true;dialog.showModal();review();};
 get('close').onclick=()=>dialog.close();
 get('all').onclick=()=>choose('','');
 get('people').onclick=()=>{
@@ -426,19 +502,34 @@ function signal(text,tone) {
 }
 function show(raw,source) {
   const next=normalize(raw);
-  const reset=mode!==source || source!=='live' || data.pc!==next.pc || data.feature!==next.feature;
-  if(next.pc) next.workers.sort((a,b)=>Number(group(b.status)==='working')-Number(group(a.status)==='working'));
+  if (source==='live' && raw.pickup?.source==='saved-engine-ledger') next.pickup=raw.pickup;
+  const reset=mode!==source || source!=='live' || data.pc!==next.pc || data.feature!==next.feature || data.paused!==next.paused;
+  if(next.pc) next.workers.sort((a,b)=>Number(active(b))-Number(active(a)));
   if(reset) {
+    manual=false;
     deskPages.clear();
     department=filter=selected='';
     agents=next.pc || (!next.items.length && next.workers.length>0);
   }
   if(!next.items.length && next.workers.length) agents=true;
-  if(!next.workers.length && next.items.length) agents=false;
+  if(!next.workers.length && next.items.length && !next.pc) agents=false;
   const changed=reset || JSON.stringify({...data,asOf:''})!==JSON.stringify({...next,asOf:''});
   data=next;
   mode=source;
-  get('project').textContent=get('project').title=data.feature || data.repo || 'Project';
+  document.body.classList.toggle('pc',data.pc);
+  document.body.classList.toggle('paused',data.paused);
+  if (data.paused) {
+    document.querySelector('.teams').classList.remove('large');
+    get('people').setAttribute('aria-expanded','false');
+    get('people').textContent='Roster ↗';
+  }
+  get('pauseInfo').hidden=!data.paused;
+  const feature=data.displayName || (!data.pc && data.feature) || 'Feature Studio HQ';
+  get('brandName').hidden=feature.toLowerCase()==='feature studio hq';
+  document.querySelector('h1').textContent=feature;
+  document.title=get('brandName').hidden?feature:feature+' · Feature Studio HQ';
+  get('project').textContent=[data.repo,data.pc?data.scope:''].filter(Boolean).join(' · ');
+  get('project').title=get('project').textContent;
   const now=new Date().toLocaleTimeString();
   get('updated').textContent=source==='live'?'Checked '+now:data.asOf || 'Snapshot time unavailable';
   get('source').textContent=(data.repo || 'Studio HQ')+' · Read only';
@@ -446,9 +537,13 @@ function show(raw,source) {
   get('reset').hidden=mode==='live' || (!served && mode==='demo');
   get('reset').textContent=served?'Go live':'Demo';
   document.body.classList.remove('disconnected');
-  if (mode==='live') signal(data.pc?'Local Codex':'Live local feed','pass');
+  if (data.paused) signal('Paused','review');
+  else if (mode==='live') signal(data.pc?'Local Codex':'Live local feed','pass');
   else signal(mode==='demo'?'Illustrative snapshot':'Imported snapshot','review');
-  if (changed) render();
+  if (changed) {
+    renderPickup(data.pickup);
+    render();
+  }
 }
 async function poll() {
   const token=++generation;

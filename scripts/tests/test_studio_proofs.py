@@ -41,6 +41,17 @@ class StudioProofsTest(unittest.TestCase):
         self.assertEqual(self.read([first, second, third]), [first, {**second, "url": None}, third])
         self.assertEqual(self.read([]), [])
 
+    def test_accepts_repo_local_proof_without_an_issue(self):
+        proof = {"title": "Keyboard workflow", "kind": "ui-workflow",
+                 "revision": BASE["revision"], "status": "proven"}
+        commit_url = f"{REPO_LINK}/commit/{proof['revision']}"
+        self.assertEqual(self.read([proof]), [{**proof, "issue": "", "url": None}])
+        self.assertEqual(self.read([{**proof, "url": commit_url}]),
+                         [{**proof, "issue": "", "url": commit_url}])
+        for local_proof in (proof, {**proof, "issue": ""}):
+            with self.assertRaisesRegex(ProofFeedError, "unapproved evidence URL"):
+                self.read([{**local_proof, "url": ISSUE_LINK}])
+
     def test_accepts_approved_evidence_links(self):
         for url in (
             f"{REPO_LINK}/pull/9#issuecomment-23",

@@ -88,6 +88,82 @@ class Ledger(unittest.TestCase):
         self.assertIn("moving 0/4", out)
         self.assertIn("waiting 1", out)
 
+    def test_pickup_explains_the_canonical_queue_without_changing_ledger_results(self):
+        issues = [
+            issue("DEMO-3", labels=["agent-ready"]) | {"priority": 3, "blockedBy": ["DEMO-99"]},
+            issue("DEMO-2", labels=["agent-ready"]) | {"priority": 2},
+            issue("DEMO-1", labels=["agent-ready"]) | {"priority": 1, "blockedBy": ["DEMO-7"]},
+            issue("DEMO-4"),
+            issue("DEMO-7", "In Progress", assignee="a"),
+            issue("DEMO-9", "In Progress", assignee="b"),
+        ]
+        st = state([("DEMO-7", "waiting: owner"), ("DEMO-9", "waiting: slot")],
+                   free="4, nothing dispatchable: DEMO-2 shares files with DEMO-7", phase="build")
+        base_code, base, _ = self.run_ledger(issues, st, [], extra=["--json"])
+        code, out, _ = self.run_ledger(issues, st, [], extra=["--json", "--explain-pickup"])
+        report = json.loads(out)
+        pickup = report.pop("pickup")
+        self.assertEqual(code, base_code)
+        self.assertEqual(report, json.loads(base))
+        self.assertEqual((pickup["status"], pickup["phase"], pickup["freeSlots"]), ("needs-preflight", "build", 4))
+        ranked = pickup["ranked"]
+        self.assertEqual([row["id"] for row in ranked], ["DEMO-9", "DEMO-1", "DEMO-2", "DEMO-3"])
+        self.assertEqual([row["rank"] for row in ranked], [1, 2, 3, 4])
+        self.assertEqual(ranked[0]["basis"], "claimed")
+        self.assertEqual(ranked[1]["openBlockers"], ["DEMO-7"])
+        self.assertEqual(ranked[2]["recordedReason"], "shares files with DEMO-7")
+        self.assertEqual(ranked[3]["unverifiedBlockers"], ["DEMO-99"])
+        self.assertEqual(pickup["foldCandidates"], ["DEMO-4"])
+        self.assertEqual(pickup["waiting"][0], {"id": "DEMO-7", "recordedReason": "waiting: owner"})
+        self.assertTrue(any("independent verifier" in line for line in pickup["preflight"]))
+
+    def test_pickup_exposes_capacity_phase_and_missing_evidence(self):
+        issues = [issue("DEMO-1", labels=["agent-ready"]), issue("DEMO-2", labels=["agent-ready"], milestone="M2"),
+                  issue("DEMO-3", "In Progress", assignee="a")]
+        args = ["--json", "--explain-pickup"]
+        for st, prs, expected in [
+            (None, None, "state-unavailable"),
+            (state([], phase="build"), None, "pull-requests-unavailable"),
+            (state([], phase="plan gate"), [], "phase-held"),
+            (state([], phase="build") + "## Paused for handoff\n- DEMO-3: moved offline\n", [], "paused"),
+            (state([("DEMO-3", "builder")], phase="build"), [], "slots-full"),
+        ]:
+            with self.subTest(expected=expected):
+                cfg = "flow: {max_parallel_tickets: 1}" if expected == "slots-full" else None
+                _, out, _ = self.run_ledger(issues, st, prs, extra=args, cfg_text=cfg)
+                self.assertEqual(json.loads(out)["pickup"]["status"], expected)
+        _, out, _ = self.run_ledger(issues, state([], phase="checkpoint M1"), [], extra=args)
+        self.assertEqual([row["id"] for row in json.loads(out)["pickup"]["ranked"]], ["DEMO-1"])
+        _, plain, _ = self.run_ledger(issues, state([], phase="build"), [], extra=["--explain-pickup"])
+        self.assertIn("1. DEMO-1", plain)
+        self.assertTrue(plain.splitlines()[-1].startswith("engine-ledger: "))
+
+    def test_pickup_scope_rejects_mismatched_saved_state_or_branch(self):
+        github = "https://github.com"
+        with tempfile.TemporaryDirectory() as folder:
+            run = os.path.join(folder, "run.yaml")
+            with open(run, "w", encoding="utf-8") as stream:
+                stream.write(f"feature: {{slug: demo}}\nrepos:\n  - url: {github}/Example/Sample.git\n"
+                             "    feature_branch: feature/demo\n    primary: true\n")
+            extra = ["--json", "--explain-pickup", "--run", run]
+            issues = [issue("DEMO-1", labels=["agent-ready"])]
+            saved = state([], phase="build")
+            _, out, _ = self.run_ledger(issues, saved, [], extra=extra)
+            pickup = json.loads(out)["pickup"]
+            self.assertEqual(pickup["scope"], {"feature": "demo", "repo": "Example/Sample", "branch": "feature/demo"})
+            self.assertEqual(pickup["capturedAt"], "2026-12-12T12:00:00Z")
+            for bad_state, args, status in [
+                (saved.replace("Engine state: demo", "Engine state: other"), extra, "scope-mismatch"),
+                (saved, extra + ["--branch", "feature/other"], "scope-mismatch"),
+                (saved.replace("Engine state: demo", "Unscoped"), extra, "scope-unverified"),
+            ]:
+                with self.subTest(status=status):
+                    _, out, _ = self.run_ledger(issues, bad_state, [], extra=args)
+                    pickup = json.loads(out)["pickup"]
+                    self.assertEqual(pickup["status"], status)
+                    self.assertIsNone(pickup["scope"])
+                    self.assertIsNone(pickup["freeSlots"])
+
     def test_accepted_free_slots_reason(self):
         issues = [issue("DEMO-2", labels=["agent-ready"])]
         code, out, _ = self.run_ledger(issues, state([], free="4, every ready ticket shares files with DEMO-1"))

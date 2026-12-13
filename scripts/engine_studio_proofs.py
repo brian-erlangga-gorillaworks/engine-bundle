@@ -18,7 +18,8 @@ class ProofFeedError(ValueError):
 
 MAX_BYTES = 128 * 1024
 MAX_ROWS = 200
-REQUIRED = {"title", "kind", "issue", "revision", "status"}
+REQUIRED = {"title", "kind", "revision", "status"}
+OPTIONAL = {"issue", "url"}
 KINDS = {"build", "ui-workflow", "persisted-result", "end-to-end", "reader", "parity"}
 STATUSES = {"proven", "pending", "failed"}
 ISSUE = re.compile(r"[A-Z][0-9A-Z]{0,15}-[0-9]{1,12}", re.ASCII)
@@ -68,7 +69,7 @@ def _is_evidence_url(value: object, issue: str) -> bool:
     if url.netloc == "github.com":
         return bool(GITHUB_PATH.fullmatch(url.path)
                     and (not url.fragment or GITHUB_FRAGMENT.fullmatch(url.fragment)))
-    if url.netloc == "linear.app":
+    if url.netloc == "linear.app" and issue:
         pattern = rf"/[A-Za-z0-9-]+/issue/{re.escape(issue)}(?:/[A-Za-z0-9-]+)?"
         return bool(re.fullmatch(pattern, url.path)
                     and (not url.fragment or LINEAR_FRAGMENT.fullmatch(url.fragment)))
@@ -77,7 +78,7 @@ def _is_evidence_url(value: object, issue: str) -> bool:
 
 def _row(value: object, index: int) -> dict[str, str | None]:
     prefix = f"Proof row {index}"
-    if not isinstance(value, dict) or not REQUIRED <= value.keys() <= REQUIRED | {"url"}:
+    if not isinstance(value, dict) or not REQUIRED <= value.keys() <= REQUIRED | OPTIONAL:
         raise ProofFeedError(f"{prefix} must contain exactly the permitted metadata fields.")
 
     title = _title(value["title"])
@@ -88,9 +89,9 @@ def _row(value: object, index: int) -> dict[str, str | None]:
         raise ProofFeedError(f"{prefix} has an unsupported kind.")
     if not isinstance(status, str) or status not in STATUSES:
         raise ProofFeedError(f"{prefix} has an unsupported status.")
-    issue, revision = value["issue"], value["revision"]
-    if not isinstance(issue, str) or not ISSUE.fullmatch(issue):
-        raise ProofFeedError(f"{prefix} must name a valid issue.")
+    issue, revision = value.get("issue", ""), value["revision"]
+    if not isinstance(issue, str) or (issue and not ISSUE.fullmatch(issue)):
+        raise ProofFeedError(f"{prefix} has an invalid issue identifier.")
     if not isinstance(revision, str) or not REVISION.fullmatch(revision):
         raise ProofFeedError(f"{prefix} must name a valid revision.")
     url = value.get("url")

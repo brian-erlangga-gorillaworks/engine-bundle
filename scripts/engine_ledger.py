@@ -3,7 +3,7 @@
 
   engine-ledger.sh --issues <issues.json> [--state <state.md>] [--prs <prs.json> [--branch NAME]]
                    [--branches <heads.json>] [--plan-gate ISO] [--slots-only]
-                   [--accept-growth MILESTONE ...] [--now ISO] [--json]
+                   [--accept-growth MILESTONE ...] [--now ISO] [--json] [--explain-pickup]
                    [--run <run.yaml>] [--config FILE]
 
 Read-only. The coordinator runs it with --slots-only on every heartbeat wake, saving only the
@@ -91,6 +91,11 @@ Findings (each one line, `<kind>: <detail>. Fix: <what to do>`):
 Skipped checks are named (`slots: not checked, no --state`). A note is not a finding: a team
 config still at the old default of 4 slots, with no owner's reason in DECISIONS.md, gets one; the
 coordinator relays a note like an owner finding: one row, once, in the next batched message.
+
+--explain-pickup reports the existing ranked queue, recorded holds and planner fold candidates.
+File fences, contract serialization and independent verifier availability still need preflight.
+A later wake can change the queue. The capture time is when the ledger evaluates the
+saved inputs. Include --run to bind the trace to its declared feature, repo and branch.
 
 Last line, always:
   engine-ledger: <done>/<total> done (<pct>%), moving <m>/<max>, working <t>, ready <r>, waiting <w>; planned <p>, added <a> (+<pct>%); <n> finding(s)
@@ -426,12 +431,35 @@ def parse_time(s: str) -> datetime:
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
+PICKUP_PREFLIGHT = [
+    "Confirm the plan/adoption gate, current readiness, and complete dependency evidence in Linear.",
+    "Verify current path fences against all claimed work and proposed peers; serialize contract changes.",
+    "Keep a separate independent verifier for each dispatched ticket.",
+]
+
+
+def pickup_candidate(ident: str, rank: int, claimed: set[str],
+                     why_not: dict[str, str], by_id: dict[str, dict]) -> dict:
+    ticket = by_id.get(ident)
+    dependencies = ticket["blocked_by"] if ticket else []
+    open_blockers = [key for key in dependencies if key in by_id and not by_id[key]["done"]]
+    unknown_blockers = [key for key in dependencies if key not in by_id]
+    reason = why_not.get(ident)
+    return {
+        "id": ident, "rank": rank,
+        "basis": "claimed" if ident in claimed else "ready-label",
+        "status": "recorded-hold" if reason else "needs-preflight",
+        "recordedReason": reason,
+        "openBlockers": open_blockers, "unverifiedBlockers": unknown_blockers,
+    }
+
+
 def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
            accepted: dict[str, int], now: datetime, branch: str | None = None,
            plan_gate: datetime | None = None, slots_only: bool = False,
            team_slots: int | None = None, recorded: bool = False,
            heads: dict[str, datetime] | None = None, team_profile: str = "full",
-           via_profile: bool = False) -> dict:
+           via_profile: bool = False, explain_pickup: bool = False) -> dict:
     flow = cfg.get("flow") or {}
     cut = cfg.get("cut") or {}
     labels = (cfg.get("issues") or {}).get("labels") or {}
@@ -473,6 +501,10 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
     for name, when in (heads or {}).items():
         life.setdefault(name, []).append(when)
     stale: list[str] = []
+    pickup = {"status": "state-unavailable", "phase": None, "freeSlots": None,
+              "scope": None, "capturedAt": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+              "runHold": None,
+              "ranked": [], "waiting": [], "foldCandidates": [], "preflight": PICKUP_PREFLIGHT.copy()}
     if state is None:
         skipped.append("slots: not checked, no --state")
     else:
@@ -630,6 +662,24 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                    and not any(b in by_id and not by_id[b]["done"] for b in i["blocked_by"])
                    and i["id"] not in claimed and in_scope(i["id"])]
         ready_now = [q for q in queue if q not in why_not]
+        if explain_pickup and table(state, "in flight") is not None:
+            if stop:
+                pickup_status = "paused"
+            elif phase and phase != "build" and checkpoint is None:
+                pickup_status = "phase-held"
+            elif prs is None:
+                pickup_status = "pull-requests-unavailable"
+            elif not free:
+                pickup_status = "slots-full"
+            else:
+                pickup_status = "needs-preflight"
+            pickup.update(
+                status=pickup_status, phase=phase or None, freeSlots=free,
+                runHold=stop or None,
+                ranked=[pickup_candidate(q, rank, claimed, why_not, by_id) for rank, q in enumerate(queue, 1)],
+                waiting=[{"id": r["ticket"], "recordedReason": r["next"]} for r in rows if "waiting:" in r["next"]],
+                foldCandidates=backlog,
+            )
         if backlog and not stop and (not phase or phase == "build" or checkpoint is not None) \
                 and (len(ready_now) < free or len(ready_now) < qmin):
             findings.append(f"thin-queue: {len(ready_now)} dispatchable tickets for {free} free slots, want {max(free, qmin)} "
@@ -733,22 +783,48 @@ def ledger(issues: list[dict], cfg: dict, state: str | None, prs: list | None,
                f"moving {moving}/{slots}, working {working}, ready {ready_count}, waiting {waiting}; "
                f"planned {planned}, added {added} (+{round(100 * added / planned) if planned else 0}%); "
                f"{len(findings)} finding{'s' if len(findings) != 1 else ''}")
-    return {"findings": findings, "skipped": skipped, "notes": notes, "summary": summary, "done": done, "total": total,
-            "moving": moving, "working": working, "working_by_role": by_role, "slots": slots, "ready": ready_count, "waiting": waiting,
-            "planned": planned, "added": added, "milestones": per}
+    result = {"findings": findings, "skipped": skipped, "notes": notes, "summary": summary, "done": done, "total": total,
+              "moving": moving, "working": working, "working_by_role": by_role, "slots": slots, "ready": ready_count, "waiting": waiting,
+              "planned": planned, "added": added, "milestones": per}
+    if explain_pickup:
+        result["pickup"] = pickup
+    return result
 
 
-def run_branch(run: str | None) -> str | None:
-    """The primary repo's feature branch from run.yaml, if there is one."""
-    if not run:
-        return None
-    data = read(run) or {}
+def primary_repository(data: dict) -> dict | None:
     repos = data.get("repos") if isinstance(data, dict) else None
     if not isinstance(repos, list):
         return None
     rows = [r for r in repos if isinstance(r, dict) and r.get("feature_branch")]
-    primary = next((r for r in rows if r.get("primary")), rows[0] if len(rows) == 1 else None)
+    return next((r for r in rows if r.get("primary")), rows[0] if len(rows) == 1 else None)
+
+
+def run_branch(run: str | None) -> str | None:
+    """The primary repo's feature branch from run.yaml, if there is one."""
+    primary = primary_repository(read(run) or {}) if run else None
     return str(primary["feature_branch"]) if primary else None
+
+
+def pickup_scope(run: str, branch: str | None, state: str | None, pickup: dict) -> None:
+    """Bind published pickup evidence to the declared run and its saved state heading."""
+    data = read(run) or {}
+    feature = data.get("feature") if isinstance(data, dict) else None
+    slug = feature.get("slug") if isinstance(feature, dict) else None
+    primary = primary_repository(data)
+    url = (primary or {}).get("url") or ""
+    repo = re.fullmatch(r"https://[A-Za-z0-9.-]+/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)/?", str(url))
+    if not isinstance(slug, str) or not re.fullmatch(r"[A-Za-z0-9][0-9A-Za-z_-]*", slug) or not repo or not primary:
+        return
+    declared_branch = str(primary["feature_branch"])
+    heading = re.search(r"(?m)^# Engine state:[ \t]*([^\r\n]+)", state or "")
+    if (branch and branch != declared_branch) or (heading and heading[1].strip() != slug):
+        pickup.update(status="scope-mismatch", freeSlots=None, ranked=[], waiting=[], foldCandidates=[],
+                      runHold="Saved state or branch does not match the run manifest.")
+    elif state is not None and not heading:
+        pickup.update(status="scope-unverified", freeSlots=None,
+                      runHold="Saved state has no Engine run heading.")
+    else:
+        pickup["scope"] = {"feature": slug, "repo": repo[1].removesuffix(".git"), "branch": declared_branch}
 
 
 def resolve_config(args) -> str:
@@ -780,6 +856,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--accept-growth", action="append", default=[])
     ap.add_argument("--now")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--explain-pickup", action="store_true",
+                    help="include the ledger's ranked queue and its evidence limits")
     ap.add_argument("--run")
     ap.add_argument("--config")
     try:
@@ -830,8 +908,12 @@ def main(argv: list[str] | None = None) -> int:
             if os.path.isfile(decisions):
                 with open(decisions, encoding="utf-8") as fh:      # only the owner's own line counts
                     recorded = any(any(r.search(ln) for r in reasons) and OWNER.search(ln) for ln in fh)
-        out = ledger(issues, cfg, state, prs, accepted, now, args.branch or run_branch(args.run), gate, args.slots_only,
-                     team, recorded, heads, team_cfg.get("profile", "full"), via_profile)
+        branch = args.branch or run_branch(args.run)
+        out = ledger(issues, cfg, state, prs, accepted, now, branch, gate, args.slots_only,
+                     team, recorded, heads, team_cfg.get("profile", "full"), via_profile,
+                     explain_pickup=args.explain_pickup)
+        if args.explain_pickup and args.run:
+            pickup_scope(args.run, branch, state, out["pickup"])
         out["skipped"] += heads_skipped
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         print(f"engine-ledger: {exc}", file=sys.stderr)
@@ -841,6 +923,21 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for line in out["findings"] + out["skipped"] + out["notes"]:
             print(line)
+        if args.explain_pickup:
+            pickup = out["pickup"]
+            free = pickup["freeSlots"] if pickup["freeSlots"] is not None else "unknown"
+            print(f"pickup: {pickup['status']}, free slots {free}")
+            if pickup["runHold"]:
+                print(f"  {pickup['runHold']}")
+            for candidate in pickup["ranked"]:
+                reason = candidate["recordedReason"] or candidate["status"]
+                print(f"  {candidate['rank']}. {candidate['id']} ({candidate['basis']}): {reason}")
+            for row in pickup["waiting"]:
+                print(f"  {row['id']}: {row['recordedReason']}")
+            if pickup["foldCandidates"]:
+                print(f"  planner folds: {', '.join(pickup['foldCandidates'])}")
+            for line in pickup["preflight"]:
+                print(f"  preflight: {line}")
         print(out["summary"])
     return 1 if out["findings"] else 0
 

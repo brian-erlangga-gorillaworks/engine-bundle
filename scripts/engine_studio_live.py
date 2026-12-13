@@ -17,7 +17,7 @@ import sys
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
-from engine_studio_snapshot import build_snapshot, read_run, text, timestamp, utc
+from engine_studio_snapshot import build_snapshot, read_run, repo_file, text, timestamp, utc
 
 
 BOARD = Path(__file__).resolve().parents[1] / "board" / "studio.html"
@@ -27,6 +27,7 @@ ROLES = ("auditor", "builder", "coordinator", "designer", "engineer", "formal-ve
 DEPARTMENTS = ("Frontend", "Backend", "Design", "QA", "Coordination", "Unassigned")
 STATUSES = ("ready", "active", "review", "waiting", "blocked", "done", "offline")
 MAX_EVENTS = 100
+RUN_SLUG = r"(?=.{1,64}$)[a-z0-9]+(?:[-_][a-z0-9]+)*"
 
 
 def identifier(pattern, description):
@@ -130,42 +131,180 @@ def read_overlay(database: Path) -> tuple[list[dict], list[dict]]:
     return workers, events
 
 
+def feature_label(value: object) -> str:
+    label = text(value, limit=100)
+    return label if label.isprintable() else ""
+
+
+def feature_name(value: str) -> str:
+    if label := feature_label(value):
+        return label
+    raise argparse.ArgumentTypeError("use a plain feature name of 1–100 characters")
+
+
+def humanize_slug(value: str) -> str:
+    return " ".join(word[:1].upper() + word[1:] for word in re.split(r"[-_]+", value) if word)
+
+
+def discover_runs(repo: Path) -> list[str]:
+    try:
+        directory = repo_file(repo, ".engine/runs")
+    except ValueError:
+        return []
+    if not directory.is_dir():
+        return []
+    runs = []
+    for entry in directory.iterdir():
+        if not re.fullmatch(RUN_SLUG, entry.name, re.ASCII):
+            continue
+        try:
+            read_run(repo, entry.name)
+        except ValueError:
+            continue
+        runs.append(entry.name)
+    return sorted(runs)
+
+
+def pickup_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate field")
+    return result
+
+
+def pickup_id(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Z][0-9A-Z]{0,15}-[0-9]{1,12}", value, re.ASCII):
+        raise ValueError("invalid issue identifier")
+    return value
+
+
+def pickup_list(value: object) -> list:
+    if not isinstance(value, list):
+        raise ValueError("invalid pickup list")
+    return value
+
+
+def load_pickup(path: Path, run: str, repo: str, branch: object) -> dict:
+    """Verify a saved canonical ledger's run scope and expose only pickup fields."""
+    from engine_ledger import PICKUP_PREFLIGHT
+
+    limit = 1024 * 1024
+    error = "Pickup metadata must be a local Engine Ledger JSON report."
+    try:
+        if str(path).startswith(("//", "\\")) or not path.is_file():
+            raise ValueError()
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError()
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=pickup_object)
+        pickup = data["pickup"]
+        scope = pickup["scope"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise LiveSourceError(error) from None
+
+    repo_id = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+    if (not isinstance(scope, dict) or scope.get("feature") != run
+            or not isinstance(scope.get("repo"), str) or not repo_id.fullmatch(repo)
+            or scope["repo"].casefold() != repo.casefold()
+            or not isinstance(branch, str) or not branch or scope.get("branch") != branch):
+        raise LiveSourceError("Pickup metadata does not match this Engine run, repository and branch.")
+
+    statuses = {"state-unavailable", "paused", "phase-held", "pull-requests-unavailable", "slots-full", "needs-preflight"}
+    try:
+        status, slots = pickup["status"], pickup["freeSlots"]
+        if (status not in statuses or (slots is not None and (type(slots) is not int or slots < 0))):
+            raise ValueError()
+        ranked = []
+        for row in pickup_list(pickup["ranked"]):
+            rank, basis, state = row["rank"], row["basis"], row["status"]
+            if (type(rank) is not int or rank != len(ranked) + 1 or basis not in {"claimed", "ready-label"}
+                    or state not in {"recorded-hold", "needs-preflight"}):
+                raise ValueError()
+            ranked.append({
+                "id": pickup_id(row["id"]), "rank": rank, "basis": basis, "status": state,
+                "recordedReason": text(row.get("recordedReason")) or None,
+                "openBlockers": [pickup_id(issue) for issue in pickup_list(row["openBlockers"])],
+                "unverifiedBlockers": [pickup_id(issue) for issue in pickup_list(row["unverifiedBlockers"])],
+            })
+        waiting = [
+            {"id": pickup_id(row["id"]), "recordedReason": text(row.get("recordedReason")) or None}
+            for row in pickup_list(pickup["waiting"])
+        ]
+        captured = timestamp(pickup["capturedAt"])
+        if captured is None:
+            raise ValueError()
+        return {
+            "source": "saved-engine-ledger", "run": run, "capturedAt": utc(captured),
+            "status": status, "phase": text(pickup.get("phase"), limit=40) or None, "freeSlots": slots,
+            "runHold": text(pickup.get("runHold")) or None, "ranked": ranked, "waiting": waiting,
+            "foldCandidates": [pickup_id(issue) for issue in pickup_list(pickup["foldCandidates"])],
+            "preflight": [step for step in pickup_list(pickup["preflight"]) if step in PICKUP_PREFLIGHT],
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise LiveSourceError(error) from None
+
+
 def live_snapshot(args, database: Path | None) -> dict:
     local_workers, local_events = read_overlay(database) if database is not None else ([], [])
     now = datetime.now(timezone.utc)
     stall_minutes = 45
-    codex_scope = args.codex_root or args.codex_project
+    selected_id = args.codex_root or args.codex_project
     if args.run is not None:
-        _, _, stall_minutes = read_run(args.repo, args.run)
+        config, primary, stall_minutes = read_run(args.repo, args.run)
         snapshot = build_snapshot(args.repo, args.run, issues=args.issues, state=args.state, now=now)
+        feature = config["feature"]
+        default_title = (feature_label(feature.get("name")) or feature_label(feature.get("label"))
+                         or humanize_slug(args.run))
+        if args.pickup is not None:
+            snapshot["pickup"] = load_pickup(args.pickup, args.run, snapshot["repo"], primary.get("feature_branch"))
         snapshot["evidence"].append({"label": "Local check-ins", "value":
             "CLI reports only. Active, review and ready go offline after the run's stall window (45 minutes by default, 0 disables)."})
     else:
         snapshot = {
             "repo": text(args.repo.name, "Local repository"),
-            "feature": f"Codex {'root' if args.codex_root else 'project'} {codex_scope}", "asOf": utc(now),
+            "feature": args.feature_name or "Feature not linked", "asOf": utc(now),
             "workers": [], "items": [], "events": [], "evidence": [],
         }
-    if stall_minutes:
-        cutoff = now - timedelta(minutes=stall_minutes)
-        for worker in local_workers:
-            seen = timestamp(worker["updatedAt"])
-            if worker["status"] in {"active", "ready", "review"} and (seen is None or not cutoff <= seen <= now):
-                worker["status"] = "offline"
-    snapshot["workers"].extend(local_workers)
+        default_title = humanize_slug(snapshot["repo"])
+    snapshot["displayName"] = args.feature_name or default_title or "Feature not linked"
     snapshot["events"].extend(local_events)
-
-    if codex_scope is not None:
+    if args.paused:
+        saved_count = len(snapshot["workers"])
+        snapshot["runState"] = "paused"
+        snapshot["workers"] = []
+        snapshot["evidence"].extend([
+            {"label": "Run state", "value": "Paused by the owner for this run view."},
+            {"label": "Historical worker records", "value":
+             f"Saved reports: {saved_count}. Local check-ins: {len(local_workers)}."},
+        ])
+    elif selected_id is None and not args.codex_pc:
+        if stall_minutes:
+            cutoff = now - timedelta(minutes=stall_minutes)
+            for worker in local_workers:
+                seen = timestamp(worker["updatedAt"])
+                if worker["status"] in {"active", "ready", "review"} and (seen is None or not cutoff <= seen <= now):
+                    worker["status"] = "offline"
+        snapshot["workers"].extend(local_workers)
+    else:
         from engine_studio_pc import CodexPcError, read_pc_snapshot
         try:
-            pc = read_pc_snapshot(args.codex_root, project_id=args.codex_project, codex_home=args.codex_home,
+            pc = read_pc_snapshot(args.codex_root, project_id=args.codex_project, pc_wide=args.codex_pc,
+                                  codex_home=args.codex_home,
                                   assignments=args.codex_assignments, now=now, stale_minutes=min(stall_minutes or 45, 1440))
         except CodexPcError as error:
             raise LiveSourceError(str(error)) from None
-        for key in ("workers", "events", "evidence"):
+        if args.run is not None:
+            imported = len(snapshot["workers"])
+            snapshot["evidence"].append({"label": "Worker floor", "value":
+                f"Native Codex only. {imported} saved and {len(local_workers)} local worker reports excluded from the floor."})
+        snapshot["workers"] = pc["workers"]
+        for key in ("events", "evidence"):
             snapshot[key].extend(pc[key])
-        scope_key = "rootThreadId" if args.codex_root else "projectId"
-        snapshot["pc"] = {**pc["pc"], scope_key: codex_scope}
+        snapshot["pc"] = pc["pc"]
+        if selected_id is not None:
+            scope_key = "rootThreadId" if args.codex_root else "projectId"
+            snapshot["pc"] = {**pc["pc"], scope_key: selected_id}
     snapshot["events"].sort(
         key=lambda event: timestamp(event["at"]) or datetime.min.replace(tzinfo=timezone.utc), reverse=True,
     )
@@ -229,16 +368,20 @@ def main(argv=None):
     view = commands.add_parser("serve", help="Serve the board and its read-only snapshot on loopback")
     check_in = commands.add_parser("check-in", help="Record a worker status in the Git-local Studio database")
     for command in (view, check_in):
-        command.add_argument("--repo", required=True, type=Path)
-        command.add_argument("--run", required=command is check_in, type=identifier(r"(?=.{1,64}$)[a-z0-9]+(?:[-_][a-z0-9]+)*", "use a lowercase run slug"))
+        command.add_argument("--repo", default=Path("."), type=Path, help="Git worktree root (default: current directory)")
+        command.add_argument("--run", required=command is check_in, type=identifier(RUN_SLUG, "use a lowercase run slug"))
     view.add_argument("--port", type=int, default=8765)
+    view.add_argument("--feature-name", type=feature_name, help="Human-readable dashboard title")
+    view.add_argument("--paused", action="store_true", help="Show this Engine run as paused without changing its state")
     view.add_argument("--issues", type=Path, help="Opt-in local issue export")
     view.add_argument("--state", type=Path, help="Opt-in local Engine state document")
     view.add_argument("--proofs", type=Path, help="Opt-in local proof feed")
+    view.add_argument("--pickup", type=Path, help="Saved Engine Ledger JSON from --explain-pickup --json with matching run scope")
     scope = view.add_mutually_exclusive_group()
     codex_id = identifier(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "use a lowercase UUID")
     scope.add_argument("--codex-root", type=codex_id, help="Read local Codex metadata for this root thread")
     scope.add_argument("--codex-project", type=codex_id, help="Read local Codex metadata for this exact project")
+    scope.add_argument("--codex-pc", action="store_true", help="Read recent local Codex metadata across this PC")
     view.add_argument("--codex-assignments", type=Path, help="Opt-in agent department and role mapping")
     view.add_argument("--codex-home", type=Path, help="Use an explicit Codex directory instead of the current user's home")
     check_in.add_argument("--worker", required=True, type=identifier(
@@ -254,16 +397,23 @@ def main(argv=None):
     if args.command == "serve":
         if not 0 <= args.port <= 65535:
             parser.error("--port must be between 0 and 65535")
-        codex_scope = args.codex_root or args.codex_project
-        if not (args.run or codex_scope):
-            parser.error("serve requires --run, --codex-root or --codex-project")
-        if (args.issues or args.state) and not args.run:
-            parser.error("--issues and --state require --run")
+        codex_scope = args.codex_pc or args.codex_root or args.codex_project
+        if args.paused and codex_scope:
+            parser.error("--paused is a run-only view and cannot be combined with a Codex scope")
+        if (args.issues or args.state or args.pickup) and codex_scope and not args.run:
+            parser.error("--issues, --state and --pickup require --run")
         if (args.codex_home or args.codex_assignments) and not codex_scope:
             parser.error("--codex-home and --codex-assignments require an explicit Codex scope")
     try:
         args.repo = args.repo.resolve(strict=True)
         common = git_common_dir(args.repo)
+        if args.command == "serve" and not (args.run or codex_scope):
+            runs = discover_runs(args.repo)
+            if not runs:
+                parser.error("no valid Engine run manifests in .engine/runs; select an explicit Codex scope")
+            if len(runs) > 1:
+                parser.error("multiple Engine runs found; choose --run from: " + ", ".join(runs))
+            args.run = runs[0]
         database = None
         if args.run is not None:
             read_run(args.repo, args.run)

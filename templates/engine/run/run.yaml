@@ -8,6 +8,7 @@ engine:
 
 feature:
   slug: <feature-slug>
+  # name: Review weekly hours  # optional feature title on the studio dashboard
   tag: <short tag>            # starts every worker thread, chat and task title: "[<tag>] Builder DEMO-12"
   spec: <link to the spec, or "inline" with the text in spec.md beside this file>
 
