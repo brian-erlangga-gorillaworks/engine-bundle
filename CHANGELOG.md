@@ -4,6 +4,10 @@ Teams pin a tag in `run.yaml` (`engine.version`). Every tag regenerates `codex/A
 
 ## [Unreleased]
 
+- The coordinator scopes and staffs ready tickets, checks for duplicates, and routes owner questions to the relevant role. Connected project chats exchange review findings and fixes directly. Isolated tasks retain coordinator relay.
+
+## [v1.15.0] - 2026-12-12
+
 - **Splits at fold, not mid-build** (`skills/ticket-fold` step 4, `skills/coordinator-playbook` sections 4 and 11). On the live run, 12 of a day's 41 new tickets were planned tickets cut again while being built, and their parents stayed open, so the project's progress barely moved on a 54-close day. A split now happens when the ticket is folded and closes its parent; upgrading re-folds every planned ticket not yet started in one pass.
 - **Every state, every language** (`skills/verify-ticket` step 6, `skills/pr-review-gate` section 2b). 12 more were bugs found the same day in merged code: a question that never cleared, a French warning missing its text. Builders and verifiers now drive each touched screen through the states the change can reach, in every language, named in the ticket or not.
 - **`deep` and `escalate` tiers**, used by lite only. Lite's high-risk verifiers run on `deep` (Opus; Codex `gpt-6.2-sol`). Its one fresh builder per ticket after a failed fix runs on `escalate` (Opus; Codex `gpt-6.2-astra`), and the daily message lists each such builder (`skills/coordinator-playbook` section 7).

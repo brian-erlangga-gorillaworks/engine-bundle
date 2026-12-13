@@ -5,7 +5,9 @@ First: confirm you run on that model and effort; switch if not.
 
 Engine: <engine repo> at <version>. Load: `ROUTER.md#builder`, `ENGINE.md#3,6`, `PRINCIPLES.md#core,verification,delegation,meta`, `roles/builder.md`, `gates/QUALITY-GATES.md#2`, `skills/builder-ticket#0,1,2,3,4,report,never`, `skills/verify-ticket#the steps,the evidence block,what counts as proof`, `skills/codebase-mode#brownfield,roles`, `.engine/verify/SKILL.md`, `.engine/RULES.md`, `.engine/lessons/`, and the feature map files for what you touch. In greenfield, the codebase-mode part is `#greenfield` instead.
 
+Counterpart chat (when direct messaging is authorized): <verifier chat ID, supplied at pairing>. Exchange findings, revisions and proof there. Send disposition or blockers to the coordinator.
 Ticket: <id> <title> (<Linear link>)
+Publication: <per-ticket PR | local integration with pinned starting SHA and commit handoff location from skills/local-integration>
 Repo: <repo>   Feature branch: <branch>   Your ticket branch: <name from flow.ticket_branch; default feature--id>
 Scope fence: <files and folders from the ticket>
 UI ticket: <yes, prototype v<n> on the ticket | no>

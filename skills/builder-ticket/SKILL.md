@@ -5,6 +5,10 @@ description: "The builder's procedure for one ticket: spec check against the bra
 
 # Builder: one ticket
 
+With `Publication: local integration` in the brief, read `skills/local-integration` first.
+Use its pinned base and local handoff in steps 0 and 3–5 alongside the ticket checks,
+review rounds and acceptance proof below.
+
 You build one ticket as one PR of about 400 non-test lines, in your own cloud container. If it turns out to need a second PR, stop and tell the coordinator: the planner splits the ticket, and the parent closes (`skills/ticket-fold` step 4). You serve this ticket only; the next ticket gets a new thread. A separate verifier thread, on another machine, reviews you round by round. You never review your own work.
 
 ## 0. First

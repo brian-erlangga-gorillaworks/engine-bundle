@@ -5,6 +5,10 @@ description: "Run one ticket from dispatch to merge: a builder thread and a veri
 
 # Review loop runner
 
+For newly designated `Publication: local integration` tickets, use `skills/local-integration`
+for dispatch base, handoff, serialized integration and final publication. Use the review
+rounds, stop rules and triage criteria here.
+
 The coordinator runs this for every ticket. It decides the two threads, carries their messages, triages the finished PR and merges the auto lane. The builder follows `skills/builder-ticket`; the verifier follows `skills/pr-review-gate`. Gates: `gates/QUALITY-GATES.md`.
 
 ## Inputs
@@ -44,7 +48,7 @@ No ready PR exists during rounds; an early draft (`skills/builder-ticket` step 3
    `Continue` removes `needs-dev`. A ticket that comes back to step 5 after a `Continue` is labelled again, with the rounds it has taken.
 
 ## 2b. Across platforms (when `models.platforms` lists both)
-Dispatch can put the verifier on the other platform from the builder. Threads on two platforms cannot message each other, so:
+Dispatch can put the verifier on the other platform from the builder. When authorized project chats can message each other, the builder and verifier send revision-specific requests, findings, fixes and disposition directly. Send the outcome to the coordinator for the ledger and merge decision. When direct messaging is unavailable, use the following relay:
 - The coordinator starts the other-platform thread itself, with the same brief, by that platform's own means (for Codex: a cloud task, or `codex exec` where a shell exists; for Claude: a project thread). It cannot start one there, for lack of access or a connector: it dispatches that verifier on the builder's platform instead, notes `cross-family unavailable` in the state document, and carries on.
 - The coordinator relays every loop message word for word: `Ready for round N at <sha>`, the findings with their `Round N, mutants M` line and the verifier's count line, from which it counts as in step 2, and `No red open at <sha>` with the summary. Each relay names the sha. Waiting stays free: the verifier's task ends after each round and a new one is started for the next, with the open findings in its brief (`Resume only` line), which the coordinator fills from the state document: each finding's id and attempt count, and whether a fresh builder took over.
 - Both platforms read the same ticket branch on GitHub and the same Linear ticket, so nothing else changes.
@@ -79,15 +83,56 @@ Otherwise the **auto lane**. Write the lane and the trigger into the summary's `
 Human lane: add the `needs-human-review` label to the PR and ticket, put it on the board's "need you" list, and include it in the next batched message to the owner with one line on why. On `head-moved`, `--owner-yes` does not clear the verdict: the owner merges it or names the next step.
 
 ## 5. Merge (coordinator only)
+Before checking an ordinary PR, follow the Ordinary hosted CI evidence section below.
+
 Check Gate 6 by hand on the PR: head equals the reviewed sha, the summary's `verify.verified_at` equals that sha, every required check green on it, no red open, auto lane (or the owner's own yes for a human-lane PR). `scripts/engine-merge-check.sh <owner/repo> <n> <reviewed sha> --run .engine/runs/<feature-slug>/run.yaml [--trust <engine login>] [--owner-yes <link>]` does the reading (it reads the summary only from the PR's author: `--trust` the engine's posting account when someone else opened it) and prints one typed verdict with a `fix` line; merge only on `ready`, and on any other verdict do what its `fix` says. `scripts/engine-ci-triage.sh` (the `failing-checks` fix) exits: 30 (infra only): re-run each `rerun` once, even with `suspect_runners`, and wait; no red, round or builder. No `rerun`, or a suspect runner failing again: owner row naming the runner; PR waits, slot freed. 31 goes to the builder, except a red `engine-pr-size` under the owner's size exception: owner, human-lane, with its link. That builder is a short thread on the same ticket branch, then a verifier re-verify (not a round) on the new head with a comment (`templates/briefs/REVIEW-SUMMARY.md`); that head becomes the reviewed sha and the extra run goes in the new machine block's `ci_run` line. Any other exit: re-run the merge check; still failing is 31. Editing the summary comment does not move the head. Then:
 
 ```
 gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha>
 ```
 
-The feature branch moving since the checks ran is normal; merge.
+Verify the squash parent against the observed target before closing.
 
 After the merge: the `Merged` line added to the builder's proof comment, or replied under it where the coordinator cannot edit it (Gate 5), the ticket to Done, `needs-po-critical` removed when the ticket is the linked follow-up of a PO's different answer (the hold on main ends with its merge; `skills/issue-standard` section 8), the state document and board updated, the summary's finding kinds counted by `skills/findings-log` (a kind at 2 becomes a `correct` ticket, Gate 10).
+
+## Ordinary hosted CI evidence
+Open the ordinary PR ready, or mark its cleared draft ready, before collecting the
+merge evidence. A draft's check results can omit work that starts on the Ready
+event. Before marking a draft ready, record the prior readiness event ID (if any).
+After marking ready, wait for the new `ready_for_review` ID from
+`gh api repos/<owner>/<repo>/issues/<n>/events --paginate`. Pass that ID as
+`--ready-event <id>` on the merge check. After a reopen, record the new
+`reopened` ID. Use `--ready-event 0` only for a PR opened ready with no later
+readiness transition. Carry the recorded event ID through same-PR pushes until
+the next transition. For ordinary PRs, keep the complete applicable hosted workflow and job
+inventory in the approved run or team config under `ci.required_workflows`.
+Copy the `run-name` from `templates/ci/engine-checks.yml` to each configured
+workflow through the repository's normal CI approval process. This records the
+actual PR action, draft flag, PR number, head, base, target ref and event timestamp.
+The checker requires the attesting workflow to match the approved tested-base copy.
+Make any change to an attesting definition through a separately authorized rollout.
+
+Set `freshness: ready` for workflows that run when a draft becomes ready. They need
+`opened` for a PR opened ready, `ready_for_review` for a draft marked ready, or a
+qualifying non-draft `synchronize` or `reopened` execution for subsequent work.
+Set `freshness: head` for workflows whose exact-head work applies from draft.
+For conditional or matrix jobs, name an unconditional result job that checks all
+applicable instances. Each required job must report success in the selected run's
+current attempt. Rerun the full workflow after an infrastructure failure so all
+required jobs can report. Empty, ambiguous, queued or failed CI holds the merge.
+The summary-only CI job validates summary fields and
+does not issue a merge-ready verdict. Existing runs need the approved witness and
+inventory installed before using this version of the gate.
+
+Use the run's authorized branch in `repos` (or its explicitly authorized `--target` for
+an older run file). If the live target moved, pass `--ci-base <tested-sha>` to check
+that the reviewed head has valid evidence at that base and every intervening commit
+is disjoint from the PR. CI workflow and engine config changes require current evidence.
+Rerun the gate immediately before the SHA-pinned squash. An unprotected target leaves
+a race after the final read because GitHub's squash API pins the head and does not
+atomically compare the observed CI, readiness event or base. Read the resulting
+squash commit and verify its parent matches the gate's `target_head` before closing
+the ticket. A mismatch goes to the coordinator and holds closure.
 
 ## Status stays true in Linear
 In Progress at dispatch; In Review when the PR is ready; Done only after the merge and the proof comment. Waiting on a decision: stays In Progress with a comment saying on what. Only the planner moves a ticket backwards or rewrites its text, except the parts the issue standard gives others: the builder's `## Questions` and the Actual column of `Prototype vs actual`, and a verifier's or QA's `## Reproduction` (`skills/issue-standard`).

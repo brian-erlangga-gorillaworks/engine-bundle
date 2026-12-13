@@ -1,6 +1,7 @@
 """Tests for scripts/engine_merge_check.py. Run: python3 -m unittest discover -s scripts/tests"""
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -11,44 +12,94 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import engine_merge_check as mc  # noqa: E402
+from engine_pr_ci import WORKFLOW_WITNESS  # noqa: E402
 import tempfile  # noqa: E402
 
 _FIXTURE = tempfile.mkdtemp(prefix="merge-check-")
 os.makedirs(os.path.join(_FIXTURE, ".engine", "runs", "demo"))
 RUN = os.path.join(_FIXTURE, ".engine", "runs", "demo", "run.yaml")
+INVENTORY = "ci:\n  required_workflows:\n    - workflow: ci.yml\n      freshness: ready\n      jobs: [test]\n"
+NO_CI = os.path.join(_FIXTURE, "no-ci.yaml")
 with open(RUN, "w") as _fh:
     _fh.write("overrides: {}\n")
 with open(os.path.join(_FIXTURE, ".engine", "config.yaml"), "w") as _fh:
-    _fh.write("trust:\n  level: new\n")
+    _fh.write("trust:\n  level: new\n" + INVENTORY)
+with open(NO_CI, "w") as _fh:
+    _fh.write("ci:\n  required_workflows: []\n")
 
 
 def M(args, fetch):
     """mc.main with the fixture run file, unless the test names its own --run."""
-    return mc.main(list(args) + ([] if "--run" in args else ["--run", RUN]), fetch)
+    return mc.main(list(args) + ([] if "--run" in args else ["--run", RUN])
+                   + ([] if "--target" in args else ["--target", "feature"])
+                   + ([] if "--ready-event" in args else ["--ready-event", "0"]), fetch)
 
 SHA = "a" * 40
 OTHER = "b" * 40
+BASE = "c" * 40
+OPENED = "2026-12-13T06:11:41Z"
+READY_AT = "2026-12-13T06:31:27Z"
+RUN_AT = "2026-12-13T06:31:29Z"
+REPO = {"id": 1, "full_name": "o/r"}
 SUMMARY = (f"## Review summary\n<!-- engine-summary\nticket: T-1\nrounds: 1\nfindings: {{ red: 0, amber: 1 }}\n"
            f"lines_non_test: 120\nshared_contract: false\nhigh_risk: false\n"
            f"codebase: {{ mode: brownfield, existing_files_touched: 2, contract_changed: false }}\n"
            f"fresh_start: false\ntrust: new\ncost: {{ tokens: 5000 }}\ntriage: auto\nverify: {{ level: V1, verified_at: {SHA}, evidence: \"x\" }}\n-->")
 
 
-def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=None):
-    pr = {"head": {"sha": SHA}, "user": {"login": "engine-bot"}, "mergeable": True, "mergeable_state": "clean", "body": "",
+def workflow_run(sha=SHA, base=BASE, action="opened", draft="false", event_at=OPENED,
+                 created_at=OPENED, run_id=71, **overrides):
+    head = {"sha": sha, "ref": "ticket-7", "repo": REPO}
+    target = {"sha": base, "ref": "feature", "repo": REPO}
+    return {"id": run_id, "status": "completed", "conclusion": "success", "run_attempt": 1,
+            "event": "pull_request", "path": ".github/workflows/ci.yml", "head_repository": REPO,
+            "repository": REPO, "head_sha": sha, "head_branch": "ticket-7", "created_at": created_at,
+            "display_title": f"engine-ci/v1 {action} {draft} 7 {sha} {base} feature {event_at}",
+            "pull_requests": [{"number": 7, "head": head, "base": target}], **overrides}
+
+
+def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=None,
+         workflows=None, jobs=None, timeline=None, current_base=BASE, workflow_source=WORKFLOW_WITNESS,
+         reviewed_blob=None, change=None):
+    pr = {"head": {"sha": SHA}, "user": {"login": "engine-bot"}, "state": "open", "draft": False,
+          "number": 7, "created_at": OPENED, "mergeable": True, "mergeable_state": "clean", "body": "",
+          "base": {"ref": "feature", "repo": REPO, "sha": BASE},
           "changed_files": len(files or [0]), **(pr or {})}
+    pr["head"] = {"ref": "ticket-7", "repo": REPO, **pr["head"]}
+    head = pr["head"]["sha"]
+    rows = [workflow_run(sha=head)] if workflows is None else workflows
+    current = max(rows, key=lambda row: row["id"]) if rows else workflow_run(sha=head)
+    source = {"type": "file", "encoding": "base64", "sha": "d" * 40,
+              "content": base64.b64encode(workflow_source.encode()).decode()}
+    default_jobs = [{"id": 90, "name": "test", "status": "completed", "conclusion": "success",
+                     "head_sha": head, "run_id": current["id"], "run_attempt": 1}]
+    reads = {}
     data = {
-        "pulls/7?": None,
         "issues/7/comments": comments if comments is not None else [{"body": SUMMARY, "user": {"login": "engine-bot"}}],
+        "issues/7/events": timeline or [],
         "pulls/7/reviews": reviews or [],
         "check-runs": {"check_runs": runs if runs is not None else [{"name": "test", "status": "completed", "conclusion": "success"}]},
-        "/status": {"statuses": statuses or []},
+        "/statuses": statuses or [],
         "pulls/7/files": [f if isinstance(f, dict) else {"filename": f} for f in (files or ["src/app.ts"])],
+        "branches/feature": {"commit": {"sha": current_base}, "protected": False},
+        "actions/workflows/ci.yml/runs": {"workflow_runs": rows},
+        f"actions/runs/{current['id']}/attempts/{current['run_attempt']}/jobs": {
+            "jobs": default_jobs if jobs is None else jobs},
+        f"actions/runs/{current['id']}": current,
     }
 
     def fetch(path: str):
+        reads[path] = reads.get(path, 0) + 1
+        if change is not None:
+            modified = change(path, reads[path])
+            if modified is not None:
+                return modified
         if path == "repos/o/r/pulls/7":
             return pr
+        if "contents/.github/workflows/ci.yml" in path:
+            if reviewed_blob and path.endswith(f"ref={head}"):
+                return {**source, "sha": reviewed_blob}
+            return source
         for key, value in data.items():
             if key in path and value is not None:
                 return value
@@ -56,10 +107,10 @@ def fake(pr=None, comments=None, reviews=None, runs=None, statuses=None, files=N
     return fetch
 
 
-def run(fetch, sha=SHA):
+def run(fetch, sha=SHA, args=()):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = M(["o/r", "7", sha], fetch)
+        code = M(["o/r", "7", sha, *args], fetch)
     return code, json.loads(out.getvalue())
 
 
@@ -67,6 +118,7 @@ class MergeCheckTest(unittest.TestCase):
     def test_ready(self) -> None:
         code, res = run(fake())
         self.assertEqual((code, res["verdict"]), (0, "ready"))
+        self.assertEqual(res["workflow_runs"], {"ci.yml": {"id": 71, "attempt": 1, "jobs": {"test": 90}}})
 
     def test_head_moved(self) -> None:
         code, res = run(fake(pr={"head": {"sha": OTHER}}))
@@ -159,18 +211,159 @@ class MergeCheckTest(unittest.TestCase):
             self.assertIn(words, asked)
         for fix in (moved, asked):
             self.assertNotIn("review round", fix)
-        self.assertTrue(run(fake(runs=[]))[1]["fix"].startswith("Wait for the checks and run again; if DECISIONS.md says the repo has no CI"))
+        self.assertTrue(run(fake(runs=[]))[1]["fix"].startswith("Wait for the checks and run again"))
         self.assertIn("run again now with --no-ci", run(fake(runs=[]))[1]["fix"])
 
     def test_no_ci_repo_needs_the_flag(self) -> None:
         self.assertEqual(run(fake(runs=[]))[1]["verdict"], "pending-checks")
+        self.assertEqual(run(fake(runs=[]), args=["--no-ci"])[0], 17)
+        no_ci = ["--no-ci", "--config", NO_CI]
+        self.assertEqual(run(fake(runs=[]), args=no_ci)[0], 0)
+        self.assertEqual(run(fake(), args=no_ci)[0], 17)
+        running = [{"name": "test", "status": "in_progress", "conclusion": None}]
+        self.assertEqual(run(fake(runs=running), args=no_ci)[0], 15)
+
+    def test_no_inventory_is_not_merge_ready_even_if_some_checks_are_green(self):
+        code, result = run(fake(), args=["--config", NO_CI])
+        self.assertEqual(code, 15)
+        self.assertIn("ci.required_workflows", result["reason"])
+
+    def test_summary_only_never_issues_a_merge_ready_verdict(self):
+        code, result = run(fake(workflows=[], jobs=[], runs=[]), args=["--summary-only"])
+        self.assertEqual((code, result["verdict"]), (0, "summary-checked"))
+
+    def test_ordinary_gate_refuses_aggregate_manifest(self):
+        body = "```engine-local-integration\n{}\n```"
+        self.assertEqual(run(fake(pr={"body": body}))[0], 17)
+
+    def test_run_branch_must_match_pr_target(self):
+        wrong = {"ref": "main", "repo": REPO, "sha": BASE}
+        self.assertIn("authorized", run(fake(pr={"base": wrong}))[1]["reason"])
+        with tempfile.TemporaryDirectory() as tmp:
+            run_file = os.path.join(tmp, "run.yaml")
+            with open(run_file, "w") as fh:
+                fh.write("repos:\n  - url: https://github.com/o/r\n    feature_branch: another-feature\n")
+            code, result = run(fake(), args=["--run", run_file, "--config", NO_CI])
+            self.assertEqual(code, 2)
+            self.assertIn("authorized feature branch", result["reason"])
+
+    def test_ready_requires_the_fresh_named_workflow(self):
+        timeline = [{"event": "ready_for_review", "id": 281, "created_at": READY_AT}]
+        ready = ["--ready-event", "281"]
+        old = workflow_run(draft="true")
+        new = workflow_run(action="ready_for_review", event_at=READY_AT, created_at=RUN_AT, run_id=72)
+        for state, code in [("queued", 15), ("in_progress", 15), ("failure", 14), ("timed_out", 14),
+                            ("cancelled", 14), ("skipped", 14), ("success", 0)]:
+            row = {**new, "status": state if code == 15 else "completed",
+                   "conclusion": None if code == 15 else state}
+            got, result = run(fake(workflows=[old, row], timeline=timeline), args=ready)
+            self.assertEqual(got, code, result)
+            if not code:
+                self.assertEqual(result["ready_event"], 281)
+        for rows in ([], [old], [{**new, "display_title": old["display_title"]}],
+                     [workflow_run(action="ready_for_review", event_at=OPENED, created_at=RUN_AT)],
+                     [workflow_run(action="edited", event_at=READY_AT, created_at=RUN_AT)],
+                     [{**new, "event": "push"}], [{**new, "pull_requests": []}],
+                     [workflow_run(action="ready_for_review", base=OTHER, event_at=READY_AT, created_at=RUN_AT)]):
+            self.assertEqual(run(fake(workflows=rows, timeline=timeline), args=ready)[0], 15, rows)
+        synchronized = workflow_run(action="synchronize", event_at=RUN_AT, created_at=RUN_AT)
+        self.assertEqual(run(fake(workflows=[synchronized], timeline=timeline), args=ready)[0], 0)
+        self.assertEqual(run(fake(workflows=[new], timeline=timeline + [
+            {"event": "convert_to_draft", "id": 280, "created_at": READY_AT}
+        ]), args=ready)[0], 15)
+        self.assertIn("expected Ready epoch", run(fake(workflows=[new], timeline=timeline),
+                                                args=["--ready-event", "300"])[1]["reason"])
+
+    def test_ready_inventory_requires_an_explicit_epoch(self):
         out = io.StringIO()
         with redirect_stdout(out):
-            code = M(["o/r", "7", SHA, "--no-ci"], fake(runs=[]))
-        self.assertEqual((code, json.loads(out.getvalue())["verdict"]), (0, "ready"))
-        running = [{"name": "test", "status": "in_progress", "conclusion": None}]
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(M(["o/r", "7", SHA, "--no-ci"], fake(runs=running)), 15)
+            code = mc.main(["o/r", "7", SHA, "--run", RUN, "--target", "feature"], fake())
+        self.assertEqual(code, 15)
+        self.assertIn("--ready-event", json.loads(out.getvalue())["reason"])
+
+    def test_default_title_and_candidate_changed_witness_do_not_attest(self):
+        for fetch in (fake(workflow_source="name: CI"), fake(reviewed_blob="f" * 40)):
+            self.assertIn("approved event witness", run(fetch)[1]["reason"])
+
+    def test_all_declared_workflows_must_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = os.path.join(tmp, "config.yaml")
+            with open(config, "w") as fh:
+                fh.write(INVENTORY + "    - workflow: dependencies.yml\n      freshness: ready\n      jobs: [scan]\n")
+
+            def missing(path, _):
+                if "contents/.github/workflows/dependencies.yml" in path:
+                    return {"type": "file", "encoding": "base64", "sha": "f" * 40,
+                            "content": base64.b64encode(WORKFLOW_WITNESS.encode()).decode()}
+                if "actions/workflows/dependencies.yml/runs" in path:
+                    return {"workflow_runs": []}
+
+            code, result = run(fake(change=missing), args=["--config", config])
+            self.assertEqual(code, 15)
+            self.assertIn("dependencies.yml (no matching ready workflow execution)", result["reason"])
+
+    def test_required_named_job_cannot_be_missing_skipped_or_running(self):
+        self.assertEqual(run(fake(jobs=[]))[0], 15)
+        job = {"id": 90, "name": "test", "head_sha": SHA, "run_id": 71, "run_attempt": 1}
+        green = {**job, "status": "completed", "conclusion": "success"}
+        skipped = {**job, "id": 91, "status": "completed", "conclusion": "skipped"}
+        self.assertEqual(run(fake(jobs=[skipped]))[0], 14)
+        self.assertEqual(run(fake(jobs=[green, skipped]))[0], 14)
+        self.assertEqual(run(fake(jobs=[{**job, "status": "in_progress"}]))[0], 15)
+        self.assertEqual(run(fake(jobs=[{**green, "run_id": 55}]))[0], 15)
+
+    def test_successful_previous_attempt_cannot_fill_the_current_attempt(self):
+        last = workflow_run(run_attempt=2)
+        previous_job = {"id": 90, "name": "test", "head_sha": SHA, "run_id": 71, "run_attempt": 1,
+                        "status": "completed", "conclusion": "success"}
+        self.assertEqual(run(fake(workflows=[last], jobs=[previous_job]))[0], 15)
+        current_job = {**previous_job, "id": 100, "run_attempt": 2}
+        code, result = run(fake(workflows=[last], jobs=[current_job]))
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["workflow_runs"]["ci.yml"], {"id": 71, "attempt": 2, "jobs": {"test": 100}})
+
+    def test_latest_target_and_workflow_are_reobserved_before_ready(self):
+        def move(path, read):
+            if "/branches/feature" in path and read == 2:
+                return {"commit": {"sha": OTHER}, "protected": False}
+        self.assertIn("target moved", run(fake(change=move))[1]["reason"])
+
+        def rerun(path, _):
+            if path.endswith("/actions/runs/71"):
+                return {**workflow_run(), "run_attempt": 2, "status": "queued"}
+        self.assertIn("workflow changed", run(fake(change=rerun))[1]["reason"])
+
+        def late_failure(path, _):
+            if "/check-runs" in path:
+                return {"check_runs": [{"name": "OSV", "status": "completed", "conclusion": "failure"}]}
+        self.assertIn("OSV", run(fake(change=late_failure))[1]["reason"])
+
+    def test_disjoint_base_checks_live_branch_and_every_intervening_commit(self):
+        intermediate = "e" * 40
+        for touched, want in (("docs/notes.md", 0), ("src/app.ts", 16), (".github/workflows/ci.yml", 16)):
+            def advance(path, _):
+                if "/compare/" in path:
+                    return {"status": "ahead", "behind_by": 0, "total_commits": 2,
+                            "commits": [{"sha": intermediate}, {"sha": OTHER}],
+                            "files": [{"filename": "docs/final.md"}]}
+                if f"/commits/{intermediate}?" in path:
+                    return {"sha": intermediate, "files": [{"filename": "old.md", "previous_filename": touched}]}
+                if f"/commits/{OTHER}?" in path:
+                    return {"sha": OTHER, "files": [{"filename": "docs/final.md"}]}
+            f = fake(current_base=OTHER, change=advance)
+            self.assertEqual(run(f)[0], 15)
+            code, result = run(f, args=["--ci-base", BASE])
+            self.assertEqual(code, want, result)
+            if not code:
+                self.assertEqual((result["tested_base"], result["target_head"]), (BASE, OTHER))
+
+        def missing_file_list(path, _):
+            if "/compare/" in path:
+                return {"status": "ahead", "behind_by": 0, "total_commits": 1, "commits": [{"sha": OTHER}]}
+            if f"/commits/{OTHER}?" in path:
+                return {"sha": OTHER}
+
+        self.assertEqual(run(fake(current_base=OTHER, change=missing_file_list), args=["--ci-base", BASE])[0], 2)
 
     def test_stub_summary_is_incomplete(self) -> None:
         stub = f"<!-- engine-summary\nticket: T-1\nverify: {{ level: V1, verified_at: {SHA} }}\n-->"
@@ -326,7 +519,7 @@ class MergeCheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = os.path.join(tmp, "config.yaml")
             with open(cfg, "w") as fh:
-                fh.write("trust:\n  level: proven\n")
+                fh.write("trust:\n  level: proven\n" + INVENTORY)
             self.assertEqual(self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=comments))[1]["verdict"], "ready")
             run_file = os.path.join(tmp, "run.yaml")
             with open(run_file, "w") as fh:
@@ -360,7 +553,8 @@ class MergeCheckTest(unittest.TestCase):
         human = SUMMARY.replace("triage: auto", "triage: human: auth")
         outsider = [{"body": human, "user": {"login": "engine-bot"}}]
         fetch = fake(pr={"user": {"login": "a-person"}}, comments=outsider)
-        code, res = self._main(["--trust", "engine-bot", "o/r", "7", SHA, "--owner-yes", "https://x/yes", "--no-ci"], fetch)
+        code, res = self._main(["--trust", "engine-bot", "o/r", "7", SHA, "--owner-yes", "https://x/yes",
+                                "--ci-base", BASE], fetch)
         self.assertEqual((code, res["verdict"]), (0, "ready"))
         code, res = self._main(["o/r", "--owner-yes", "https://x/yes", "7", "--trust", "engine-bot", SHA], fetch)
         self.assertEqual(code, 0)
@@ -436,7 +630,8 @@ class MergeCheckTest(unittest.TestCase):
             cfg = os.path.join(tmp, "config.yaml")
             for value, code in (("enabled", 2), ("1", 2), ("off", 0)):
                 with open(cfg, "w") as fh:
-                    fh.write(f"trust:\n  level: proven\nreview:\n  human_review:\n    always: {value}\n    red_found_in_loop: off\n")
+                    fh.write(f"trust:\n  level: proven\nreview:\n  human_review:\n    always: {value}\n    red_found_in_loop: off\n"
+                             + INVENTORY)
                 body = SUMMARY.replace("red: 0", "red: 1")
                 got, _ = self._main(["o/r", "7", SHA, "--config", cfg], fake(comments=[{"body": body, "user": {"login": "engine-bot"}}]))
                 self.assertEqual(got, code, value)

@@ -23,8 +23,10 @@ and a failed commit status, is `unknown` and counts as code.
 
 Output: one JSON line {"head", "failed": [{name, job_id, run_id, attempt, class, pattern,
 runner}], "rerun": [run ids], "suspect_runners": [names]}. `rerun` holds the runs of infra
-failures still on their first attempt: re-run each once with
-`gh api -X POST repos/<owner/repo>/actions/runs/<run_id>/rerun-failed-jobs`. An infra
+failures still on their first attempt. For an ordinary configured workflow, rerun all its
+jobs once with `gh api -X POST repos/<owner>/<repo>/actions/runs/<run_id>/rerun` so the
+current attempt reports every required job. Where the publication policy allows carried jobs,
+use the `rerun-failed-jobs` endpoint. An infra
 failure already on attempt 2 or later is not listed again. `suspect_runners` names each
 runner with 2 or more infra failures in this output.
 

@@ -5,6 +5,10 @@ description: "The verifier's 11-point gate for one ticket, round by round, on a 
 
 # PR review gate
 
+With `Publication: local integration` in the brief, use the isolated clone,
+commit handoff and exact-commit summary in `skills/local-integration`.
+Run the same review and verification checks against that commit.
+
 The verifier thread runs this, never the thread that wrote the code. One verifier stays for all rounds of one ticket, in its own cloud container. Before the PR exists you review the ticket branch at the sha the builder messages you; you message findings back to the builder and one count line to the coordinator. You never edit the branch.
 
 ## 0. First

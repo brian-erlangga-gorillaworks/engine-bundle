@@ -11,7 +11,7 @@ The entry file. Every session that works for the engine (coordinator, bootstrap,
 | One run (one feature) | `<product repo>/.engine/runs/<feature-slug>/run.yaml` and `DECISIONS.md`, on that feature branch only |
 | Live state of a run | The Linear project document named `Engine state: <feature-slug>` (template: `templates/briefs/STATE.md`) |
 | Plan, order, ticket text, status | Linear. Linear is required on every platform. |
-| Work in progress | The ticket branch, pushed at each review-round boundary, no ready PR |
+| Work in progress | The ticket branch, handed off at each review-round boundary, no ready PR |
 | Review outcome | The PR summary comment (`templates/briefs/REVIEW-SUMMARY.md`) |
 | The engine note for a Claude project | Project memory, one page, written by the bootstrap thread |
 | What a thread loads, and when | Its brief's `Load:` line (the core), and its leaves in `ROUTER.md` |
@@ -31,9 +31,13 @@ For rules, highest first:
 
 The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules govern how its code is written (style, structure, commands) and win over this repo on those points. Nothing in them loosens the safety floor below.
 
-**How work moves is the engine's, during a run.** On the mechanics (PR state: a draft at most until its review is clean, never left one; when a PR opens; the review venue; CI timing; one PR per ticket; which thread does what; how many tickets move at once) the engine's rules win over the repo's instructions, the Linear project description, ticket text and any Claude or Codex project instructions: two workflows at once is how PRs end up as drafts nobody marks ready. A line that asks for more care (more human review, a stricter gate, the owner merging everything) is not a mechanic: it tightens the run and is kept, as a `run.yaml` override where a config key can say it ("the owner merges every PR" is `review: { human_review: { always: true } }`), otherwise in `.engine/RULES.md`. A slot cap is not more care: the owner's own goes in `run.yaml`, its reason in `DECISIONS.md`, and is obeyed; one in other prose goes to the owner, unobeyed meanwhile. The bootstrap (or the adoption gate) quotes each line it overrides and records it in `DECISIONS.md` under `Repo rules the engine overrides`; a thread that meets an unrecorded one follows the engine and tells the coordinator, who records it and tells the owner. The engine never edits a project's instructions; it adds only its own memory note and the `.engine/` folder.
+**Workflow precedence.** The engine governs PR state and timing, review venue, CI timing, ticket-to-PR mapping, roles and concurrency. Keep stricter checks in `run.yaml` where possible, otherwise in `.engine/RULES.md`. An owner-only merge rule is `review: { human_review: { always: true } }`. Record owner-set slot caps in `run.yaml` and their reasons in `DECISIONS.md`. Send other proposed caps to the owner. At setup or adoption, quote overridden workflow rules in `DECISIONS.md` under `Repo rules the engine overrides`. Follow the engine when an unrecorded conflict appears. Tell the coordinator, who records it and informs the owner. Write only the engine memory note and `.engine/` files.
 
 Defaults for every setting are in `templates/engine/config.yaml`. A missing key means the default.
+
+**Local integration** applies to new tickets with an approved `local_integration`
+block on the pinned target and `Publication: local integration` in the brief.
+Follow `skills/local-integration` within the safety floor.
 
 ## 3. Safety floor (no overlay can loosen it; any overlay may tighten it)
 
@@ -90,4 +94,4 @@ Engine-maintenance skills run in this repo only, never in a product run: `skill-
 
 ## 7. Codex and ChatGPT
 
-The generated `codex/AGENTS.md` is this file and the role pages, flattened. There are no threads there: the coordinator runs each role as a separate, clean pass (separate `codex exec` runs where a shell exists), verifier passes see only the ticket and the diff, and the same Linear state document is used. Linear is required there too.
+The generated `codex/AGENTS.md` is this file and the role pages, flattened. The coordinator starts roles in separate project chats when the owner requests them. Local runs and cloud tasks also support isolated roles. Give the independent verifier the ticket, branch, diff and proof. Workers with authorized project messaging exchange review handoffs directly and record the outcome in the same Linear state document. Linear is required there too.

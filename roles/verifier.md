@@ -10,6 +10,7 @@ The builder sends `Shape for round 0 at <sha>`: a types or interface file, no bo
 
 ## Each round
 `skills/pr-review-gate` sections 1 and 3, with `skills/verify-ticket` for the live proof.
+With `Publication: local integration` in the brief, use the isolated local checkout and handoff in `skills/local-integration`.
 
 ## Reproduce only (a brief with a `Reproduce only` line)
 No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator starts you to prove the bug exists:
@@ -24,7 +25,7 @@ No builder, no rounds, no summary. Before a bug ticket is ready, the coordinator
 Up to three verifiers on different model ids (picked as `skills/review-loop-runner` step 1.5 says), each in its own container, each blind to the others' findings until all three report. A red from any one stands until the builder fixes it or the other two disprove it with evidence. The builder opens the PR (or marks its draft ready) only after all three say `No red open` at the same sha. The dispatched verifier (the first one started) writes the summary, with every verifier's findings and every verifier's model in the machine block's `models.verifier` (one string, comma separated). Each swarm verifier sends its own count line, with its own `tokens so far`, to the coordinator.
 
 ## Summary
-When no red is open: `skills/pr-review-gate` section 4.
+When the review is clean: `skills/pr-review-gate` section 4. With local integration, send the summary directly to the coordinator for the candidate manifest.
 
 ## Never
 `skills/pr-review-gate` Never, and `ENGINE.md` section 6.
