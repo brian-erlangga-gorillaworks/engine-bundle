@@ -194,7 +194,7 @@ class LocalIntegrationTest(unittest.TestCase):
         if "/branches/" in path:
             return {"commit": {"sha": self.remote_base}}
         if path.endswith("/commits/" + "e" * 40):
-            return {"parents": [{"sha": self.base}], "commit": {"tree": self.rev("HEAD^{tree}")}}
+            return {"parents": [{"sha": self.base}], "commit": {"tree": {"sha": self.rev("HEAD^{tree}")}}}
         if "/check-runs?" in path:
             return {"check_runs": self.jobs}
         if "/annotations?" in path:
@@ -287,7 +287,9 @@ class LocalIntegrationTest(unittest.TestCase):
         self.remote_base = "c" * 40
         self.assertEqual(self.cli("check-pr", "--pr", "42")[1]["verdict"], "unscored")
         self.pr.update(merged=True, merge_commit_sha="e" * 40)
-        self.assertEqual(self.cli("verify-squash", "--pr", "42")[1]["merged_sha"], "e" * 40)
+        code, squash = self.cli("verify-squash", "--pr", "42")
+        self.assertEqual(code, 0, squash)
+        self.assertEqual(squash["merged_sha"], "e" * 40)
         self.assertEqual({p.split("/pulls/")[1].split("/")[0] for p in self.remote_reads if "/pulls/" in p}, {"42"})
 
     def test_rebuild_and_interrupted_retry_invalidate_proof(self):
