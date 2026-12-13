@@ -39,6 +39,11 @@ Each fact's home is in `ENGINE.md` section 1. Never copy the plan or progress in
 ## 3b. Reproduce-only
 - A bug ticket whose missing parts include `reproduced`, that has no repro thread running, and whose repo's harness is merged (ticket 0, Gate 9), gets one verifier thread (`scripts/engine-dispatch.sh <ticket> verifier`, brief `templates/briefs/VERIFIER.md` with its `Reproduce only` line, `roles/verifier.md` section Reproduce only); it claims nothing, and the next check decides. Cannot reproduce twice: the ticket says so, and it goes to the owner as `needs owner`. A reproduce-only verifier thread takes a slot of its own while it runs, with an `In flight` row (verifier only), so the ledger counts it.
 
+## 3c. Department planning (opt-in)
+When the run uses Studio HQ for planning or the owner asks for department lanes, use the issue's department label to match ready work to the people who can deliver it. Keep the queue in Linear priority and blocker order. Pick disjoint ready tickets across departments within the same run-wide slot cap. Check their current fences against all claimed, unmerged work and keep shared-contract changes serial under section 3. Use the existing ticket and state document for assignments and waits. Use the ledger's optional `--explain-pickup --json` with saved inputs to inspect the queue. Dispatch still follows the current ready check, checkpoint, blockers and ledger.
+
+When more than one ticket needs the same exclusive proof environment, device, or runner, schedule one proof at a time and record who has it and who is next in the existing ticket or state wait note. Continue disjoint work that can proceed under section 3. When a ticket is waiting on an external prerequisite, use section 3a to free its slot. Keep the existing independent verifier for each ticket and the integrated user-journey check at the milestone checkpoint. Carry forward evidence that still applies to the candidate and proof environment. A department handoff adds no approval step.
+
 ## 4. Drift guards
 - The builder's pre-start check (`Spec checked against <sha>`) and the planner's Folded line (Gate 1) on every ticket.
 - Scope fence: an unnamed change to shared code is red and goes to the owner as a plain question.

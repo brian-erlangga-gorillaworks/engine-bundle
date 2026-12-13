@@ -63,6 +63,7 @@ Each line points to where the detail lives.
 - **Testing**: [docs/GUIDE.md](docs/GUIDE.md#testing).
 - **Speed and tokens**: [docs/GUIDE.md](docs/GUIDE.md#speed-and-tokens).
 - **Models and effort**: `skills/cost-usage-guard` has the table and the reasons; `scripts/engine-dispatch.sh` prints each thread's line.
+- **Feature Studio HQ**: [open the studio floor](board/studio.html) or [attach a feature run and see the department pilot](docs/FEATURE-STUDIO.md).
 - **The board**: `skills/engine-board`. Open `board/index.html?demo=1` to see it with made-up data.
 - **Where it runs**: [docs/GUIDE.md](docs/GUIDE.md#where-it-runs).
 - **Run out of usage? Hand off**: [HANDOFF.md](HANDOFF.md).
