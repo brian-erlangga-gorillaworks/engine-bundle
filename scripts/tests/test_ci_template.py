@@ -3,6 +3,7 @@ Run: python3 -m unittest discover -s scripts/tests"""
 from __future__ import annotations
 
 import glob
+import json
 import os
 import re
 import shutil
@@ -135,10 +136,11 @@ class CiTemplateYamlTest(unittest.TestCase):
                 if "uses" in s:
                     self.assertRegex(s["uses"], r"^actions/checkout@[0-9a-f]{40}$", jid)
 
-    def step(self, job: str, name: str) -> str:
+    def step(self, job: str, name: str, local_mode: str = "x") -> str:
         found = [s["run"] for s in self.wf["jobs"][job]["steps"] if s.get("name") == name]
         self.assertEqual(len(found), 1, name)
-        return re.sub(r"\$\{\{[^}]*\}\}", "x", found[0])   # expressions GitHub fills in
+        body = found[0].replace("${{ steps.pin.outputs.local_mode }}", local_mode)
+        return re.sub(r"\$\{\{[^}]*\}\}", "x", body)   # expressions GitHub fills in
 
     def run_step(self, script: str, cwd: str, **env: str) -> subprocess.CompletedProcess:
         full = {**os.environ, "RUNNER_TEMP": cwd, "GITHUB_OUTPUT": os.path.join(cwd, "out"),
@@ -173,6 +175,23 @@ class CiTemplateYamlTest(unittest.TestCase):
                 self.engine_stub(tmp, "engine-merge-check.sh", f"echo '{out}'; exit {code}")
                 self.assertEqual(self.run_step(script, tmp).returncode, want)
 
+    def test_manifest_jobs_use_the_integration_checker_without_legacy_fallback(self) -> None:
+        jobs = {"engine-pr-size": "PR size", "engine-file-size": "File size",
+                "engine-summary": "Summary and triage"}
+        for job, step in jobs.items():
+            with self.subTest(job=job), tempfile.TemporaryDirectory() as tmp:
+                script = self.step(job, step, local_mode="true")
+                env = {"BASE_SHA": "event-base", "BASE_REF": "feature", "GITHUB_EVENT_PATH": "event.json"}
+                self.engine_stub(tmp, "engine-pr-size.sh", "exit 0")
+                self.engine_stub(tmp, "engine-merge-check.sh", "echo '{}'; exit 0")
+                self.engine_stub(tmp, "engine-file-size.sh", 'test "$1" = event-base')
+                self.assertNotEqual(self.run_step(script, tmp, **env).returncode, 0)
+                check = os.path.join(tmp, ".engine-src", "scripts", "engine_local_integration.py")
+                with open(check, "w", encoding="utf-8") as file:
+                    file.write("import sys\nassert sys.argv[1:5] == ['ci', '--event', 'event.json', '--annotate']\n")
+                res = self.run_step(script, tmp, **env)
+                self.assertEqual(res.returncode, 0, res.stderr)
+
     def git_repo(self, tmp: str, runs: dict[str, str]) -> None:
         git = lambda *a: subprocess.run(["git", "-C", tmp, *a], check=True, capture_output=True)  # noqa: E731
         git("init", "-q")
@@ -201,6 +220,26 @@ class CiTemplateYamlTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             with open(os.path.join(tmp, "out"), encoding="utf-8") as fh:
                 self.assertIn("version=v1\n", fh.read())
+
+    def test_manifest_reads_engine_pin_from_event_base(self) -> None:
+        script = self.step("engine-pr-size", "Read the run from the feature branch")
+        path = ".engine/runs/demo/run.yaml"
+        with tempfile.TemporaryDirectory() as tmp:
+            run = "engine:\n  repo: o/engine\n  version: v1\n"
+            self.git_repo(tmp, {path: run})
+            pin = subprocess.check_output(["git", "-C", tmp, "rev-parse", "HEAD"], text=True).strip()
+            with open(os.path.join(tmp, path), "w", encoding="utf-8") as file:
+                file.write(run.replace("v1", "v2"))
+            subprocess.run(["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@t",
+                            "commit", "-qam", "advance"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", tmp, "update-ref", "refs/remotes/origin/feat.x", "HEAD"], check=True)
+            event = os.path.join(tmp, "event.json")
+            with open(event, "w", encoding="utf-8") as file:
+                json.dump({"pull_request": {"body": "```engine-local-integration\n{}\n```"}}, file)
+            res = self.run_step(script, tmp, BASE_REF="feat.x", BASE_SHA=pin, GITHUB_EVENT_PATH=event)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            with open(os.path.join(tmp, "out"), encoding="utf-8") as file:
+                self.assertIn("version=v1\n", file.read())
 
 
 if __name__ == "__main__":

@@ -97,7 +97,11 @@ class LocalIntegrationTest(unittest.TestCase):
         self.reviews = []
         self.annotations = {}
         self.run_check_ids = []
-        for func in ("target", "activation", "pr_gate"):
+        target = lane.target
+        target_stub = patch.object(lane, "target", lambda opt, base, fetch=self.fetch: target(opt, base, fetch))
+        target_stub.start()
+        self.addCleanup(target_stub.stop)
+        for func in ("activation", "pr_gate"):
             original = getattr(lane, func)
             stub = patch.object(lane, func, lambda *a, original=original, **kw: original(*a, fetch=self.fetch, **kw))
             stub.start()
