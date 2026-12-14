@@ -754,8 +754,9 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
             return 0
 
         main = norm(main_checkout(repo))
+        here = norm(repo)
         wanted = {norm(x) for x in slots.values()}
-        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) != main]
+        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) not in (main, here)]
         removed = kept = 0
         for w in trees:
             path = w["worktree"]
@@ -770,7 +771,12 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
                 kept += 1
                 print(f"keep    {path}  # {why}")
             elif args.apply:
-                git(repo, "worktree", "remove", path)
+                try:
+                    git(repo, "worktree", "remove", path)
+                except subprocess.CalledProcessError as exc:
+                    kept += 1
+                    print(f"keep    {path}  # could not remove: {(exc.stderr or '').strip().splitlines()[-1:] or exc}")
+                    continue
                 removed += 1
                 print(f"removed {path}")
             else:
