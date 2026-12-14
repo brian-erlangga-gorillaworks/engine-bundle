@@ -61,6 +61,14 @@ python <engine>/scripts/engine_studio_live.py check-in --run <slug> --worker fro
 
 `--department` takes a name from the repo's departments. Give a builder and its independent verifier the same `--issue` so the Verification loops panel joins them.
 
+## Source desk and Build & QA
+
+- **Source desk**: files changed in the last 48 hours on each worktree's branch, plus uncommitted changes in every worktree, newest first, with +/- line counts and age. Tabs split them by department (the `owns` folders in `.engine/departments.yaml`). Selecting a file shows its diff. Untracked files, anything under `.engine/` and files that look like secrets (`.env`, `*.key`, `*secret*`) are never listed.
+- **Build & QA cards**: the last commit on the branch, the newest verify-harness session under `artifacts/verify/` (running or stopped, log count), and `run.state`. Beside them, the newest QA screenshot from `artifacts/verify/` in any worktree.
+- **Reports & logs**: agents in `status.json` that finished (`Passed` for QA, `Done` otherwise) or failed, and the coordinator's follow-ups (`Notes`), with their age.
+
+All of this is live on the loopback server only; the published Claude page shows the floor without it.
+
 ## 4. View it inside Claude (no localhost)
 
 Where the owner wants the floor in the Claude app instead of a browser tab on their PC, publish it as an artifact page: the engine's `board/studio.html`, `studio.css`, `studio.js`, `studio-loops.js` and `board/artifact/linear-feed.js` (fill its `PROJECT`, `TITLE` and `DEPARTMENTS` from the run), with `<script src="linear-feed.js"></script>` before `studio-loops.js` and the page's CSP meta tag removed. Declare the `mcp` capability for the `Linear` connector with the tool `list_issues`. The page reads the project live with the viewer's own Linear access every minute. Linear has no agent identity, so there a desk is a ticket being worked: In Progress is a builder, In Review a verifier, Done in the last 24 hours, open and labelled `needs owner` or `agent-blocked` blocked on the owner.

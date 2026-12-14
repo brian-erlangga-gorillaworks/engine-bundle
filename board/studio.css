@@ -345,3 +345,43 @@ footer { padding:10px 0; font:11px var(--mono) }
   .pc .room-count { font-size:13px }
   .pc .room-head { top:6px; padding:3px 6px }
 }
+
+/* Source desk and Build & QA cards */
+.source { --accent: var(--blue) }
+.history { grid-column: 1 / -1 }
+#sourceTabs { display:flex; gap:4px; flex-wrap:wrap; padding-bottom:8px }
+#sourceTabs button { padding:4px 10px; border-radius:6px; font-size:12px; font-weight:600; color:var(--soft); min-height:30px }
+#sourceTabs button[aria-selected=true] { background:color-mix(in srgb, var(--accent) 16%, var(--panel)); color:var(--accent) }
+#sourceFiles { display:flex; gap:7px; overflow-x:auto; padding:2px 2px 8px; scroll-snap-type:x mandatory }
+#sourceFiles .file { flex:none; width:176px; scroll-snap-align:start; text-align:left; padding:7px 10px; border-radius:7px; border:1px solid var(--edge); background:#192536; border-top:2px solid var(--blue) }
+#sourceFiles .file.dirty { border-top-color:var(--gold) }
+#sourceFiles .file[aria-pressed=true], #sourceFiles .file:hover { border-color:var(--blue); background:#1a2c47 }
+.file-top, .file-sub, .card-top, .codebar { display:flex; justify-content:space-between; gap:6px; align-items:baseline; min-width:0 }
+.file-top b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 12px var(--mono) }
+.file-top time, .card-top time, #reports time { font:11px var(--mono); color:var(--soft); flex:none }
+.file-sub small { color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 }
+.plus { color:var(--green); font:600 11px var(--mono) }
+.minus { color:var(--red); font:600 11px var(--mono) }
+.codebar { padding:8px 10px; border:1px solid var(--edge); border-bottom:0; border-radius:7px 7px 0 0; background:#0d1622; font:12px var(--mono) }
+#codeName { color:var(--blue); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#codeMeta { color:var(--soft); flex:none }
+#code { margin:0; flex:1; min-height:180px; max-height:clamp(220px,40vh,520px); overflow:auto; padding:10px; border:1px solid var(--edge); border-radius:0 0 7px 7px; background:#070c14; font:12px/1.55 var(--mono); white-space:pre; overflow-wrap:normal }
+#code .add { color:var(--green); background:#7be1ba12; display:block }
+#code .del { color:var(--red); background:#ff939d12; display:block }
+#code .hunk { color:#c3a5ff }
+#code .meta { color:var(--soft) }
+#code .ctx { color:#d6dde8 }
+#cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:8px; padding-bottom:12px }
+#cards .card { padding:9px 11px; border:1px solid var(--edge); border-radius:7px; background:#192536; display:flex; flex-direction:column; gap:3px; min-width:0 }
+#cards .card b { font-size:12px }
+#cards .card small { color:var(--soft); font-size:11px }
+#cards .shot { margin:0; border:1px solid var(--edge); border-radius:7px; overflow:hidden; background:#070c14; display:flex; flex-direction:column }
+#cards .shot img { display:block; width:100%; height:96px; object-fit:cover; object-position:top }
+#cards .shot figcaption { padding:5px 8px; font-size:11px; color:var(--soft) }
+#reports { overflow:auto; max-height:clamp(170px,28vh,380px); margin-bottom:10px }
+#reports li { border-top:1px solid var(--edge); display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; align-items:center; padding:9px 4px }
+#reports li div { display:flex; flex-direction:column; min-width:0 }
+#reports li small { color:var(--soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#reports .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:5px; color:var(--tone,var(--soft)); background:color-mix(in srgb, var(--tone,var(--soft)) 15%, var(--panel)) }
+#reports li.notes { --tone:var(--blue) }
+#reports li.empty, #sourceFiles .empty { color:var(--soft); display:block }

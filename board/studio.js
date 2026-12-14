@@ -516,6 +516,8 @@ function signal(text,tone) {
 function show(raw,source) {
   const next=normalize(raw);
   next.loops=Array.isArray(raw.loops)?raw.loops:null;
+  next.source=raw.source && typeof raw.source==='object'?raw.source:null;
+  next.qa=raw.qa && typeof raw.qa==='object'?raw.qa:null;
   if (source==='live' && raw.pickup?.source==='saved-engine-ledger') next.pickup=raw.pickup;
   const reset=mode!==source || source!=='live' || data.pc!==next.pc || data.feature!==next.feature || data.paused!==next.paused;
   if(next.pc) next.workers.sort((a,b)=>Number(active(b))-Number(active(a)));
@@ -555,6 +557,7 @@ function show(raw,source) {
   else signal(mode==='demo'?'Illustrative snapshot':'Imported snapshot','review');
   if (changed) {
     if(typeof renderLoops==='function') renderLoops();
+    if(typeof renderDesk==='function') renderDesk();
     renderPickup(data.pickup);
     render();
   }
