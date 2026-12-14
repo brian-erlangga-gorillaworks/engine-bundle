@@ -14,7 +14,7 @@ The coordinator rewrites this file as agents start, wait, hand off and end:
 
 Agents become desks in their department, tickets become the review gallery. An agent still marked
 working after the stall window shows as offline, so a dead coordinator cannot leave desks lit.
-Read-only; a missing file is not an error. Unknown fields are ignored.
+Every worktree of the repo is read and merged. Read-only; a missing file is not an error. Unknown fields are ignored.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import re
+import subprocess
 
 from engine_studio_pc import ISSUE_REFERENCE
 from engine_studio_snapshot import ISSUE, safe_url, text, timestamp, utc
@@ -34,8 +35,58 @@ STATES = {"working": "active", "waiting": "waiting", "done": "done", "failed": "
 RUN_STATES = {"running", "paused", "done", "stopped"}
 
 
+def worktrees(repo: Path) -> list[Path]:
+    """This checkout first, then every other worktree of the same repository."""
+    repo = Path(repo).resolve()
+    found = [repo]
+    try:
+        out = subprocess.run(["git", "-C", str(repo), "worktree", "list", "--porcelain"],
+                             capture_output=True, text=True, timeout=10, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return found
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            path = Path(line[len("worktree "):]).resolve()
+            if path not in found:
+                found.append(path)
+    return found
+
+
 def read_status(repo: Path, mapping: dict[str, str], *, now: datetime, stall_minutes: int) -> dict | None:
-    """Workers, items, events and evidence from the status file, or None when there is none."""
+    """Merge `.engine/status.json` from this checkout and every worktree of the repo.
+
+    Agents record themselves from whatever worktree they run in, so one file per worktree is normal.
+    An agent or ticket seen in several files keeps its newest entry; the run state comes from the
+    most recently updated file that has one. None when no worktree has the file.
+    """
+    parts = []
+    for tree in worktrees(repo):
+        part = read_one(tree, mapping, now=now, stall_minutes=stall_minutes)
+        if part is not None:
+            parts.append(part)
+    if not parts:
+        return None
+    parts.sort(key=lambda part: part["updated"] or "")
+    workers, items, events, run_state = {}, {}, [], ""
+    for part in parts:
+        for worker in part["workers"]:
+            old = workers.get(worker["id"])
+            if old is None or (worker["updatedAt"] or "") >= (old["updatedAt"] or ""):
+                workers[worker["id"]] = worker
+        for item in part["items"]:
+            items[item["id"]] = item
+        events.extend(part["events"])
+        run_state = part["runState"] or run_state
+    evidence = parts[-1]["evidence"]
+    if len(parts) > 1:
+        evidence = [{"label": "Coordinator status", "value":
+                     f"{len(parts)} worktrees have {PATH}; newest: {evidence[0]['value']}"}]
+    return {"workers": list(workers.values()), "items": list(items.values()), "events": events,
+            "evidence": evidence, "runState": run_state}
+
+
+def read_one(repo: Path, mapping: dict[str, str], *, now: datetime, stall_minutes: int) -> dict | None:
+    """Workers, items, events and evidence from one checkout's status file, or None when it has none."""
     path = (Path(repo) / PATH).resolve()
     if not path.is_relative_to(Path(repo).resolve()) or not path.is_file():
         return None
@@ -92,5 +143,6 @@ def read_status(repo: Path, mapping: dict[str, str], *, now: datetime, stall_min
                  f"{PATH} updated {utc(at) if (at := timestamp(data.get('updated_at'))) else 'at an unknown time'}"
                  + (f"; run {run_state}" if run_state in RUN_STATES else "")
                  + (f": {reason}" if (reason := text(run.get("stop_reason"))) else "")}]
+    updated = timestamp(data.get("updated_at"))
     return {"workers": workers, "items": items, "events": events, "evidence": evidence,
-            "runState": run_state if run_state in RUN_STATES else ""}
+            "runState": run_state if run_state in RUN_STATES else "", "updated": utc(updated) if updated else ""}

@@ -39,5 +39,8 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
 6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 
+## Show on the dashboard
+Record yourself (`--role qa`, your department, the ticket or `--note "reality check"` / `"bug hunt"`) at the start of every review, walk or hunt, and `done` at its end (`ENGINE.md` section 1).
+
 ## Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

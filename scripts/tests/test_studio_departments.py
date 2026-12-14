@@ -105,6 +105,24 @@ class DepartmentsTest(unittest.TestCase):
         self.assertEqual(snap["items"][0]["status"], "In Review · round 2")
         self.assertNotIn("runState", snap)
 
+    def test_status_from_every_worktree_is_merged_newest_wins(self):
+        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
+        subprocess.run([*git, "commit", "--allow-empty", "-qm", "init"], check=True)
+        other = self.repo.parent / (self.repo.name + "-qa")
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(other)], check=True)
+        self.addCleanup(subprocess.run, [*git, "worktree", "remove", "--force", str(other)], capture_output=True)
+        now = datetime.now(timezone.utc)
+        older, newer = iso(now - timedelta(minutes=5)), iso(now)
+        self.write(".engine/status.json", json.dumps({"updated_at": newer, "run": {"state": "running"}, "agents": [
+            {"id": "planner", "role": "planner", "state": "done", "updated_at": newer},
+            {"id": "qa-1", "role": "qa", "department": "QA", "state": "waiting", "updated_at": older}]}))
+        (other / ".engine").mkdir()
+        (other / ".engine" / "status.json").write_text(json.dumps({"updated_at": older, "agents": [
+            {"id": "qa-1", "role": "qa", "department": "QA", "state": "working", "updated_at": newer,
+             "note": "reality check"}]}), encoding="utf-8")
+        workers = {w["name"]: w["status"] for w in self.snapshot()["workers"]}
+        self.assertEqual(workers, {"planner": "done", "qa-1": "active"})
+
     def test_paused_status_pauses_the_view(self):
         self.write(".engine/status.json", json.dumps({"run": {"state": "paused"}, "agents": []}))
         self.assertEqual(self.snapshot()["runState"], "paused")
