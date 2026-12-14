@@ -24,7 +24,7 @@ Then, in the repo you want to build in, run `/bstack`. Codex and ChatGPT: put `c
 
 **Golden acceptance.** Setup asks for your own sample files (for example the PDFs you test with) and what each should end as. QA drives every one through the whole path in the real UI with the data it needs seeded, and the run is not done until all of them pass. Real files stay on the machine, out of git.
 
-**The fast lane.** Send a screenshot, with or without a note. No command needed and one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/bstack-fix`).
+**The fast lane.** Send a screenshot, with or without a note. No command needed: one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/bstack-fix`).
 
 You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
