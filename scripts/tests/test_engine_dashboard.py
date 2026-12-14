@@ -77,6 +77,21 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("--codex-pc", out)
         self.assertIn(str(seats), out)
 
+    def test_v2_config_is_the_run(self):
+        config = self.repo / ".engine" / "config.yaml"
+        config.parent.mkdir()
+        config.write_text("version: 2\nbranch:\n  feature: feature/pdf-import\nlinear:\n"
+                          "  project: https://tracker.invalid/project/pdf-import-2a9e/issues\nmode: lite\n",
+                          encoding="utf-8")
+        out = self.launch("--print")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("--run pdf-import-2a9e", out.stdout)
+        sys.path.insert(0, str(SCRIPTS))
+        from engine_studio_snapshot import build_snapshot, read_run
+        cfg, primary, stall = read_run(self.repo.resolve(), "pdf-import-2a9e")
+        self.assertEqual(primary["feature_branch"], "feature/pdf-import")
+        self.assertEqual(build_snapshot(self.repo, "pdf-import-2a9e")["feature"], "pdf-import-2a9e")
+
     def test_several_runs_need_a_choice(self):
         for slug in ("one", "two"):
             self.launch("--init", slug, "--print")

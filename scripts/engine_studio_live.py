@@ -21,7 +21,7 @@ from engine_studio_loops import build_loops
 from engine_studio_pc import ISSUE_REFERENCE
 from engine_studio_departments import label_map, load_departments, public
 from engine_studio_status import read_status
-from engine_studio_snapshot import build_snapshot, read_run, repo_file, text, timestamp, utc
+from engine_studio_snapshot import build_snapshot, read_run, v2_run, repo_file, text, timestamp, utc
 
 
 BOARD = Path(__file__).resolve().parents[1] / "board" / "studio.html"
@@ -146,6 +146,14 @@ def feature_name(value: str) -> str:
     raise argparse.ArgumentTypeError("use a plain feature name of 1–100 characters")
 
 
+# The ledger's pickup preflight steps, kept here so the Studio does not import the ledger.
+PICKUP_PREFLIGHT = [
+    "Confirm the plan/adoption gate, current readiness, and complete dependency evidence in Linear.",
+    "Verify current path fences against all claimed work and proposed peers; serialize contract changes.",
+    "Keep a separate independent verifier for each dispatched ticket.",
+]
+
+
 def humanize_slug(value: str) -> str:
     return " ".join(word[:1].upper() + word[1:] for word in re.split(r"[-_]+", value) if word)
 
@@ -155,9 +163,10 @@ def discover_runs(repo: Path) -> list[str]:
         directory = repo_file(repo, ".engine/runs")
     except ValueError:
         return []
+    v2 = v2_run(repo)
     if not directory.is_dir():
-        return []
-    runs = []
+        return [v2[0]] if v2 else []
+    runs = [v2[0]] if v2 else []
     for entry in directory.iterdir():
         if not re.fullmatch(RUN_SLUG, entry.name, re.ASCII):
             continue
@@ -190,8 +199,6 @@ def pickup_list(value: object) -> list:
 
 def load_pickup(path: Path, run: str, repo: str, branch: object) -> dict:
     """Verify a saved canonical ledger's run scope and expose only pickup fields."""
-    from engine_ledger import PICKUP_PREFLIGHT
-
     limit = 1024 * 1024
     error = "Pickup metadata must be a local Engine Ledger JSON report."
     try:

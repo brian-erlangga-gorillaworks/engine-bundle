@@ -20,12 +20,12 @@ It finds the repo's run, chooses the worker source, starts the read-only loopbac
 | What it finds | What the floor shows |
 |---|---|
 | A Codex session (`CODEX_THREAD_ID` is set) | This chat and its child agents, live (`--codex-root`), plus the run's tickets when there is a run |
-| One `.engine/runs/<slug>/run.yaml` | That run: tickets, worker check-ins, proofs, verification loops (`--run`) |
+| A v2 `.engine/config.yaml` (`version: 2`), or one v1 `.engine/runs/<slug>/run.yaml` | That run: tickets, worker check-ins, proofs, verification loops (`--run`) |
 | No run, but a Codex home (`~/.codex`) | This PC's recent Codex activity (`--codex-pc`) |
 | Nothing | Exit 2 with the offline demo link and the `--init` hint |
 
 - Several runs: add `--run <slug>`.
-- A repo with no run: add `--init <feature-slug>` (and `--name "<title>"`). It writes a minimal `.engine/runs/<slug>/run.yaml` (slug, remote, current branch) and never overwrites one. Ask the owner for the slug only when the feature has no obvious name; otherwise use the Linear project's slug. `engine-setup` fills in the rest later.
+- A repo with no run: add `--init <feature-slug>` (and `--name "<title>"`). With the v2 engine it runs `scripts/bstack.py --repo . init`; on a v1 engine it writes a minimal `.engine/runs/<slug>/run.yaml` (slug, remote, current branch). Neither overwrites an existing run. Ask the owner for the slug only when the feature has no obvious name; otherwise use the Linear project's slug. `engine-setup` fills in the rest later.
 - Anything else the serve command takes goes after `--`, for example `-- --issues issues.json --state state.md --proofs proofs.json`.
 - Running headless (cloud session, remote shell): add `--no-open` and tell the owner the printed `http://127.0.0.1:<port>` address is on that machine only.
 - `--print` shows the exact serve command without starting it.

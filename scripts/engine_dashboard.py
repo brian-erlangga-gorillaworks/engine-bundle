@@ -8,11 +8,13 @@
 It picks the same flags a person would pass to `engine_studio_live.py serve`, then runs it, so the
 page is the exact Studio board (board/studio.html, studio.css, studio.js), never a copy:
 
-  1. Run: the repo's one `.engine/runs/<slug>/run.yaml`, or `--run` when it has several.
+  1. Run: a v2 repo's `.engine/config.yaml` (version: 2), else its one `.engine/runs/<slug>/run.yaml`
+     (v1), or `--run` when it has several.
   2. Native workers: inside a Codex session (CODEX_THREAD_ID set) the floor shows that thread and
      its child agents (`--codex-root`). Outside one, with no run, it shows this PC's recent Codex
      activity (`--codex-pc`) when a Codex home exists.
-  3. `--init <slug>` writes a minimal run manifest for this repo when that slug has none (feature
+  3. `--init <slug>`: with a v2 engine (scripts/bstack.py present) it runs `bstack.py --repo <repo> init`
+     when the repo has no run. Otherwise (v1) it writes a minimal run manifest for this repo when that slug has none (feature
      slug, the repo's remote and current branch) and selects it, so workers can check in and the
      floor fills up. With no run, no Codex and no `--init`, it prints the offline demo and exits 2.
 
@@ -60,10 +62,15 @@ def repo_root(path: Path) -> Path:
 
 
 def runs(repo: Path) -> list[str]:
+    """v2: the one run in .engine/config.yaml. v1: each .engine/runs/<slug>/run.yaml."""
+    sys.path.insert(0, str(ENGINE / "scripts"))
+    from engine_studio_snapshot import v2_run
+    v2 = v2_run(repo)
+    found = [v2[0]] if v2 else []
     folder = repo / ".engine" / "runs"
-    if not folder.is_dir():
-        return []
-    return sorted(p.name for p in folder.iterdir() if SLUG.fullmatch(p.name) and (p / "run.yaml").is_file())
+    if folder.is_dir():
+        found += sorted(p.name for p in folder.iterdir() if SLUG.fullmatch(p.name) and (p / "run.yaml").is_file())
+    return found
 
 
 def codex_home(explicit: str | None) -> Path | None:
@@ -105,9 +112,17 @@ def plan(args) -> list[str]:
     found = runs(repo)
     run = args.run
     if args.init:
-        init_run(repo, args.init, args.name)
-        found = runs(repo)
-        run = run or args.init
+        bstack = ENGINE / "scripts" / "bstack.py"
+        if bstack.is_file() and not found:
+            # v2 engine: its own setup writes .engine/config.yaml, departments.yaml and status.json.
+            if subprocess.call([sys.executable, str(bstack), "--repo", str(repo), "init"]) != 0:
+                raise SystemExit("make dashboard: bstack init failed; see its output above.")
+            found = runs(repo)
+            run = run or (found[0] if len(found) == 1 else None)
+        elif not bstack.is_file():
+            init_run(repo, args.init, args.name)
+            found = runs(repo)
+            run = run or args.init
     if run is None and len(found) == 1:
         run = found[0]
     if run is None and len(found) > 1 and args.scope in {"auto", "run"}:

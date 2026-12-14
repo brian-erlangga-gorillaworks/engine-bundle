@@ -105,10 +105,50 @@ def repo_file(repo: Path, relative: str) -> Path:
     return path
 
 
+def slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-")[:64].strip("-")
+    return slug if SLUG.fullmatch(slug) else ""
+
+
+def v2_run(repo: Path) -> tuple[str, dict] | None:
+    """A v2 engine keeps its one run in .engine/config.yaml (version: 2), not in .engine/runs/.
+
+    Returns (slug, run-shaped config) or None. The slug comes from the Linear project's URL slug,
+    then the feature branch, then the repo folder.
+    """
+    try:
+        path = repo_file(Path(repo).resolve(), ".engine/config.yaml")
+        config = load_yaml(path.read_text(encoding="utf-8-sig")) if path.is_file() else None
+    except Exception:
+        return None
+    if not isinstance(config, dict) or config.get("version") != 2:
+        return None
+    linear = config.get("linear") if isinstance(config.get("linear"), dict) else {}
+    branch = config.get("branch") if isinstance(config.get("branch"), dict) else {}
+    project = str(linear.get("project") or "")
+    match = re.search(r"/project/([^/?#]+)", project)
+    feature_branch = str(branch.get("feature") or "")
+    slug = (slugify(match.group(1) if match else project) or slugify(feature_branch.rsplit("/", 1)[-1])
+            or slugify(Path(repo).resolve().name) or "run")
+    feature = {"slug": slug}
+    if isinstance(config.get("name"), str):
+        feature["name"] = config["name"]
+    repos = [{"primary": True, "feature_branch": feature_branch}]
+    if isinstance(config.get("repo"), str):
+        repos[0]["url"] = config["repo"]
+    run = {"feature": feature, "linear": {"project": project}, "repos": repos,
+           "overrides": {"flow": config["flow"]} if isinstance(config.get("flow"), dict) else {}}
+    return slug, run
+
+
 def read_run(repo: Path, run: str) -> tuple[dict, dict, int]:
     if not SLUG.fullmatch(run):
         raise ValueError("--run must be an Engine run slug")
     path = f".engine/runs/{run}/run.yaml"
+    if not repo_file(repo, path).is_file() and (v2 := v2_run(repo)) and v2[0] == run:
+        config = v2[1]
+        stall = stall_setting(config["overrides"], 45, ".engine/config.yaml")
+        return config, config["repos"][0], stall
     try:
         config = load_yaml(repo_file(repo, path).read_text(encoding="utf-8-sig"))
     except Exception:
