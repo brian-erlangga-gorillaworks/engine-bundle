@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <title>Feature Studio HQ</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <!-- Office sprites, shell styles and rendering adapted from Brian Erlangga’s Studio HQ (cd5189e).
 MIT License
 
@@ -84,6 +84,22 @@ SOFTWARE.
       <div class="screen"><button id="prev" aria-label="Previous item">‹</button><div id="stage"></div><button id="next" aria-label="Next item">›</button></div>
       <div id="caption" class="caption"></div><div id="strip" role="group" aria-label="Work items"></div>
     </section>
+    <section class="source" id="sourceDesk" aria-labelledby="sourceTitle" hidden>
+      <div class="heading"><h2 id="sourceTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>Source desk</h2><span class="tools" id="watched"></span></div>
+      <div id="sourceTabs" role="tablist" aria-label="Departments"></div>
+      <div id="sourceFiles" role="group" aria-label="Recently changed files"></div>
+      <div class="codebar"><span id="codeName"></span><span id="codeMeta"></span></div>
+      <pre id="code" tabindex="0" aria-label="Diff of the selected file"></pre>
+    </section>
+    <section class="qa" aria-labelledby="evidence">
+      <div class="heading"><h2 id="evidence"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 11l3 3 5-5"/></svg>Build &amp; QA</h2><span class="tools">Project evidence</span></div>
+      <div id="qaExtra" hidden>
+        <div id="cards"></div>
+        <div class="roster-heading"><h3>Reports &amp; logs</h3><span id="reportCount" role="status"></span></div>
+        <ul id="reports"></ul>
+      </div>
+      <div id="totals"></div><ul id="proofs"></ul>
+    </section>
     <section class="history" aria-labelledby="activity">
       <div class="heading"><h2 id="activity"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5v1c0 8-12 2-12 8"/></svg>Work activity</h2><span class="tools" id="eventCount"></span></div>
       <div id="pickup" role="region" aria-labelledby="pickupTitle" hidden>
@@ -93,10 +109,6 @@ SOFTWARE.
         <p>Planning only. Dispatch requires coordinator preflight and a separate independent verifier per ticket.</p>
       </div>
       <ol id="timeline"></ol>
-    </section>
-    <section class="qa" aria-labelledby="evidence">
-      <div class="heading"><h2 id="evidence"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 11l3 3 5-5"/></svg>Build &amp; QA</h2><span class="tools">Project evidence</span></div>
-      <div id="totals"></div><ul id="proofs"></ul>
     </section>
   </main>
   <footer><span id="source"></span><span id="checked"></span></footer>
@@ -325,6 +337,7 @@ SOFTWARE.
 </defs>
 </svg>
 <script src="studio-loops.js"></script>
+<script src="studio-desk.js"></script>
 <script src="studio.js"></script>
 </body>
 </html>

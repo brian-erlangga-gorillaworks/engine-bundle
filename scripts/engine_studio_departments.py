@@ -62,7 +62,10 @@ def parse_departments(config: object) -> list[dict]:
         labels = row.get("labels", [])
         if not isinstance(labels, list) or not all(isinstance(x, str) and LABEL.fullmatch(x.strip()) for x in labels):
             raise ValueError(f"{PATH} {name}: labels must be a list of short label names")
-        result.append({"name": name, "room": room, "color": color.lower(), "labels": [x.strip() for x in labels]})
+        owns = row.get("owns", [])
+        owns = [x.strip() for x in owns if isinstance(x, str) and x.strip()] if isinstance(owns, list) else []
+        result.append({"name": name, "room": room, "color": color.lower(), "labels": [x.strip() for x in labels],
+                       "owns": owns})
     return [*result, dict(UNASSIGNED)]
 
 
