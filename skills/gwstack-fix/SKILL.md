@@ -5,7 +5,7 @@ description: "The fast lane: fix one small thing the owner points at (a bug, a g
 
 # Fix (the fast lane)
 
-One agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
+In the sprint flow (the default) a running lead fans the owner's feedback out to the departments and they commit the fixes straight to the feature branch (`skills/gwstack-sprint`); the steps below still say how each fix is reproduced and proven, minus the PR. Without a running lead, or in the strict flow: one agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
 
 ## Fits the fast lane
 - One problem the owner can see or name: a layout glitch, a wrong message, a dead end, a missing seed or fixture, a crash on one input.

@@ -21,19 +21,23 @@ Then, in the repo you want to build in, run `/gwstack`. Codex and ChatGPT: put `
 2. **Reality check.** Before any plan, it drives every one of your sample files through the real UI with Playwright, screenshots every step, and logs every bug. The plan is built from that list.
 3. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature from what the reality check found: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then tickets for real work only, each owned by one department and shipped as small PRs of about 300 lines.
 4. **You approve once.** One message with departments, milestones and tickets.
-5. **The departments build in parallel.** Each department is one agent that keeps its context across tickets, with up to 3 agents in a department when tickets touch different files. QA, on a different model, reviews every PR once, proves it on the running app, and blocks only on failures it can show. At most 2 rounds.
-6. **The coordinator** routes tickets by department, merges into the feature branch, and runs the end-to-end smoke test after every merge and the full suite at each milestone.
-7. **Done** when every ticket is merged and the end-to-end suite is green. You open the PR to main.
+5. **The departments build in parallel** (sprint flow, the default; `skills/gwstack-sprint`). Each department is one agent in its own reused worktree that keeps its context across tickets. You test the app and send feedback or screenshots; the lead splits it into items and hands them to the departments at once; each department commits small, proven changes straight to the feature branch. QA, on a different model, keeps the branch green: after each push it runs the smoke test, every golden file and a screenshot pass, and reverts any commit that breaks them. No PR, CI wait or review round between a change and your next test.
+6. **Once per milestone** QA reviews the milestone's whole diff (at most 2 rounds) and runs the bug hunt, and the lead brings Linear up to date. Linear is synced in batches every 2 hours, never a gate.
+7. **Done** when every ticket is done, every golden file passes and the end-to-end suite is green, all on the feature branch. Promoting it to main is your call, outside gwstack.
+
+**Strict flow.** `flow: strict` in `.engine/config.yaml` goes back to a PR per change, reviewed by QA before the coordinator merges it. Sprint runs use it anyway for paths listed in `strict_paths` (auth, money, migrations, shared contracts).
+
+**Worktrees.** One per department, reused all run (`scripts/gwstack.py worktree ensure <department>`). `worktree prune` lists the spare ones; `--apply` removes those that are clean and pushed, after your yes. Branches are never deleted.
 
 **Golden acceptance.** Setup asks for your own sample files (for example the PDFs you test with) and what each should end as. QA drives every one through the whole path in the real UI with the data it needs seeded, and the run is not done until all of them pass. Real files stay on the machine, out of git.
 
-**The fast lane.** Send a screenshot, with or without a note. No command needed: one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/gwstack-fix`).
+**The fast lane.** Send a screenshot, with or without a note. No command needed. In a sprint run the lead fans it out to the departments. Otherwise one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/gwstack-fix`).
 
 You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
 ## Linear
 
-Milestones are cut by feature (outcomes a user could try), never by team. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. Work that needs two departments is two tickets, the contract side first. Without Linear, the same plan lives in `.engine/plan.md`.
+Linear is the plan and the agents' context, as a tree: project, milestone (an outcome a user could try, never a team), feature issue, and one sub-issue per department part, with blocked-by relations. Your feedback and the bugs QA finds land as sub-issues of their feature. Each agent loads only its slice (its issue, the parent feature, its siblings' states, its blockers and what they landed) instead of the whole spec. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. In the sprint flow the lead writes Linear right after handing work out, and syncs states in one batch every 2 hours; no agent waits on it. Without Linear, the same plan lives in `.engine/plan.md`.
 
 ## Lite or full
 
@@ -56,7 +60,8 @@ skills/gwstack/            the entry point (/gwstack): setup, run, status, pause
 skills/gwstack-setup/      the five questions, departments, .engine/ files
 skills/gwstack-plan/       walking skeleton, the plan, adopting an existing Linear project
 skills/gwstack-run/        the coordinator
-skills/gwstack-build/      a department owner
+skills/gwstack-sprint/     the default flow: feedback fan-out, commits to the feature branch, QA guards it
+skills/gwstack-build/      a department owner (strict flow)
 skills/gwstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots
 skills/gwstack-fix/        the fast lane for one small fix
 skills/verify-harness/    drive the real app and capture proof

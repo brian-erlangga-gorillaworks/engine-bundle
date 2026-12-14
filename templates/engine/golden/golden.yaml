@@ -5,6 +5,11 @@
 # Real files (real people, real pay, real customers) never go into git: keep them in
 # .engine/golden/files/ on the machine that runs gwstack; that folder is gitignored.
 # Synthetic copies made to look like them can be committed under .engine/golden/synthetic/.
+#
+# A product with no input files (a game, for example) lists playtest scenarios instead:
+#   - scenario: new player finishes the tutorial    # no file; QA plays it through in the real client or a scripted playtest
+#     path: [spawn, move, pick up tool, open door, reach checkpoint]
+#     expect: {checkpoint: reached, errors_in_output: 0}
 files:
   - file: files/sample-01.pdf          # path under .engine/golden/
     real: true                          # true keeps it out of git and out of tickets, logs and PRs

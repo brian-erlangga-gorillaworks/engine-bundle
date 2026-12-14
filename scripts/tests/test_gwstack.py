@@ -191,6 +191,17 @@ class GwstackTest(unittest.TestCase):
         self.edit("golden/golden.yaml", "real: true", "real: false")
         self.assertEqual(self.check()[0], 0)
 
+    def test_lead_brief_is_written(self) -> None:
+        with open(os.path.join(self.repo, ".engine", "lead.md"), encoding="utf-8") as fh:
+            self.assertIn("Linear (<linear project>) is your context, not your script", fh.read())
+
+    def test_golden_playtest_scenario_needs_no_file(self) -> None:
+        self.write("golden/golden.yaml", "files:\n  - scenario: finish the tutorial\n    path: [spawn, checkpoint]\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.write("golden/golden.yaml", "files:\n  - scenario: finish the tutorial\n")
+        self.assertIn("golden: scenario 'finish the tutorial' has no path to drive", self.check()[1])
+
     def test_subset_yaml_loader_reads_templates(self) -> None:
         with open(os.path.join(gwstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
             text = fh.read()
@@ -200,6 +211,85 @@ class GwstackTest(unittest.TestCase):
         with open(os.path.join(gwstack.TEMPLATES, "config.yaml"), encoding="utf-8") as fh:
             cfg = gwstack._SubsetLoader(fh.read()).load()
         self.assertEqual(cfg["models"]["lite"]["qa"]["claude"], "claude-opus-5-5")
+
+
+class SprintFlowTest(unittest.TestCase):
+    """flow and strict_paths in check, commit-size, and one reused worktree per department."""
+
+    def setUp(self) -> None:
+        import subprocess
+        self.base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.base)
+        self.remote = os.path.join(self.base, "remote.git")
+        self.repo = os.path.join(self.base, "app")
+        sh = lambda *a, cwd=None: subprocess.run(list(a), cwd=cwd, check=True, capture_output=True)
+        self.sh = sh
+        sh("git", "init", "-q", "--bare", "-b", "main", self.remote)
+        sh("git", "clone", "-q", self.remote, self.repo)
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
+        self.git("push", "-q", "origin", "HEAD:main", "HEAD:feature/demo")
+        self.assertEqual(run("--repo", self.repo, "init")[0], 0)
+        path = os.path.join(self.repo, ".engine", "config.yaml")
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace('feature: ""', 'feature: "feature/demo"'))
+
+    def git(self, *a: str, repo: str | None = None) -> None:
+        self.sh("git", "-C", repo or self.repo, "-c", "user.email=test", "-c", "user.name=t", *a)
+
+    def test_flow_defaults_to_sprint_and_is_checked(self) -> None:
+        cfg = gwstack.load_config(self.repo)
+        self.assertEqual(cfg["flow"], "sprint")
+        self.assertEqual(cfg["limits"]["commit_lines"], 150)
+        self.assertEqual(gwstack.check_config({**cfg, "flow": "fast"})[0], "config: flow must be one of sprint, strict")
+        self.assertIn("config: strict_paths must be a list of globs", gwstack.check_config({**cfg, "strict_paths": "src/auth"}))
+
+    def test_commit_size(self) -> None:
+        with open(os.path.join(self.repo, "app.py"), "w") as fh:
+            fh.write("x = 1\n" * 200)
+        self.git("add", "app.py")
+        self.git("commit", "-q", "-m", "big")
+        code, out = run("--repo", self.repo, "commit-size")
+        self.assertEqual(code, 1, out)
+        self.assertIn("200 counted lines (limit 150)", out)
+
+    def test_worktree_is_made_once_and_reused(self) -> None:
+        code, out = run("--repo", self.repo, "worktree", "ensure", "frontend")
+        self.assertEqual(code, 0, out)
+        self.assertIn("created", out)
+        path = os.path.join(self.base, "app-gw", "frontend")
+        self.assertTrue(os.path.isdir(path))
+        code, out = run("--repo", self.repo, "worktree", "ensure", "frontend")
+        self.assertEqual((code, out.strip()), (0, f"reused {path}"))
+        self.assertEqual(run("--repo", self.repo, "worktree", "path", "lead")[1].strip(), os.path.join(self.base, "app-gw", "lead"))
+
+    def test_worktree_refuses_unknown_slot(self) -> None:
+        with self.assertRaises(SystemExit):
+            run("--repo", self.repo, "worktree", "ensure", "nobody")
+        with self.assertRaises(SystemExit):
+            run("--repo", self.repo, "worktree", "ensure", "frontend", "--slot", "2")
+
+    def test_prune_keeps_work_and_removes_only_on_apply(self) -> None:
+        run("--repo", self.repo, "worktree", "ensure", "frontend")
+        spare, dirty, unpushed = (os.path.join(self.base, n) for n in ("spare", "dirty", "unpushed"))
+        for p in (spare, dirty, unpushed):
+            self.git("worktree", "add", "-q", "--detach", p, "origin/feature/demo")
+        with open(os.path.join(dirty, "wip.txt"), "w") as fh:
+            fh.write("wip\n")
+        self.git("commit", "-q", "--allow-empty", "-m", "local only", repo=unpushed)
+        code, out = run("--repo", self.repo, "worktree", "prune")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"would remove {spare}", out)
+        self.assertIn(f"keep    {dirty}  # uncommitted changes", out)
+        self.assertIn(f"keep    {unpushed}  # commits not on any remote branch", out)
+        self.assertIn("in use", out)
+        self.assertTrue(os.path.isdir(spare))
+        code, out = run("--repo", self.repo, "worktree", "prune", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(os.path.exists(spare))
+        for p in (dirty, unpushed, os.path.join(self.base, "app-gw", "frontend")):
+            self.assertTrue(os.path.isdir(p), p)
 
 
 class ScanV1Test(unittest.TestCase):

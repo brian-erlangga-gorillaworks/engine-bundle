@@ -7,10 +7,15 @@ description: "Coordinate a gwstack run after the plan is approved: start one own
 
 Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/config.yaml`, `.engine/departments.yaml`, `.engine/status.json` and the plan. Never writes product code.
 
+**Brief.** Read `.engine/lead.md` first. It is the owner's brief to you and wins over this skill and `skills/gwstack-sprint` wherever they differ, except `ENGINE.md` section 5, which nothing loosens.
+
+**Flow.** Read `flow` in `.engine/config.yaml`. In `sprint` (the default) you are the lead in `skills/gwstack-sprint`: it replaces sections 3 and 5b here, and the rest of this file still applies. In `strict` this file applies as written.
+
 ## 1. Start
 - Milestone 0 first, alone: dispatch its tickets to their departments; nothing else starts until its end-to-end test passes on the feature branch.
 - Then start one owner agent per building department and one QA agent, each as its own thread, cloud task or `codex exec` run, with its model from `python3 scripts/gwstack.py dispatch <role> --department <name>`.
-- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-build/SKILL.md (or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
+- Each agent works in its department's worktree, made once and reused (`python3 scripts/gwstack.py worktree ensure <department> [--slot N]`). Never start agents with the platform's worktree isolation. At the start, run `worktree prune` and offer the owner the cleanup if it lists any.
+- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-sprint/SKILL.md (strict flow: gwstack-build or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
 - Record every agent in `status.json` (`python3 scripts/gwstack.py status agent ...`).
 
 ## 2. Route
@@ -48,4 +53,4 @@ A fix the owner asks for (`skills/gwstack-fix`) starts at once on its own agent,
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ## 7. Done
-Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge anything into the base branch, in either flow.

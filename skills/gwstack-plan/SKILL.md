@@ -20,10 +20,23 @@ Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` 
 ## 2. Later milestones: outcomes a user could try
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
 
-## 3. Tickets
+## 3. Tickets: a tree, so each agent reads only its branch
+With Linear the plan is a tree, and the tree is the agents' context:
+
+```
+project        the goal and "Done means" (under 300 words)
+  milestone    an outcome a user could try
+    feature    one issue per user-visible outcome: Goal, Acceptance, Proof at the user's level
+      part     one sub-issue per department: the ticket format below, its department label,
+               blocked-by relations (the contract side first)
+      bug      bugs and owner feedback land as sub-issues of the feature they belong to
+```
+
+An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent feature, its siblings' titles and states, and its blockers with their last comment. Keep issues few and well written: a reader of one slice should need nothing else.
+
 - A ticket is real work only: a user-visible change, a contract, a bug, or the verify harness. Never a follow-up, a proof chase, a checkpoint, an audit or a "split" of another ticket. There is no cap on how many real tickets the plan has.
-- One ticket is one PR that one department builds. Work that needs two departments is two tickets: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
-- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as one or more small PRs (`limits.pr_lines`, about 300 changed lines each); splitting into PRs is the owner's job while building, not the planner's, and never creates tickets.
+- A ticket (a part) is what one department builds for one feature. Work that needs two departments is two parts under the same feature: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
+- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as small commits (sprint flow) or small PRs (strict flow, `limits.pr_lines`); that split is the owner's job while building, not the planner's, and never creates tickets.
 - Each ticket holds, and nothing else:
 
 ```
@@ -39,8 +52,8 @@ Touches: <the files or folders you expect>
 No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 
 ## 4. Write it
-- **Linear**: one milestone per section 1 and 2 milestone; one issue per ticket in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
-- **No Linear**: `.engine/plan.md` from the template.
+- **Linear**: the tree in section 3. One milestone per section 1 and 2 milestone; under it one feature issue per outcome, and one sub-issue per department part in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
+- **No Linear**: `.engine/plan.md` from the template; its milestone sections hold the same parts, and a feature is the run of rows that share a title prefix.
 - Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ## 5. The one gate
@@ -50,7 +63,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label, as parts under feature issues (section 3): re-parent existing issues instead of recreating them. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
@@ -58,4 +71,4 @@ Send the owner one message: the departments (name, what each owns, model), the m
 Record yourself as `planner` when you start and `done` when the plan is sent (`ENGINE.md` section 1, every agent shows on the dashboard). A reality check records itself as `qa`.
 
 ## Re-plan
-Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.
+Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again. Send the owner the diff (added, changed, cancelled) for a yes.
