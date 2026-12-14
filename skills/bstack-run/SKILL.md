@@ -35,6 +35,9 @@ When QA reports `round 2 not clean` the ticket goes to section 4.
 - **An agent silent past `limits.stall_hours`**: ask it once; no answer, end it and start a fresh one for the same department from the pushed branch.
 - **No merge for `limits.stall_hours`, or agent time past `limits.daily_agent_hours`**: stop dispatching. Set `run.state: stopped` and `stop_reason`, and message the owner.
 
+## 4b. Milestone end
+When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's bug hunt (`skills/bstack-qa`, section Bug hunt). Route its bug tickets like any other. The next milestone's tickets keep moving meanwhile, unless a bug blocks the smoke path. The milestone closes when a hunt pass finds no blocking bug, or the owner decides on what is left after the last pass.
+
 ## 5. Keep status.json current
 Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/bstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: bstack status`), not on every change.
 
@@ -42,4 +45,4 @@ Update it at every change: agent started, ticket moved, round finished, merge, s
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ## 7. Done
-Every ticket merged or parked with the owner's say-so, and `commands.e2e` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.

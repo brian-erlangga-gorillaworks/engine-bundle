@@ -41,13 +41,15 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
-5. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-6. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+5. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
+6. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
+7. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
 
 ### 4. Limits that make the run end
 
 - **Tickets**: at most `limits.max_tickets` (30). More needs the owner's yes.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
+- **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
 - **Stalls and spend**: no merge for `limits.stall_hours` (2), or agent time for the day past `limits.daily_agent_hours` (counted from `status.json`), stops dispatch. The coordinator messages the owner what ran, what merged and what is stuck.
 - **Same mistake twice**: a fix that fails the same check twice means the premise is wrong. The owner writes the premise down, tests it, then fixes. A third failure parks the ticket.
@@ -78,6 +80,7 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 
 | The repo has | The owner said | Do |
 |---|---|---|
+| bstack v1 files (`scripts/bstack.py scan-v1` lists any) | anything | `skills/bstack-setup` (its step 0 cleans up v1 after the owner's yes), then `skills/bstack-plan` section Adopt, then `skills/bstack-run` |
 | no `.engine/config.yaml` | anything | `skills/bstack-setup`, then `skills/bstack-plan`, then `skills/bstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/bstack-plan`, then `skills/bstack-run` |
 | a plan, run not done | start, resume, go | `skills/bstack-run` from where `status.json` says it stopped |
@@ -91,6 +94,13 @@ Never start a second run on the same feature branch. One coordinator per run.
 ## Setup
 
 Runs once per feature, on the coordinator's model. Takes about 10 minutes and one round of questions.
+
+### 0. A repo that ran bstack v1
+Run `python3 <engine>/scripts/bstack.py scan-v1 --repo .`. If it lists anything:
+- Read the old `.engine/config.yaml` and `runs/<slug>/run.yaml` for answers you can reuse (feature branch, Linear project, commands), and `RULES.md`, `lessons/` and `DECISIONS.md` for house rules that are still true. Those go into the new `project.md`; you will not ask for them again.
+- Put the cleanup list in the five-question message: every `remove` path, every `ask` path, and outside the repo the v1 Linear labels, the Linear document `Engine state: <slug>`, the `Engine` project-memory note, and open v1 ticket branches and draft PRs. Keep `.engine/verify/`.
+- Delete nothing until the owner says yes to that list. Then remove the repo files in one commit on the feature branch (`chore: remove bstack v1`). Branches, PRs, Linear items and memory are removed only as the owner's yes names them.
+- The planner then adopts the Linear project (`skills/bstack-plan` section Adopt) instead of planning from zero.
 
 ### 1. Read the repo first (before asking anything)
 - The README, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, the package or build files, the CI workflow, and the top two levels of folders.
@@ -170,12 +180,13 @@ No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 ### 5. The one gate
 Send the owner one message: the departments (name, what each owns, model), the milestones, the ticket list grouped by milestone with each ticket's department, and at most 3 questions, each with your recommended answer. Their yes starts the run. A yes covers merges into the feature branch only.
 
-### Adopt: a Linear project that already has tickets
-1. Read every open ticket: title, state, labels, parent, blocking relations. Read closed ones only by title.
-2. Sort the open ones into: **real** (a user-visible change or a contract the feature needs), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-3. Fold real tickets into at most `limits.max_tickets`, grouped under feature milestones, with milestone 0 the end-to-end path. Give each one department label.
-4. Show the owner the three lists with a count and a one-line reason per process ticket. Cancelling tickets is a change the owner approves in that same gate; never cancel before the yes.
-5. After the yes, cancel the process tickets with a comment pointing to the adopted plan, and label the real ones.
+### Adopt: a project already under way (Linear tickets, merged code, open PRs)
+1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
+2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
+3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
+4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into at most `limits.max_tickets` under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
+6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
 ### Re-plan
 Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.
@@ -213,6 +224,9 @@ When QA reports `round 2 not clean` the ticket goes to section 4.
 - **An agent silent past `limits.stall_hours`**: ask it once; no answer, end it and start a fresh one for the same department from the pushed branch.
 - **No merge for `limits.stall_hours`, or agent time past `limits.daily_agent_hours`**: stop dispatching. Set `run.state: stopped` and `stop_reason`, and message the owner.
 
+### 4b. Milestone end
+When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's bug hunt (`skills/bstack-qa`, section Bug hunt). Route its bug tickets like any other. The next milestone's tickets keep moving meanwhile, unless a bug blocks the smoke path. The milestone closes when a hunt pass finds no blocking bug, or the owner decides on what is left after the last pass.
+
 ### 5. Keep status.json current
 Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/bstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: bstack status`), not on every change.
 
@@ -220,7 +234,7 @@ Update it at every change: agent started, ticket moved, round finished, merge, s
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ### 7. Done
-Every ticket merged or parked with the owner's say-so, and `commands.e2e` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
 
 
 ## Build (a department owner)
@@ -270,6 +284,15 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 - Milestone 0 starts with the harness (`skills/verify-harness`), owned by you, and creates `commands.e2e`, the smoke path; you keep it green and fast (under 5 minutes).
 - At each milestone, add that milestone's user path to the suite as its own ticket in the plan. Driven through the real UI or API, with synthetic data.
 - A flaky test is a blocking finding against the suite, fixed by you, never skipped.
+
+### Bug hunt (end of each milestone, and before Done)
+Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
+
+1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
+2. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
+3. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+4. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
+5. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 
 ### Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

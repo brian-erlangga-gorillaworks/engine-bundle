@@ -25,5 +25,14 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 - At each milestone, add that milestone's user path to the suite as its own ticket in the plan. Driven through the real UI or API, with synthetic data.
 - A flaky test is a blocking finding against the suite, fixed by you, never skipped.
 
+## Bug hunt (end of each milestone, and before Done)
+Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
+
+1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
+2. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
+3. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+4. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
+5. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+
 ## Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

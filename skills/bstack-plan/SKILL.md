@@ -41,12 +41,13 @@ No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 ## 5. The one gate
 Send the owner one message: the departments (name, what each owns, model), the milestones, the ticket list grouped by milestone with each ticket's department, and at most 3 questions, each with your recommended answer. Their yes starts the run. A yes covers merges into the feature branch only.
 
-## Adopt: a Linear project that already has tickets
-1. Read every open ticket: title, state, labels, parent, blocking relations. Read closed ones only by title.
-2. Sort the open ones into: **real** (a user-visible change or a contract the feature needs), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-3. Fold real tickets into at most `limits.max_tickets`, grouped under feature milestones, with milestone 0 the end-to-end path. Give each one department label.
-4. Show the owner the three lists with a count and a one-line reason per process ticket. Cancelling tickets is a change the owner approves in that same gate; never cancel before the yes.
-5. After the yes, cancel the process tickets with a comment pointing to the adopted plan, and label the real ones.
+## Adopt: a project already under way (Linear tickets, merged code, open PRs)
+1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
+2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
+3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
+4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into at most `limits.max_tickets` under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
+6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
 ## Re-plan
 Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.

@@ -7,6 +7,13 @@ description: "First-time setup of bstack in a repo: ask the owner five questions
 
 Runs once per feature, on the coordinator's model. Takes about 10 minutes and one round of questions.
 
+## 0. A repo that ran bstack v1
+Run `python3 <engine>/scripts/bstack.py scan-v1 --repo .`. If it lists anything:
+- Read the old `.engine/config.yaml` and `runs/<slug>/run.yaml` for answers you can reuse (feature branch, Linear project, commands), and `RULES.md`, `lessons/` and `DECISIONS.md` for house rules that are still true. Those go into the new `project.md`; you will not ask for them again.
+- Put the cleanup list in the five-question message: every `remove` path, every `ask` path, and outside the repo the v1 Linear labels, the Linear document `Engine state: <slug>`, the `Engine` project-memory note, and open v1 ticket branches and draft PRs. Keep `.engine/verify/`.
+- Delete nothing until the owner says yes to that list. Then remove the repo files in one commit on the feature branch (`chore: remove bstack v1`). Branches, PRs, Linear items and memory are removed only as the owner's yes names them.
+- The planner then adopts the Linear project (`skills/bstack-plan` section Adopt) instead of planning from zero.
+
 ## 1. Read the repo first (before asking anything)
 - The README, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, the package or build files, the CI workflow, and the top two levels of folders.
 - From them, fill `commands` (install, test, lint, build, run, e2e). Prefer what CI runs. Leave a command empty rather than guess.

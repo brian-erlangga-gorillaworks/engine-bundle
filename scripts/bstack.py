@@ -9,6 +9,7 @@
   bstack.py status   run --state S [--stop-reason TEXT]
   bstack.py status   followup TEXT [--ticket T]
   bstack.py hours    [--repo PATH]                       agent hours used today (UTC), against limits.daily_agent_hours
+  bstack.py scan-v1  [--repo PATH]                       list bstack v1 files in a repo: what to remove and what to keep
 
 Uses PyYAML when installed; otherwise a small loader for the YAML subset the templates use.
 Exit 0 ok, 1 problems found, 2 usage error.
@@ -35,7 +36,22 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"max_tickets": 30, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24}
+DEFAULT_LIMITS = {"max_tickets": 30, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3}
+
+# What bstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
+# "keep" is reused by v2; "ask" is the owner's call because v1 only added it on their yes.
+V1_PATHS = [
+    (".engine/runs", "remove", "v1 run files (run.yaml, DECISIONS.md); v2 keeps the run in .engine/config.yaml"),
+    (".engine/roles", "remove", "v1 specialist role pages"),
+    (".engine/lessons", "remove", "v1 lessons; carry any still-true rule into .engine/project.md House rules"),
+    (".engine/feature-map", "remove", "v1 feature map; the verify harness and project.md replace it"),
+    (".engine/design", "remove", "v1 design direction; keep its text in project.md if a design department needs it"),
+    (".engine/RULES.md", "remove", "v1 team rules; still-true lines move to project.md House rules"),
+    (".engine/CONTRACT.md", "remove", "v1 greenfield contract"),
+    (".engine/studio-seats.json", "remove", "v1 dashboard seats; the dashboard reads departments.yaml and status.json"),
+    (".engine/verify", "keep", "the verify harness: v2 uses it as is (skills/verify-harness)"),
+    (".github/workflows/engine-checks.yml", "ask", "v1 CI checks added on the owner's yes; changing CI needs the owner's yes"),
+]
 MAX_PARALLEL = 3
 
 try:  # pragma: no cover - depends on the environment
@@ -416,6 +432,14 @@ def agent_hours_today(status: dict, at: dt.datetime | None = None) -> float:
     return round(total, 2)
 
 
+def scan_v1(repo: str) -> list[tuple[str, str, str]]:
+    found = [(p, a, w) for p, a, w in V1_PATHS if os.path.exists(os.path.join(repo, p))]
+    cfg = os.path.join(engine_dir(repo), "config.yaml")
+    if os.path.exists(cfg) and (read_yaml(cfg) or {}).get("version") != 2:
+        found.insert(0, (".engine/config.yaml", "remove", "v1 team config; setup writes the v2 one from it"))
+    return found
+
+
 # ---------------------------------------------------------------- cli
 
 def main(argv: list[str] | None = None) -> int:
@@ -425,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("init")
     sub.add_parser("check")
     sub.add_parser("hours")
+    sub.add_parser("scan-v1")
     d = sub.add_parser("dispatch")
     d.add_argument("role", choices=ROLES)
     d.add_argument("--department")
@@ -460,6 +485,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "dispatch":
         print(dispatch(load_config(repo), load_departments(repo), args.role,
                        args.department, args.platform, args.escalate))
+        return 0
+
+    if args.cmd == "scan-v1":
+        found = scan_v1(repo)
+        if not found:
+            print("no bstack v1 files found")
+            return 0
+        for action in ("remove", "keep", "ask"):
+            for path, why in [(p, w) for p, a, w in found if a == action]:
+                print(f"{action:6} {path}  # {why}")
         return 0
 
     if args.cmd == "hours":

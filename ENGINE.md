@@ -33,13 +33,15 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
-5. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-6. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+5. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
+6. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
+7. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
 
 ## 4. Limits that make the run end
 
 - **Tickets**: at most `limits.max_tickets` (30). More needs the owner's yes.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
+- **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
 - **Stalls and spend**: no merge for `limits.stall_hours` (2), or agent time for the day past `limits.daily_agent_hours` (counted from `status.json`), stops dispatch. The coordinator messages the owner what ran, what merged and what is stuck.
 - **Same mistake twice**: a fix that fails the same check twice means the premise is wrong. The owner writes the premise down, tests it, then fixes. A third failure parks the ticket.

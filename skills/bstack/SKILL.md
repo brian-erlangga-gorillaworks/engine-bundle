@@ -9,6 +9,7 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 
 | The repo has | The owner said | Do |
 |---|---|---|
+| bstack v1 files (`scripts/bstack.py scan-v1` lists any) | anything | `skills/bstack-setup` (its step 0 cleans up v1 after the owner's yes), then `skills/bstack-plan` section Adopt, then `skills/bstack-run` |
 | no `.engine/config.yaml` | anything | `skills/bstack-setup`, then `skills/bstack-plan`, then `skills/bstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/bstack-plan`, then `skills/bstack-run` |
 | a plan, run not done | start, resume, go | `skills/bstack-run` from where `status.json` says it stopped |

@@ -165,6 +165,28 @@ class BstackTest(unittest.TestCase):
         self.assertEqual(cfg["models"]["lite"]["qa"]["claude"], "claude-opus-5-5")
 
 
+class ScanV1Test(unittest.TestCase):
+    def test_lists_v1_files_and_keeps_harness(self) -> None:
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        for d in (".engine/runs/pdf", ".engine/verify", ".engine/lessons"):
+            os.makedirs(os.path.join(repo, d))
+        with open(os.path.join(repo, ".engine", "config.yaml"), "w") as fh:
+            fh.write("profile: lite\n")
+        code, out = run("--repo", repo, "scan-v1")
+        self.assertEqual(code, 0)
+        self.assertIn("remove .engine/config.yaml", out)
+        self.assertIn("remove .engine/runs", out)
+        self.assertIn("keep   .engine/verify", out)
+        self.assertNotIn("CONTRACT", out)
+
+    def test_v2_repo_is_clean(self) -> None:
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        run("--repo", repo, "init")
+        self.assertIn("no bstack v1 files", run("--repo", repo, "scan-v1")[1])
+
+
 class DocsLinksTest(unittest.TestCase):
     """Every engine path named in backticks or links in the core pages exists."""
 
