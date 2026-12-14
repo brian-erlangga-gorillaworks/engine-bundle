@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """gwstack helper: set up .engine/, check it, print dispatch lines, and keep status.json current.
 
+  gwstack.py help                                         the run modes and what done means for each
   gwstack.py init     [--repo PATH]                       copy the templates into PATH/.engine/ (never overwrites)
   gwstack.py check    [--repo PATH]                       validate config, departments, plan and status
   gwstack.py dispatch ROLE [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
@@ -250,6 +251,9 @@ def check_config(cfg: dict) -> list[str]:
         out.append(f"config: mode must be one of {', '.join(MODES)}")
     if cfg.get("flow", "sprint") not in FLOWS:
         out.append(f"config: flow must be one of {', '.join(FLOWS)}")
+    max_agents = (cfg.get("swarm") or {}).get("max_agents", 6)
+    if not isinstance(max_agents, int) or not 1 <= max_agents <= 12:
+        out.append("config: swarm.max_agents must be a whole number from 1 to 12")
     strict = cfg.get("strict_paths", [])
     if not isinstance(strict, list) or not all(isinstance(x, str) and x for x in strict):
         out.append("config: strict_paths must be a list of globs")
@@ -569,6 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="gwstack.py", description=__doc__.splitlines()[0])
     p.add_argument("--repo", default=".")
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("help")
     sub.add_parser("init")
     sub.add_parser("check")
     sub.add_parser("hours")
@@ -595,6 +600,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--round", type=int)
     args = p.parse_args(argv)
     repo = os.path.abspath(args.repo)
+
+    if args.cmd == "help":
+        print(modes_text())
+        return 0
 
     if args.cmd == "init":
         os.makedirs(os.path.join(engine_dir(repo), "golden", "files"), exist_ok=True)
@@ -703,6 +712,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     save_status(repo, status)
     return 0
+
+
+def modes_text() -> str:
+    """The run-mode cheat sheet: the README section between the modes markers."""
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    start, end = text.index("<!-- modes:start -->"), text.index("<!-- modes:end -->")
+    return "gwstack run modes\n" + text[start + len("<!-- modes:start -->"):end].strip()
 
 
 def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str) -> int:

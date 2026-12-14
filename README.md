@@ -35,6 +35,27 @@ Then, in the repo you want to build in, run `/gwstack`. Codex and ChatGPT: put `
 
 You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
+## Run modes
+
+<!-- modes:start -->
+One word each. Every mode knows its own behaviour and when it is done.
+
+| Say | What happens | Done when |
+|---|---|---|
+| `/gwstack` | Setup, once per repo: five questions, the departments, the reality check, the plan | you say yes to the plan |
+| `go` | Build to done in the sprint flow. The lead follows `.engine/lead.md`, swarms up to `swarm.max_agents` (6) where work does not overlap, treats Linear as context, and pings you when something is ready to test | every golden check passes in the real app, e2e green, a clean bug hunt |
+| `polish` | Full UI/UX audit (every screen, state, viewport and language; design system, accessibility, keyboard, copy), then fix every finding with before and after screenshots, then audit again | an audit with no findings left, except ones you accepted |
+| `audit` | The reality check and the full UI/UX audit, no fixes: one report and one bug list | every screen driven and every finding screenshotted |
+| a screenshot, or `fix: ...` | The fast lane: reproduced, fixed and proven in minutes | the failing step passes, before and after screenshots |
+| `next` | Plans the next milestone or version from Linear, follow-ups and the last audit | you say yes, and `go` starts it |
+| `status` | Three lines: done/total, what each department is on, what needs you | |
+| `pause` | Every agent pushes its work and stops | |
+| `dashboard` | Opens the live department floor | |
+| `help` | Prints this table | |
+
+Edit `.engine/lead.md` to change how the lead works on one project, and `swarm.max_agents` in `.engine/config.yaml` to change the swarm size.
+<!-- modes:end -->
+
 ## Linear
 
 Linear is the plan and the agents' context, as a tree: project, milestone (an outcome a user could try, never a team), feature issue, and one sub-issue per department part, with blocked-by relations. Your feedback and the bugs QA finds land as sub-issues of their feature. Each agent loads only its slice (its issue, the parent feature, its siblings' states, its blockers and what they landed) instead of the whole spec. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. In the sprint flow the lead writes Linear right after handing work out, and syncs states in one batch every 2 hours; no agent waits on it. Without Linear, the same plan lives in `.engine/plan.md`.
@@ -60,6 +81,9 @@ skills/gwstack/            the entry point (/gwstack): setup, run, status, pause
 skills/gwstack-setup/      the five questions, departments, .engine/ files
 skills/gwstack-plan/       walking skeleton, the plan, adopting an existing Linear project
 skills/gwstack-run/        the coordinator
+skills/gwstack-audit/      audit mode: reality check plus the full UI/UX audit, no fixes
+skills/gwstack-polish/     polish mode: audit, fix everything, audit again
+skills/gwstack-next/       next mode: plan the next milestone or version
 skills/gwstack-sprint/     the default flow: feedback fan-out, commits to the feature branch, QA guards it
 skills/gwstack-build/      a department owner (strict flow)
 skills/gwstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots

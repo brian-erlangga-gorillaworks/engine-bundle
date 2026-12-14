@@ -20,7 +20,7 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 
 ## 2. Route
 - A ticket is ready when every ticket blocking it is merged. Give each department its ready tickets in plan order.
-- A department works up to its `parallel` count at once (default 1, at most 3). A second or third agent in a department starts only for a ready ticket whose `Touches` share no file with the tickets already in progress there. More agents than that cost more than they save: they wait on blockers, collide on shared files and queue up for QA.
+- A department works up to its `parallel` count at once (default 1, at most 3), and the whole run up to `swarm.max_agents` (6) at once. A second or third agent in a department starts only for a ready ticket whose `Touches` share no file with the tickets already in progress there. More agents than that cost more than they save: they wait on blockers, collide on shared files and queue up for QA.
 - QA's `parallel` (default 1) is raised to 2 when 3 or more PRs wait for review for over an hour.
 - A ticket with no department label goes to the department that owns most of its `Touches`; label it.
 - QA gets every PR that its owner marks ready, in the order they arrive.
