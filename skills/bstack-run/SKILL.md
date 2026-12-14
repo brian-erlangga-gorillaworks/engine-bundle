@@ -41,8 +41,11 @@ When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's 
 ## 5. Keep status.json current
 Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/bstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: bstack status`), not on every change.
 
+## 5b. Fixes from the owner
+A fix the owner asks for (`skills/bstack-fix`) starts at once on its own agent, outside the slot count, and you merge it as soon as its proof and CI are green. A fix that turns out bigger than the fast lane becomes the next ticket for its department.
+
 ## 6. Talk to the owner rarely
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ## 7. Done
-Every ticket merged or parked with the owner's say-so, a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/bstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.

@@ -1,0 +1,17 @@
+# .engine/golden/golden.yaml: the owner's own sample inputs and what each must end as.
+# The run is not done until every file here passes the whole path in the real UI
+# (skills/bstack-qa section Golden acceptance). Setup asks the owner for these files.
+#
+# Real files (real people, real pay, real customers) never go into git: keep them in
+# .engine/golden/files/ on the machine that runs bstack; that folder is gitignored.
+# Synthetic copies made to look like them can be committed under .engine/golden/synthetic/.
+files:
+  - file: files/sample-01.pdf          # path under .engine/golden/
+    real: true                          # true keeps it out of git and out of tickets, logs and PRs
+    seed: [work_order_for_sample_01]    # named seeds the harness must create first (verify.config.json "seeds")
+    path: [upload, check, accept, saved]
+    expect:                             # what the saved result must show, typed by the owner or confirmed by them
+      worker: ""
+      period: ""
+      total_hours: ""
+    notes: ""

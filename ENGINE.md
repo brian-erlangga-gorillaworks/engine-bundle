@@ -13,6 +13,7 @@ Setup writes these once. Agents read them; only the coordinator writes `status.j
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
 | `.engine/status.json` | Live run state for the dashboard | coordinator |
+| `.engine/golden/` | The owner's sample files, the seeds each needs, and what each must end as | setup, with the owner |
 
 With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 
@@ -33,9 +34,12 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
-5. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
-6. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-7. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
+6. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
+7. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
+8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+
+**The fast lane** (`skills/bstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
 
 ## 4. Limits that make the run end
 

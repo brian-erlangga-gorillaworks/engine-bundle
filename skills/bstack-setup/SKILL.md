@@ -22,7 +22,7 @@ Run `python3 <engine>/scripts/bstack.py scan-v1 --repo .`. If it lists anything:
 ## 2. Ask the five questions in one message
 Ask all five at once, each with your recommended answer filled in so the owner can reply "yes":
 
-1. **What are we building?** A spec link, a Linear project, or a paragraph.
+1. **What are we building, and which sample files must work?** A spec link, a Linear project, or a paragraph, plus the owner's own sample inputs (for example the PDFs they test with) and what each should end as. These become the golden acceptance set (`templates/engine/golden/golden.yaml`).
 2. **Linear project** to track it in, or none. If the owner names one that already has tickets, say the planner will adopt it (`skills/bstack-plan` section Adopt).
 3. **Mode**: lite (Sonnet builders, 2 to 3 departments, cheapest) or full (Opus builders, up to 5 departments). Recommend lite unless the feature touches money, auth or personal data.
 4. **Feature branch**: name it, or let setup cut `feature/<slug>` from the base branch.
@@ -42,7 +42,7 @@ Run the planner's model (`python3 scripts/bstack.py dispatch planner`) with the 
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ## 4. Write the files
-Copy `templates/engine/` files into the product repo's `.engine/`: `config.yaml` with the answers, `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/bstack.py check --repo .` and fix what it reports.
+Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/bstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `config.yaml` with the answers, `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/bstack.py check --repo .` and fix what it reports.
 
 With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
 

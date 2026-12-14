@@ -50,6 +50,7 @@ class BstackTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.repo)
         self.assertEqual(run("--repo", self.repo, "init")[0], 0)
         self.write("plan.md", PLAN)
+        self.write("golden/files/sample-01.pdf", "synthetic sample")
 
     def write(self, name: str, text: str) -> None:
         with open(os.path.join(self.repo, ".engine", name), "w", encoding="utf-8") as fh:
@@ -153,6 +154,15 @@ class BstackTest(unittest.TestCase):
             {"id": "c", "state": "done", "started_at": "2026-12-13T01:00:00Z", "updated_at": "2026-12-13T02:00:00Z"},
         ]}
         self.assertEqual(bstack.agent_hours_today(status, at), 3.5)
+
+    def test_golden_file_must_exist_and_real_files_stay_ignored(self) -> None:
+        os.remove(os.path.join(self.repo, ".engine", "golden", "files", "sample-01.pdf"))
+        self.assertIn("files/sample-01.pdf is listed but not", self.check()[1])
+        self.edit("golden/golden.yaml", "file: files/sample-01.pdf", "file: sample-01.pdf")
+        self.write("golden/sample-01.pdf", "%PDF")
+        self.assertIn("real file outside the gitignored folder", self.check()[1])
+        self.edit("golden/golden.yaml", "real: true", "real: false")
+        self.assertEqual(self.check()[0], 0)
 
     def test_subset_yaml_loader_reads_templates(self) -> None:
         with open(os.path.join(bstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:

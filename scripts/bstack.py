@@ -27,7 +27,7 @@ from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(ROOT, "templates", "engine")
-TEMPLATE_FILES = ["config.yaml", "project.md", "departments.yaml", "status.json"]
+TEMPLATE_FILES = ["config.yaml", "project.md", "departments.yaml", "status.json", "golden/golden.yaml", "golden/.gitignore"]
 
 ROLES = ("planner", "coordinator", "owner", "qa")
 MODES = ("lite", "full")
@@ -36,7 +36,7 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"max_tickets": 30, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3}
+DEFAULT_LIMITS = {"max_tickets": 30, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150}
 
 # What bstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
 # "keep" is reused by v2; "ask" is the owner's call because v1 only added it on their yes.
@@ -357,12 +357,39 @@ def check_status(status: dict) -> list[str]:
     return out
 
 
+def check_golden(repo: str) -> list[str]:
+    path = os.path.join(engine_dir(repo), "golden", "golden.yaml")
+    if not os.path.exists(path):
+        return ["golden: no .engine/golden/golden.yaml (the owner's sample files are the acceptance set)"]
+    files = (read_yaml(path) or {}).get("files") or []
+    if not files:
+        return ["golden: golden.yaml lists no files"]
+    out = []
+    ignore = os.path.join(engine_dir(repo), "golden", ".gitignore")
+    ignored = []
+    if os.path.exists(ignore):
+        with open(ignore, encoding="utf-8") as fh:
+            ignored = fh.read().split()
+    for f in files:
+        name = f.get("file") or ""
+        if not name:
+            out.append("golden: an entry has no file")
+            continue
+        if not os.path.exists(os.path.join(engine_dir(repo), "golden", name)):
+            out.append(f"golden: {name} is listed but not in .engine/golden/")
+        if f.get("real", True) and not any(name.startswith(g.rstrip("*")) for g in ignored):
+            out.append(f"golden: {name} is a real file outside the gitignored folder (keep real files in files/)")
+        if not f.get("path"):
+            out.append(f"golden: {name} has no path to drive")
+    return out
+
+
 def run_check(repo: str) -> list[str]:
     if not os.path.exists(os.path.join(engine_dir(repo), "config.yaml")):
         return [f"no .engine/config.yaml in {repo}: run init first"]
     cfg = load_config(repo)
     deps = load_departments(repo)
-    problems = check_config(cfg) + check_departments(deps, cfg)
+    problems = check_config(cfg) + check_departments(deps, cfg) + check_golden(repo)
     plan = os.path.join(engine_dir(repo), "plan.md")
     if os.path.exists(plan):
         with open(plan, encoding="utf-8") as fh:
@@ -465,9 +492,10 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.path.abspath(args.repo)
 
     if args.cmd == "init":
-        os.makedirs(engine_dir(repo), exist_ok=True)
+        os.makedirs(os.path.join(engine_dir(repo), "golden", "files"), exist_ok=True)
         for name in TEMPLATE_FILES:
             dest = os.path.join(engine_dir(repo), name)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
             if os.path.exists(dest):
                 print(f"kept {dest}")
             else:

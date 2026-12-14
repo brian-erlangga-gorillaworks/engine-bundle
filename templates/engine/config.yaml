@@ -20,6 +20,7 @@ limits:
   review_rounds: 2        # QA rounds per ticket before merge or park
   stall_hours: 2          # no merge for this long stops dispatch
   daily_agent_hours: 24   # Q5: total agent working time per day before dispatch stops
+  fix_lines: 150          # the fast lane's size limit (skills/bstack-fix)
   hunt_passes: 3          # QA bug-hunt passes per milestone before the owner decides on what is left
 
 commands:                 # found by setup from the repo; the repo's own docs win

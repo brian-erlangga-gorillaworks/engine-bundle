@@ -21,6 +21,7 @@ Setup writes these once. Agents read them; only the coordinator writes `status.j
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
 | `.engine/status.json` | Live run state for the dashboard | coordinator |
+| `.engine/golden/` | The owner's sample files, the seeds each needs, and what each must end as | setup, with the owner |
 
 With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 
@@ -41,9 +42,12 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
-5. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
-6. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-7. **Done**: every ticket merged and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
+6. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
+7. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
+8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+
+**The fast lane** (`skills/bstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
 
 ### 4. Limits that make the run end
 
@@ -84,6 +88,7 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | no `.engine/config.yaml` | anything | `skills/bstack-setup`, then `skills/bstack-plan`, then `skills/bstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/bstack-plan`, then `skills/bstack-run` |
 | a plan, run not done | start, resume, go | `skills/bstack-run` from where `status.json` says it stopped |
+| anything | fix ..., this is broken, a screenshot of a problem | `skills/bstack-fix` (the fast lane), beside any run in progress |
 | a run | status | three lines from `status.json`: done/total tickets, what is moving per department, what needs the owner |
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/bstack-plan` section Re-plan |
@@ -110,7 +115,7 @@ Run `python3 <engine>/scripts/bstack.py scan-v1 --repo .`. If it lists anything:
 ### 2. Ask the five questions in one message
 Ask all five at once, each with your recommended answer filled in so the owner can reply "yes":
 
-1. **What are we building?** A spec link, a Linear project, or a paragraph.
+1. **What are we building, and which sample files must work?** A spec link, a Linear project, or a paragraph, plus the owner's own sample inputs (for example the PDFs they test with) and what each should end as. These become the golden acceptance set (`templates/engine/golden/golden.yaml`).
 2. **Linear project** to track it in, or none. If the owner names one that already has tickets, say the planner will adopt it (`skills/bstack-plan` section Adopt).
 3. **Mode**: lite (Sonnet builders, 2 to 3 departments, cheapest) or full (Opus builders, up to 5 departments). Recommend lite unless the feature touches money, auth or personal data.
 4. **Feature branch**: name it, or let setup cut `feature/<slug>` from the base branch.
@@ -130,7 +135,7 @@ Run the planner's model (`python3 scripts/bstack.py dispatch planner`) with the 
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ### 4. Write the files
-Copy `templates/engine/` files into the product repo's `.engine/`: `config.yaml` with the answers, `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/bstack.py check --repo .` and fix what it reports.
+Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/bstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `config.yaml` with the answers, `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/bstack.py check --repo .` and fix what it reports.
 
 With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
 
@@ -149,7 +154,7 @@ Runs on the planner's model (`python3 scripts/bstack.py dispatch planner`). Read
 ### 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
 
-Milestone 0 is 1 to 3 tickets, plus a first QA ticket that builds the verify harness (`skills/verify-harness`) when the repo has no `.engine/verify/`. It merges before any other ticket starts, so every later ticket is checked against a flow that already works end to end.
+Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` through the whole path with its seeds, not one made-up input. Milestone 0 is 1 to 3 tickets, plus a first QA ticket that builds the verify harness (`skills/verify-harness`) when the repo has no `.engine/verify/`. It merges before any other ticket starts, so every later ticket is checked against a flow that already works end to end.
 
 ### 2. Later milestones: outcomes a user could try
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
@@ -230,11 +235,14 @@ When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's 
 ### 5. Keep status.json current
 Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/bstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: bstack status`), not on every change.
 
+### 5b. Fixes from the owner
+A fix the owner asks for (`skills/bstack-fix`) starts at once on its own agent, outside the slot count, and you merge it as soon as its proof and CI are green. A fix that turns out bigger than the fast lane becomes the next ticket for its department.
+
 ### 6. Talk to the owner rarely
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ### 7. Done
-Every ticket merged or parked with the owner's say-so, a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/bstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
 
 
 ## Build (a department owner)
@@ -285,14 +293,18 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 - At each milestone, add that milestone's user path to the suite as its own ticket in the plan. Driven through the real UI or API, with synthetic data.
 - A flaky test is a blocking finding against the suite, fixed by you, never skipped.
 
+### Golden acceptance (milestone 0, every milestone end, and before Done)
+For each file in `.engine/golden/golden.yaml`: create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
+
 ### Bug hunt (end of each milestone, and before Done)
 Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
 
 1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
-2. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
-3. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
-4. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
-5. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+2. **Look at every screenshot.** Take a full-page screenshot of each screen and state at each viewport, and read it as a picky user would: stray bars or empty bands, overlapping or clipped text, misaligned columns, placeholder or debug text, broken or missing images, messages like "not available" on the happy path, buttons that look disabled but are not, anything that does not match the approved mockup. Compare with the previous milestone's screenshots of the same screen; an unexplained change is a finding. Each visual bug gets a layout or locator assertion that fails now, so it cannot come back.
+3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
+4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
+6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 
 ### Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

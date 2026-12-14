@@ -41,6 +41,7 @@ jobs:
           repo="$(mktemp -d)"
           python3 scripts/bstack.py --repo "$repo" init
           printf '# Plan\n\n## Milestone 0: skeleton\n\n| Id | Title | Department | Blocked by | State | PR |\n|---|---|---|---|---|---|\n| T1 | Skeleton | backend | | todo | |\n' > "$repo/.engine/plan.md"
+          echo 'synthetic sample' > "$repo/.engine/golden/files/sample-01.pdf"
           python3 scripts/bstack.py --repo "$repo" check
 
   ui-scripts:

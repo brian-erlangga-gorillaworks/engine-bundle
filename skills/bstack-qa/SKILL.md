@@ -25,14 +25,18 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 - At each milestone, add that milestone's user path to the suite as its own ticket in the plan. Driven through the real UI or API, with synthetic data.
 - A flaky test is a blocking finding against the suite, fixed by you, never skipped.
 
+## Golden acceptance (milestone 0, every milestone end, and before Done)
+For each file in `.engine/golden/golden.yaml`: create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
+
 ## Bug hunt (end of each milestone, and before Done)
 Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
 
 1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
-2. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
-3. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
-4. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
-5. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+2. **Look at every screenshot.** Take a full-page screenshot of each screen and state at each viewport, and read it as a picky user would: stray bars or empty bands, overlapping or clipped text, misaligned columns, placeholder or debug text, broken or missing images, messages like "not available" on the happy path, buttons that look disabled but are not, anything that does not match the approved mockup. Compare with the previous milestone's screenshots of the same screen; an unexplained change is a finding. Each visual bug gets a layout or locator assertion that fails now, so it cannot come back.
+3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
+4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
+6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 
 ## Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

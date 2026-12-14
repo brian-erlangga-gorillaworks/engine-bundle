@@ -13,6 +13,7 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | no `.engine/config.yaml` | anything | `skills/bstack-setup`, then `skills/bstack-plan`, then `skills/bstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/bstack-plan`, then `skills/bstack-run` |
 | a plan, run not done | start, resume, go | `skills/bstack-run` from where `status.json` says it stopped |
+| anything | fix ..., this is broken, a screenshot of a problem | `skills/bstack-fix` (the fast lane), beside any run in progress |
 | a run | status | three lines from `status.json`: done/total tickets, what is moving per department, what needs the owner |
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/bstack-plan` section Re-plan |

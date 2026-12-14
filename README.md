@@ -22,6 +22,10 @@ Then, in the repo you want to build in, run `/bstack`. Codex and ChatGPT: put `c
 5. **The coordinator** routes tickets by department, merges into the feature branch, and runs the end-to-end smoke test after every merge and the full suite at each milestone.
 6. **Done** when every ticket is merged and the end-to-end suite is green. You open the PR to main.
 
+**Golden acceptance.** Setup asks for your own sample files (for example the PDFs you test with) and what each should end as. QA drives every one through the whole path in the real UI with the data it needs seeded, and the run is not done until all of them pass. Real files stay on the machine, out of git.
+
+**The fast lane.** Point at one problem ("fix: grey bar above the PDF page", or a screenshot) and one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/bstack-fix`).
+
 You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
 ## Linear
@@ -50,7 +54,8 @@ skills/bstack-setup/      the five questions, departments, .engine/ files
 skills/bstack-plan/       walking skeleton, the 30-ticket plan, adopting an existing Linear project
 skills/bstack-run/        the coordinator
 skills/bstack-build/      a department owner
-skills/bstack-qa/         the QA department
+skills/bstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots
+skills/bstack-fix/        the fast lane for one small fix
 skills/verify-harness/    drive the real app and capture proof
 skills/bstack-extras/     optional layers: second reviewer, blast radius, formal checks, audits
 skills/engine-board/      the live board

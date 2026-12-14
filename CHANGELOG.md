@@ -14,6 +14,10 @@ bstack v2 is a rebuild. v1 turned a small feature into about 360 Linear tickets 
 - **Live status for the dashboard**: `.engine/status.json`, kept valid by `scripts/bstack.py status`.
 - **Kept**: the verify harness (rewritten shorter), `verify-app.mjs`, `ui-check.mjs`, the engine board. Optional extras, off by default: second QA reviewer (on by default for high-risk tickets), blast radius (on for shared contracts), interrogate, formal checks, mutation tests, sampling, independent audit, comment pass, design critique (`skills/bstack-extras`).
 - **Removed**: the router, the briefs, gates, roles pages, principles, ticket fold, ready check, issue standard, the state document, ledger, merge check, CI triage and 15 scripts, the evals and the guide. Every agent now reads `ENGINE.md` (one page) and one skill.
+- **Golden acceptance**: the owner's own sample files, their seeds and expected results in `.engine/golden/`; milestone 0 and Done require every one to pass in the real UI. Real files stay gitignored.
+- **Fast lane** (`skills/bstack-fix`): one small fix reproduced as a failing Playwright step, fixed, proven with screenshots and merged in minutes, beside the run.
+- **Bug hunt with a visual pass**: QA screenshots every screen and state at each viewport, reads them for layout glitches, and turns each into a failing assertion; up to 3 passes per milestone.
+- **v1 cleanup and adopt**: `scripts/bstack.py scan-v1` lists v1 files; setup removes them after the owner's yes; adopt starts from driving what already works.
 - Plugin manifest for Claude Code (`.claude-plugin/`).
 
 ## v1

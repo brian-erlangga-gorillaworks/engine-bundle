@@ -10,7 +10,7 @@ Runs on the planner's model (`python3 scripts/bstack.py dispatch planner`). Read
 ## 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
 
-Milestone 0 is 1 to 3 tickets, plus a first QA ticket that builds the verify harness (`skills/verify-harness`) when the repo has no `.engine/verify/`. It merges before any other ticket starts, so every later ticket is checked against a flow that already works end to end.
+Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` through the whole path with its seeds, not one made-up input. Milestone 0 is 1 to 3 tickets, plus a first QA ticket that builds the verify harness (`skills/verify-harness`) when the repo has no `.engine/verify/`. It merges before any other ticket starts, so every later ticket is checked against a flow that already works end to end.
 
 ## 2. Later milestones: outcomes a user could try
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
