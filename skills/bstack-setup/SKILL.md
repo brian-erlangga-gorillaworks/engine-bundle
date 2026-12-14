@@ -49,6 +49,8 @@ With Linear: create the `department:<name>` labels in the team if they are missi
 Commit `.engine/` to the feature branch: `chore: attach bstack`. That commit is the only change setup makes to the repo.
 
 ## 5. Hand over to the planner
+Record yourself as `coordinator` (`--note "setup"`) while you work and `done` at the hand-over, so the dashboard is lit from the first minute (`ENGINE.md` section 1).
+
 Run `skills/bstack-plan`. The owner sees one message with departments and plan together, and answers once.
 
 If `<engine>/scripts/engine-dashboard.sh` exists, run it from the product repo (`--init <feature-slug>` the first time, `--no-open` when headless) and include its link in that message.

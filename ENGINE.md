@@ -4,7 +4,7 @@ bstack attaches to a repo, asks five questions once, plans the feature, and runs
 
 ## 1. Files in the product repo
 
-Setup writes these once. Agents read them; only the coordinator writes `status.json`.
+Setup writes these once. Agents read them. `status.json` is the exception: see below.
 
 | File | What it holds | Who writes it |
 |---|---|---|
@@ -12,8 +12,17 @@ Setup writes these once. Agents read them; only the coordinator writes `status.j
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
-| `.engine/status.json` | Live run state for the dashboard | coordinator |
+| `.engine/status.json` | Live run state for the dashboard | every agent its own row; the coordinator tickets and run state |
 | `.engine/golden/` | The owner's sample files, the seeds each needs, and what each must end as | setup, with the owner |
+
+**Every agent shows on the dashboard.** Each agent, from whatever worktree it runs in, records itself when it starts and when it ends, and when it starts waiting:
+
+```
+python3 <engine>/scripts/bstack.py status agent <id> --role <planner|coordinator|owner|qa> --department <name> --ticket <id> --state working --note "<what you are doing, a few words>"
+python3 <engine>/scripts/bstack.py status agent <id> --role <role> --state done      # or failed, waiting
+```
+
+`<id>` is short and stable (`planner`, `qa-1`, `web-1`, `fix-1`). Setup records itself as `coordinator`, the fast lane as `owner`, a reality-check walk or bug hunt as `qa`. A long task (more than about an hour) repeats the `working` line when it moves to its next step, or the dashboard shows it offline. Only the coordinator writes tickets and `run.state`. The dashboard merges the file from every worktree.
 
 With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 

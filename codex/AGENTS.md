@@ -12,7 +12,7 @@ bstack attaches to a repo, asks five questions once, plans the feature, and runs
 
 ### 1. Files in the product repo
 
-Setup writes these once. Agents read them; only the coordinator writes `status.json`.
+Setup writes these once. Agents read them. `status.json` is the exception: see below.
 
 | File | What it holds | Who writes it |
 |---|---|---|
@@ -20,8 +20,17 @@ Setup writes these once. Agents read them; only the coordinator writes `status.j
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
-| `.engine/status.json` | Live run state for the dashboard | coordinator |
+| `.engine/status.json` | Live run state for the dashboard | every agent its own row; the coordinator tickets and run state |
 | `.engine/golden/` | The owner's sample files, the seeds each needs, and what each must end as | setup, with the owner |
+
+**Every agent shows on the dashboard.** Each agent, from whatever worktree it runs in, records itself when it starts and when it ends, and when it starts waiting:
+
+```
+python3 <engine>/scripts/bstack.py status agent <id> --role <planner|coordinator|owner|qa> --department <name> --ticket <id> --state working --note "<what you are doing, a few words>"
+python3 <engine>/scripts/bstack.py status agent <id> --role <role> --state done      # or failed, waiting
+```
+
+`<id>` is short and stable (`planner`, `qa-1`, `web-1`, `fix-1`). Setup records itself as `coordinator`, the fast lane as `owner`, a reality-check walk or bug hunt as `qa`. A long task (more than about an hour) repeats the `working` line when it moves to its next step, or the dashboard shows it offline. Only the coordinator writes tickets and `run.state`. The dashboard merges the file from every worktree.
 
 With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 
@@ -143,6 +152,8 @@ With Linear: create the `department:<name>` labels in the team if they are missi
 Commit `.engine/` to the feature branch: `chore: attach bstack`. That commit is the only change setup makes to the repo.
 
 ### 5. Hand over to the planner
+Record yourself as `coordinator` (`--note "setup"`) while you work and `done` at the hand-over, so the dashboard is lit from the first minute (`ENGINE.md` section 1).
+
 Run `skills/bstack-plan`. The owner sees one message with departments and plan together, and answers once.
 
 If `<engine>/scripts/engine-dashboard.sh` exists, run it from the product repo (`--init <feature-slug>` the first time, `--no-open` when headless) and include its link in that message.
@@ -193,6 +204,9 @@ Send the owner one message: the departments (name, what each owns, model), the m
 4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
+
+### Show on the dashboard
+Record yourself as `planner` when you start and `done` when the plan is sent (`ENGINE.md` section 1, every agent shows on the dashboard). A reality check records itself as `qa`.
 
 ### Re-plan
 Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.
@@ -269,6 +283,9 @@ You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md`
 ### When you finish a ticket
 Report to the coordinator in two lines: `<ticket> ready at <sha>, PR <link>` and what it unblocks. Then take your next ticket. Do not wait for the merge unless your next ticket is blocked by this one.
 
+### Show on the dashboard
+Record yourself (`--role owner`, your department, the ticket) when you pick up a ticket, `waiting` while QA reviews, and `done` when it merges (`ENGINE.md` section 1). That row is the only `.engine/` write you make.
+
 ### Never
 Merge, push to another department's branch, edit `.engine/` files, approve your own PR, or put real customer data anywhere.
 
@@ -308,6 +325,9 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. A bug is real work, so it is a ticket; a non-blocking finding is not, and goes to Follow-ups.
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
 6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+
+### Show on the dashboard
+Record yourself (`--role qa`, your department, the ticket or `--note "reality check"` / `"bug hunt"`) at the start of every review, walk or hunt, and `done` at its end (`ENGINE.md` section 1).
 
 ### Never
 Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.
