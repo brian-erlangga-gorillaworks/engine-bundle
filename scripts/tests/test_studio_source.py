@@ -53,6 +53,22 @@ class SourceDeskTest(unittest.TestCase):
         self.assertIn("+TWO", diff)
         self.assertIsNone(file_diff(self.repo, deps, "0" * 16, now))
 
+    def test_active_worktrees_keeps_this_checkout_and_the_newest(self):
+        import os
+        from engine_studio_status import active_worktrees
+        old, new = self.repo.parent / (self.repo.name + "-old"), self.repo.parent / (self.repo.name + "-new")
+        for tree, branch in ((old, "old"), (new, "new")):
+            self.git("worktree", "add", "-q", "-b", branch, str(tree))
+            self.addCleanup(lambda t=tree: subprocess.run(["git", "-C", str(self.repo), "worktree", "remove", "--force", str(t)],
+                                                          capture_output=True))
+        stamp = datetime.now(timezone.utc).timestamp()
+        for tree, age in ((old, 3600), (new, 0)):
+            git_dir = Path((tree / ".git").read_text(encoding="utf-8").split(":", 1)[1].strip())
+            for name in ("index", "HEAD"):
+                os.utime(git_dir / name, (stamp - age, stamp - age))
+        self.assertEqual(active_worktrees(self.repo, limit=1), [self.repo, new.resolve()])
+        self.assertEqual(len(active_worktrees(self.repo)), 3)
+
     def test_cards_screenshot_and_reports(self):
         shots = self.repo / "artifacts" / "verify" / "run-7"
         (shots / "logs").mkdir(parents=True)

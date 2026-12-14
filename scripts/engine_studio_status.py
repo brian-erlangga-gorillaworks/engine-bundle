@@ -52,6 +52,46 @@ def worktrees(repo: Path) -> list[Path]:
     return found
 
 
+ACTIVE_TREES = 12
+
+
+def _git_dir(tree: Path) -> Path:
+    """The worktree's own git directory: `.git` itself, or the folder a linked worktree's `.git` file names."""
+    dot = tree / ".git"
+    try:
+        if dot.is_file():
+            line = dot.read_text(encoding="utf-8", errors="replace").strip()
+            if line.startswith("gitdir:"):
+                found = Path(line[len("gitdir:"):].strip())
+                return found if found.is_absolute() else (tree / found).resolve()
+    except OSError:
+        pass
+    return dot
+
+
+def _last_touched(tree: Path) -> float:
+    """When the worktree last changed, from files that cost one stat each: its index, its HEAD, its status.json."""
+    git_dir = _git_dir(tree)
+    newest = 0.0
+    for path in (git_dir / "index", git_dir / "HEAD", tree / PATH):
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def active_worktrees(repo: Path, limit: int = ACTIVE_TREES) -> list[Path]:
+    """This checkout first, then the `limit` other worktrees touched most recently.
+
+    A repository can hold over a hundred worktrees, and one `git diff` on a large one takes seconds, so the
+    Git-backed desks read only the worktrees in use now. Ranking costs a few stats per worktree, no Git call.
+    """
+    trees = worktrees(repo)
+    others = sorted(trees[1:], key=_last_touched, reverse=True)
+    return trees[:1] + others[:max(0, limit)]
+
+
 def read_status(repo: Path, mapping: dict[str, str], *, now: datetime, stall_minutes: int) -> dict | None:
     """Merge `.engine/status.json` from this checkout and every worktree of the repo.
 

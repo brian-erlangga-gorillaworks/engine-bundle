@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Source desk and Build & QA data for Feature Studio HQ, read from Git and the run's QA files.
 
-Source desk: files changed in the last 48 hours on each worktree's branch, plus uncommitted changes in
-every worktree, each with its department (from `owns` in .engine/departments.yaml), +/- line counts and
+Source desk: files changed in the last 48 hours on each active worktree's branch, plus uncommitted changes in
+each active worktree (this checkout and the 12 touched most recently; engine_studio_status.active_worktrees), each with its department (from `owns` in .engine/departments.yaml), +/- line counts and
 age. `file_diff` returns one file's diff for the code view.
 
 Build & QA: three cards (last commit on the feature branch, the newest verify-harness session under
@@ -21,11 +21,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 from engine_studio_snapshot import text, timestamp, utc
-from engine_studio_status import worktrees
+from engine_studio_status import active_worktrees
 
 WINDOW_HOURS = 48
+CACHE_SECONDS = 30  # the board polls every 2 s; Git is read again at most this often
+_cache: dict[str, tuple[float, list[dict]]] = {}
 MAX_FILES = 100
 MAX_DIFF_BYTES = 96 * 1024
 MAX_SHOT_BYTES = 8 * 1024 * 1024
@@ -66,10 +69,21 @@ def numstat(line: str) -> tuple[int, int, str] | None:
 
 
 def changed_files(repo: Path, departments: list[dict], now: datetime) -> list[dict]:
+    """changed_files_now, reused for CACHE_SECONDS: a scan runs Git in every active worktree."""
+    key = f"{Path(repo).resolve()}\0{departments!r}"
+    hit = _cache.get(key)
+    if hit is not None and time.monotonic() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    rows = changed_files_now(repo, departments, now)
+    _cache[key] = (time.monotonic(), rows)
+    return rows
+
+
+def changed_files_now(repo: Path, departments: list[dict], now: datetime) -> list[dict]:
     """Newest change per (worktree, path): uncommitted first, then commits in the window."""
     found: dict[tuple[str, str], dict] = {}
     since = (now - timedelta(hours=WINDOW_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for tree in worktrees(repo):
+    for tree in active_worktrees(repo):
         branch = git(tree, "branch", "--show-current").strip() or "detached"
         for line in git(tree, "diff", "--numstat", "HEAD").splitlines():
             row = numstat(line)
@@ -131,7 +145,7 @@ def file_diff(repo: Path, departments: list[dict], ident: str, now: datetime) ->
 def screenshots(repo: Path) -> list[tuple[Path, Path, float]]:
     """(worktree, file, mtime) for QA screenshots under each worktree's artifacts/verify, newest first."""
     shots, scanned = [], 0
-    for tree in worktrees(repo):
+    for tree in active_worktrees(repo):
         root = tree / "artifacts" / "verify"
         if not root.is_dir():
             continue
@@ -162,7 +176,7 @@ def shot_bytes(repo: Path, ident: str) -> tuple[bytes, str] | None:
 
 def verify_session(repo: Path) -> dict | None:
     newest = None
-    for tree in worktrees(repo):
+    for tree in active_worktrees(repo):
         root = tree / "artifacts" / "verify"
         if not root.is_dir():
             continue
