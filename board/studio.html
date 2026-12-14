@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Feature Studio HQ</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <!-- Office sprites, shell styles and rendering adapted from Brian Erlangga’s Studio HQ (cd5189e).
+MIT License
+
+Copyright (c) 2026 Brian Erlangga
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-->
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 48 48" aria-hidden="true" class="logo">
+        <rect width="48" height="48" rx="13" fill="#ffb18c"/>
+        <path fill="#281e35" d="M6 36h3V21h5v-5h5v-4h4V7h2v5h4v4h5v5h5v15h3v3H6z"/>
+        <path stroke="#ffb18c" stroke-width="3.5" d="M16 23h4m3 0h3m3 0h3m-16 6h4m3 0h3m3 0h3"/>
+        <path fill="#ffb18c" d="M21 34h6v5h-6z"/>
+      </svg>
+      <div>
+        <div class="brand-line"><span id="brandName">Feature Studio HQ</span><span id="project"></span></div>
+        <h1></h1>
+      </div>
+    </div>
+    <div class="summary">
+      <div class="metrics" role="group" aria-label="Filter workers by status"></div>
+      <div class="signal"><span role="status" id="connection"></span><span id="updated"></span></div>
+      <div class="tools"><input id="file" type="file" accept=".json,application/json" hidden>
+        <button class="action" id="load">Load JSON</button><button id="reset" hidden></button>
+      </div>
+    </div>
+  </header>
+  <p id="pauseInfo" hidden><strong>Production work paused</strong> Review saved issues, activity and evidence by department.</p>
+  <p id="notice" role="alert" hidden></p>
+  <noscript>Enable JavaScript to view the studio.</noscript>
+  <section id="loops" aria-labelledby="loopTitle">
+    <div class="heading">
+      <h2 id="loopTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-7l3 3m0-6v6h-6M21 12a9 9 0 0 1-15 7l-3-3m0 6v-6h6M8 12l3 3 5-6"/></svg>Verification loops</h2>
+      <span id="loopStatus" role="status">Live status unavailable</span>
+    </div>
+    <ul id="loopRows" aria-label="Verification handoffs"></ul>
+  </section>
+  <main>
+    <section class="teams" aria-labelledby="departments">
+      <div class="heading">
+        <h2 id="departments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h10v17m0-13h4v13M8 8h4m-4 4h4m-4 4h4"/></svg>Departments</h2>
+        <div class="tools"><button id="all">All teams</button><button class="action" id="people" aria-expanded="false" aria-controls="roster">Roster ↗</button></div>
+      </div>
+      <div id="floor" aria-label="Filter by department" role="group"></div>
+      <div class="roster-heading"><h3 id="focus">Worker check-ins</h3><span id="detail" role="status"></span></div>
+      <ul id="roster" aria-labelledby="focus"></ul>
+    </section>
+    <section class="media" aria-labelledby="reviewTitle">
+      <div class="heading">
+        <h2 id="reviewTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10M7 5l10 5"/></svg><span id="pane">Feature review</span></h2>
+        <div class="tools"><button id="switch" hidden></button><span id="counter"></span><button class="action" id="expand" aria-haspopup="dialog">Expand ↗</button></div>
+      </div>
+      <div class="screen"><button id="prev" aria-label="Previous item">‹</button><div id="stage"></div><button id="next" aria-label="Next item">›</button></div>
+      <div id="caption" class="caption"></div><div id="strip" role="group" aria-label="Work items"></div>
+    </section>
+    <section class="history" aria-labelledby="activity">
+      <div class="heading"><h2 id="activity"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M6 7.5v9M18 7.5v1c0 8-12 2-12 8"/></svg>Work activity</h2><span class="tools" id="eventCount"></span></div>
+      <div id="pickup" role="region" aria-labelledby="pickupTitle" hidden>
+        <div class="queue-heading"><h3 id="pickupTitle">Pickup queue</h3><strong id="capacity"></strong></div>
+        <p id="ledgerState"></p>
+        <ol id="queueRows" tabindex="0" aria-label="Ranked and waiting work across all teams"></ol>
+        <p>Planning only. Dispatch requires coordinator preflight and a separate independent verifier per ticket.</p>
+      </div>
+      <ol id="timeline"></ol>
+    </section>
+    <section class="qa" aria-labelledby="evidence">
+      <div class="heading"><h2 id="evidence"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 11l3 3 5-5"/></svg>Build &amp; QA</h2><span class="tools">Project evidence</span></div>
+      <div id="totals"></div><ul id="proofs"></ul>
+    </section>
+  </main>
+  <footer><span id="source"></span><span id="checked"></span></footer>
+</div>
+<dialog aria-labelledby="dialogTitle"><div class="heading"><h2 id="dialogTitle">Feature review</h2><button id="close" autofocus>Close ×</button></div><div id="expanded"></div></dialog>
+<!-- Office tile set. The workspace lighting, fixtures and available desks vary by department. -->
+<svg class="library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+  <linearGradient id="room-light" x2="0" y2="1">
+    <stop stop-color="currentColor" stop-opacity=".54"/><stop offset=".47" stop-color="currentColor" stop-opacity=".18"/>
+    <stop offset="1" stop-color="currentColor" stop-opacity=".31"/>
+  </linearGradient>
+  <linearGradient id="desk-top" x2="0" y2="1">
+    <stop stop-color="#875647"/><stop offset=".22" stop-color="#bd8361"/>
+    <stop offset=".85" stop-color="#dfae76"/><stop offset="1" stop-color="#ffd596"/>
+  </linearGradient>
+  <linearGradient id="beam" x2="0" y2="1">
+    <stop stop-color="#fff0b8" stop-opacity=".34"/><stop offset="1" stop-color="#fff0b8" stop-opacity="0"/>
+  </linearGradient>
+  <pattern id="boards" width="86" height="22" patternUnits="userSpaceOnUse">
+    <path d="M0 .5h86M12 0v11m-12 .5h86M55 11v11" stroke="#11172a" stroke-opacity=".5"/>
+    <path d="M2 2h8m7 0h47M3 13h38m19 0h26" stroke="#d9d5ee" stroke-opacity=".1"/>
+  </pattern>
+  <g id="base">
+    <rect width="256" height="133" fill="#101524"/>
+    <rect x="3" y="3" width="250" height="126" fill="currentColor" opacity=".35"/>
+    <rect x="3" y="3" width="250" height="126" fill="url(#room-light)" opacity=".32"/>
+    <rect x="5" y="36" width="246" height="90" fill="url(#boards)"/>
+    <path fill="#0e1321" opacity=".65" d="M3 30h250v9H3zm0 9h5v87H3zm245 0h5v87h-5zM3 123h250v5H3z"/>
+    <path fill="currentColor" d="M0 0h256v3H0zm0 128h256v3H0zM1 3h3v125H1zm251 0h3v125h-3z" opacity=".58"/>
+    <path fill="#e1f4ff" opacity=".42" d="M14 0h57v2H14zm168 0h57v2h-57zM30 128h53v1H30zm161 0h48v1h-48z"/>
+    <path stroke="#101628" stroke-width="3" d="M10 31h235M47 33h161"/>
+    <path stroke="#fff0be" stroke-width="2" d="M47 31h35m29 0h34m29 0h35"/>
+    <path fill="url(#beam)" d="M47 32h35l16 41H31zm64 0h34l16 41H95zm63 0h35l16 41h-71z"/>
+    <path fill="#11192c" d="M37 76h182v43H37z" opacity=".45"/>
+    <path fill="currentColor" d="M40 78h176v38H40z" opacity=".16"/>
+    <path stroke="currentColor" opacity=".27" d="M42 113h172m-172-2h172"/>
+  </g>
+  <g id="books">
+    <path fill="#15192b" d="M0 0h47v20H0z"/>
+    <path fill="#906451" d="M0 17h47v3H0zM1 2h2v15H1zm43 0h2v15h-2z"/>
+    <path fill="#edb282" d="M3 16h41v2H3zM7 5h4v11H7zm12-3h3v14h-3zm18 5h5v9h-5z"/>
+    <path fill="currentColor" d="M4 7h2v9H4zm8-4h3v13h-3zm11 3h3v10h-3zm9-1h4v11h-4z"/>
+    <path fill="#ae6863" d="M16 4h2v12h-2zm11 0h3v12h-3z"/>
+    <path stroke="#fff2cd" d="M7 8h4m1-3h3m4 2h3m10 4h4m1-2h4"/>
+  </g>
+  <g id="picture">
+    <path fill="#181929" d="M0 0h29v21H0z"/>
+    <path fill="#bb876d" d="M1 1h27v18H1z"/>
+    <path fill="#8765a0" d="M3 3h23v14H3z"/>
+    <path fill="#ffcf8d" d="M7 5h5v5H7z"/>
+    <path fill="#352e56" d="m3 15 5-4 3 3 8-8 7 6v5H3z"/>
+  </g>
+  <g id="plant">
+    <path fill="#101425" opacity=".6" d="M0 29h26v4H0z"/>
+    <path fill="#834743" d="M4 20h18v5h-2v6H6v-6H4z"/>
+    <path fill="#f7b277" d="M4 20h18v3H4zm3 4h4v6H7z"/>
+    <path fill="#226958" d="M11 22 1 15V8h5l5 4 3-12h5l-1 13 6-5v6l-6 8z"/>
+    <path fill="#58b287" d="M12 21 2 13 0 6l6 1 6 6 1-10 3-3 2 10-4 8 7-8 5-2-2 8-7 5z"/>
+    <path fill="#a1d98c" d="M2 7h4l5 6zM16 0l1 7-4 6V4zm5 11 4-2-6 8h-3z"/>
+  </g>
+  <g id="tower">
+    <path fill="#0d1323" d="M0 2h24v54H0z"/>
+    <path fill="#4b5269" d="M2 0h20v53H2z"/>
+    <path fill="#151e30" d="M4 4h16v46H4z"/>
+    <path stroke="#354562" stroke-width="4" d="M5 10h14M5 17h14M5 24h14M5 31h14M5 38h14M5 45h14"/>
+    <path stroke="#87ffe0" stroke-width="2" d="M6 10h3m-3 7h3m-3 7h3m-3 7h3m-3 7h3m-3 7h3"/>
+    <path stroke="#ffb68d" stroke-width="2" d="M15 10h3m-3 14h3m-3 7h3m-3 14h3"/>
+  </g>
+  <g id="workstation">
+    <path fill="#0c1121" opacity=".6" d="M-29 64h58v37h-58z"/>
+    <path fill="#14182a" d="M-30 56h60v32h-3v10h-6V88h-42v10h-6V88h-3z"/>
+    <path fill="#70483e" d="M-29 73h58v12h-58zm3 13h3v9h-3zm49 0h3v9h-3z"/>
+    <path fill="url(#desk-top)" d="M-28 55h56v24h-56z"/>
+    <path fill="#282537" d="M-19 41h38v26H4v2h6v3h-20v-3h6v-2h-15zM-12 73h24v5h-24zm27 0h4v5h-4z"/>
+    <path fill="#111628" d="M-18 42h36v23h-36z"/>
+    <path fill="#2d3c55" d="M-16 44h32v19h-32z"/>
+    <path fill="currentColor" opacity=".14" d="M-16 44H9L-9 63h-7zm27 0h4L-4 63h-3z"/>
+    <path fill="#b4c3cb" d="M-10 74h20v1h-20zm0 2h20v1h-20zM15 73h3v2h-3z"/>
+    <path fill="#d67c59" d="M20 65h6v7h-6zm-46-5h6v8h-6z"/>
+    <path fill="#fff2c0" d="M20 64h6v3h-6zm-46-6h6v8h-6z"/>
+    <path fill="#1b2438" d="M21 65h4v1h-4z"/>
+  </g>
+  <g id="chair">
+    <path d="M-15 111h30v8h-30z" fill="#121524" opacity=".65"/>
+    <path fill="#0f1423" d="M-14 87h28v15H9v6H3v5h8v4h-22v-4h8v-5h-6v-6h-5z"/>
+    <path fill="#2b364e" d="M-11 83h22v20h-22z"/>
+    <path fill="#121a2a" d="M-12 89h24v18h-24z"/>
+    <path fill="#44516b" d="M-10 89h20v13h-20z"/>
+    <path fill="currentColor" opacity=".42" d="M-10 89h20v3h-20zm4 7H6v2H-6z"/>
+  </g>
+  <g id="worker">
+    <path fill="#191d30" d="M-17 75h34v20h-34z"/>
+    <path fill="#e8a577" d="M-17 72h5v7h-5zm29 0h5v7h-5z"/>
+    <path fill="currentColor" d="M-16 77h32v17H9v-4H-9v4h-7z"/>
+    <path fill="#171827" d="M-13 77V65h2v-5h5v-3H6v3h5v5h2v12h-3v5H6v3H-6v-3h-4v-5z"/>
+    <path fill="var(--hair, #75475a)" d="M-10 73v-9h4v-4H6v4h4v12H7v3H-7v-3h-3z"/>
+    <path fill="#f5bc8c" opacity=".4" d="M-8 65h7v3h-7zm3-3h9v2h-9z"/>
+    <path stroke="#0e1831" stroke-width="3" d="M-11 71v-6H-8v-3H8v3h3v6" fill="none"/>
+    <path stroke="#f2e6bf" stroke-width="2" d="M-8 62H8M-11 65v8m22-8v8"/>
+    <path fill="currentColor" d="M-14 69h6v9h-6zm22 0h6v9H8z"/>
+    <path stroke="#f6ddbc" stroke-width="2" d="M-14 71h3m0 3h-3m25-3h3m-3 3h3"/>
+  </g>
+  <!-- Department fixtures and screen contents. -->
+  <g id="speaker">
+    <path fill="#171829" d="M0 0h22v47H0z"/>
+    <path fill="#4f393a" d="M2 2h18v42H2z"/>
+    <circle fill="#231e29" stroke="#c18864" stroke-width="2" cx="11" cy="12" r="6"/>
+    <circle fill="#231e29" stroke="#eeb571" stroke-width="2" cx="11" cy="31" r="8"/>
+    <circle fill="currentColor" cx="11" cy="31" r="3"/>
+  </g>
+  <g id="arcade">
+    <path fill="#15192b" d="M0 0h27v11h-2v18h2v30H0V29h2V11H0z"/>
+    <path fill="currentColor" d="M2 2h23v7H2zm2 11h19v15H4zM1 31h25v6H1zm2 9h21v16H3z"/>
+    <path fill="#203053" d="M5 14h17v13H5zm0 28h17v12H5z"/>
+    <path fill="#ffb498" d="M9 18h3v-2h3v2h3v6h-2v-2h-5v2H9zm0 27h9v2H9zM5 32h4v3H5z"/>
+    <path stroke="#fcf6be" stroke-width="2" d="M6 5h15m-6 29h3m2 0h3"/>
+  </g>
+  <g id="paints">
+    <path fill="#171e25" d="M0 0h28v48H0z"/>
+    <path fill="#93645b" d="M2 2h24v43H2z"/>
+    <path stroke-width="9" stroke="#ffd99f" d="M4 9h9m2 0h9M4 20h9m2 0h9M4 31h9m2 0h9"/>
+    <path stroke-width="8" stroke="#ed747b" d="M4 9h9m2 11h9"/>
+    <path stroke-width="8" stroke="#82bad8" d="M4 31h9"/>
+    <path stroke-width="8" stroke="#85c399" d="M15 31h9"/>
+  </g>
+  <g id="artboard">
+    <path stroke="#d59364" stroke-width="5" d="M3 46 16 1l14 45M0 30h33"/>
+    <path fill="#ffe8c2" d="M0 6h33v23H0z"/>
+    <path fill="#cf7797" d="M4 8h25v18H4z"/>
+    <path fill="#ffdb91" d="M8 11h6v6H8z"/>
+    <path fill="#614679" d="m4 23 6-5 6 4 8-11 5 6v9H4z"/>
+  </g>
+  <g id="city">
+    <path fill="#171628" d="M0 0h56v24H0z"/>
+    <path fill="#995e95" d="M2 2h52v20H2z"/>
+    <path fill="#f6a17a" d="M2 11h52v11H2z"/>
+    <path fill="#ffdf90" d="M29 5h8v9h-8z"/>
+    <path fill="#373756" d="M2 9h6v5h4V6h5v8h6v-3h4v7h9v-5h5V8h5v3h6v11H2z"/>
+    <path stroke="#ffc481" stroke-width="1.5" d="M14 9h2m-2 3h2m-2 3h2m-12 1h2m17 1h2m14-1h2m3 2h2"/>
+    <path stroke="#161e32" stroke-width="2" d="M20 0v24M38 0v24"/>
+  </g>
+  <g id="game">
+    <use href="#arcade" x="8" y="41"/>
+    <use href="#arcade" x="221" y="41"/>
+    <use href="#picture" x="161" y="7"/>
+    <use href="#city" x="192" y="5"/>
+  </g>
+  <g id="design">
+    <use href="#books" x="200" y="7"/>
+    <use href="#picture" x="165" y="6"/>
+    <use href="#paints" x="9" y="39"/>
+    <use href="#plant" x="223" y="44"/>
+  </g>
+  <g id="code">
+    <use href="#tower" x="10" y="39"/>
+    <use href="#tower" x="222" y="39"/>
+    <use href="#city" x="190" y="5"/>
+    <path fill="#101828" d="M155 5h32v23h-32z"/>
+    <path stroke="currentColor" stroke-width="2" d="m159 18 6-5 6 4 5-8 6 4m-23 10h23"/>
+  </g>
+  <g id="art">
+    <use href="#artboard" x="8" y="43"/>
+    <use href="#paints" x="220" y="42"/>
+    <use href="#books" x="200" y="6"/>
+    <use href="#picture" x="166" y="6"/>
+    <use href="#picture" x="134" y="6"/>
+  </g>
+  <g id="ops">
+    <use href="#city" x="190" y="5"/>
+    <use href="#picture" x="156" y="7"/>
+    <use href="#plant" x="9" y="45"/>
+    <use href="#plant" x="220" y="50"/>
+    <path fill="#382b36" d="M55 55h145v44H55z"/>
+    <path fill="#66969e" stroke="#dcab7d" stroke-width="4" d="M57 53h142v36H57z"/>
+    <path fill="#96bf88" d="M61 56h29v9h8v12H87v9H61zm79 0h56v30h-26V74h-30z"/>
+  </g>
+  <g id="audio">
+    <use href="#books" x="198" y="7"/>
+    <use href="#speaker" x="11" y="43"/>
+    <use href="#speaker" x="223" y="43"/>
+    <path fill="#202238" d="M96 8h92v19H96z"/>
+    <path stroke="currentColor" stroke-width="3" d="M101 16v4m6-8v12m6-9v6m6-11v16m6-11v6m6-8v10m6-7v4m6-5v6m6-11v16m6-12v8m6-10v12m6-12v12m6-9v6m6-4v2"/>
+  </g>
+  <g id="qa">
+    <use href="#tower" x="11" y="40"/><use href="#tower" x="222" y="40"/>
+    <use href="#books" x="201" y="7"/>
+    <path fill="#152239" d="M148 7h49v19h-49z"/>
+    <path stroke="#9be5b0" stroke-width="3" fill="none" d="m151 14 4 4 6-8m6 4 4 4 6-8m6 4 4 4 6-8"/>
+    <path stroke="#4caeb2" stroke-width="2" d="M151 22h10m6 0h10m6 0h10"/>
+  </g>
+  <g id="data"><use href="#code"/></g>
+  <g id="screen-code">
+    <path stroke="currentColor" stroke-width="2" d="M-13 47h5m2 0h12m-16 4h8m2 0h12m-22 4h4m3 0h9m-19 4h6"/>
+    <path stroke="#ffbd81" stroke-width="2" d="M-6 47h8m-12 4h6m2 4h9"/>
+  </g>
+  <g id="screen-art">
+    <path fill="#b278a4" d="M-14 45h28v17h-28z"/>
+    <path fill="#ffdc9b" d="M-9 48h5v5h-5z"/>
+    <path fill="#65477c" d="m-14 58 5-4 6 4 8-10 9 8v6h-28z"/>
+  </g>
+  <g id="screen-audio">
+    <path stroke="currentColor" stroke-width="2" d="M-13 51v5m4-8v11m4-9v7m4-11v15m4-10v5m4-9v13m4-10v7"/>
+    <path fill="#25273a" d="M-18 71h36v7h-36z"/>
+    <path stroke="#fff0cf" stroke-width="2" d="M-15 72v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5m3-5v5"/>
+  </g>
+  <g id="screen-game">
+    <path fill="#a8e6c5" d="M-15 58h14v4h-14zM4 55h11v4H4z"/>
+    <path fill="#ffbd84" d="M-10 54h2v-3h4v6h-6zm16-7h4v4H6z"/>
+    <path fill="#f1f1d6" d="M-14 46h7v2h-7zm15 3h2v2H1z"/>
+  </g>
+  <g id="screen-qa">
+    <path stroke="#95e4be" stroke-width="3" fill="none" d="m-8 52 6 6 10-11"/>
+  </g>
+  <g id="screen-design">
+    <path fill="#c8d9ef" d="M-14 46h28v15h-28z"/>
+    <path fill="#9771a8" d="M-12 48h11v11h-11zm13 0h10v2H1zm0 4h8v2H1z"/>
+    <path fill="#ed9770" d="M1 56h7v3H1z"/>
+  </g>
+  <g id="screen-ops">
+    <path fill="#6295b5" d="M-15 45h30v17h-30z"/>
+    <path fill="#99cd95" d="M-11 47h9v4h7v6h-7v3h-8zm18 0h6v4H7z"/>
+    <path fill="#ffac73" d="M-8 50h4v3h-4zm7 3h4v3h-4z"/>
+  </g>
+  <g id="screen-data"><use href="#screen-code"/></g>
+</defs>
+</svg>
+<script src="studio-loops.js"></script>
+<script src="studio.js"></script>
+</body>
+</html>

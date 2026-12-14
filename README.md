@@ -59,6 +59,7 @@ skills/bstack-fix/        the fast lane for one small fix
 skills/verify-harness/    drive the real app and capture proof
 skills/bstack-extras/     optional layers: second reviewer, blast radius, formal checks, audits
 skills/engine-board/      the live board
+skills/make-dashboard/    "make dashboard": Feature Studio HQ, the live department floor (scripts/engine-dashboard.sh, board/studio.*)
 templates/engine/         the .engine/ files setup copies into a repo
 scripts/bstack.py         init, check, dispatch, status and hours
 codex/AGENTS.md           generated for Codex and ChatGPT

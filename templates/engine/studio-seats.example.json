@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "seats": {
+    "frontend_builder": {
+      "alias": "Frontend builder",
+      "role": "Builder",
+      "department": "Frontend"
+    },
+    "backend_builder": {
+      "alias": "Backend builder",
+      "role": "Builder",
+      "department": "Backend"
+    },
+    "designer": {
+      "alias": "Designer",
+      "role": "Designer",
+      "department": "Design"
+    },
+    "qa": {
+      "alias": "QA",
+      "role": "QA",
+      "department": "QA"
+    },
+    "independent_verifier": {
+      "alias": "Independent verifier",
+      "role": "Verifier",
+      "department": "QA"
+    }
+  }
+}

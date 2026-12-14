@@ -4,6 +4,7 @@ Pin a tag in the kickoff (`/bstack at <tag>`). Every tag regenerates `codex/AGEN
 
 ## [v2.0.0] - unreleased
 
+- **`make dashboard`** (`skills/make-dashboard`, `scripts/engine-dashboard.sh`). Feature Studio HQ, the pixel-art department floor with roster, agent activity, verification loops and live feed, opens with one command from any attached repo. Its rooms come from `.engine/departments.yaml`, its live agents from `.engine/status.json`, and its run from `.engine/config.yaml`; `--init` runs `bstack.py init` on a repo with no run. A published artifact view reads the Linear project live (`board/artifact/linear-feed.js`).
 bstack v2 is a rebuild. v1 turned a small feature into about 360 Linear tickets with a fresh builder and verifier per ticket, up to 9 review rounds and gates that kept growing. v2 keeps the safety floor, Linear and the proof-on-the-running-app practices, and replaces the ticket factory with departments.
 
 - **Setup in one message**: five questions (goal, Linear project, lite or full, feature branch, daily agent-hours), answered once and saved in `.engine/` (`skills/bstack-setup`).
