@@ -10,6 +10,9 @@
   gwstack.py status   followup TEXT [--ticket T]
   gwstack.py hours    [--repo PATH]                       agent hours used today (UTC), against limits.daily_agent_hours
   gwstack.py pr-size  --base REF [--repo PATH]            changed non-test lines on HEAD since REF, against limits.pr_max_lines
+  gwstack.py commit-size [--rev REV] [--repo PATH]        changed non-test lines in one commit (default HEAD), against limits.commit_lines
+  gwstack.py worktree path|ensure DEPT [--slot N]         one reused worktree per department (sprint and strict flow alike)
+  gwstack.py worktree list|prune [--apply]                list worktrees; prune removes clean, pushed, unused ones (dry run unless --apply)
   gwstack.py scan-v1  [--repo PATH]                       list gwstack v1 files in a repo: what to remove and what to keep
 
 Uses PyYAML when installed; otherwise a small loader for the YAML subset the templates use.
@@ -32,12 +35,14 @@ TEMPLATE_FILES = ["config.yaml", "project.md", "departments.yaml", "status.json"
 
 ROLES = ("planner", "coordinator", "owner", "qa")
 MODES = ("lite", "full")
+FLOWS = ("sprint", "strict")
 ROOMS = ("design", "code", "art", "qa", "ops", "data")
 AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150}
+DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150,
+                  "commit_lines": 150, "linear_sync_hours": 2}
 
 # What gwstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
 # "keep" is reused by v2; "ask" is the owner's call because v1 only added it on their yes.
@@ -243,6 +248,11 @@ def check_config(cfg: dict) -> list[str]:
         out.append("config: version must be 2")
     if cfg.get("mode") not in MODES:
         out.append(f"config: mode must be one of {', '.join(MODES)}")
+    if cfg.get("flow", "sprint") not in FLOWS:
+        out.append(f"config: flow must be one of {', '.join(FLOWS)}")
+    strict = cfg.get("strict_paths", [])
+    if not isinstance(strict, list) or not all(isinstance(x, str) and x for x in strict):
+        out.append("config: strict_paths must be a list of globs")
     for key, value in cfg["limits"].items():
         if not isinstance(value, int) or value < 1:
             out.append(f"config: limits.{key} must be a whole number of 1 or more")
@@ -487,6 +497,68 @@ def counted_lines(numstat: str) -> tuple[int, int]:
     return counted, skipped
 
 
+
+# ---------------------------------------------------------------- worktrees
+
+def git(repo: str, *args: str, check: bool = True) -> str:
+    import subprocess
+    return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, text=True).stdout
+
+
+def worktree_root(repo: str, cfg: dict) -> str:
+    """Where department worktrees live: worktrees.root, else <parent>/<repo name>-gw beside the main checkout."""
+    root = (cfg.get("worktrees") or {}).get("root") or ""
+    if root:
+        return os.path.abspath(os.path.join(repo, root))
+    main = main_checkout(repo)
+    return os.path.join(os.path.dirname(main), os.path.basename(main) + "-gw")
+
+
+def main_checkout(repo: str) -> str:
+    common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else common
+
+
+def worktree_slots(repo: str, cfg: dict, deps: list[dict]) -> dict[str, str]:
+    """Every allowed worktree: one per department slot (parallel), plus the lead's. name -> path."""
+    root = worktree_root(repo, cfg)
+    slots = {"lead": os.path.join(root, "lead")}
+    for d in deps:
+        name = str(d.get("name", ""))
+        for n in range(1, int(d.get("parallel", 1) or 1) + 1):
+            slot = name if n == 1 else f"{name}-{n}"
+            slots[slot] = os.path.join(root, slot)
+    return slots
+
+
+def list_worktrees(repo: str) -> list[dict]:
+    out, cur = [], {}
+    for line in git(repo, "worktree", "list", "--porcelain").splitlines() + [""]:
+        if not line:
+            if cur:
+                out.append(cur)
+            cur = {}
+            continue
+        key, _, value = line.partition(" ")
+        cur[key] = value or True
+    return out
+
+
+def worktree_verdict(path: str) -> str:
+    """Why a worktree must stay, or "" when it is clean and everything in it is pushed."""
+    if not os.path.isdir(path):
+        return ""
+    if git(path, "status", "--porcelain", check=False).strip():
+        return "uncommitted changes"
+    head = git(path, "rev-parse", "HEAD", check=False).strip()
+    if head and not git(path, "branch", "-r", "--contains", head, check=False).strip():
+        return "commits not on any remote branch"
+    return ""
+
+
+def norm(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
 # ---------------------------------------------------------------- cli
 
 def main(argv: list[str] | None = None) -> int:
@@ -499,6 +571,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("scan-v1")
     ps = sub.add_parser("pr-size")
     ps.add_argument("--base", required=True)
+    cs = sub.add_parser("commit-size")
+    cs.add_argument("--rev", default="HEAD")
+    w = sub.add_parser("worktree")
+    w.add_argument("action", choices=("path", "ensure", "list", "prune"))
+    w.add_argument("department", nargs="?")
+    w.add_argument("--slot", type=int, default=1)
+    w.add_argument("--apply", action="store_true")
     d = sub.add_parser("dispatch")
     d.add_argument("role", choices=ROLES)
     d.add_argument("--department")
@@ -552,6 +631,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pr-size: {counted} counted lines (target {target}, limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
         return 1 if counted > cap else 0
 
+    if args.cmd == "commit-size":
+        import subprocess
+        try:
+            numstat = subprocess.run(["git", "-C", repo, "show", "--numstat", "--format=", args.rev],
+                                     check=True, capture_output=True, text=True).stdout
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            print(f"gwstack: git show failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
+            return 2
+        counted, skipped = counted_lines(numstat)
+        cap = load_config(repo)["limits"]["commit_lines"]
+        verdict = "ok" if counted <= cap else "split it into smaller commits"
+        print(f"commit-size: {counted} counted lines (limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
+        return 1 if counted > cap else 0
+
+    if args.cmd == "worktree":
+        return worktree_cmd(p, args, repo)
+
     if args.cmd == "scan-v1":
         found = scan_v1(repo)
         if not found:
@@ -603,6 +699,70 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     save_status(repo, status)
     return 0
+
+
+def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str) -> int:
+    import subprocess
+    cfg, deps = load_config(repo), load_departments(repo)
+    try:
+        slots = worktree_slots(repo, cfg, deps)
+        if args.action in ("path", "ensure"):
+            if not args.department:
+                p.error(f"worktree {args.action} needs a department (or lead)")
+            slot = args.department if args.slot == 1 else f"{args.department}-{args.slot}"
+            if slot not in slots:
+                p.error(f"no worktree slot {slot!r}: use lead, or a department in departments.yaml "
+                        "with --slot up to its parallel count")
+            path = slots[slot]
+            if args.action == "path":
+                print(path)
+                return 0
+            known = {norm(w["worktree"]) for w in list_worktrees(repo)}
+            if norm(path) in known:
+                print(f"reused {path}")
+                return 0
+            feature = (cfg.get("branch") or {}).get("feature") or ""
+            if not feature:
+                print("gwstack: config branch.feature is empty", file=sys.stderr)
+                return 2
+            git(repo, "fetch", "--quiet", "origin", feature, check=False)
+            start = f"origin/{feature}" if git(repo, "rev-parse", "--verify", "--quiet", f"origin/{feature}", check=False).strip() else feature
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            git(repo, "worktree", "add", "-B", f"gw/{slot}", path, start)
+            print(f"created {path} on gw/{slot} from {start}")
+            return 0
+
+        main = norm(main_checkout(repo))
+        wanted = {norm(x) for x in slots.values()}
+        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) != main]
+        removed = kept = 0
+        for w in trees:
+            path = w["worktree"]
+            branch = str(w.get("branch", "detached")).replace("refs/heads/", "")
+            if norm(path) in wanted:
+                print(f"in use  {path}  [{branch}]")
+                continue
+            why = worktree_verdict(path)
+            if args.action == "list":
+                print(f"{'keep' if why else 'spare':7} {path}  [{branch}]" + (f"  # {why}" if why else ""))
+            elif why:
+                kept += 1
+                print(f"keep    {path}  # {why}")
+            elif args.apply:
+                git(repo, "worktree", "remove", path)
+                removed += 1
+                print(f"removed {path}")
+            else:
+                removed += 1
+                print(f"would remove {path}  [{branch}]")
+        if args.action == "prune":
+            git(repo, "worktree", "prune")
+            done = "removed" if args.apply else "would remove (dry run; --apply after the owner's yes)"
+            print(f"worktree prune: {removed} {done}, {kept} kept with work in them; branches are never deleted")
+        return 0
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        print(f"gwstack: git failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

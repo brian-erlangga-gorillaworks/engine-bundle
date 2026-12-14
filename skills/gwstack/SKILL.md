@@ -13,7 +13,10 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | no `.engine/config.yaml` | anything | `skills/gwstack-setup`, then `skills/gwstack-plan`, then `skills/gwstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/gwstack-plan`, then `skills/gwstack-run` |
 | a plan, run not done | start, resume, go | `skills/gwstack-run` from where `status.json` says it stopped |
-| anything | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress. A screenshot alone is a fix request: no prefix needed |
+| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the lead fans it out to the departments at once (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
+| anything else | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress |
+| a run | sprint, strict | set `flow` in `.engine/config.yaml`; agents switch at their next item |
+| a repo with many worktrees | clean up worktrees | `scripts/gwstack.py worktree prune`, show the count, `--apply` on the owner's yes |
 | a run | status | three lines from `status.json`: done/total tickets, what is moving per department, what needs the owner |
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/gwstack-plan` section Re-plan |
@@ -25,8 +28,8 @@ Every run shows these steps, in this order, on the platform's progress list (or 
 2. Write the `.engine/` files on the feature branch
 3. **Reality check: drive every golden file through the real UI with Playwright, screenshot every step, and log every bug** (`skills/gwstack-plan` section 0)
 4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes. Ticket sorting may run alongside step 3; the plan waits for step 3 to finish
-5. Run the departments: each PR proven on the running app and reviewed by QA
-6. Each milestone: every golden file passes again, then a bug hunt with screenshots
-7. Done: every golden file passes and the e2e suite is green; the owner opens the PR to main
+5. Run the departments: in the sprint flow, each change proven and pushed to the feature branch while QA keeps it green; the owner's feedback fanned out at once
+6. Each milestone: every golden file passes again, a bug hunt with screenshots, then QA's review of the milestone's whole diff, all on the feature branch
+7. Done: every golden file passes and the e2e suite is green; the feature branch is ready; promoting it to main is the owner's call
 
 Never start a second run on the same feature branch. One coordinator per run.

@@ -5,6 +5,8 @@ description: "Work as a gwstack department owner: build your department's ticket
 
 # Build (a department owner)
 
+This is the strict flow: a PR per change. With `flow: sprint` (the default) follow `skills/gwstack-sprint`, and use this file only for changes it sends to the strict flow.
+
 You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md` and your department in `.engine/departments.yaml` once. Keep what you learn about the code between tickets; that is why you are long-lived.
 
 ## For each ticket

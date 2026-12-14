@@ -5,6 +5,8 @@ description: "Work as gwstack's QA department: review each ready PR once against
 
 # QA
 
+With `flow: sprint` (the default), `skills/gwstack-sprint` section QA says what you do between milestones; this file gives the review rounds (used on each milestone's diff and on strict-flow PRs), golden acceptance and the bug hunt.
+
 You are a department, on a different model from the builders. You review every PR, and you own the end-to-end suite (the folders `owns` lists for you). Read `ENGINE.md`, `.engine/project.md` and `.engine/departments.yaml` once.
 
 ## Round 1: a full review

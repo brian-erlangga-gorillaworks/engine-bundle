@@ -8,7 +8,7 @@ Setup writes these once. Agents read them. `status.json` is the exception: see b
 
 | File | What it holds | Who writes it |
 |---|---|---|
-| `.engine/config.yaml` | The five answers, models, limits, commands | setup |
+| `.engine/config.yaml` | The five answers, the flow, models, limits, commands | setup |
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
@@ -42,17 +42,20 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 1. **Setup** (`skills/gwstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
 2. **Plan** (`skills/gwstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
-4. **Build** (`skills/gwstack-run`, `skills/gwstack-build`, `skills/gwstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
+4. **Build** (`skills/gwstack-run`): the skeleton first and alone. Then every department works its queue in parallel, each in its own reused worktree (`scripts/gwstack.py worktree ensure`). The flow is set in `config.yaml`:
+   - **sprint** (default, `skills/gwstack-sprint`): the owner tests and sends feedback, the lead fans it out to the departments at once, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch.
+   - **strict** (`skills/gwstack-build`, `skills/gwstack-qa`): a PR per change, reviewed by QA once, merged by the coordinator. Sprint runs use it too for changes to `strict_paths` and other high-risk code.
 5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
 6. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
 7. **Extras** (`skills/gwstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner the feature branch is ready. Promoting it to main is the owner's call, outside gwstack.
 
-**The fast lane** (`skills/gwstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
+**The fast lane** (`skills/gwstack-fix`): in the sprint flow, the owner's feedback goes to the lead and is fanned out at once (`skills/gwstack-sprint`). In the strict flow, or with no lead running, when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
 
 ## 4. Limits that make the run end
 
-- **Small PRs, many of them**: a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
+- **Small commits** (sprint): one complete change per commit, at most `limits.commit_lines` (150) changed non-test lines (`scripts/gwstack.py commit-size`).
+- **Small PRs, many of them** (strict): a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
 - **No process tickets**: a ticket is a user-visible change, a contract, a bug or the harness. Never a follow-up, a proof chase, a checkpoint or an audit.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
 - **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
@@ -62,11 +65,11 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ## 5. Safety floor (nothing loosens it)
 
-- The owner's own yes, each time, before: a merge into main or any protected branch, a deploy, a production config change, deleting branches, repos, Linear items, data or cloud resources, spending past the budget, or sending anything outside the project. The yes on the plan covers merges into the feature branch only.
+- The owner's own yes, each time, before: a merge into main or any protected branch, a deploy, a production config change, deleting branches, repos, worktrees, Linear items, data or cloud resources, spending past the budget, or sending anything outside the project. The yes on the plan covers commits and merges into the feature branch only.
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
-- A builder never approves its own PR. QA never pushes to a ticket branch.
-- Only the coordinator merges, and only into the feature branch.
+- A builder never approves its own PR. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
+- In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ## 6. How every agent works
 

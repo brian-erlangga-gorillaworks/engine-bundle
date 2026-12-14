@@ -4,6 +4,9 @@ Pin a tag in the kickoff (`/gwstack at <tag>`). Every tag regenerates `codex/AGE
 
 ## [v2.0.0] - unreleased
 
+- **Sprint flow, the new default** (`skills/gwstack-sprint`). The first real run was slow for feedback: every change went ticket, small PR, CI, review round, merge. Now the owner tests and sends feedback, the lead fans it out to the departments within a minute, departments commit small proven changes (`limits.commit_lines`, `gwstack.py commit-size`) straight to the feature branch, and QA keeps the branch green with the smoke test, the golden files and a screenshot pass, reverting what breaks. Linear is synced in batches (`limits.linear_sync_hours`). QA reviews each milestone's whole diff once. Everything stays on the feature branch. `flow: strict` keeps the PR-per-change flow, which sprint runs also use for `strict_paths`.
+- **One worktree per department** (`gwstack.py worktree ensure|path|list|prune`). The first run made about 145 worktrees, one per agent task. Agents now reuse their department's worktree, and `worktree prune --apply` (after the owner's yes) removes spare ones that are clean and pushed, never a branch.
+
 - **The plan waits for the reality check**: ticket sorting may run alongside QA's walk, but the plan is built and shown only after every golden file is walked and every bug folded in (`skills/gwstack-plan` section 0).
 - **Source desk and Build & QA** (`skills/make-dashboard`). The dashboard shows what changed (files changed in 48 hours and uncommitted work across worktrees, by department, with +/- counts and a diff view), build and session cards, the newest QA screenshot, and Reports & logs from finished agents and follow-ups. Read from Git, `artifacts/verify/` and `status.json`.
 - **Renamed to gwstack** (for Gorilla Works): `/gwstack`, `skills/gwstack-*`, `scripts/gwstack.py`, plugin `gwstack`. `/bstack` and `scripts/bstack.py` stay as aliases so runs started under the old name keep working.

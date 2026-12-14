@@ -16,7 +16,7 @@ Setup writes these once. Agents read them. `status.json` is the exception: see b
 
 | File | What it holds | Who writes it |
 |---|---|---|
-| `.engine/config.yaml` | The five answers, models, limits, commands | setup |
+| `.engine/config.yaml` | The five answers, the flow, models, limits, commands | setup |
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
@@ -50,17 +50,20 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 1. **Setup** (`skills/gwstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
 2. **Plan** (`skills/gwstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
-4. **Build** (`skills/gwstack-run`, `skills/gwstack-build`, `skills/gwstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
+4. **Build** (`skills/gwstack-run`): the skeleton first and alone. Then every department works its queue in parallel, each in its own reused worktree (`scripts/gwstack.py worktree ensure`). The flow is set in `config.yaml`:
+   - **sprint** (default, `skills/gwstack-sprint`): the owner tests and sends feedback, the lead fans it out to the departments at once, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch.
+   - **strict** (`skills/gwstack-build`, `skills/gwstack-qa`): a PR per change, reviewed by QA once, merged by the coordinator. Sprint runs use it too for changes to `strict_paths` and other high-risk code.
 5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
 6. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
 7. **Extras** (`skills/gwstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
-8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
+8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner the feature branch is ready. Promoting it to main is the owner's call, outside gwstack.
 
-**The fast lane** (`skills/gwstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
+**The fast lane** (`skills/gwstack-fix`): in the sprint flow, the owner's feedback goes to the lead and is fanned out at once (`skills/gwstack-sprint`). In the strict flow, or with no lead running, when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
 
 ### 4. Limits that make the run end
 
-- **Small PRs, many of them**: a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
+- **Small commits** (sprint): one complete change per commit, at most `limits.commit_lines` (150) changed non-test lines (`scripts/gwstack.py commit-size`).
+- **Small PRs, many of them** (strict): a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
 - **No process tickets**: a ticket is a user-visible change, a contract, a bug or the harness. Never a follow-up, a proof chase, a checkpoint or an audit.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
 - **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
@@ -70,11 +73,11 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ### 5. Safety floor (nothing loosens it)
 
-- The owner's own yes, each time, before: a merge into main or any protected branch, a deploy, a production config change, deleting branches, repos, Linear items, data or cloud resources, spending past the budget, or sending anything outside the project. The yes on the plan covers merges into the feature branch only.
+- The owner's own yes, each time, before: a merge into main or any protected branch, a deploy, a production config change, deleting branches, repos, worktrees, Linear items, data or cloud resources, spending past the budget, or sending anything outside the project. The yes on the plan covers commits and merges into the feature branch only.
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
-- A builder never approves its own PR. QA never pushes to a ticket branch.
-- Only the coordinator merges, and only into the feature branch.
+- A builder never approves its own PR. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
+- In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ### 6. How every agent works
 
@@ -98,7 +101,10 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | no `.engine/config.yaml` | anything | `skills/gwstack-setup`, then `skills/gwstack-plan`, then `skills/gwstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/gwstack-plan`, then `skills/gwstack-run` |
 | a plan, run not done | start, resume, go | `skills/gwstack-run` from where `status.json` says it stopped |
-| anything | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress. A screenshot alone is a fix request: no prefix needed |
+| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the lead fans it out to the departments at once (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
+| anything else | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress |
+| a run | sprint, strict | set `flow` in `.engine/config.yaml`; agents switch at their next item |
+| a repo with many worktrees | clean up worktrees | `scripts/gwstack.py worktree prune`, show the count, `--apply` on the owner's yes |
 | a run | status | three lines from `status.json`: done/total tickets, what is moving per department, what needs the owner |
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/gwstack-plan` section Re-plan |
@@ -110,9 +116,9 @@ Every run shows these steps, in this order, on the platform's progress list (or 
 2. Write the `.engine/` files on the feature branch
 3. **Reality check: drive every golden file through the real UI with Playwright, screenshot every step, and log every bug** (`skills/gwstack-plan` section 0)
 4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes. Ticket sorting may run alongside step 3; the plan waits for step 3 to finish
-5. Run the departments: each PR proven on the running app and reviewed by QA
-6. Each milestone: every golden file passes again, then a bug hunt with screenshots
-7. Done: every golden file passes and the e2e suite is green; the owner opens the PR to main
+5. Run the departments: in the sprint flow, each change proven and pushed to the feature branch while QA keeps it green; the owner's feedback fanned out at once
+6. Each milestone: every golden file passes again, a bug hunt with screenshots, then QA's review of the milestone's whole diff, all on the feature branch
+7. Done: every golden file passes and the e2e suite is green; the feature branch is ready; promoting it to main is the owner's call
 
 Never start a second run on the same feature branch. One coordinator per run.
 
@@ -156,7 +162,7 @@ Run the planner's model (`python3 scripts/gwstack.py dispatch planner`) with the
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ### 4. Write the files
-Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `config.yaml` with the answers, `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
+Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `config.yaml` with the answers (`flow: sprint`, and `strict_paths` proposed from the repo: auth, money, migrations, shared contracts), `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
 
 With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
 
@@ -232,10 +238,13 @@ Only when the owner changes the spec or a milestone cannot be reached as planned
 
 Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/config.yaml`, `.engine/departments.yaml`, `.engine/status.json` and the plan. Never writes product code.
 
+**Flow.** Read `flow` in `.engine/config.yaml`. In `sprint` (the default) you are the lead in `skills/gwstack-sprint`: it replaces sections 3 and 5b here, and the rest of this file still applies. In `strict` this file applies as written.
+
 ### 1. Start
 - Milestone 0 first, alone: dispatch its tickets to their departments; nothing else starts until its end-to-end test passes on the feature branch.
 - Then start one owner agent per building department and one QA agent, each as its own thread, cloud task or `codex exec` run, with its model from `python3 scripts/gwstack.py dispatch <role> --department <name>`.
-- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-build/SKILL.md (or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
+- Each agent works in its department's worktree, made once and reused (`python3 scripts/gwstack.py worktree ensure <department> [--slot N]`). Never start agents with the platform's worktree isolation. At the start, run `worktree prune` and offer the owner the cleanup if it lists any.
+- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-sprint/SKILL.md (strict flow: gwstack-build or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
 - Record every agent in `status.json` (`python3 scripts/gwstack.py status agent ...`).
 
 ### 2. Route
@@ -273,10 +282,58 @@ A fix the owner asks for (`skills/gwstack-fix`) starts at once on its own agent,
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ### 7. Done
-Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge anything into the base branch, in either flow.
+
+
+## Sprint (the default flow)
+
+The loop the owner should feel: **test the app, say what is wrong, a few minutes later it is fixed on the feature branch, test again.** No PR, CI wait or review round sits between a change and the owner's next test. Review still happens, once per milestone, on the whole diff. Everything stays on the feature branch: gwstack never opens or merges anything into the base branch; that is the owner's call, outside gwstack.
+
+Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict` turns this off and the run uses `skills/gwstack-build` and `skills/gwstack-qa` for every change.
+
+### Worktrees: one per department, reused
+- Every agent works in its slot's worktree: `python3 <engine>/scripts/gwstack.py worktree ensure <department> [--slot N]` creates it the first time (branch `gw/<slot>` from the feature branch) and reuses it after. The lead uses `worktree ensure lead`.
+- Never start an agent with the platform's worktree isolation, and never run `git worktree add` yourself: one worktree per agent per task is how a run piles up 145 of them.
+- At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
+
+### The lead (the coordinator)
+1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Within a minute: read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), split it into items with one department each, and send each department `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` No ticket, no plan change.
+2. **Between feedback**, departments take their next plan ticket in order, as in `skills/gwstack-run` section 2.
+3. **Tell the owner when to test.** When QA reports a head green that contains items the owner sent: `Ready to test at <sha>: F12 <problem>, F13 <problem>.` One line, batched.
+4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end: move tickets whose acceptance passes on the green head to Done, with one comment listing their commits; add a ticket only for a bug or item still open at the sync, so nothing is lost. Agents never wait on Linear.
+5. **Milestone review, on the feature branch.** When a milestone's tickets are done, note the green head as its end (its start is the previous milestone's end, or for milestone 0 the point where the feature branch left the base branch) and ask QA for the milestone pass (below). When it is clean, tell the owner in one line, with the golden results and the screenshots. No PR to the base branch.
+6. **Stuck**: `skills/gwstack-run` section 4, reading "no merge" as "no green head with new work".
+
+### A department
+For each item or ticket, in your worktree:
+1. `git pull --rebase origin <feature>`.
+2. Reproduce it: a failing test or Playwright step for a behaviour change (`skills/gwstack-fix` steps 2 and 3). A pure refactor or copy change needs none.
+3. Make the smallest change, inside the folders your department `owns`. A change another department owns goes to it as an item, through the lead.
+4. Run the fast checks: the tests and lint for the touched paths, and the item's own check. Green, or no push.
+5. Commit one complete change: `<department>: <what> (<F-id or ticket>)`. Check `python3 <engine>/scripts/gwstack.py commit-size`: over `limits.commit_lines` (150), split it into commits that each pass on their own.
+6. Push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
+7. Report one line to the lead: `F12 pushed <sha>`. Take the next item.
+
+**Take the strict flow instead** (a branch, a PR, a QA round, the coordinator merges; `skills/gwstack-build`) when the change touches `strict_paths`, or money totals, auth, permissions, personal data or a migration, or changes a contract another department builds against.
+
+A revert from QA comes with the failing step and its screenshot. Fix forward and push again; do not revert the revert.
+
+### QA: guard the branch
+QA does not review each commit. It keeps the feature branch green, and reviews everything once per milestone.
+
+1. **Watch the head.** Whenever the feature branch has moved and the last run has finished (at most every 10 minutes): run `commands.e2e`, drive every golden file (`skills/gwstack-qa` section Golden acceptance), and screenshot the screens the new commits touched, reading them as in the bug hunt's step 2. Then skim the new commits' diff for two things only: real data, and a change to `strict_paths` that skipped the strict flow.
+2. **Green**: tell the lead `green at <sha>`.
+3. **Red**: find the commit that broke it among the new ones (`git bisect run` with the failing step), push `git revert <sha>` to the feature branch with the message `revert: <sha> breaks <step> (QA)`, and send its department the failing step and the screenshot. Do the same for real data or a skipped strict change. Reverts are the only commits QA pushes to the feature branch; QA never fixes product code.
+4. **Bugs you see** that no commit caused go to the lead as feedback items, with a failing step, the same way as the owner's.
+5. **At a milestone's end**: the bug hunt (`skills/gwstack-qa` section Bug hunt; its bugs become items, not tickets), then the full review of the milestone's diff (`git diff <start>..<end>`, the shas the lead gives you): round 1 over the whole diff, round 2 on the fixes only, a second reviewer for high-risk parts (`skills/gwstack-qa`). Departments fix findings as commits on the feature branch. `clean at <sha>` goes to the lead.
+
+### Show on the dashboard
+Every agent records itself as in `ENGINE.md` section 1. Departments set `--ticket F<n>` while on an item; QA sets `--note "green at <sha>"` or `--note "reverted <sha>"`.
 
 
 ## Build (a department owner)
+
+This is the strict flow: a PR per change. With `flow: sprint` (the default) follow `skills/gwstack-sprint`, and use this file only for changes it sends to the strict flow.
 
 You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md` and your department in `.engine/departments.yaml` once. Keep what you learn about the code between tickets; that is why you are long-lived.
 
@@ -307,6 +364,8 @@ Merge, push to another department's branch, edit `.engine/` files, approve your 
 
 
 ## QA
+
+With `flow: sprint` (the default), `skills/gwstack-sprint` section QA says what you do between milestones; this file gives the review rounds (used on each milestone's diff and on strict-flow PRs), golden acceptance and the bug hunt.
 
 You are a department, on a different model from the builders. You review every PR, and you own the end-to-end suite (the folders `owns` lists for you). Read `ENGINE.md`, `.engine/project.md` and `.engine/departments.yaml` once.
 
@@ -351,7 +410,7 @@ Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or
 
 ## Fix (the fast lane)
 
-One agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
+In the sprint flow (the default) a running lead fans the owner's feedback out to the departments and they commit the fixes straight to the feature branch (`skills/gwstack-sprint`); the steps below still say how each fix is reproduced and proven, minus the PR. Without a running lead, or in the strict flow: one agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
 
 ### Fits the fast lane
 - One problem the owner can see or name: a layout glitch, a wrong message, a dead end, a missing seed or fixture, a crash on one input.

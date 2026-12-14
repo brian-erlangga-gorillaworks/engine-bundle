@@ -11,6 +11,15 @@ linear:                   # Q2: leave project empty to run without Linear (.engi
 
 mode: lite                # Q3: lite or full (see models below)
 
+flow: sprint              # sprint (default): departments commit small changes straight to the feature branch,
+                          #   QA guards it and reverts what breaks, one PR to base per milestone (skills/gwstack-sprint).
+                          # strict: a PR per change, each reviewed by QA before the coordinator merges (skills/gwstack-build).
+strict_paths: []          # globs that always take the strict flow, even in sprint: auth, money, migrations, shared contracts.
+                          #   Setup proposes them from the repo, e.g. ["src/auth/**", "**/migrations/**"]
+
+worktrees:
+  root: ""                # empty: <repo folder>-gw beside the checkout. One worktree per department slot, reused all run
+
 branch:                   # Q4
   feature: ""             # every PR merges here; the owner merges it into base
   base: main
@@ -23,6 +32,8 @@ limits:
   daily_agent_hours: 24   # Q5: total agent working time per day before dispatch stops
   fix_lines: 150          # the fast lane's size limit (skills/gwstack-fix)
   hunt_passes: 3          # QA bug-hunt passes per milestone before the owner decides on what is left
+  commit_lines: 150       # sprint: one commit's changed non-test lines (scripts/gwstack.py commit-size)
+  linear_sync_hours: 2    # sprint: the lead brings Linear up to date this often, in one batch
 
 commands:                 # found by setup from the repo; the repo's own docs win
   install: ""
