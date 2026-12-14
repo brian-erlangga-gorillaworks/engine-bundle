@@ -292,6 +292,34 @@ class SprintFlowTest(unittest.TestCase):
             self.assertTrue(os.path.isdir(p), p)
 
 
+class ModesTest(unittest.TestCase):
+    MODES = ["/gwstack", "go", "polish", "audit", "fix: ...", "next", "status", "pause", "dashboard", "help"]
+
+    def test_help_prints_every_mode(self) -> None:
+        code, out = run("help")
+        self.assertEqual(code, 0)
+        for mode in self.MODES:
+            self.assertIn(f"`{mode}`", out)
+
+    def test_help_lists_skills_and_heavy_checks(self) -> None:
+        out = run("help")[1]
+        for name in ("verify-harness", "blast-radius", "worktree prune", "interrogate", "formal-check", "independent-audit", "use <check> on"):
+            self.assertIn(name, out)
+        self.assertLessEqual(len(out.splitlines()), 60)
+
+    def test_router_routes_every_mode(self) -> None:
+        with open(os.path.join(gwstack.ROOT, "skills", "gwstack", "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        for mode in self.MODES:
+            self.assertIn(f"`{mode}`", text)
+
+    def test_swarm_size_checked(self) -> None:
+        cfg = gwstack.load_config(tempfile.gettempdir() + "/no-such-repo")
+        self.assertEqual(cfg["swarm"]["max_agents"], 6)
+        self.assertIn("config: swarm.max_agents must be a whole number from 1 to 12",
+                      gwstack.check_config({**cfg, "swarm": {"max_agents": 40}}))
+
+
 class ScanV1Test(unittest.TestCase):
     def test_lists_v1_files_and_keeps_harness(self) -> None:
         repo = tempfile.mkdtemp()

@@ -97,12 +97,31 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 
 The entry point. Read `ENGINE.md` in this engine repo first, then do the one step below that fits.
 
+### Run modes
+The owner says one word; each mode carries its whole behaviour and its own definition of done, so nobody retypes a long prompt. `python3 scripts/gwstack.py help` prints the cheat sheet.
+
+| The owner says | Do | Done means |
+|---|---|---|
+| `/gwstack` in a repo without `.engine/` | `skills/gwstack-setup`, the reality check, `skills/gwstack-plan` | the owner said yes to the plan |
+| `go` | `skills/gwstack-run` in the sprint flow, led by `.engine/lead.md`: swarm up to `swarm.max_agents` where work does not overlap, Linear as context, ping when there is something to test | `skills/gwstack-run` section 7: every golden check passes in the real app, e2e green, a clean bug hunt |
+| `polish` | `skills/gwstack-polish`: full UI/UX audit, fix everything, audit again | an audit with no blocking or polish findings (or only ones the owner accepted), golden checks passing |
+| `audit` | `skills/gwstack-audit`: reality check and full UI/UX audit, no fixes | a report with every screen driven and every finding screenshotted |
+| a screenshot, or `fix: ...` | sprint item through the lead when a run is going (`skills/gwstack-sprint`), else `skills/gwstack-fix` | the failing step passes, with before and after screenshots |
+| `next` | `skills/gwstack-next`: plan the next milestone or version | the owner said yes and `go` started it |
+| `status` | three lines from `status.json`: done/total, what is moving per department, what needs the owner | |
+| `pause` | set `run.state: paused`, tell each agent to push and stop, reply with what was paused | |
+| `use <check> on <ticket, feature or run>` | switch on a heavy check from `skills/gwstack-extras`; write it into `.engine/project.md` House rules | |
+| `dashboard` | `scripts/engine-dashboard.sh` from the product repo (`skills/make-dashboard`), reply with its link | |
+| `help` | print `scripts/gwstack.py help`: the modes, the useful skills and commands, and the heavy checks with how to switch each on | |
+
+### Other situations
+
 | The repo has | The owner said | Do |
 |---|---|---|
 | gwstack v1 files (`scripts/gwstack.py scan-v1` lists any) | anything | `skills/gwstack-setup` (its step 0 cleans up v1 after the owner's yes), then `skills/gwstack-plan` section Adopt, then `skills/gwstack-run` |
 | no `.engine/config.yaml` | anything | `skills/gwstack-setup`, then `skills/gwstack-plan`, then `skills/gwstack-run` |
 | `.engine/config.yaml`, no plan yet | anything | `skills/gwstack-plan`, then `skills/gwstack-run` |
-| a plan, run not done | start, resume, go | `skills/gwstack-run` from where `status.json` says it stopped |
+| a plan, run not done | start, resume | `skills/gwstack-run` from where `status.json` says it stopped |
 | a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the lead fans it out to the departments at once (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
 | anything else | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress |
 | a run | sprint, strict | set `flow` in `.engine/config.yaml`; agents switch at their next item |
@@ -266,7 +285,7 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 
 ### 2. Route
 - A ticket is ready when every ticket blocking it is merged. Give each department its ready tickets in plan order.
-- A department works up to its `parallel` count at once (default 1, at most 3). A second or third agent in a department starts only for a ready ticket whose `Touches` share no file with the tickets already in progress there. More agents than that cost more than they save: they wait on blockers, collide on shared files and queue up for QA.
+- A department works up to its `parallel` count at once (default 1, at most 3), and the whole run up to `swarm.max_agents` (6) at once. A second or third agent in a department starts only for a ready ticket whose `Touches` share no file with the tickets already in progress there. More agents than that cost more than they save: they wait on blockers, collide on shared files and queue up for QA.
 - QA's `parallel` (default 1) is raised to 2 when 3 or more PRs wait for review for over an hour.
 - A ticket with no department label goes to the department that owns most of its `Touches`; label it.
 - QA gets every PR that its owner marks ready, in the order they arrive.
@@ -347,6 +366,59 @@ QA does not review each commit. It keeps the feature branch green, and reviews e
 
 ### Show on the dashboard
 Every agent records itself as in `ENGINE.md` section 1. Departments set `--ticket F<n>` while on an item; QA sets `--note "green at <sha>"` or `--note "reverted <sha>"`.
+
+
+## Audit (find everything, fix nothing)
+
+One QA agent (the `qa` model), or up to `swarm.max_agents` QA agents splitting the screens between them. Nothing is changed in the product. **Done means** the report exists, every screen below has been driven and screenshotted, and every finding has a screenshot and a severity.
+
+### 1. Reality check
+Every entry in `.engine/golden/golden.yaml` driven through the real app (`skills/gwstack-qa` section Golden acceptance). A golden check that stops anywhere is a blocking finding.
+
+### 2. The UI/UX audit
+List every screen from the app's routes and navigation, then drive each through `.engine/verify/` (Playwright) in every combination of:
+- **States**: empty, loading, normal, long content and many rows, error, permission denied, and a second click or double submit.
+- **Viewports**: the repo's own, else 1440, 1024 and 390 wide.
+- **Languages** the app ships (for example English and French), and the themes it ships.
+
+On each one, take a full-page screenshot and check:
+1. **Visual**: stray bars or empty bands, overlap, clipped or truncated text (longer languages especially), misalignment, broken images, placeholder or debug text, "not available" on the happy path, sideways scroll.
+2. **Design system**: the repo's tokens, spacing, type scale and components (from `project.md` or the design system it names), not one-off styles; the same thing looks and behaves the same on every screen.
+3. **Accessibility**: `ui-check.mjs` (contrast, labels, roles), keyboard only (every action reachable, focus visible and in order, Escape closes), screen reader names on icons and inputs.
+4. **Interaction**: hover, focus and disabled states; feedback within a second for every action; errors that say what to do; confirm or undo on anything destructive; no dead ends.
+5. **Copy**: every string translated, consistent words for the same thing, no internal jargon on screen.
+
+### 3. The report
+Write `.engine/audit/<yyyy-mm-dd>/report.md` with the screenshots beside it (synthetic data only; real golden files are named, never shown). One line per finding: `<screen> / <state> / <viewport> / <language>: <what is wrong>`, a severity (**blocking**: broken, inaccessible, or a golden check fails; **polish**: works but looks or reads wrong), the department that owns it, and the screenshot. Where it can be asserted, write the failing Playwright step too.
+
+With a Linear project, add one issue `UI audit <date>` under the current milestone, with one sub-issue per blocking finding (label `bug` and its department) and the polish findings as a checklist in its description.
+
+Reply to the owner in three lines: how many screens and states were driven, how many blocking and polish findings, and the report link. Record yourself as `qa` with `--note "audit"` (`ENGINE.md` section 1).
+
+
+## Polish (audit, fix everything, audit again)
+
+The lead runs it (`.engine/lead.md`, `skills/gwstack-sprint`). **Done means** a full audit (`skills/gwstack-audit`) comes back with no blocking and no polish findings, or only those the owner accepted by name, and every golden check passes.
+
+1. **Audit.** Run `skills/gwstack-audit` in full.
+2. **Fan out.** Each finding becomes a sprint item for the department that owns the screen, grouped by screen so one agent fixes one screen at a time. Up to `swarm.max_agents` agents at once, never two on the same files.
+3. **Fix with proof.** For each item: the failing Playwright step where it can be asserted, the fix through the repo's design system (tokens and components, not one-off styles), and before and after screenshots at every viewport and language. Commit to the feature branch; QA keeps it green as in the sprint flow.
+4. **Ping the owner** after each batch of screens: `Ready to test: <screens>`, with the after screenshots.
+5. **Audit again**, the whole app, not just the touched screens. Fixes can break neighbours. Up to `limits.hunt_passes` (3) passes. What is left after the last pass goes to the owner as one list, each with a recommendation: fix now, or accept.
+
+Owner feedback during polish joins the queue as items, as in the sprint flow.
+
+
+## Next (the next milestone or version)
+
+The planner (`python3 scripts/gwstack.py dispatch planner`). **Done means** the owner has said yes to the next milestone's plan and `go` has started it.
+
+1. **Check the current one is done**: `skills/gwstack-run` section 7. If it is not, say what is left in three lines and stop; the owner can say `go` or ask for next anyway.
+2. **Gather**: the Linear project's next milestone (its feature issues, as written), the Follow-ups list, parked tickets, the open findings from the latest `.engine/audit/` report, and what the owner has said since.
+3. **Plan it** as `skills/gwstack-plan` sections 2 to 4: feature issues with one sub-issue per department, new golden checks for the new outcomes (asked of the owner in the gate message, with a suggestion for each). Reuse what Linear already has; restructure it where it is wrong, since Linear is context, not script.
+4. **One gate**: one message with the milestone, its features, the new golden checks, and what was dropped or deferred. Their yes starts `go` (`skills/gwstack-run`).
+
+A new version on the same repo keeps `.engine/` and the departments. A new feature branch is the owner's call: ask in the gate message, recommending a new branch per version.
 
 
 ## Build (a department owner)

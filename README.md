@@ -35,6 +35,57 @@ Then, in the repo you want to build in, run `/gwstack`. Codex and ChatGPT: put `
 
 You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
+## Run modes
+
+<!-- modes:start -->
+One word each. Every mode knows its own behaviour and when it is done.
+
+| Say | What happens | Done when |
+|---|---|---|
+| `/gwstack` | Setup, once per repo: five questions, the departments, the reality check, the plan | you say yes to the plan |
+| `go` | Build to done in the sprint flow. The lead follows `.engine/lead.md`, swarms up to `swarm.max_agents` (6) where work does not overlap, treats Linear as context, and pings you when something is ready to test | every golden check passes in the real app, e2e green, a clean bug hunt |
+| `polish` | Full UI/UX audit (every screen, state, viewport and language; design system, accessibility, keyboard, copy), then fix every finding with before and after screenshots, then audit again | an audit with no findings left, except ones you accepted |
+| `audit` | The reality check and the full UI/UX audit, no fixes: one report and one bug list | every screen driven and every finding screenshotted |
+| a screenshot, or `fix: ...` | The fast lane: reproduced, fixed and proven in minutes | the failing step passes, before and after screenshots |
+| `next` | Plans the next milestone or version from Linear, follow-ups and the last audit | you say yes, and `go` starts it |
+| `status` | Three lines: done/total, what each department is on, what needs you | |
+| `pause` | Every agent pushes its work and stops | |
+| `dashboard` | Opens the live department floor | |
+| `help` | Prints this page: the modes, the useful skills, the heavy checks | |
+
+Edit `.engine/lead.md` to change how the lead works on one project, and `swarm.max_agents` in `.engine/config.yaml` to change the swarm size.
+
+### Useful skills and commands
+
+| Purpose | Use | When |
+|---|---|---|
+| Prove it works | `skills/verify-harness` | give a repo a scripted way to drive its real app; milestone 0 sets it up |
+| | `node .engine/verify/ui-check.mjs <url>` | accessibility, sideways scroll and keyboard reach on one screen |
+| Review | delta rounds (`skills/gwstack-qa`) | built in: round 1 full, round 2 only the fix, no round 3 |
+| | `skills/blast-radius` | on by itself when a shared contract changes (API, schema, event, shared type) |
+| Keep it moving | `scripts/gwstack.py worktree prune` | too many worktrees; dry run, `--apply` after your yes |
+| | `scripts/gwstack.py worktree ensure <department>` | one reused worktree per department |
+| | `scripts/gwstack.py commit-size` / `pr-size --base <branch>` | is this change small enough |
+| | `scripts/gwstack.py hours` | agent hours used today against the daily limit |
+| | `scripts/gwstack.py check` | is `.engine/` valid |
+| See it | `dashboard` (`skills/make-dashboard`) | the live department floor |
+| | `skills/engine-board` | the shareable board read live from Linear |
+| Switch flow | `flow: strict` in `.engine/config.yaml` | a PR and a QA round per change, for risky code; `strict_paths` does it per folder |
+
+**Heavy checks, off by default** (`skills/gwstack-extras`). Switch one on by saying `use <check> on <ticket, feature or run>`; the lead writes it into `.engine/project.md` House rules.
+
+| Check | Worth it for |
+|---|---|
+| second QA reviewer, other model family | anything you name (already on for money, auth, permissions, personal data, migrations) |
+| `skills/interrogate` | a contested design, before it is built |
+| `skills/formal-check` | money totals, state machines, retries, concurrency |
+| mutation tests | high-risk logic |
+| sampling | re-drive 1 in 5 merged tickets each milestone |
+| `skills/independent-audit` | grading a finished run |
+| `skills/comment-pass` | repos whose rules ask for it |
+| `skills/design-step` | UI work with a design department or mockups |
+<!-- modes:end -->
+
 ## Linear
 
 Linear is the plan and the agents' context, as a tree: project, milestone (an outcome a user could try, never a team), feature issue, and one sub-issue per department part, with blocked-by relations. Your feedback and the bugs QA finds land as sub-issues of their feature. Each agent loads only its slice (its issue, the parent feature, its siblings' states, its blockers and what they landed) instead of the whole spec. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. In the sprint flow the lead writes Linear right after handing work out, and syncs states in one batch every 2 hours; no agent waits on it. Without Linear, the same plan lives in `.engine/plan.md`.
@@ -60,6 +111,9 @@ skills/gwstack/            the entry point (/gwstack): setup, run, status, pause
 skills/gwstack-setup/      the five questions, departments, .engine/ files
 skills/gwstack-plan/       walking skeleton, the plan, adopting an existing Linear project
 skills/gwstack-run/        the coordinator
+skills/gwstack-audit/      audit mode: reality check plus the full UI/UX audit, no fixes
+skills/gwstack-polish/     polish mode: audit, fix everything, audit again
+skills/gwstack-next/       next mode: plan the next milestone or version
 skills/gwstack-sprint/     the default flow: feedback fan-out, commits to the feature branch, QA guards it
 skills/gwstack-build/      a department owner (strict flow)
 skills/gwstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots

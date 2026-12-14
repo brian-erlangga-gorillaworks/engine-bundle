@@ -17,6 +17,9 @@ flow: sprint              # sprint (default): departments commit small changes s
 strict_paths: []          # globs that always take the strict flow, even in sprint: auth, money, migrations, shared contracts.
                           #   Setup proposes them from the repo, e.g. ["src/auth/**", "**/migrations/**"]
 
+swarm:
+  max_agents: 6           # agents building or checking at once (departments' parallel slots plus QA; the lead not counted)
+
 worktrees:
   root: ""                # empty: <repo folder>-gw beside the checkout. One worktree per department slot, reused all run
 
