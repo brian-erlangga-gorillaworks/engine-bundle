@@ -67,7 +67,7 @@ def read_status(repo: Path, mapping: dict[str, str], *, now: datetime, stall_min
     if not parts:
         return None
     parts.sort(key=lambda part: part["updated"] or "")
-    workers, items, events, run_state = {}, {}, [], ""
+    workers, items, events, run_state, followups = {}, {}, [], "", {}
     for part in parts:
         for worker in part["workers"]:
             old = workers.get(worker["id"])
@@ -76,13 +76,15 @@ def read_status(repo: Path, mapping: dict[str, str], *, now: datetime, stall_min
         for item in part["items"]:
             items[item["id"]] = item
         events.extend(part["events"])
+        for row in part["followups"]:
+            followups[(str(row.get("text")), str(row.get("at")))] = row
         run_state = part["runState"] or run_state
     evidence = parts[-1]["evidence"]
     if len(parts) > 1:
         evidence = [{"label": "Coordinator status", "value":
                      f"{len(parts)} worktrees have {PATH}; newest: {evidence[0]['value']}"}]
     return {"workers": list(workers.values()), "items": list(items.values()), "events": events,
-            "evidence": evidence, "runState": run_state}
+            "evidence": evidence, "runState": run_state, "followups": list(followups.values())}
 
 
 def read_one(repo: Path, mapping: dict[str, str], *, now: datetime, stall_minutes: int) -> dict | None:
@@ -144,5 +146,6 @@ def read_one(repo: Path, mapping: dict[str, str], *, now: datetime, stall_minute
                  + (f"; run {run_state}" if run_state in RUN_STATES else "")
                  + (f": {reason}" if (reason := text(run.get("stop_reason"))) else "")}]
     updated = timestamp(data.get("updated_at"))
-    return {"workers": workers, "items": items, "events": events, "evidence": evidence,
+    followups = [row for row in data.get("followups") or [] if isinstance(row, dict)][-100:]
+    return {"workers": workers, "items": items, "events": events, "evidence": evidence, "followups": followups,
             "runState": run_state if run_state in RUN_STATES else "", "updated": utc(updated) if updated else ""}

@@ -254,6 +254,9 @@ def live_snapshot(args, database: Path | None) -> dict:
         state_path=args.state if args.run is not None else None,
         paused=args.paused, pc_connected=pc_connected, run=args.run,
     )
+    from engine_studio_source import qa_snapshot, source_snapshot
+    snapshot["source"] = source_snapshot(args.repo, departments, now)
+    snapshot["qa"] = qa_snapshot(args.repo, status, now)
     snapshot["proofs"] = []
     if args.proofs is not None:
         from engine_studio_proofs import load_proofs
@@ -277,6 +280,25 @@ def serve(args, database):
                     self.respond(200, "text/javascript; charset=utf-8", BOARD.with_suffix(".js").read_bytes())
                 elif self.path == "/studio-loops.js":
                     self.respond(200, "text/javascript; charset=utf-8", BOARD.with_name("studio-loops.js").read_bytes())
+                elif self.path.startswith("/api/diff?id=") or self.path.startswith("/api/shot?id="):
+                    from engine_studio_source import file_diff, shot_bytes
+                    ident = self.path.split("=", 1)[1]
+                    if not re.fullmatch(r"[0-9a-f]{16}", ident):
+                        self.respond(400, "text/plain", b"Bad id.\n")
+                    elif self.path.startswith("/api/diff"):
+                        diff = file_diff(args.repo, load_departments(args.repo), ident, datetime.now(timezone.utc))
+                        if diff is None:
+                            self.respond(404, "text/plain", b"Not a current Source desk file.\n")
+                        else:
+                            self.respond(200, "text/plain; charset=utf-8", diff.encode("utf-8"))
+                    else:
+                        shot = shot_bytes(args.repo, ident)
+                        if shot is None:
+                            self.respond(404, "text/plain", b"Not a current QA screenshot.\n")
+                        else:
+                            self.respond(200, shot[1], shot[0])
+                elif self.path == "/studio-desk.js":
+                    self.respond(200, "text/javascript; charset=utf-8", BOARD.with_name("studio-desk.js").read_bytes())
                 elif self.path == "/api/snapshot":
                     snapshot = live_snapshot(args, database)
                     self.respond(200, "application/json; charset=utf-8", json.dumps(snapshot).encode("utf-8"))

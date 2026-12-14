@@ -382,7 +382,8 @@ def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: P
         repo_name = urlsplit(repo_url).path.strip("/").removesuffix(".git")
     else:
         repo_name = text(repo.name, "Unspecified repository")
-    sources = [{"label": "Run metadata", "value": f".engine/runs/{run}/run.yaml"},
+    manifest = f".engine/runs/{run}/run.yaml"
+    sources = [{"label": "Run metadata", "value": manifest if repo_file(repo, manifest).is_file() else ".engine/config.yaml"},
                {"label": "Repository identity", "value": "Configured primary repository" if repo_url else "Local directory name"},
                {"label": "Freshness", "value": "Offline snapshot. Export time does not verify current issue or worker state."}]
     engine = config.get("engine")
