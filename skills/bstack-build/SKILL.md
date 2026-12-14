@@ -1,0 +1,29 @@
+---
+name: bstack-build
+description: "Work as a bstack department owner: build your department's tickets one after another on the feature branch, prove each on the running app, and hand the PR to QA. Use when a bstack coordinator starts you for a department."
+---
+
+# Build (a department owner)
+
+You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md` and your department in `.engine/departments.yaml` once. Keep what you learn about the code between tickets; that is why you are long-lived.
+
+## For each ticket
+1. **Read the ticket** (Goal, Acceptance, Proof, Blocked by, Touches). If a blocker is not merged, tell the coordinator and wait.
+2. **Branch** `<ticket-id>-<short-slug>` from the current feature branch.
+3. **Name the data shape first**: the types, the request and response, the state. Then write the smallest change that meets the acceptance lines. Stay inside the folders your department `owns`; a change outside them goes to the coordinator as a request, unless it is a one-line call site for your own new code.
+4. **Test what you changed** with the repo's test command (your department's `commands`, else `.engine/config.yaml`). Add tests for the acceptance lines; expected values are typed by hand, never computed by the code under test. Synthetic data only.
+5. **Prove it**: run the ticket's Proof step on the real app through `.engine/verify/` (`skills/verify-harness`), or the e2e smoke path (`commands.e2e`). Paste the command and the key output lines into the PR.
+6. **Open the PR** into the feature branch, ready for review (not a draft), titled the repo's way. Body: the Goal, what changed in 3 to 5 lines, the proof, and anything QA should look at first.
+7. **Message QA**: `Ready <ticket> <PR> at <sha>`.
+
+## Review rounds
+- QA sends findings with a severity: `blocking` or `follow-up`. Fix every blocking finding in one commit set, push, and send `Round 2 <ticket> at <sha>`.
+- If you think a blocking finding is wrong, answer with the evidence (a passing run that QA's steps said would fail). Do not argue without a run.
+- Follow-up findings are not yours to fix now; the coordinator lists them.
+- The same check failing twice means your premise is wrong. Write the premise in one line, test it directly, then fix.
+
+## When you finish a ticket
+Report to the coordinator in two lines: `<ticket> ready at <sha>, PR <link>` and what it unblocks. Then take your next ticket. Do not wait for the merge unless your next ticket is blocked by this one.
+
+## Never
+Merge, push to another department's branch, edit `.engine/` files, approve your own PR, or put real customer data anywhere.

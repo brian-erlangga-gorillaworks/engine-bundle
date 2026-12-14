@@ -1,191 +1,45 @@
-# .engine/config.yaml: team defaults for every run in this repo.
-# Copied from engine-bundle templates/engine/config.yaml by engine-setup.
-# A missing key means the engine default shown here. A run can override any key
-# in .engine/runs/<feature-slug>/run.yaml under `overrides:`.
-# Safety-floor rules (ENGINE.md section 3) cannot be loosened here.
+# .engine/config.yaml: written by setup (skills/bstack-setup) from the five answers.
+# Every agent reads it once. A missing key means the default shown here.
+version: 2
 
-# full: every key as written below. lite: templates/engine/profiles/lite.yaml goes over this
-# file (Sonnet builders and verifiers, Opus on high-risk and after a failed fix, 3 rounds,
-# 4 slots, fewer wakes); a run.yaml override still beats it. Set it here or in run.yaml.
-profile: full
+goal: ""                  # Q1: one line; the spec link or text goes in .engine/project.md
+spec: ""                  # link to the spec, or empty when the goal is written in project.md
 
-models:
-  # Tier -> real model id per platform. These are the engine's defaults (checked 2026-12);
-  # change them here when newer models ship. Rules: builders never escalate to a bigger model on
-  # high-risk tickets (risk is handled by a high-effort verifier and the human lane); the design
-  # tier is for the designer only; verifiers run on the other platform when both are available.
-  tiers:
-    claude:
-      strongest: claude-opus-5-5     # coordinator, planner, auditor, formal checks
-      coding: claude-opus-5-5        # builders and verifiers
-      fast: claude-sonnet-5-5        # QA, and builders on small tickets that are not high-risk
-      small: claude-haiku-5-5        # clerical work
-      deep: claude-opus-5-5          # lite only: high-risk verifiers
-      escalate: claude-opus-5-5      # lite only: the one fresh builder after a failed fix
-      design: claude-opus-5-5        # the designer only; Opus by default. Fable (claude-fable-5-2) only when a team sets it here
-    codex:
-      strongest: gpt-6.2-astra
-      coding: gpt-6.2-sol
-      fast: gpt-6.2-sol              # gpt-6.1-terra is half Sol's price; try it here once a run shows its builds pass review
-      small: gpt-6-luna
-      deep: gpt-6.2-sol              # lite only: Sol is Codex's Opus-class coder
-      escalate: gpt-6.2-astra        # lite only: once per ticket, each use listed daily; Astra burns plan usage fast (6.3 faster still)
-      design: gpt-6.2-astra
-  # Platforms this team can start threads on. With both listed, roles marked cross_family
-  # (the verifier) run on the other platform from the builder: a different model family
-  # catches more than the same model at a higher effort.
-  platforms: [claude]                # [claude, codex] when you run both
-  # One switch that moves every effort together: lean lowers each by one step (never below
-  # low, and never for a verifier or formal verifier that is high-risk or was raised),
-  # max raises each by one step. Not the spend cap: that is the top-level budget section.
-  effort_level: normal               # lean | normal | max
-  # Base tier and effort per role, and when they change. Read by scripts/engine-dispatch.sh.
-  # escalate_after_failures: when one count on a ticket reaches it (fix attempts that left the
-  # same red open, or builder threads ended for a stall; never added together), the builder is replaced by a fresh one on escalate_tier
-  # and one effort step up (dispatch --failed N; skills/review-loop-runner 4c). 0 turns it off.
-  # Risk alone never moves a builder up.
-  roles:
-    coordinator:   { tier: strongest, effort: medium }
-    planner:       { tier: strongest, effort: high }
-    designer:      { tier: design,    effort: high }
-    builder:       { tier: coding,    effort: high, small_tier: fast, small_effort: medium, small_lines_max: 150, escalate_after_failures: 2, escalate_tier: strongest }
-    verifier:      { tier: coding,    effort: medium, raise_effort_to: high, raise_when: [high-risk, lines-over-400], cross_family: true }
-    formal-verifier: { tier: strongest, effort: high }   # opt-in V3 tickets only (verify.formal)
-    auditor:       { tier: strongest, effort: high }
-    qa-regression: { tier: fast,      effort: medium }
-    clerical:      { tier: small,     effort: low }
-    specialist:    { tier: coding,    effort: medium }   # default for project roles; add models.roles.<name> to change one
+linear:                   # Q2: leave project empty to run without Linear (.engine/plan.md is the plan)
+  project: ""             # Linear project id, slug or URL
+  team: ""                # Linear team key the tickets go in
 
-codebase:
-  # How builders treat code that already exists (skills/codebase-mode). engine-setup sets it:
-  # a kickoff "Mode:" line wins, Adopt is brownfield, a repo with no app code yet is greenfield.
-  # greenfield: a contract ticket right after ticket 0 writes the design contract and its checks; verifiers enforce it.
-  # brownfield: add, don't edit; an edit to existing code the ticket did not need is red.
-  mode: brownfield            # greenfield | brownfield (a missing key means brownfield)
-  contract: .engine/CONTRACT.md   # greenfield: the design contract (templates/engine/CONTRACT.md)
-  greenfield_paths: []        # brownfield only: new folders, or a rewrite's area, that follow the contract, for example [src/features/]
-  max_file_lines: 600         # a file a ticket creates over this, or grows past it, is amber (scripts/engine-file-size.sh); 0 = off
-  file_lines_ignore: ["*.lock", "*-lock.json", "*-lock.yaml", "*.min.*", "*.snap", "*.svg", "*.generated.*"]
-  folder_notes: true          # short NOTES.md per folder, only for rules no check can express; false: none are written or required (skills/codebase-mode, Folder notes)
+mode: lite                # Q3: lite or full (see models below)
 
-review:
-  round_cap: 9                # a ceiling against threads that never converge, not a budget: rounds go on until no red is open or the ticket is stuck (skills/review-loop-runner 4b, 4c)
-  merge_when: no-red          # no-red | no-red-no-amber (tighter)
-  full_rereview_lines: 150    # from round 2 the verifier reviews the delta since its last sha plus the callers it changes; a delta over this many changed lines gets a full review again (skills/pr-review-gate step 5). 0: every round is full
-  high_risk_areas: [money, auth, permissions, personal data, accuracy figures, migrations, production config]
-  human_review:               # any match sends the PR to the owner instead of auto-merge
-    high_risk: true
-    red_found_in_loop: false
-    lines_over: 600
-    shared_contract: true
-    rounds_over: 4            # a ticket that took more rounds than this (0 turns the trigger off)
-    always: false             # true: every PR goes to the owner (a repo rule such as "the owner merges every PR")
-    paths: [".github/*", ".gitlab-ci.yml", ".circleci/*", "azure-pipelines*", "Jenkinsfile", "*Dockerfile*", "*docker-compose*", "infra/*", "deploy/*", "*.tf", "*.bicep", "helm/*", "k8s/*"]   # a PR changing (or renaming away) any of these is always human (CI, infrastructure, deploy config); a team's list adds to these
-  mutation_tests: high-risk-only   # high-risk-only | always | never
-  audit_pass_grade: B+
+branch:                   # Q4
+  feature: ""             # every PR merges here; the owner merges it into base
+  base: main
 
-verify:
-  # The verification layer: what every ticket must prove before a person sees it
-  # (skills/verify-ticket). Levels: V1 drive it live, V2 also UI properties, V3 also a formal check.
-  static: true                # ci.commands.static runs first, before any verifier round (Gate 2)
-  root_cause: true            # fix the cause, never guard the symptom; can be tightened, not turned off
-  comments: keep-list         # keep-list | off: the comment pass before every round (skills/comment-pass)
-  runtime: true               # every behaviour ticket is driven live through .engine/verify/ (V1)
-  correct: true               # a mistake class seen twice becomes a check (skills/correct, Gate 10)
-  verifiers: 1                # 1 | swarm: swarm gives high-risk tickets three verifiers on different models
-  property_ui: true           # Bombadil UI properties (web UIs only): V2 tickets run them on their screens, QA on every touched screen at the checkpoint
-  formal: propose             # off | propose | required: V3 formal checks (skills/formal-check)
-  formal_proofs: "off"        # "off" | propose: machine-checked proofs (Lean) for small pure rules, each approved at the plan gate
-  fuzz: checkpoint            # checkpoint | "off": QA throws malformed input at every input boundary the milestone touched
-  sampling: daily             # daily | per-checkpoint | off: the auditor samples merged auto-lane PRs
-  feature_map: .engine/feature-map/   # one file per user feature (templates/engine/feature-map/)
-  harness: .engine/verify/    # the verify skill and its control CLI (skills/verify-harness)
+limits:
+  max_tickets: 30         # the planner asks the owner before planning more
+  review_rounds: 2        # QA rounds per ticket before merge or park
+  stall_hours: 2          # no merge for this long stops dispatch
+  daily_agent_hours: 24   # Q5: total agent working time per day before dispatch stops
 
-trust:
-  # How far auto-merge reaches in this repo. new: the human lane is wider until the verifiers
-  # have a track record. proven: review.human_review as set. Only the owner raises it, on the
-  # auditor's recommendation (skills/independent-audit).
-  level: new                  # new | proven
+commands:                 # found by setup from the repo; the repo's own docs win
+  install: ""
+  test: ""
+  lint: ""
+  build: ""
+  run: ""                 # starts the app locally
+  e2e: ""                 # the end-to-end smoke path, run after every merge; milestone 0 creates it
+  e2e_full: ""            # the whole end-to-end suite, run at each milestone's end (optional)
 
-intake:
-  # Opt-in outer loop (skills/bug-intake): triage bug reports, reproduce, draft PRs only.
-  enabled: false
-  sources: []                 # connector-named sources, for example a chat channel or a Linear view
-  target_branch: ""           # where draft PRs point; never main unless the owner names it
-  marker: "[engine-triage]"
-  max_open_drafts: 3
-
-flow:
-  plan_gate: true             # owner approves tickets (and designer mockups) once before builds
-  max_parallel_tickets: 10    # tickets moving at once, each with its own builder and verifier (skills/coordinator-playbook section 3);
-                              # more costs more tokens per hour, not per ticket. A run.yaml value below the team's needs the owner's reason in DECISIONS.md
-                              # replaces max_parallel_threads (v1.9): an old value N reads as N/2 tickets, at least 1
-                              # a team copy still at 4 kept the old default: raise it by PR (CHANGELOG, v1.12.0; the ledger notes it)
-  ready_queue_min: null       # agent-ready tickets wanted waiting (at least the free slots); null = max_parallel_tickets (scripts/engine-ledger.sh thin-queue)
-  waiting_report_hours: 24    # a claimed ticket that has held no slot this long goes to the owner with a pick
-  stall_minutes: 45           # a silent thread is asked, then ended; a moving ticket with no sign of life this long is a ledger silent-claim
-  heartbeat_minutes: 30       # the coordinator never ends a turn with a ticket moving, or a free slot and a ready ticket, without
-                              # scheduling its own next wake this far out (skills/coordinator-playbook section 3); 0 = off
-  rollover_after_merges: 25   # a coordinator session hands over to a fresh one after this many merges (skills/engine-handoff G); 0 = only on its own call
-  stale_draft_hours: 24       # a draft PR into the feature branch open longer than this is a ledger finding (scripts/engine-ledger.sh); 0 = off
-  state_max_chars: 12000      # the Linear state document's size cap (scripts/engine-state-check.sh)
-  run_on_device: false        # true only if builds must run on a developer machine (then see skills/worktree-cleanup)
-  ticket_branch: "{feature}--{ticket}"
-
-cut:
-  # How tickets are cut and how far a run may grow its own plan (skills/idea-to-linear section 2c).
-  tasks_max: 5                # tests-first tasks a builder may need for one ticket; more means the ticket is cut again
-  setup_overrun: 2            # setup tickets a run may add for one ticket's proof before it asks the owner
-  growth_ask: 0.25            # tickets added to a milestone after the plan gate, as a share of its planned ones, before the owner is asked
-  pr_lines_max: 600           # counted changed lines (added + deleted) a PR may have before review; over means split (scripts/engine-pr-size.sh); 0 = off
-  not_counted: [test, fixture, generated, translation]   # classes (or glob patterns) the limit ignores; generated files are codebase.file_lines_ignore
-
-design:
-  source: po                  # po: product owners supply the prototype, screenshots, spec JSON and workflow; the engine checks and asks for them
-                              # designer: a designer thread draws mockups (skills/design-step); "off" (quoted): no mockups. Replaces mockups (v1.8)
-  brand: ""                   # colours, fonts, design-system link; empty = read from the repo
-  direction: .engine/design/DESIGN.md   # this product's users, look, words and learned design rules (templates/engine/design/)
-  critique: true              # designer only: scores its own mockups and fixes the top problems before hand-back (skills/design-step/craft.md)
-  worst_case: true            # designer only: every screen with data is also drawn with realistic worst-case data
-
-issues:
-  # The Linear issue standard (skills/issue-standard) and its ready check (scripts/engine-ready-check.sh).
-  po: []                      # Linear display names (the @handle, as in @dana) of the product owners the engine tags for missing parts and business questions; empty = the project lead, passed as --lead
-  labels:                     # names in this Linear workspace; change them here, never in the skills
-    ready: agent-ready        # complete and unassigned: any worker may claim it
-    blocked: agent-blocked    # a required part is missing or a hard stop applies
-    po: needs-po              # business question answered with an assumption; never blocks
-    po_critical: needs-po-critical   # the same on review.high_risk_areas; holds the feature's merge into main
-    po_followup: po-followup  # the PO disagreed; a linked follow-up issue holds the change
-    follow_up: follow-up      # the milestone's follow-up list ticket (Follow-ups: <milestone>), never built (skills/review-loop-runner step 4)
-    needs_dev: needs-dev      # the review loop stopped with a red open; a developer's Continue moves it on (skills/review-loop-runner step 5)
-    ui: ui
-    bug: bug
-
-ui:
-  viewports: [1440, 390]
-  checks: [keyboard, focus, contrast, axe, reflow]   # every UI ticket proves these; ui-check.mjs proves all five in one run, any red blocks
-  detector: impeccable        # impeccable | off: a generic-look detector (Apache-2.0), run with tracking off; findings are amber, never red
-  detector_version: 4.13.2    # pinned; raise by PR to this file
-  ignore: []                  # ui-check rule ids this product accepts, each with its reason in DESIGN.md
-
-ci:
-  commands:                   # filled by engine-setup from the repo; ticket 0 adds missing ones
-    static: ""                # types, lint and dependency rules, fastest first; runs before every round
-    test: ""
-    lint: ""
-    build: ""
-    e2e: ""
-
-budget:
-  currency: USD
-  cap: 0                      # 0 = no paid API runs without the owner's yes
-  per_run_ask: 0
-
-product:
-  profile: ""                 # skills/project-profiles
-  users: ""                   # who uses it, in one line
-  languages: [en]
-
-data:
-  rules: []                   # extra data rules, one plain line each
+models:                   # tiers per mode; setup checks each id is offered on the platforms in use
+  platforms: [claude]     # add codex to put QA on the other model family
+  lite:
+    planner: {claude: claude-fable-5-2, codex: gpt-6.2-astra, effort: high}
+    coordinator: {claude: claude-sonnet-5-5, codex: gpt-6.2-sol, effort: medium}
+    owner: {claude: claude-sonnet-5-5, codex: gpt-6.2-sol, effort: medium}
+    qa: {claude: claude-opus-5-5, codex: gpt-6.2-sol, effort: medium}
+  full:
+    planner: {claude: claude-fable-5-2, codex: gpt-6.2-astra, effort: high}
+    coordinator: {claude: claude-opus-5-5, codex: gpt-6.2-astra, effort: medium}
+    owner: {claude: claude-opus-5-5, codex: gpt-6.2-sol, effort: high}
+    qa: {claude: claude-fable-5-2, codex: gpt-6.2-sol, effort: high}
+  # An owner that fails the same check twice is re-run once at the planner's model.

@@ -3,6 +3,8 @@ name: "blast-radius"
 description: "Before a shared contract changes (an API shape, a database column, an event, a shared component's props, a config key), list everything that depends on it and prove each one still works, so one ticket cannot quietly break another feature."
 ---
 
+> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+
 # Blast radius
 
 Gate 4 lists shared files a ticket touches. This skill goes one step further for **shared contracts**: things other code relies on the shape of. A change to one can break a feature the ticket never mentions.
@@ -20,9 +22,9 @@ The planner marks such tickets `Shared contract: yes` when folding, and puts the
 
 ## Steps (builder)
 1. **Name the contract** and the change in one line.
-2. **Find every consumer.** Search the repo (and the other repos in `run.yaml` `repos`) for the name, the route, the column, the event type. Include tests, scripts, exports, reports and the feature map. List each with file and line.
+2. **Find every consumer.** Search the repo  for the name, the route, the column, the event type. Include tests, scripts, exports, reports and the feature map. List each with file and line.
 3. **Classify** each consumer: unchanged and safe (why), changed in this ticket, or needs its own ticket.
-4. **Prove each one.** Unchanged consumers: a test or a live drive (`skills/verify-ticket`) that exercises them at the head. Changed ones: covered by this ticket's tests.
+4. **Prove each one.** Unchanged consumers: a test or a live drive (`skills/verify-harness`) that exercises them at the head. Changed ones: covered by this ticket's tests.
 5. **Write it** in the ticket's `shared-changes/<ticket>.md` under a `Blast radius` heading:
 ```
 Contract: <name> - <change>

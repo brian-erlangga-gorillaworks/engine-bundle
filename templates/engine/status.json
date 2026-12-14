@@ -1,0 +1,14 @@
+{
+  "updated_at": "2026-01-01T00:00:00Z",
+  "run": {
+    "feature": "",
+    "branch": "",
+    "linear_project": "",
+    "mode": "lite",
+    "state": "running",
+    "stop_reason": ""
+  },
+  "agents": [],
+  "tickets": [],
+  "followups": []
+}
