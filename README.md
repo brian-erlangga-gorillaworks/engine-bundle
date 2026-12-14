@@ -51,9 +51,39 @@ One word each. Every mode knows its own behaviour and when it is done.
 | `status` | Three lines: done/total, what each department is on, what needs you | |
 | `pause` | Every agent pushes its work and stops | |
 | `dashboard` | Opens the live department floor | |
-| `help` | Prints this table | |
+| `help` | Prints this page: the modes, the useful skills, the heavy checks | |
 
 Edit `.engine/lead.md` to change how the lead works on one project, and `swarm.max_agents` in `.engine/config.yaml` to change the swarm size.
+
+### Useful skills and commands
+
+| Purpose | Use | When |
+|---|---|---|
+| Prove it works | `skills/verify-harness` | give a repo a scripted way to drive its real app; milestone 0 sets it up |
+| | `node .engine/verify/ui-check.mjs <url>` | accessibility, sideways scroll and keyboard reach on one screen |
+| Review | delta rounds (`skills/gwstack-qa`) | built in: round 1 full, round 2 only the fix, no round 3 |
+| | `skills/blast-radius` | on by itself when a shared contract changes (API, schema, event, shared type) |
+| Keep it moving | `scripts/gwstack.py worktree prune` | too many worktrees; dry run, `--apply` after your yes |
+| | `scripts/gwstack.py worktree ensure <department>` | one reused worktree per department |
+| | `scripts/gwstack.py commit-size` / `pr-size --base <branch>` | is this change small enough |
+| | `scripts/gwstack.py hours` | agent hours used today against the daily limit |
+| | `scripts/gwstack.py check` | is `.engine/` valid |
+| See it | `dashboard` (`skills/make-dashboard`) | the live department floor |
+| | `skills/engine-board` | the shareable board read live from Linear |
+| Switch flow | `flow: strict` in `.engine/config.yaml` | a PR and a QA round per change, for risky code; `strict_paths` does it per folder |
+
+**Heavy checks, off by default** (`skills/gwstack-extras`). Switch one on by saying `use <check> on <ticket, feature or run>`; the lead writes it into `.engine/project.md` House rules.
+
+| Check | Worth it for |
+|---|---|
+| second QA reviewer, other model family | anything you name (already on for money, auth, permissions, personal data, migrations) |
+| `skills/interrogate` | a contested design, before it is built |
+| `skills/formal-check` | money totals, state machines, retries, concurrency |
+| mutation tests | high-risk logic |
+| sampling | re-drive 1 in 5 merged tickets each milestone |
+| `skills/independent-audit` | grading a finished run |
+| `skills/comment-pass` | repos whose rules ask for it |
+| `skills/design-step` | UI work with a design department or mockups |
 <!-- modes:end -->
 
 ## Linear

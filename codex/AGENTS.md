@@ -110,8 +110,9 @@ The owner says one word; each mode carries its whole behaviour and its own defin
 | `next` | `skills/gwstack-next`: plan the next milestone or version | the owner said yes and `go` started it |
 | `status` | three lines from `status.json`: done/total, what is moving per department, what needs the owner | |
 | `pause` | set `run.state: paused`, tell each agent to push and stop, reply with what was paused | |
+| `use <check> on <ticket, feature or run>` | switch on a heavy check from `skills/gwstack-extras`; write it into `.engine/project.md` House rules | |
 | `dashboard` | `scripts/engine-dashboard.sh` from the product repo (`skills/make-dashboard`), reply with its link | |
-| `help` | print `scripts/gwstack.py help` | |
+| `help` | print `scripts/gwstack.py help`: the modes, the useful skills and commands, and the heavy checks with how to switch each on | |
 
 ### Other situations
 

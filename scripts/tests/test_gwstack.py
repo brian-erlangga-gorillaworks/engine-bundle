@@ -301,6 +301,12 @@ class ModesTest(unittest.TestCase):
         for mode in self.MODES:
             self.assertIn(f"`{mode}`", out)
 
+    def test_help_lists_skills_and_heavy_checks(self) -> None:
+        out = run("help")[1]
+        for name in ("verify-harness", "blast-radius", "worktree prune", "interrogate", "formal-check", "independent-audit", "use <check> on"):
+            self.assertIn(name, out)
+        self.assertLessEqual(len(out.splitlines()), 60)
+
     def test_router_routes_every_mode(self) -> None:
         with open(os.path.join(gwstack.ROOT, "skills", "gwstack", "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
