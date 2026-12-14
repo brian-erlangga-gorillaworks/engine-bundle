@@ -1,6 +1,6 @@
 ---
-name: bstack-fix
-description: "The fast lane: fix one small thing the owner points at (a bug, a glitch, a missing fixture) in minutes, with no ticket cutting: reproduce it in Playwright, fix it, prove it, merge. Use when the owner says fix, this is broken, or sends a screenshot of a problem."
+name: gwstack-fix
+description: "The fast lane: fix one small thing the owner points at (a bug, a glitch, a missing fixture) in minutes, with no ticket cutting: reproduce it in Playwright, fix it, prove it, merge. Use whenever the owner sends a screenshot, with or without a note, or says fix or this is broken."
 ---
 
 # Fix (the fast lane)
@@ -14,13 +14,23 @@ One agent, one branch, one PR, no planning. Target: under 15 minutes from the ow
 
 Anything bigger becomes a ticket in the plan; say so in one line and route it.
 
+## Steering by screenshot
+The owner steers by sending screenshots. A screenshot is a fix request, with or without words, and needs no `fix:` prefix.
+
+- **Read it as a picky user would.** Find what is wrong: a stray bar or empty band, overlap, clipped or placeholder text, a dead end ("no work order to suggest"), a missing image, a wrong value, an error. A note with it wins over your reading.
+- **Several problems in one screenshot** become one fix each, in parallel when they touch different files.
+- **Confirm in one line and start at once**: `Fixing: <problem> on <screen>.` Do not wait for an answer. If the owner says that is not it, stop and switch.
+- **Nothing looks wrong**: ask one question, naming what you checked.
+- **Too big for the fast lane** (a missing feature, a redesign): say so in the confirm line and hand it to the coordinator as a ticket.
+- Real data visible in a screenshot (names, pay, customers) never goes into the PR, the test or a ticket. Reproduce with synthetic data.
+
 ## Steps
-1. **Restate the problem in one line** and the screen or file it is on. No questions unless you cannot find the screen.
+1. **Restate the problem in one line** and the screen or file it is on (the confirm line above). No questions unless you cannot find the screen.
 2. **Reproduce it first.** Branch `fix-<slug>` from the feature branch. Write a Playwright step (in the e2e suite, through `.engine/verify/`) that shows the problem: it fails now. For a visual glitch, the failing check is a locator or layout assertion (an element that should not exist, a gap above the heading, a box that overflows), plus a screenshot.
 3. **Fix the root cause.** Smallest change. Seed and fixture gaps (a golden file with no work order to match) are fixed in the seed, not by special-casing the code.
 4. **Prove it.** The new step passes; `commands.e2e` passes; for a visual fix, the after screenshot shows the screen clean at each viewport the repo supports. Every golden file that touches this screen still passes (`.engine/golden/`).
 5. **Open the PR and merge.** The PR body: the one-line problem, the failing step, the fix, before and after screenshots. With the proof green and CI green, the coordinator merges at once (no QA round; the failing-then-passing test is the review). Without a coordinator running, the fixing agent asks the owner for the merge.
-6. **Reply to the owner in two lines**: what was wrong, and the merged PR with the after screenshot.
+6. **Reply to the owner in two lines**: what was wrong, and the merged PR, with the before and after screenshots attached.
 
 If the reproduction does not fail, stop: the problem is not what you think. Ask the owner one question with a screenshot of what you see.
 

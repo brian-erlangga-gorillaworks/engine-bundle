@@ -1,6 +1,6 @@
 ---
-name: bstack-run
-description: "Coordinate a bstack run after the plan is approved: start one owner agent per department and one QA agent, route tickets by department label, merge into the feature branch, run the end-to-end suite, keep status.json current, and stop when done or stuck."
+name: gwstack-run
+description: "Coordinate a gwstack run after the plan is approved: start one owner agent per department and one QA agent, route tickets by department label, merge into the feature branch, run the end-to-end suite, keep status.json current, and stop when done or stuck."
 ---
 
 # Run (the coordinator)
@@ -9,9 +9,9 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 
 ## 1. Start
 - Milestone 0 first, alone: dispatch its tickets to their departments; nothing else starts until its end-to-end test passes on the feature branch.
-- Then start one owner agent per building department and one QA agent, each as its own thread, cloud task or `codex exec` run, with its model from `python3 scripts/bstack.py dispatch <role> --department <name>`.
-- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/bstack-build/SKILL.md (or bstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
-- Record every agent in `status.json` (`python3 scripts/bstack.py status agent ...`).
+- Then start one owner agent per building department and one QA agent, each as its own thread, cloud task or `codex exec` run, with its model from `python3 scripts/gwstack.py dispatch <role> --department <name>`.
+- Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-build/SKILL.md (or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
+- Record every agent in `status.json` (`python3 scripts/gwstack.py status agent ...`).
 
 ## 2. Route
 - A ticket is ready when every ticket blocking it is merged. Give each department its ready tickets in plan order.
@@ -36,16 +36,16 @@ When QA reports `round 2 not clean` the ticket goes to section 4.
 - **No merge for `limits.stall_hours`, or agent time past `limits.daily_agent_hours`**: stop dispatching. Set `run.state: stopped` and `stop_reason`, and message the owner.
 
 ## 4b. Milestone end
-When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's bug hunt (`skills/bstack-qa`, section Bug hunt). Route its bug tickets like any other. The next milestone's tickets keep moving meanwhile, unless a bug blocks the smoke path. The milestone closes when a hunt pass finds no blocking bug, or the owner decides on what is left after the last pass.
+When a milestone's tickets are merged: run `commands.e2e_full`, then start QA's bug hunt (`skills/gwstack-qa`, section Bug hunt). Route its bug tickets like any other. The next milestone's tickets keep moving meanwhile, unless a bug blocks the smoke path. The milestone closes when a hunt pass finds no blocking bug, or the owner decides on what is left after the last pass.
 
 ## 5. Keep status.json current
-Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/bstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: bstack status`), not on every change.
+Update it at every change: agent started, ticket moved, round finished, merge, stop. Use `scripts/gwstack.py status`; it keeps the file valid and the timestamps in UTC. The dashboard reads it live. Commit it to the feature branch only at milestone boundaries (`chore: gwstack status`), not on every change.
 
 ## 5b. Fixes from the owner
-A fix the owner asks for (`skills/bstack-fix`) starts at once on its own agent, outside the slot count, and you merge it as soon as its proof and CI are green. A fix that turns out bigger than the fast lane becomes the next ticket for its department.
+A fix the owner asks for (`skills/gwstack-fix`) starts at once on its own agent, outside the slot count, and you merge it as soon as its proof and CI are green. A fix that turns out bigger than the fast lane becomes the next ticket for its department.
 
 ## 6. Talk to the owner rarely
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ## 7. Done
-Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/bstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.
+Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge that PR yourself.

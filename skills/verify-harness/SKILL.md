@@ -1,11 +1,11 @@
 ---
 name: verify-harness
-description: "Give a repo a scripted way to drive its real app (start it, click through it, read state, capture proof, clean up), so builders and QA prove every ticket on the running app. Use in bstack milestone 0, or whenever a repo has no .engine/verify/."
+description: "Give a repo a scripted way to drive its real app (start it, click through it, read state, capture proof, clean up), so builders and QA prove every ticket on the running app. Use in gwstack milestone 0, or whenever a repo has no .engine/verify/."
 ---
 
 # Verify harness
 
-"It compiles" is not proof. Every bstack ticket is proven on the running app, by the owner who built it and again by QA (after pstack's Prove It Works and its project verification skill; `NOTICE.md`). This skill builds the tool that makes that cheap: one command to start the app, drive it the way a user does, and capture evidence.
+"It compiles" is not proof. Every gwstack ticket is proven on the running app, by the owner who built it and again by QA (after pstack's Prove It Works and its project verification skill; `NOTICE.md`). This skill builds the tool that makes that cheap: one command to start the app, drive it the way a user does, and capture evidence.
 
 ## When
 - **Create**: the first ticket of milestone 0 in a repo with no `.engine/verify/`. The planner adds it, owned by QA, blocking the rest of milestone 0.

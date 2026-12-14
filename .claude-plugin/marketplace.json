@@ -3,7 +3,7 @@
   "owner": { "name": "engine-bundle maintainers" },
   "plugins": [
     {
-      "name": "bstack",
+      "name": "gwstack",
       "source": "./",
       "description": "Departments of agents with a coordinator and QA that ship a feature end to end in any repo."
     }

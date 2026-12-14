@@ -1,6 +1,6 @@
 ---
-name: bstack-extras
-description: "Optional verification layers for a bstack run, off by default: verifier swarm, blast radius, interrogate, formal checks, mutation tests, sampling, independent audit, comment pass, design critique. Use when the owner switches one on for a ticket or a run, or a ticket is high-risk."
+name: gwstack-extras
+description: "Optional verification layers for a gwstack run, off by default: verifier swarm, blast radius, interrogate, formal checks, mutation tests, sampling, independent audit, comment pass, design critique. Use when the owner switches one on for a ticket or a run, or a ticket is high-risk."
 ---
 
 # Extras
@@ -21,4 +21,4 @@ The core run proves every ticket on the running app, has QA review it once on an
 
 None of these layers creates tickets. What they find goes into the round's findings (blocking only with a failing run) or into Follow-ups.
 
-`blast-radius`, `interrogate`, `formal-check`, `independent-audit`, `comment-pass` and `design-step` were written for bstack v1. Follow their method. Where they name v1 files, read `.engine/config.yaml` for `run.yaml` and `config.yaml`, `.engine/status.json` and the coordinator for the state document, and QA for the verifier.
+`blast-radius`, `interrogate`, `formal-check`, `independent-audit`, `comment-pass` and `design-step` were written for gwstack v1. Follow their method. Where they name v1 files, read `.engine/config.yaml` for `run.yaml` and `config.yaml`, `.engine/status.json` and the coordinator for the state document, and QA for the verifier.

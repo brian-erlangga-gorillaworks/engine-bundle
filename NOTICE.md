@@ -4,10 +4,10 @@
 
 The engine borrows ideas from pstack, and some short rules are adapted from it with their wording changed:
 
-- One owner per unit of work from build to merge, and a verifier that never wrote the code (`skills/bstack-build`, `skills/bstack-qa`).
+- One owner per unit of work from build to merge, and a verifier that never wrote the code (`skills/gwstack-build`, `skills/gwstack-qa`).
 - Prove it works on the real artifact, with a project-local way to drive the app (`skills/verify-harness`).
-- Delta review rounds: the full review runs once, and later rounds check only the change and its callers (`skills/bstack-qa`).
-- "What the diff breaks": block only on a failure that can be shown, and leave problems that were already there out of the ticket (`skills/bstack-qa`).
+- Delta review rounds: the full review runs once, and later rounds check only the change and its callers (`skills/gwstack-qa`).
+- "What the diff breaks": block only on a failure that can be shown, and leave problems that were already there out of the ticket (`skills/gwstack-qa`).
 - Attack the premise and fix root causes (`ENGINE.md` sections 4 and 6).
 
 Sources, on GitHub: the `pstack` folder of `cursor/plugins` (Lauren Tan), and its Claude Code port `michael-denyer/pstack-claude` (Michael Denyer). pstack is under the MIT licence:

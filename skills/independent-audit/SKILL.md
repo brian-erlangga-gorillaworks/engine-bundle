@@ -3,7 +3,7 @@ name: "independent-audit"
 description: "Independent checkpoint audit: a fresh read-only auditor grades progress, dev process and anti-drift before reading the planner's summary; a checkpoint closes only at the pass grade (default B+)."
 ---
 
-> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+> Optional extra in gwstack v2 (`skills/gwstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
 
 # Independent checkpoint audit
 

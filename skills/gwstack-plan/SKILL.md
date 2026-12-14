@@ -1,11 +1,16 @@
 ---
-name: bstack-plan
-description: "Plan a bstack run: a walking-skeleton milestone first, then tickets for real work only, each owned by one department and shipped as small PRs, written to Linear or .engine/plan.md. Also adopts an existing Linear project and re-plans after a spec change."
+name: gwstack-plan
+description: "Plan a gwstack run: a walking-skeleton milestone first, then tickets for real work only, each owned by one department and shipped as small PRs, written to Linear or .engine/plan.md. Also adopts an existing Linear project and re-plans after a spec change."
 ---
 
 # Plan
 
-Runs on the planner's model (`python3 scripts/bstack.py dispatch planner`). Reads `.engine/project.md`, `.engine/departments.yaml`, the spec and the code the feature touches. Writes the plan once.
+Runs on the planner's model (`python3 scripts/gwstack.py dispatch planner`). Reads `.engine/project.md`, `.engine/departments.yaml`, the spec and the code the feature touches. Writes the plan once.
+
+## 0. Reality check (always first, before any plan)
+Drive every file in `.engine/golden/golden.yaml` through its whole path in the real UI with Playwright through `.engine/verify/` (build the harness first if it is missing or broken), with its seeds created. Screenshot every step. For each file write one line per step: passed, failed (what the screen shows) or blocked (what is missing, such as a seed). Then read every screenshot for visual problems as in `skills/gwstack-qa` Bug hunt step 2. Every problem found is a bug with its step and screenshot.
+
+The plan is built from this list, not from ticket states. The owner sees the result (one line per golden file, the bug list, and the screenshots) in the same message as the plan.
 
 ## 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
@@ -36,13 +41,13 @@ No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 ## 4. Write it
 - **Linear**: one milestone per section 1 and 2 milestone; one issue per ticket in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
 - **No Linear**: `.engine/plan.md` from the template.
-- Then `python3 scripts/bstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
+- Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ## 5. The one gate
 Send the owner one message: the departments (name, what each owns, model), the milestones, the ticket list grouped by milestone with each ticket's department, and at most 3 questions, each with your recommended answer. Their yes starts the run. A yes covers merges into the feature branch only.
 
 ## Adopt: a project already under way (Linear tickets, merged code, open PRs)
-1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
+1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
 4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
