@@ -37,7 +37,7 @@ You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hour
 
 ## Linear
 
-Milestones are cut by feature (outcomes a user could try), never by team. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. Work that needs two departments is two tickets, the contract side first. Without Linear, the same plan lives in `.engine/plan.md`.
+Linear is the plan and the agents' context, as a tree: project, milestone (an outcome a user could try, never a team), feature issue, and one sub-issue per department part, with blocked-by relations. Your feedback and the bugs QA finds land as sub-issues of their feature. Each agent loads only its slice (its issue, the parent feature, its siblings' states, its blockers and what they landed) instead of the whole spec. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. In the sprint flow the lead writes Linear right after handing work out, and syncs states in one batch every 2 hours; no agent waits on it. Without Linear, the same plan lives in `.engine/plan.md`.
 
 ## Lite or full
 

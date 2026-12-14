@@ -24,7 +24,7 @@ python3 <engine>/scripts/bstack.py status agent <id> --role <role> --state done 
 
 `<id>` is short and stable (`planner`, `qa-1`, `web-1`, `fix-1`). Setup records itself as `coordinator`, the fast lane as `owner`, a reality-check walk or bug hunt as `qa`. A long task (more than about an hour) repeats the `working` line when it moves to its next step, or the dashboard shows it offline. Only the coordinator writes tickets and `run.state`. The dashboard merges the file from every worktree.
 
-With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
+With Linear, Linear is the plan and the agents' context: a tree of milestones, feature issues and their department sub-issues, with order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 
 ## 2. Roles
 
@@ -73,7 +73,8 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ## 6. How every agent works
 
-- **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and the ticket. Then the code. Do not reread engine files mid-run.
+- **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and your slice of the plan. Then the code. Do not reread engine files mid-run.
+- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, one sub-issue per department part, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
 - **Smallest change that meets the acceptance criteria.** No new layers, no speculative options.
 - **Prove it on the real thing.** Drive the change in the running app through `.engine/verify/` (`skills/verify-harness`), or run the test that exercises it. "It compiles" is not proof.
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.

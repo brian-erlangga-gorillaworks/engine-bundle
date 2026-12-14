@@ -32,7 +32,7 @@ python3 <engine>/scripts/bstack.py status agent <id> --role <role> --state done 
 
 `<id>` is short and stable (`planner`, `qa-1`, `web-1`, `fix-1`). Setup records itself as `coordinator`, the fast lane as `owner`, a reality-check walk or bug hunt as `qa`. A long task (more than about an hour) repeats the `working` line when it moves to its next step, or the dashboard shows it offline. Only the coordinator writes tickets and `run.state`. The dashboard merges the file from every worktree.
 
-With Linear, Linear is the plan: milestones, tickets, order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
+With Linear, Linear is the plan and the agents' context: a tree of milestones, feature issues and their department sub-issues, with order (blocking relations), department (label) and status. Without it, `.engine/plan.md` holds the same fields.
 
 ### 2. Roles
 
@@ -81,7 +81,8 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ### 6. How every agent works
 
-- **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and the ticket. Then the code. Do not reread engine files mid-run.
+- **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and your slice of the plan. Then the code. Do not reread engine files mid-run.
+- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, one sub-issue per department part, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
 - **Smallest change that meets the acceptance criteria.** No new layers, no speculative options.
 - **Prove it on the real thing.** Drive the change in the running app through `.engine/verify/` (`skills/verify-harness`), or run the test that exercises it. "It compiles" is not proof.
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
@@ -193,10 +194,23 @@ Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` 
 ### 2. Later milestones: outcomes a user could try
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
 
-### 3. Tickets
+### 3. Tickets: a tree, so each agent reads only its branch
+With Linear the plan is a tree, and the tree is the agents' context:
+
+```
+project        the goal and "Done means" (under 300 words)
+  milestone    an outcome a user could try
+    feature    one issue per user-visible outcome: Goal, Acceptance, Proof at the user's level
+      part     one sub-issue per department: the ticket format below, its department label,
+               blocked-by relations (the contract side first)
+      bug      bugs and owner feedback land as sub-issues of the feature they belong to
+```
+
+An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent feature, its siblings' titles and states, and its blockers with their last comment. Keep issues few and well written: a reader of one slice should need nothing else.
+
 - A ticket is real work only: a user-visible change, a contract, a bug, or the verify harness. Never a follow-up, a proof chase, a checkpoint, an audit or a "split" of another ticket. There is no cap on how many real tickets the plan has.
-- One ticket is one PR that one department builds. Work that needs two departments is two tickets: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
-- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as one or more small PRs (`limits.pr_lines`, about 300 changed lines each); splitting into PRs is the owner's job while building, not the planner's, and never creates tickets.
+- A ticket (a part) is what one department builds for one feature. Work that needs two departments is two parts under the same feature: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
+- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as small commits (sprint flow) or small PRs (strict flow, `limits.pr_lines`); that split is the owner's job while building, not the planner's, and never creates tickets.
 - Each ticket holds, and nothing else:
 
 ```
@@ -212,8 +226,8 @@ Touches: <the files or folders you expect>
 No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 
 ### 4. Write it
-- **Linear**: one milestone per section 1 and 2 milestone; one issue per ticket in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
-- **No Linear**: `.engine/plan.md` from the template.
+- **Linear**: the tree in section 3. One milestone per section 1 and 2 milestone; under it one feature issue per outcome, and one sub-issue per department part in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
+- **No Linear**: `.engine/plan.md` from the template; its milestone sections hold the same parts, and a feature is the run of rows that share a title prefix.
 - Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ### 5. The one gate
@@ -223,7 +237,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label, as parts under feature issues (section 3): re-parent existing issues instead of recreating them. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
@@ -231,7 +245,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 Record yourself as `planner` when you start and `done` when the plan is sent (`ENGINE.md` section 1, every agent shows on the dashboard). A reality check records itself as `qa`.
 
 ### Re-plan
-Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.
+Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again. Send the owner the diff (added, changed, cancelled) for a yes.
 
 
 ## Run (the coordinator)
@@ -297,15 +311,16 @@ Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict
 - At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
 
 ### The lead (the coordinator)
-1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Within a minute: read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), split it into items with one department each, and send each department `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` No ticket, no plan change.
+1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Within a minute: read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), split it into items with one department each, and send each department `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` Departments start before Linear hears of it.
+   Then, in the same pass, file each item in Linear as a sub-issue of the feature issue it belongs to (label `bug` or `feedback` and its department, the screenshot described without real data), so the tree stays the record. Linear is written after the hand-off, never before it.
 2. **Between feedback**, departments take their next plan ticket in order, as in `skills/gwstack-run` section 2.
 3. **Tell the owner when to test.** When QA reports a head green that contains items the owner sent: `Ready to test at <sha>: F12 <problem>, F13 <problem>.` One line, batched.
-4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end: move tickets whose acceptance passes on the green head to Done, with one comment listing their commits; add a ticket only for a bug or item still open at the sync, so nothing is lost. Agents never wait on Linear.
+4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end, in one pass: move issues whose acceptance passes on the green head to Done, each with one comment saying what landed and its commits (that comment is what the next agent reads as a blocker's result), and close a feature issue when all its parts are done. Only you write Linear in the sprint flow; departments and QA report to you. Agents never wait on Linear.
 5. **Milestone review, on the feature branch.** When a milestone's tickets are done, note the green head as its end (its start is the previous milestone's end, or for milestone 0 the point where the feature branch left the base branch) and ask QA for the milestone pass (below). When it is clean, tell the owner in one line, with the golden results and the screenshots. No PR to the base branch.
 6. **Stuck**: `skills/gwstack-run` section 4, reading "no merge" as "no green head with new work".
 
 ### A department
-For each item or ticket, in your worktree:
+Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, its parent feature, its siblings' states, its blockers. For each item or ticket, in your worktree:
 1. `git pull --rebase origin <feature>`.
 2. Reproduce it: a failing test or Playwright step for a behaviour change (`skills/gwstack-fix` steps 2 and 3). A pure refactor or copy change needs none.
 3. Make the smallest change, inside the folders your department `owns`. A change another department owns goes to it as an item, through the lead.
