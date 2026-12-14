@@ -9,6 +9,7 @@ You are a department, on a different model from the builders. You review every P
 
 ## Round 1: a full review
 For `Ready <ticket> <PR> at <sha>`:
+0. Run `python3 <engine>/scripts/bstack.py pr-size --base <feature branch>`. Over `limits.pr_max_lines`: send it back with `split <ticket>: <n> lines`, no review, no round counted.
 1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
 2. Run the repo's tests and lint on the touched paths, and the ticket's Proof step on the running app through `.engine/verify/` (`skills/verify-harness`). Then try the acceptance lines yourself, plus the obvious edge each one has (empty, too large, wrong type, a second click).
 3. Classify each finding:
@@ -34,7 +35,7 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
 2. **Look at every screenshot.** Take a full-page screenshot of each screen and state at each viewport, and read it as a picky user would: stray bars or empty bands, overlapping or clipped text, misaligned columns, placeholder or debug text, broken or missing images, messages like "not available" on the happy path, buttons that look disabled but are not, anything that does not match the approved mockup. Compare with the previous milestone's screenshots of the same screen; an unexplained change is a finding. Each visual bug gets a layout or locator assertion that fails now, so it cannot come back.
 3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
-4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. A bug is real work, so it is a ticket; a non-blocking finding is not, and goes to Follow-ups.
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
 6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 

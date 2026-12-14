@@ -1,6 +1,6 @@
 ---
 name: bstack-plan
-description: "Plan a bstack run: a walking-skeleton milestone first, then at most 30 tickets, each owned by one department, written to Linear or .engine/plan.md. Also adopts an existing Linear project and re-plans after a spec change."
+description: "Plan a bstack run: a walking-skeleton milestone first, then tickets for real work only, each owned by one department and shipped as small PRs, written to Linear or .engine/plan.md. Also adopts an existing Linear project and re-plans after a spec change."
 ---
 
 # Plan
@@ -16,9 +16,9 @@ Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` 
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
 
 ## 3. Tickets
-- At most `limits.max_tickets` in total (default 30). If the spec needs more, stop and ask the owner which part to drop or defer.
+- A ticket is real work only: a user-visible change, a contract, a bug, or the verify harness. Never a follow-up, a proof chase, a checkpoint, an audit or a "split" of another ticket. There is no cap on how many real tickets the plan has.
 - One ticket is one PR that one department builds. Work that needs two departments is two tickets: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
-- Size by meaning, not by lines: one user-visible change or one contract. Do not split a ticket only to make it smaller.
+- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as one or more small PRs (`limits.pr_lines`, about 300 changed lines each); splitting into PRs is the owner's job while building, not the planner's, and never creates tickets.
 - Each ticket holds, and nothing else:
 
 ```
@@ -45,7 +45,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into at most `limits.max_tickets` under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 

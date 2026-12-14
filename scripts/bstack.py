@@ -9,6 +9,7 @@
   bstack.py status   run --state S [--stop-reason TEXT]
   bstack.py status   followup TEXT [--ticket T]
   bstack.py hours    [--repo PATH]                       agent hours used today (UTC), against limits.daily_agent_hours
+  bstack.py pr-size  --base REF [--repo PATH]            changed non-test lines on HEAD since REF, against limits.pr_max_lines
   bstack.py scan-v1  [--repo PATH]                       list bstack v1 files in a repo: what to remove and what to keep
 
 Uses PyYAML when installed; otherwise a small loader for the YAML subset the templates use.
@@ -36,7 +37,7 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"max_tickets": 30, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150}
+DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150}
 
 # What bstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
 # "keep" is reused by v2; "ask" is the owner's call because v1 only added it on their yes.
@@ -316,10 +317,6 @@ def check_plan(text: str, deps: list[dict], cfg: dict) -> list[str]:
     names = {d.get("name") for d in deps}
     if not any(t["milestone"] == 0 for t in tickets):
         out.append("plan: milestone 0 (the walking skeleton) has no tickets")
-    cap = cfg["limits"]["max_tickets"]
-    live = [t for t in tickets if t["state"] != "cancelled"]
-    if len(live) > cap:
-        out.append(f"plan: {len(live)} tickets; the limit is {cap} (ask the owner before planning more)")
     seen = set()
     for t in tickets:
         if t["id"] in seen:
@@ -467,6 +464,29 @@ def scan_v1(repo: str) -> list[tuple[str, str, str]]:
     return found
 
 
+NOT_COUNTED = re.compile(
+    r"(^|/)(tests?|__tests__|spec|e2e|fixtures?|testdata|snapshots?|__snapshots__|\.engine)/"
+    r"|(\.|_)(test|spec)\.[a-z0-9]+$|_test\.[a-z0-9]+$|\.snap$"
+    r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Cargo\.lock|go\.sum|packages\.lock\.json)$"
+    r"|(^|/)(locales?|i18n|translations?)/|\.(resx|po|xlf)$|\.(min\.js|map|svg|png|jpg|pdf)$"
+)
+
+
+def counted_lines(numstat: str) -> tuple[int, int]:
+    """Changed lines (added + removed) from `git diff --numstat`: (counted, not counted)."""
+    counted = skipped = 0
+    for line in numstat.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3 or parts[0] == "-":
+            continue
+        n = int(parts[0]) + int(parts[1])
+        if NOT_COUNTED.search(parts[2].replace("\\", "/")):
+            skipped += n
+        else:
+            counted += n
+    return counted, skipped
+
+
 # ---------------------------------------------------------------- cli
 
 def main(argv: list[str] | None = None) -> int:
@@ -477,6 +497,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check")
     sub.add_parser("hours")
     sub.add_parser("scan-v1")
+    ps = sub.add_parser("pr-size")
+    ps.add_argument("--base", required=True)
     d = sub.add_parser("dispatch")
     d.add_argument("role", choices=ROLES)
     d.add_argument("--department")
@@ -514,6 +536,21 @@ def main(argv: list[str] | None = None) -> int:
         print(dispatch(load_config(repo), load_departments(repo), args.role,
                        args.department, args.platform, args.escalate))
         return 0
+
+    if args.cmd == "pr-size":
+        import subprocess
+        try:
+            numstat = subprocess.run(["git", "-C", repo, "diff", "--numstat", f"{args.base}...HEAD"],
+                                     check=True, capture_output=True, text=True).stdout
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            print(f"bstack: git diff failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
+            return 2
+        cfg = load_config(repo)
+        counted, skipped = counted_lines(numstat)
+        target, cap = cfg["limits"]["pr_lines"], cfg["limits"]["pr_max_lines"]
+        verdict = "split it" if counted > cap else ("ok" if counted <= target else "over target, under the limit")
+        print(f"pr-size: {counted} counted lines (target {target}, limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
+        return 1 if counted > cap else 0
 
     if args.cmd == "scan-v1":
         found = scan_v1(repo)

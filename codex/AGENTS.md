@@ -39,7 +39,7 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 ### 3. The run
 
 1. **Setup** (`skills/bstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
-2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
+2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
 5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
@@ -51,7 +51,8 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ### 4. Limits that make the run end
 
-- **Tickets**: at most `limits.max_tickets` (30). More needs the owner's yes.
+- **Small PRs, many of them**: a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
+- **No process tickets**: a ticket is a user-visible change, a contract, a bug or the harness. Never a follow-up, a proof chase, a checkpoint or an audit.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
 - **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
@@ -160,9 +161,9 @@ Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` 
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
 
 ### 3. Tickets
-- At most `limits.max_tickets` in total (default 30). If the spec needs more, stop and ask the owner which part to drop or defer.
+- A ticket is real work only: a user-visible change, a contract, a bug, or the verify harness. Never a follow-up, a proof chase, a checkpoint, an audit or a "split" of another ticket. There is no cap on how many real tickets the plan has.
 - One ticket is one PR that one department builds. Work that needs two departments is two tickets: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
-- Size by meaning, not by lines: one user-visible change or one contract. Do not split a ticket only to make it smaller.
+- Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as one or more small PRs (`limits.pr_lines`, about 300 changed lines each); splitting into PRs is the owner's job while building, not the planner's, and never creates tickets.
 - Each ticket holds, and nothing else:
 
 ```
@@ -189,7 +190,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into at most `limits.max_tickets` under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
@@ -255,8 +256,9 @@ You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md`
 3. **Name the data shape first**: the types, the request and response, the state. Then write the smallest change that meets the acceptance lines. Stay inside the folders your department `owns`; a change outside them goes to the coordinator as a request, unless it is a one-line call site for your own new code.
 4. **Test what you changed** with the repo's test command (your department's `commands`, else `.engine/config.yaml`). Add tests for the acceptance lines; expected values are typed by hand, never computed by the code under test. Synthetic data only.
 5. **Prove it**: run the ticket's Proof step on the real app through `.engine/verify/` (`skills/verify-harness`), or the e2e smoke path (`commands.e2e`). Paste the command and the key output lines into the PR.
-6. **Open the PR** into the feature branch, ready for review (not a draft), titled the repo's way. Body: the Goal, what changed in 3 to 5 lines, the proof, and anything QA should look at first.
-7. **Message QA**: `Ready <ticket> <PR> at <sha>`.
+6. **Keep each PR small.** Check with `python3 <engine>/scripts/bstack.py pr-size --base <feature branch>`: aim at `limits.pr_lines` (300) and never pass `limits.pr_max_lines` (600). A bigger ticket ships as a run of small PRs in order (the data shape or contract first, then each piece that uses it), each one complete, tested and proven on its own, and each merged before you open the next. Name them `<ticket> part N`. No new tickets.
+7. **Open the PR** into the feature branch, ready for review (not a draft), titled the repo's way. Body: the Goal, what changed in 3 to 5 lines, the proof, and anything QA should look at first.
+8. **Message QA**: `Ready <ticket> <PR> at <sha>`.
 
 ### Review rounds
 - QA sends findings with a severity: `blocking` or `follow-up`. Fix every blocking finding in one commit set, push, and send `Round 2 <ticket> at <sha>`.
@@ -277,6 +279,7 @@ You are a department, on a different model from the builders. You review every P
 
 ### Round 1: a full review
 For `Ready <ticket> <PR> at <sha>`:
+0. Run `python3 <engine>/scripts/bstack.py pr-size --base <feature branch>`. Over `limits.pr_max_lines`: send it back with `split <ticket>: <n> lines`, no review, no round counted.
 1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
 2. Run the repo's tests and lint on the touched paths, and the ticket's Proof step on the running app through `.engine/verify/` (`skills/verify-harness`). Then try the acceptance lines yourself, plus the obvious edge each one has (empty, too large, wrong type, a second click).
 3. Classify each finding:
@@ -302,7 +305,7 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
 2. **Look at every screenshot.** Take a full-page screenshot of each screen and state at each viewport, and read it as a picky user would: stray bars or empty bands, overlapping or clipped text, misaligned columns, placeholder or debug text, broken or missing images, messages like "not available" on the happy path, buttons that look disabled but are not, anything that does not match the approved mockup. Compare with the previous milestone's screenshots of the same screen; an unexplained change is a finding. Each visual bug gets a layout or locator assertion that fails now, so it cannot come back.
 3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
-4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. A bug is real work, so it is a ticket; a non-blocking finding is not, and goes to Follow-ups.
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
 6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
 

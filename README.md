@@ -16,7 +16,7 @@ Then, in the repo you want to build in, run `/bstack`. Codex and ChatGPT: put `c
 ## What happens
 
 1. **Setup** asks five questions in one message: what are we building, which Linear project (or none), lite or full, which feature branch, and how many agent-hours a day. It reads the repo for its commands and writes `.engine/` (one commit).
-2. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then at most 30 tickets, each owned by one department.
+2. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then tickets for real work only, each owned by one department and shipped as small PRs of about 300 lines.
 3. **You approve once.** One message with departments, milestones and tickets.
 4. **The departments build in parallel.** Each department is one agent that keeps its context across tickets, with up to 3 agents in a department when tickets touch different files. QA, on a different model, reviews every PR once, proves it on the running app, and blocks only on failures it can show. At most 2 rounds.
 5. **The coordinator** routes tickets by department, merges into the feature branch, and runs the end-to-end smoke test after every merge and the full suite at each milestone.
@@ -51,7 +51,7 @@ Merge into main or a protected branch, deploy, change production config, delete 
 ENGINE.md                 the rules every agent reads first (one page)
 skills/bstack/            the entry point (/bstack): setup, run, status, pause
 skills/bstack-setup/      the five questions, departments, .engine/ files
-skills/bstack-plan/       walking skeleton, the 30-ticket plan, adopting an existing Linear project
+skills/bstack-plan/       walking skeleton, the plan, adopting an existing Linear project
 skills/bstack-run/        the coordinator
 skills/bstack-build/      a department owner
 skills/bstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots

@@ -77,11 +77,38 @@ class BstackTest(unittest.TestCase):
         self.assertIn("kept", out)
         self.assertEqual(bstack.load_config(self.repo)["mode"], "full")
 
-    def test_plan_over_ticket_cap(self) -> None:
-        self.edit("config.yaml", "max_tickets: 30", "max_tickets: 2")
-        code, out = self.check()
+    def test_no_ticket_cap(self) -> None:
+        rows = "".join(f"| T{n} | Piece {n} | backend | | todo | |\n" for n in range(10, 80))
+        self.write("plan.md", PLAN.replace("| T3 | Error banner | frontend | T2 | todo | |\n", "| T3 | Error banner | frontend | T2 | todo | |\n" + rows))
+        self.assertEqual(self.check()[0], 0)
+
+    def test_counted_lines_skip_tests_and_generated(self) -> None:
+        numstat = "\n".join([
+            "120\t30\tsrc/api/import.ts",
+            "200\t0\tsrc/api/import.test.ts",
+            "80\t0\ttests/test_reader.py",
+            "40\t2\te2e/pdf-import.spec.ts",
+            "900\t900\tpackage-lock.json",
+            "10\t0\tsrc/locales/fr.json",
+            "-\t-\tdocs/sample.pdf",
+            "5\t5\tFBO.Services/PdfTimesheet/Reader.cs",
+        ])
+        self.assertEqual(bstack.counted_lines(numstat), (160, 2132))
+
+    def test_pr_size_on_a_git_repo(self) -> None:
+        import subprocess
+        git = lambda *a: subprocess.run(["git", "-C", self.repo, *a], check=True, capture_output=True)
+        git("init", "-q", "-b", "main")
+        git("-c", "user.email=test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base")
+        git("checkout", "-q", "-b", "work")
+        with open(os.path.join(self.repo, "app.py"), "w") as fh:
+            fh.write("x = 1\n" * 700)
+        git("add", "app.py")
+        git("-c", "user.email=test", "-c", "user.name=t", "commit", "-q", "-m", "big")
+        code, out = run("--repo", self.repo, "pr-size", "--base", "main")
         self.assertEqual(code, 1)
-        self.assertIn("3 tickets; the limit is 2", out)
+        self.assertIn("700 counted lines", out)
+        self.assertIn("split it", out)
 
     def test_plan_needs_milestone_zero(self) -> None:
         self.write("plan.md", PLAN.replace("## Milestone 0", "## Milestone 2"))

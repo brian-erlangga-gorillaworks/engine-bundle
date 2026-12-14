@@ -9,7 +9,7 @@ bstack v2 is a rebuild. v1 turned a small feature into about 360 Linear tickets 
 
 - **Setup in one message**: five questions (goal, Linear project, lite or full, feature branch, daily agent-hours), answered once and saved in `.engine/` (`skills/bstack-setup`).
 - **Departments per repo**: the planner proposes 2 to 5 for each repo (for example frontend, backend, QA). Each is one long-lived agent with its own queue; up to 3 agents in a department on disjoint files. Departments are written to `.engine/departments.yaml` and are Linear labels (`department:<name>`).
-- **Plan with a walking skeleton and a cap**: milestone 0 is the thinnest end-to-end path with its test; at most 30 tickets; milestones cut by feature, never by team (`skills/bstack-plan`). Adopting an existing Linear project sorts its tickets into real, process and parked.
+- **Plan with a walking skeleton and a cap**: milestone 0 is the thinnest end-to-end path with its test; tickets for real work only; milestones cut by feature, never by team (`skills/bstack-plan`). Adopting an existing Linear project sorts its tickets into real, process and parked.
 - **A review loop that ends**: QA on a different model reviews each PR once, blocks only on a failure it can show, and round 2 checks only the fix. No round 3. Findings that do not block go into one Follow-ups list, never new tickets (`skills/bstack-qa`).
 - **The coordinator merges and runs the end-to-end smoke path after every merge**, the full suite at each milestone, and stops on no merge for 2 hours or the daily agent-hours limit (`skills/bstack-run`).
 - **Live status for the dashboard**: `.engine/status.json`, kept valid by `scripts/bstack.py status`.
@@ -19,6 +19,7 @@ bstack v2 is a rebuild. v1 turned a small feature into about 360 Linear tickets 
 - **Fast lane** (`skills/bstack-fix`): one small fix reproduced as a failing Playwright step, fixed, proven with screenshots and merged in minutes, beside the run.
 - **Bug hunt with a visual pass**: QA screenshots every screen and state at each viewport, reads them for layout glitches, and turns each into a failing assertion; up to 3 passes per milestone.
 - **v1 cleanup and adopt**: `scripts/bstack.py scan-v1` lists v1 files; setup removes them after the owner's yes; adopt starts from driving what already works.
+- **Small PRs, no ticket cap**: tickets are real work only (no process tickets) with no cap on how many; owners ship each ticket as small PRs (`limits.pr_lines` 300, `limits.pr_max_lines` 600) without new tickets; QA returns an oversized PR for a split before any round; `scripts/bstack.py pr-size` counts changed non-test lines.
 - Plugin manifest for Claude Code (`.claude-plugin/`).
 
 ## v1
