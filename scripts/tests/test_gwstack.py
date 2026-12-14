@@ -1,4 +1,4 @@
-"""scripts/bstack.py: init, check, dispatch, status and hours.
+"""scripts/gwstack.py: init, check, dispatch, status and hours.
 Run: python3 -m unittest discover -s scripts/tests"""
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-import bstack  # noqa: E402
+import gwstack  # noqa: E402
 
 PLAN = """# Plan: demo
 
@@ -40,11 +40,11 @@ Upload, see, save.
 def run(*args: str) -> tuple[int, str]:
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-        code = bstack.main(list(args))
+        code = gwstack.main(list(args))
     return code, out.getvalue()
 
 
-class BstackTest(unittest.TestCase):
+class GwstackTest(unittest.TestCase):
     def setUp(self) -> None:
         self.repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.repo)
@@ -75,7 +75,7 @@ class BstackTest(unittest.TestCase):
         code, out = run("--repo", self.repo, "init")
         self.assertEqual(code, 0)
         self.assertIn("kept", out)
-        self.assertEqual(bstack.load_config(self.repo)["mode"], "full")
+        self.assertEqual(gwstack.load_config(self.repo)["mode"], "full")
 
     def test_no_ticket_cap(self) -> None:
         rows = "".join(f"| T{n} | Piece {n} | backend | | todo | |\n" for n in range(10, 80))
@@ -93,7 +93,7 @@ class BstackTest(unittest.TestCase):
             "-\t-\tdocs/sample.pdf",
             "5\t5\tFBO.Services/PdfTimesheet/Reader.cs",
         ])
-        self.assertEqual(bstack.counted_lines(numstat), (160, 2132))
+        self.assertEqual(gwstack.counted_lines(numstat), (160, 2132))
 
     def test_pr_size_on_a_git_repo(self) -> None:
         import subprocess
@@ -158,7 +158,7 @@ class BstackTest(unittest.TestCase):
         self.assertEqual(run("--repo", self.repo, "status", "ticket", "T2", "--state", "in_review", "--round", "1")[0], 0)
         self.assertEqual(run("--repo", self.repo, "status", "agent", "fe-1", "--state", "done")[0], 0)
         self.assertEqual(run("--repo", self.repo, "status", "followup", "Rename the button", "--ticket", "T2")[0], 0)
-        status = bstack.load_status(self.repo)
+        status = gwstack.load_status(self.repo)
         agent = status["agents"][0]
         self.assertEqual((agent["role"], agent["state"], agent["ticket"]), ("owner", "done", "T2"))
         self.assertTrue(agent["updated_at"].endswith("Z"))
@@ -180,7 +180,7 @@ class BstackTest(unittest.TestCase):
             {"id": "b", "state": "done", "started_at": "2026-12-13T23:00:00Z", "updated_at": "2026-12-14T01:30:00Z"},
             {"id": "c", "state": "done", "started_at": "2026-12-13T01:00:00Z", "updated_at": "2026-12-13T02:00:00Z"},
         ]}
-        self.assertEqual(bstack.agent_hours_today(status, at), 3.5)
+        self.assertEqual(gwstack.agent_hours_today(status, at), 3.5)
 
     def test_golden_file_must_exist_and_real_files_stay_ignored(self) -> None:
         os.remove(os.path.join(self.repo, ".engine", "golden", "files", "sample-01.pdf"))
@@ -192,13 +192,13 @@ class BstackTest(unittest.TestCase):
         self.assertEqual(self.check()[0], 0)
 
     def test_subset_yaml_loader_reads_templates(self) -> None:
-        with open(os.path.join(bstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
+        with open(os.path.join(gwstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
             text = fh.read()
-        deps = bstack._SubsetLoader(text).load()["departments"]
+        deps = gwstack._SubsetLoader(text).load()["departments"]
         self.assertEqual(deps[0]["labels"], ["department:frontend"])
         self.assertEqual(deps[0]["color"], "#5b8def")
-        with open(os.path.join(bstack.TEMPLATES, "config.yaml"), encoding="utf-8") as fh:
-            cfg = bstack._SubsetLoader(fh.read()).load()
+        with open(os.path.join(gwstack.TEMPLATES, "config.yaml"), encoding="utf-8") as fh:
+            cfg = gwstack._SubsetLoader(fh.read()).load()
         self.assertEqual(cfg["models"]["lite"]["qa"]["claude"], "claude-opus-5-5")
 
 
@@ -221,25 +221,40 @@ class ScanV1Test(unittest.TestCase):
         repo = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo)
         run("--repo", repo, "init")
-        self.assertIn("no bstack v1 files", run("--repo", repo, "scan-v1")[1])
+        self.assertIn("no gwstack v1 files", run("--repo", repo, "scan-v1")[1])
+
+
+class AliasTest(unittest.TestCase):
+    def test_bstack_script_still_runs(self) -> None:
+        import subprocess
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo)
+        script = os.path.join(gwstack.ROOT, "scripts", "bstack.py")
+        out = subprocess.run([sys.executable, script, "--repo", repo, "init"], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertTrue(os.path.exists(os.path.join(repo, ".engine", "config.yaml")))
+
+    def test_bstack_skill_points_to_gwstack(self) -> None:
+        with open(os.path.join(gwstack.ROOT, "skills", "bstack", "SKILL.md"), encoding="utf-8") as fh:
+            self.assertIn("skills/gwstack/SKILL.md", fh.read())
 
 
 class DocsLinksTest(unittest.TestCase):
     """Every engine path named in backticks or links in the core pages exists."""
 
-    PAGES = ["README.md", "ENGINE.md"] + [f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(bstack.ROOT, "skills"))) if d.startswith("bstack")]
+    PAGES = ["README.md", "ENGINE.md"] + [f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(gwstack.ROOT, "skills"))) if d.startswith("gwstack")]
 
     def test_paths_exist(self) -> None:
         import re
         for page in self.PAGES:
-            with open(os.path.join(bstack.ROOT, page), encoding="utf-8") as fh:
+            with open(os.path.join(gwstack.ROOT, page), encoding="utf-8") as fh:
                 text = fh.read()
             for path in re.findall(r"`((?:skills|scripts|templates|board)/[A-Za-z0-9_./-]+)`", text):
-                self.assertTrue(os.path.exists(os.path.join(bstack.ROOT, path.rstrip("/"))), f"{page}: {path}")
+                self.assertTrue(os.path.exists(os.path.join(gwstack.ROOT, path.rstrip("/"))), f"{page}: {path}")
             for target in re.findall(r"\]\(([^)\s#]+)", text):
                 if not target.startswith("http"):
                     full = os.path.normpath(os.path.join(os.path.dirname(page), target))
-                    self.assertTrue(os.path.exists(os.path.join(bstack.ROOT, full)), f"{page}: {target}")
+                    self.assertTrue(os.path.exists(os.path.join(gwstack.ROOT, full)), f"{page}: {target}")
 
 
 if __name__ == "__main__":

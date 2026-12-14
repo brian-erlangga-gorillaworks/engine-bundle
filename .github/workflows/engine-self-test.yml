@@ -36,13 +36,13 @@ jobs:
         run: scripts/scrub-check.sh .
       - name: codex/AGENTS.md is up to date
         run: scripts/build-codex.sh --check
-      - name: Templates pass the bstack check
+      - name: Templates pass the gwstack check
         run: |
           repo="$(mktemp -d)"
-          python3 scripts/bstack.py --repo "$repo" init
+          python3 scripts/gwstack.py --repo "$repo" init
           printf '# Plan\n\n## Milestone 0: skeleton\n\n| Id | Title | Department | Blocked by | State | PR |\n|---|---|---|---|---|---|\n| T1 | Skeleton | backend | | todo | |\n' > "$repo/.engine/plan.md"
           echo 'synthetic sample' > "$repo/.engine/golden/files/sample-01.pdf"
-          python3 scripts/bstack.py --repo "$repo" check
+          python3 scripts/gwstack.py --repo "$repo" check
 
   ui-scripts:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository

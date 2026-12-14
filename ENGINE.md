@@ -1,6 +1,6 @@
 # ENGINE.md
 
-bstack attaches to a repo, asks five questions once, plans the feature, and runs departments of agents with one coordinator until the end-to-end test passes. Every agent reads this file and its own skill. Nothing else up front.
+gwstack attaches to a repo, asks five questions once, plans the feature, and runs departments of agents with one coordinator until the end-to-end test passes. Every agent reads this file and its own skill. Nothing else up front.
 
 ## 1. Files in the product repo
 
@@ -26,20 +26,20 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 | department owner | One per department, for the whole run | Sonnet 5.5 / Opus 5.5 |
 | QA | One per run (it is a department) | a different model from the builders: Opus 5.5 / `gpt-6.2-sol`, or Fable 5.2 when Codex is not connected |
 
-`.engine/config.yaml` `models:` changes any of these. `python3 scripts/bstack.py dispatch <role>` prints the model and effort for a role.
+`.engine/config.yaml` `models:` changes any of these. `python3 scripts/gwstack.py dispatch <role>` prints the model and effort for a role.
 
 ## 3. The run
 
-1. **Setup** (`skills/bstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
-2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
+1. **Setup** (`skills/gwstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
+2. **Plan** (`skills/gwstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
-4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
+4. **Build** (`skills/gwstack-run`, `skills/gwstack-build`, `skills/gwstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
 5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
 6. **Bug hunt** at each milestone's end and before Done: QA drives every path, state and viewport through the running app with Playwright, writes each bug as a failing e2e test, the departments fix them, and QA hunts again, up to `limits.hunt_passes` (3) per milestone.
-7. **Extras** (`skills/bstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
+7. **Extras** (`skills/gwstack-extras`): a second QA reviewer on high-risk tickets, blast radius on shared contracts, and costlier layers only when the owner switches them on.
 8. **Done**: every ticket merged, every golden file passing, and the end-to-end suite green on the feature branch. The coordinator tells the owner to open the PR to main.
 
-**The fast lane** (`skills/bstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
+**The fast lane** (`skills/gwstack-fix`): when the owner points at one small problem (a glitch, a dead end, a missing fixture), one agent reproduces it as a failing Playwright step, fixes it, proves it and merges, in minutes, with no ticket and no QA round. It runs beside the run without waiting for a slot.
 
 ## 4. Limits that make the run end
 

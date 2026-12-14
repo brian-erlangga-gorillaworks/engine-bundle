@@ -1,9 +1,9 @@
 # .engine/golden/golden.yaml: the owner's own sample inputs and what each must end as.
 # The run is not done until every file here passes the whole path in the real UI
-# (skills/bstack-qa section Golden acceptance). Setup asks the owner for these files.
+# (skills/gwstack-qa section Golden acceptance). Setup asks the owner for these files.
 #
 # Real files (real people, real pay, real customers) never go into git: keep them in
-# .engine/golden/files/ on the machine that runs bstack; that folder is gitignored.
+# .engine/golden/files/ on the machine that runs gwstack; that folder is gitignored.
 # Synthetic copies made to look like them can be committed under .engine/golden/synthetic/.
 files:
   - file: files/sample-01.pdf          # path under .engine/golden/

@@ -3,7 +3,7 @@ name: "blast-radius"
 description: "Before a shared contract changes (an API shape, a database column, an event, a shared component's props, a config key), list everything that depends on it and prove each one still works, so one ticket cannot quietly break another feature."
 ---
 
-> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+> Optional extra in gwstack v2 (`skills/gwstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
 
 # Blast radius
 

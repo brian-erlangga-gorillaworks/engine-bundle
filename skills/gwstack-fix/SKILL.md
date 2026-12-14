@@ -1,5 +1,5 @@
 ---
-name: bstack-fix
+name: gwstack-fix
 description: "The fast lane: fix one small thing the owner points at (a bug, a glitch, a missing fixture) in minutes, with no ticket cutting: reproduce it in Playwright, fix it, prove it, merge. Use whenever the owner sends a screenshot, with or without a note, or says fix or this is broken."
 ---
 
