@@ -109,7 +109,7 @@ Every run shows these steps, in this order, on the platform's progress list (or 
 1. Setup: five questions and, for a v1 repo, the cleanup (waiting on the owner)
 2. Write the `.engine/` files on the feature branch
 3. **Reality check: drive every golden file through the real UI with Playwright, screenshot every step, and log every bug** (`skills/gwstack-plan` section 0)
-4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes
+4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes. Ticket sorting may run alongside step 3; the plan waits for step 3 to finish
 5. Run the departments: each PR proven on the running app and reviewed by QA
 6. Each milestone: every golden file passes again, then a bug hunt with screenshots
 7. Done: every golden file passes and the e2e suite is green; the owner opens the PR to main
@@ -177,7 +177,7 @@ Runs on the planner's model (`python3 scripts/gwstack.py dispatch planner`). Rea
 ### 0. Reality check (always first, before any plan)
 Drive every file in `.engine/golden/golden.yaml` through its whole path in the real UI with Playwright through `.engine/verify/` (build the harness first if it is missing or broken), with its seeds created. Screenshot every step. For each file write one line per step: passed, failed (what the screen shows) or blocked (what is missing, such as a seed). Then read every screenshot for visual problems as in `skills/gwstack-qa` Bug hunt step 2. Every problem found is a bug with its step and screenshot.
 
-The plan is built from this list, not from ticket states. The owner sees the result (one line per golden file, the bug list, and the screenshots) in the same message as the plan.
+The plan is built from this list, not from ticket states. **The planner waits for it.** Reading and sorting tickets (Adopt steps 2 and 3) may run while QA walks the files, but no plan is put together, and nothing goes to the owner for a yes, until QA reports the reality check complete for every golden file. Then every bug becomes a ticket (or joins the real ticket it belongs to), and each "done in fact" ticket is checked against what QA saw: a ticket whose behaviour QA saw fail is real again. The owner sees the result (one line per golden file, the bug list, and the screenshots) in the same message as the plan.
 
 ### 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
@@ -217,7 +217,7 @@ Send the owner one message: the departments (name, what each owns, model), the m
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
+4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
