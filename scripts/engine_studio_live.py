@@ -19,6 +19,8 @@ if __name__ == "__main__":
 
 from engine_studio_loops import build_loops
 from engine_studio_pc import ISSUE_REFERENCE
+from engine_studio_departments import label_map, load_departments, public
+from engine_studio_status import read_status
 from engine_studio_snapshot import build_snapshot, read_run, repo_file, text, timestamp, utc
 
 
@@ -270,13 +272,25 @@ def live_snapshot(args, database: Path | None) -> dict:
         }
         default_title = humanize_slug(snapshot["repo"])
     snapshot["displayName"] = args.feature_name or default_title or "Feature not linked"
+    try:
+        departments = load_departments(args.repo)
+        status = read_status(args.repo, label_map(departments), now=now, stall_minutes=stall_minutes)
+    except ValueError as error:
+        raise LiveSourceError(str(error)) from None
+    snapshot["departments"] = public(departments)
     snapshot["events"].extend(local_events)
-    if args.paused:
+    if status is not None:
+        known = {item["id"] for item in snapshot["items"]}
+        snapshot["items"].extend(item for item in status["items"] if item["id"] not in known)
+        snapshot["events"].extend(status["events"])
+        snapshot["evidence"].extend(status["evidence"])
+    if args.paused or (status is not None and status["runState"] == "paused"):
         saved_count = len(snapshot["workers"])
         snapshot["runState"] = "paused"
         snapshot["workers"] = []
         snapshot["evidence"].extend([
-            {"label": "Run state", "value": "Paused by the owner for this run view."},
+            {"label": "Run state", "value": "Paused by the owner for this run view." if args.paused
+             else "Paused, as the coordinator's status file reports."},
             {"label": "Historical worker records", "value":
              f"Saved reports: {saved_count}. Local check-ins: {len(local_workers)}."},
         ])
@@ -288,6 +302,8 @@ def live_snapshot(args, database: Path | None) -> dict:
                 if worker["status"] in {"active", "ready", "review"} and (seen is None or not cutoff <= seen <= now):
                     worker["status"] = "offline"
         snapshot["workers"].extend(local_workers)
+        if status is not None:
+            snapshot["workers"].extend(status["workers"])
     else:
         from engine_studio_pc import CodexPcError, read_pc_snapshot
         try:
@@ -398,9 +414,11 @@ def main(argv=None):
         r"[a-z0-9][a-z0-9-]{0,31}", "use a lowercase worker handle of 1–32 characters",
     ))
     check_in.add_argument("--role", required=True, type=named_value(ROLES), help=", ".join(ROLES))
-    check_in.add_argument("--department", required=True, type=named_value(DEPARTMENTS), help=", ".join(DEPARTMENTS))
+    check_in.add_argument("--department", required=True, type=identifier(
+        r"[A-Za-z][A-Za-z0-9 &+/-]{0,31}", "use a department name from .engine/departments.yaml",
+    ), help="A department from the repo's .engine/departments.yaml (default: " + ", ".join(DEPARTMENTS) + ")")
     check_in.add_argument("--status", required=True, type=named_value(STATUSES), help=", ".join(STATUSES))
-    check_in.add_argument("--issue", default="", type=identifier(
+    check_in.add_argument("--issue", default=None, type=identifier(
         ISSUE_REFERENCE.pattern, "use an issue such as DEMO-42 or #42",
     ))
     args = parser.parse_args(argv)
@@ -428,10 +446,15 @@ def main(argv=None):
         if args.run is not None:
             read_run(args.repo, args.run)
             database = run_storage(common, args.run)
+        if args.command == "check-in":
+            names = {row["name"].casefold(): row["name"] for row in load_departments(args.repo)}
+            if args.department.casefold() not in names:
+                parser.error("--department: choose from " + ", ".join(names.values()))
+            args.department = names[args.department.casefold()]
         if args.command == "serve":
             serve(args, database)
         else:
-            record_check_in(database, args.worker, args.role, args.department, args.status, args.issue)
+            record_check_in(database, args.worker, args.role, args.department, args.status, args.issue or "")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
         parser.exit(1, "Studio could not open the local repository, database, or server.\n")
     return 0

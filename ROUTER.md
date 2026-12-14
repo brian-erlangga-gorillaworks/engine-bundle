@@ -71,6 +71,7 @@ Your brief's `Load:` line is your core. Your section below lists your leaves: a 
 | You are about to start a thread for a role other than builder or verifier, or to give a thread a skill its brief does not name | `ENGINE.md#5` |
 | The owner asks for status or the board, or a checkpoint starts | `skills/engine-board#drift check` |
 | The owner asks for the board or status on a platform with no live page | `skills/engine-board` |
+| The owner says `make dashboard`, or asks for the studio or a live view of the departments and agents | `skills/make-dashboard` |
 | You have just merged a PR | `skills/findings-log` |
 | The owner asks why | `skills/explain` |
 | `intake.enabled` is true and this wake runs bug intake | `skills/bug-intake` |

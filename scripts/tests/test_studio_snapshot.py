@@ -82,7 +82,7 @@ class StudioSnapshotTest(unittest.TestCase):
 
     def test_snapshot_allowlist_preserves_scope_and_uncertainty(self):
         snapshot = build_snapshot(self.repo, "feature-example", issues=self.issues, state=self.state, now=NOW)
-        self.assertEqual(set(snapshot), {"repo", "feature", "asOf", "workers", "items", "events", "evidence"})
+        self.assertEqual(set(snapshot), {"repo", "feature", "asOf", "departments", "workers", "items", "events", "evidence"})
         self.assertEqual((snapshot["repo"], snapshot["feature"], snapshot["asOf"]),
                          ("Example/Attached", "feature-example", "2026-12-13T12:00:00Z"))
         first, second = snapshot["items"]

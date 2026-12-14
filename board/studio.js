@@ -64,6 +64,7 @@ const rooms = [
   ['Frontend','design','#8dccfc'], ['Backend','code','#83d7c5'], ['Design','art','#c8abfa'],
   ['QA','qa','#98d6b8'], ['Coordination','ops','#e0bd7a'], ['Unassigned','data','#e8ac8a']
 ];
+const roomArt = ['design','code','art','qa','ops','data'];
 const sample = [
   ['Mira','Builder','Frontend','Working','Weekly hours overview'],
   ['Kai','Builder','Backend','Working','Save a draft'],
@@ -125,6 +126,18 @@ function normalize(raw) {
       return obj;
     });
   }
+  result.rooms=[];
+  if (Array.isArray(raw.departments)) {
+    const seen=new Set();
+    for (const row of raw.departments) {
+      const name=typeof row?.name==='string'?row.name.trim():'';
+      if (!/^[A-Za-z][A-Za-z0-9 &+\/-]{0,31}$/.test(name) || seen.has(name)) continue;
+      seen.add(name);
+      result.rooms.push([name, roomArt.includes(row.room)?row.room:'ops',
+        /^#[0-9a-fA-F]{6}$/.test(row.color)?row.color:'#ffb18c']);
+    }
+    if (result.rooms.length && !seen.has('Unassigned')) result.rooms.push(rooms[rooms.length-1]);
+  }
   result.paused=raw.runState==='paused';
   if (result.paused) {result.workers=[]; result.pc=false;}
   return result;
@@ -166,7 +179,7 @@ function render() {
   const focused = document.activeElement;
   const parent = focused.closest('#floor,.metrics,#strip,#timeline,#stage,#expanded,#roster,#proofs');
   const focusKey = focused.dataset.key;
-  const teams = new Map(rooms.map(([name,icon,color])=>[name,{icon,color,staff:[]}]));
+  const teams = new Map((data.rooms?.length?data.rooms:rooms).map(([name,icon,color])=>[name,{icon,color,staff:[]}]));
   for(const row of [...data.workers,...data.items]) {
     if (!teams.has(row.department)) teams.set(row.department,{icon:'ops',color:'#ffb18c',staff:[]});
   }

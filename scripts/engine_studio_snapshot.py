@@ -22,6 +22,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from engine_config import load_yaml
+from engine_studio_departments import label_map, load_departments, public
 
 
 SLUG = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", re.I)
@@ -33,11 +34,7 @@ PRIVATE = re.compile(
     r"\b(?:password|client[_ -]?secret|access[_ -]?token)\s*[:=]",
     re.I,
 )
-DEPARTMENTS = {
-    "frontend": "Frontend", "backend": "Backend",
-    "design": "Design", "qa": "QA", "coordination": "Coordination",
-    "unassigned": "Unassigned",
-}
+DEPARTMENTS = label_map(load_departments(None))
 MAX_EVENTS = 60
 
 
@@ -54,15 +51,16 @@ def name(value: object) -> str:
     return text(value)
 
 
-def department(explicit: object, labels: object = ()) -> str:
-    if direct := DEPARTMENTS.get(name(explicit).casefold()):
+def department(explicit: object, labels: object = (), mapping: dict[str, str] | None = None) -> str:
+    mapping = DEPARTMENTS if mapping is None else mapping
+    if direct := mapping.get(name(explicit).casefold()):
         return direct
     if isinstance(labels, dict):
         labels = labels.get("nodes")
     if not isinstance(labels, list):
         return "Unassigned"
-    keys = (name(label).casefold().removeprefix("department:").strip() for label in labels)
-    found = {DEPARTMENTS[key] for key in keys if key in DEPARTMENTS}
+    keys = (re.sub(r"^department:\s*", "department:", name(label).casefold().strip()) for label in labels)
+    found = {mapping[key] for key in keys if key in mapping}
     return found.pop() if len(found) == 1 else "Unassigned"
 
 
@@ -234,7 +232,7 @@ def capture_time(value: object, now: datetime) -> str:
     return utc(at) if at is not None and at <= now else "Unknown: no valid capture timestamp"
 
 
-def add_issues(raw: list[dict], now: datetime) -> tuple[dict, list[dict]]:
+def add_issues(raw: list[dict], now: datetime, mapping: dict[str, str] | None = None) -> tuple[dict, list[dict]]:
     items = {}
     events = []
     for row in raw:
@@ -243,7 +241,7 @@ def add_issues(raw: list[dict], now: datetime) -> tuple[dict, list[dict]]:
             raise ValueError("saved issues contain a missing or duplicate ticket identifier")
         issue_status = name(row.get("status")) or name(row.get("state")) or text(row.get("statusType"), "Unknown")
         items[ident] = {"id": ident, "title": text(row.get("title"), ident),
-                        "department": department(row.get("department"), row.get("labels")),
+                        "department": department(row.get("department"), row.get("labels"), mapping),
                         "status": issue_status, "owner": name(row.get("assignee")) or "Unassigned",
                         "url": safe_url(row.get("url"), ident)}
         for key, title in (("createdAt", "Issue opened"), ("updatedAt", "Issue updated"),
@@ -266,7 +264,7 @@ def worker_status(value: str, now: datetime, stall: int) -> tuple[str, str | Non
 
 
 def read_state(path: Path, run: str, repo: str, items: dict, *, now: datetime, stall: int,
-               issues_supplied: bool) -> tuple[list[dict], list[dict], str]:
+               issues_supplied: bool, mapping: dict[str, str] | None = None) -> tuple[list[dict], list[dict], str]:
     try:
         state = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
@@ -304,7 +302,7 @@ def read_state(path: Path, run: str, repo: str, items: dict, *, now: datetime, s
         scoped = json.dumps([repo, run, *identity], separators=(",", ":"))
         worker_id = "worker-" + hashlib.sha256(scoped.encode()).hexdigest()[:24]
         status, updated = worker_status(row["State"], now, stall)
-        explicit = department(row.get("Department"))
+        explicit = department(row.get("Department"), (), mapping)
         workers.append({"id": worker_id, "name": worker_name, "role": role, "status": status,
                         "department": (items.get(issue, {}).get("department", "Unassigned")
                                        if explicit == "Unassigned" and not row.get("Department") else explicit),
@@ -334,6 +332,8 @@ def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: P
     if now.utcoffset() is None:
         raise ValueError("snapshot time needs a timezone")
     config, primary, stall = read_run(repo, run)
+    departments = load_departments(repo)
+    mapping = label_map(departments)
     repo_url = safe_url(primary.get("url"))
     if repo_url:
         repo_name = urlsplit(repo_url).path.strip("/").removesuffix(".git")
@@ -355,13 +355,13 @@ def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: P
         linear = config.get("linear")
         expected = project_keys(linear.get("project")) if isinstance(linear, dict) else set()
         raw, scope, captured_at = read_issues(Path(issues), expected)
-        items, events = add_issues(raw, now)
+        items, events = add_issues(raw, now, mapping)
         sources.extend([{"label": "Issue project scope", "value": scope},
                         {"label": "Issue export captured", "value": capture_time(captured_at, now)}])
     workers = []
     if state is not None:
         workers, dispatches, updated = read_state(Path(state), run, repo_name, items, now=now, stall=stall,
-                                                  issues_supplied=issues is not None)
+                                                  issues_supplied=issues is not None, mapping=mapping)
         events.extend(dispatches)
         sources.append({"label": "Saved state updated", "value": updated})
     sources.extend([
@@ -373,7 +373,7 @@ def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: P
                                           "Unavailable without a saved state document")},
     ])
     events.sort(key=lambda event: (event["at"], event["issue"], event["title"]), reverse=True)
-    return {"repo": repo_name, "feature": run, "asOf": utc(now), "workers": workers,
+    return {"repo": repo_name, "feature": run, "asOf": utc(now), "departments": public(departments), "workers": workers,
             "items": list(items.values()), "events": events[:MAX_EVENTS], "evidence": sources}
 
 

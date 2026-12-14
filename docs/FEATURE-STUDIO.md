@@ -6,6 +6,8 @@ A studio run can cover an entire new product or one outcome inside an existing a
 
 ## Use the engine from a product repo
 
+The quick way: say `make dashboard` to any engine thread, or run `<engine>/scripts/engine-dashboard.sh` from the product repo. It picks the run and the worker source below for you, and `--init <slug>` attaches a repo that has no run yet. See [skills/make-dashboard](../skills/make-dashboard/SKILL.md).
+
 Keep one engine checkout alongside your product. The product owns its feature branch, run manifest, issue project and worker scope. All features use the same dashboard files from the engine checkout.
 
 From a product checkout with one declared run, the usual launch is:
