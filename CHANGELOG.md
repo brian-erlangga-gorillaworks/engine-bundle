@@ -4,6 +4,7 @@ Pin a tag in the kickoff (`/gwstack at <tag>`). Every tag regenerates `codex/AGE
 
 ## [v2.0.0] - unreleased
 
+- **The plan waits for the reality check**: ticket sorting may run alongside QA's walk, but the plan is built and shown only after every golden file is walked and every bug folded in (`skills/gwstack-plan` section 0).
 - **Renamed to gwstack** (for Gorilla Works): `/gwstack`, `skills/gwstack-*`, `scripts/gwstack.py`, plugin `gwstack`. `/bstack` and `scripts/bstack.py` stay as aliases so runs started under the old name keep working.
 - **Every agent lights its desk** (`ENGINE.md` section 1). On the first real run the dashboard stayed empty while QA walked 25 files: only the coordinator wrote `status.json`, and only after the plan gate. Now setup, the planner, owners, QA (including reality checks and bug hunts) and the fast lane record themselves with `gwstack.py status agent`, and the dashboard merges `status.json` from every worktree, newest entry winning. Its Freshness line no longer says "offline snapshot" when it is live.
 
