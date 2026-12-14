@@ -551,7 +551,7 @@ function show(raw,source) {
   get('reset').textContent=served?'Go live':'Demo';
   document.body.classList.remove('disconnected');
   if (data.paused) signal('Paused','review');
-  else if (mode==='live') signal(data.pc?'Local Codex':'Live local feed','pass');
+  else if (mode==='live') signal(window.studioFeedLabel || (data.pc?'Local Codex':'Live local feed'),'pass');
   else signal(mode==='demo'?'Illustrative snapshot':'Imported snapshot','review');
   if (changed) {
     if(typeof renderLoops==='function') renderLoops();
@@ -563,6 +563,15 @@ async function poll() {
   const token=++generation;
   clearTimeout(timer);
   try {
+    if (typeof window.studioFeed==='function') {
+      // A host page (e.g. a published artifact) supplies the snapshot instead of the loopback server.
+      const raw=await window.studioFeed();
+      if (token===generation) {
+        show(raw,'live');
+        if(get('notice').dataset.source==='feed') get('notice').hidden=true;
+      }
+      return;
+    }
     const response=await fetch('/api/snapshot',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
     if (!response.ok) {
       if (response.status===503 && response.headers.get('Content-Type')?.includes('application/json')) {
@@ -586,7 +595,7 @@ async function poll() {
     if(data && typeof renderLoops==='function') renderLoops();
     signal(mode==='live'?'Refresh failed · last snapshot':mode==='file'?'Offline · imported snapshot':mode==='demo'?'Offline · illustrative snapshot':'Live feed unavailable','fail');
   } finally {
-    if (token===generation) timer=setTimeout(poll,2000);
+    if (token===generation) timer=setTimeout(poll,window.studioFeedInterval || 2000);
   }
 }
 get('load').onclick=()=>get('file').click();

@@ -61,7 +61,11 @@ python <engine>/scripts/engine_studio_live.py check-in --run <slug> --worker fro
 
 `--department` takes a name from the repo's departments. Give a builder and its independent verifier the same `--issue` so the Verification loops panel joins them.
 
-## 4. Limits
+## 4. View it inside Claude (no localhost)
+
+Where the owner wants the floor in the Claude app instead of a browser tab on their PC, publish it as an artifact page: the engine's `board/studio.html`, `studio.css`, `studio.js`, `studio-loops.js` and `board/artifact/linear-feed.js` (fill its `PROJECT`, `TITLE` and `DEPARTMENTS` from the run), with `<script src="linear-feed.js"></script>` before `studio-loops.js` and the page's CSP meta tag removed. Declare the `mcp` capability for the `Linear` connector with the tool `list_issues`. The page reads the project live with the viewer's own Linear access every minute. Linear has no agent identity, so there a desk is a ticket being worked: In Progress is a builder, In Review a verifier, Done in the last 24 hours, open and labelled `needs owner` or `agent-blocked` blocked on the owner.
+
+## 5. Limits
 
 - The page is a view. It cannot start a worker, approve a PR or close a ticket; Linear and the coordinator stay the record (`skills/engine-board` is the live Linear board).
 - Local only: check-ins and the Codex adapter read this computer. Workers on other machines show up through `--state` or a relayed check-in.
