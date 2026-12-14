@@ -13,7 +13,7 @@ page is the exact Studio board (board/studio.html, studio.css, studio.js), never
   2. Native workers: inside a Codex session (CODEX_THREAD_ID set) the floor shows that thread and
      its child agents (`--codex-root`). Outside one, with no run, it shows this PC's recent Codex
      activity (`--codex-pc`) when a Codex home exists.
-  3. `--init <slug>`: with a v2 engine (scripts/bstack.py present) it runs `bstack.py --repo <repo> init`
+  3. `--init <slug>`: with a v2 engine (scripts/gwstack.py present) it runs `gwstack.py --repo <repo> init`
      when the repo has no run. Otherwise (v1) it writes a minimal run manifest for this repo when that slug has none (feature
      slug, the repo's remote and current branch) and selects it, so workers can check in and the
      floor fills up. With no run, no Codex and no `--init`, it prints the offline demo and exits 2.
@@ -112,14 +112,14 @@ def plan(args) -> list[str]:
     found = runs(repo)
     run = args.run
     if args.init:
-        bstack = ENGINE / "scripts" / "bstack.py"
-        if bstack.is_file() and not found:
+        gwstack = ENGINE / "scripts" / "gwstack.py"
+        if gwstack.is_file() and not found:
             # v2 engine: its own setup writes .engine/config.yaml, departments.yaml and status.json.
-            if subprocess.call([sys.executable, str(bstack), "--repo", str(repo), "init"]) != 0:
-                raise SystemExit("make dashboard: bstack init failed; see its output above.")
+            if subprocess.call([sys.executable, str(gwstack), "--repo", str(repo), "init"]) != 0:
+                raise SystemExit("make dashboard: gwstack init failed; see its output above.")
             found = runs(repo)
             run = run or (found[0] if len(found) == 1 else None)
-        elif not bstack.is_file():
+        elif not gwstack.is_file():
             init_run(repo, args.init, args.name)
             found = runs(repo)
             run = run or args.init

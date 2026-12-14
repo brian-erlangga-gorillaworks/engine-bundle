@@ -35,7 +35,7 @@ class DashboardTest(unittest.TestCase):
         return env
 
     def v1(self, slug, name=None):
-        """Write a v1 run manifest the way --init does on an engine without bstack.py."""
+        """Write a v1 run manifest the way --init does on an engine without gwstack.py."""
         sys.path.insert(0, str(SCRIPTS))
         import engine_dashboard
         return engine_dashboard.init_run(self.repo, slug, name)
@@ -50,7 +50,7 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("studio.html?demo=1", result.stderr)
         self.assertIn("--init", result.stderr)
 
-    def test_init_runs_bstack_init_and_serves_the_v2_run(self):
+    def test_init_runs_gwstack_init_and_serves_the_v2_run(self):
         result = self.launch("--init", "pdf-import", "--print")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.repo / ".engine" / "config.yaml").is_file())

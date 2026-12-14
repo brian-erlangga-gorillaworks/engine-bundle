@@ -26,5 +26,8 @@ You own one department for the whole run. Read `ENGINE.md`, `.engine/project.md`
 ## When you finish a ticket
 Report to the coordinator in two lines: `<ticket> ready at <sha>, PR <link>` and what it unblocks. Then take your next ticket. Do not wait for the merge unless your next ticket is blocked by this one.
 
+## Show on the dashboard
+Record yourself (`--role owner`, your department, the ticket) when you pick up a ticket, `waiting` while QA reviews, and `done` when it merges (`ENGINE.md` section 1). That row is the only `.engine/` write you make.
+
 ## Never
 Merge, push to another department's branch, edit `.engine/` files, approve your own PR, or put real customer data anywhere.

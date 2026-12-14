@@ -190,6 +190,9 @@ def live_snapshot(args, database: Path | None) -> dict:
             "workers": [], "items": [], "events": [], "evidence": [],
         }
         default_title = humanize_slug(snapshot["repo"])
+    for row in snapshot["evidence"]:
+        if row.get("label") == "Freshness":
+            row["value"] = "Live. Re-read every 2 seconds from this checkout's files and every worktree's .engine/status.json."
     snapshot["displayName"] = args.feature_name or default_title or "Feature not linked"
     try:
         departments = load_departments(args.repo)

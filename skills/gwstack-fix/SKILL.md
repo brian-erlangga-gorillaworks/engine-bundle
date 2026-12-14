@@ -33,3 +33,5 @@ The owner steers by sending screenshots. A screenshot is a fix request, with or 
 6. **Reply to the owner in two lines**: what was wrong, and the merged PR, with the before and after screenshots attached.
 
 If the reproduction does not fail, stop: the problem is not what you think. Ask the owner one question with a screenshot of what you see.
+
+Record yourself as `owner` (`--note "fix: <problem>"`) when you start and `done` or `failed` when you reply (`ENGINE.md` section 1).

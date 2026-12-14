@@ -54,5 +54,8 @@ Send the owner one message: the departments (name, what each owns, model), the m
 5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
 6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
 
+## Show on the dashboard
+Record yourself as `planner` when you start and `done` when the plan is sent (`ENGINE.md` section 1, every agent shows on the dashboard). A reality check records itself as `qa`.
+
 ## Re-plan
 Only when the owner changes the spec or a milestone cannot be reached as planned. Change the fewest tickets that make the plan true again; the cap still holds. Send the owner the diff (added, changed, cancelled) for a yes.
