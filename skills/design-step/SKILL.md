@@ -3,6 +3,8 @@ name: "design-step"
 description: "Mockups for UI tickets. By default product owners supply them (prototype with version, screenshots, spec JSON, e2e workflow) and the engine checks they are there and asks in Linear for what is missing; with design.source designer, a designer thread per screen or flow draws HTML prototypes in every state, checks and critiques them, and puts them on the tickets for the plan gate."
 ---
 
+> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+
 # Design step
 
 Builders build UI tickets to an approved prototype; the verifier and QA compare against it. Where it comes from is `design.source`:
