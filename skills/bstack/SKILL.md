@@ -18,4 +18,15 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/bstack-plan` section Re-plan |
 
+## The checklist the owner sees
+Every run shows these steps, in this order, on the platform's progress list (or as the first message where there is none), and keeps them current:
+
+1. Setup: five questions and, for a v1 repo, the cleanup (waiting on the owner)
+2. Write the `.engine/` files on the feature branch
+3. **Reality check: drive every golden file through the real UI with Playwright, screenshot every step, and log every bug** (`skills/bstack-plan` section 0)
+4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes
+5. Run the departments: each PR proven on the running app and reviewed by QA
+6. Each milestone: every golden file passes again, then a bug hunt with screenshots
+7. Done: every golden file passes and the e2e suite is green; the owner opens the PR to main
+
 Never start a second run on the same feature branch. One coordinator per run.

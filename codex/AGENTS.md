@@ -94,6 +94,17 @@ The entry point. Read `ENGINE.md` in this engine repo first, then do the one ste
 | a run | pause, stop | set `run.state` to `paused` in `status.json`, tell each agent to push its work and stop, then reply with what was paused |
 | a run | change the spec | `skills/bstack-plan` section Re-plan |
 
+### The checklist the owner sees
+Every run shows these steps, in this order, on the platform's progress list (or as the first message where there is none), and keeps them current:
+
+1. Setup: five questions and, for a v1 repo, the cleanup (waiting on the owner)
+2. Write the `.engine/` files on the feature branch
+3. **Reality check: drive every golden file through the real UI with Playwright, screenshot every step, and log every bug** (`skills/bstack-plan` section 0)
+4. Plan (adopt the Linear project when there is one) from what the reality check found, for the owner's yes
+5. Run the departments: each PR proven on the running app and reviewed by QA
+6. Each milestone: every golden file passes again, then a bug hunt with screenshots
+7. Done: every golden file passes and the e2e suite is green; the owner opens the PR to main
+
 Never start a second run on the same feature branch. One coordinator per run.
 
 
@@ -143,7 +154,7 @@ With Linear: create the `department:<name>` labels in the team if they are missi
 Commit `.engine/` to the feature branch: `chore: attach bstack`. That commit is the only change setup makes to the repo.
 
 ### 5. Hand over to the planner
-Run `skills/bstack-plan`. The owner sees one message with departments and plan together, and answers once.
+Run `skills/bstack-plan`, which starts with the reality check: every golden file driven through the real UI with screenshots, every bug logged. Say so in your reply when setup finishes ("Next: driving all <n> golden files through the real UI and logging every bug, then the plan"). The owner sees one message with departments and plan together, and answers once.
 
 If `<engine>/scripts/engine-dashboard.sh` exists, run it from the product repo (`--init <feature-slug>` the first time, `--no-open` when headless) and include its link in that message.
 
@@ -151,6 +162,11 @@ If `<engine>/scripts/engine-dashboard.sh` exists, run it from the product repo (
 ## Plan
 
 Runs on the planner's model (`python3 scripts/bstack.py dispatch planner`). Reads `.engine/project.md`, `.engine/departments.yaml`, the spec and the code the feature touches. Writes the plan once.
+
+### 0. Reality check (always first, before any plan)
+Drive every file in `.engine/golden/golden.yaml` through its whole path in the real UI with Playwright through `.engine/verify/` (build the harness first if it is missing or broken), with its seeds created. Screenshot every step. For each file write one line per step: passed, failed (what the screen shows) or blocked (what is missing, such as a seed). Then read every screenshot for visual problems as in `skills/bstack-qa` Bug hunt step 2. Every problem found is a bug with its step and screenshot.
+
+The plan is built from this list, not from ticket states. The owner sees the result (one line per golden file, the bug list, and the screenshots) in the same message as the plan.
 
 ### 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
@@ -187,7 +203,7 @@ No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
 Send the owner one message: the departments (name, what each owns, model), the milestones, the ticket list grouped by milestone with each ticket's department, and at most 3 questions, each with your recommended answer. Their yes starts the run. A yes covers merges into the feature branch only.
 
 ### Adopt: a project already under way (Linear tickets, merged code, open PRs)
-1. **Find what already works.** Check out the feature branch. Start the app with `.engine/verify/` (build the harness first if it is missing or broken) and drive the feature's main path end to end. Write down each step that works, each that fails, and each that is missing. This, not the ticket states, is the starting point.
+1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
 4. **Plan from step 1.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.

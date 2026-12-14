@@ -21,6 +21,7 @@ bstack v2 is a rebuild. v1 turned a small feature into about 360 Linear tickets 
 - **v1 cleanup and adopt**: `scripts/bstack.py scan-v1` lists v1 files; setup removes them after the owner's yes; adopt starts from driving what already works.
 - **Small PRs, no ticket cap**: tickets are real work only (no process tickets) with no cap on how many; owners ship each ticket as small PRs (`limits.pr_lines` 300, `limits.pr_max_lines` 600) without new tickets; QA returns an oversized PR for a split before any round; `scripts/bstack.py pr-size` counts changed non-test lines.
 - **Steer by screenshot**: a screenshot alone is a fast-lane fix request; the agent names the problem in one line, starts at once, and replies with before and after screenshots (`skills/bstack-fix`).
+- **Reality check first**: before any plan, every golden file is driven through the real UI with screenshots and every bug logged; the run's checklist shows it as its own step (`skills/bstack` and `skills/bstack-plan` section 0).
 - Plugin manifest for Claude Code (`.claude-plugin/`).
 
 ## v1
