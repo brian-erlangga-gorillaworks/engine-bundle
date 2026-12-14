@@ -16,8 +16,8 @@ Then, in the repo you want to build in, run `/bstack`. Codex and ChatGPT: put `c
 ## What happens
 
 1. **Setup** asks five questions in one message: what are we building, which Linear project (or none), lite or full, which feature branch, and how many agent-hours a day. It reads the repo for its commands and writes `.engine/` (one commit).
-2. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then tickets for real work only, each owned by one department and shipped as small PRs of about 300 lines.
-3. **Reality check.** Before any plan, QA drives every one of your sample files through the real UI with Playwright, screenshots every step, and logs every bug. The plan is built from that list.
+2. **Reality check.** Before any plan, it drives every one of your sample files through the real UI with Playwright, screenshots every step, and logs every bug. The plan is built from that list.
+3. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature from what the reality check found: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then tickets for real work only, each owned by one department and shipped as small PRs of about 300 lines.
 4. **You approve once.** One message with departments, milestones and tickets.
 5. **The departments build in parallel.** Each department is one agent that keeps its context across tickets, with up to 3 agents in a department when tickets touch different files. QA, on a different model, reviews every PR once, proves it on the running app, and blocks only on failures it can show. At most 2 rounds.
 6. **The coordinator** routes tickets by department, merges into the feature branch, and runs the end-to-end smoke test after every merge and the full suite at each milestone.
