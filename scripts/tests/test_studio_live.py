@@ -298,7 +298,7 @@ class StudioLiveTest(unittest.TestCase):
                     "events": [saved_event], "evidence": []}
         local = [{"id": "local-worker:builder", "name": "builder"}]
         pc = {"workers": [native], "events": [native_event], "evidence": [], "pc": {"workerCount": 1}}
-        args = Namespace(repo=Path("fixture"), run="studio-demo", issues=None, state=None, pickup=None, feature_name=None, paused=False,
+        args = Namespace(repo=Path("fixture"), run="studio-demo", issues=None, state=None, feature_name=None, paused=False,
                          proofs=Path("proofs.json"), codex_root="selected", codex_project=None, codex_pc=False,
                          codex_home=None, codex_assignments=None)
         proof = {"issue": "DEMO-42", "status": "proven"}
@@ -313,81 +313,6 @@ class StudioLiveTest(unittest.TestCase):
         self.assertEqual(snapshot["events"], [saved_event, local_event, native_event])
         self.assertEqual(snapshot["items"], [item])
         self.assertEqual(snapshot["proofs"], [proof])
-
-
-    def test_pickup_projects_actual_ledger_report_and_rejects_wrong_run(self):
-        capture = "2026-01-01T00:00:00Z"
-        with tempfile.TemporaryDirectory() as temp:
-            repo = Path(temp)
-            self.git(repo, "init", "--quiet")
-            manifest = repo / ".engine" / "runs" / "studio-demo" / "run.yaml"
-            manifest.parent.mkdir(parents=True)
-            config = repo / ".engine" / "config.yaml"
-            config.write_text("flow: {max_parallel_tickets: 2}\n", encoding="utf-8")
-            manifest.write_text(
-                "feature:\n  slug: studio-demo\nrepos:\n  - primary: true\n"
-                "    url: https://github." "com/demo-owner/demo-repo\n    feature_branch: feature/studio-demo\n",
-                encoding="utf-8",
-            )
-            issues = repo / "issues.json"
-            issues.write_text(json.dumps([{
-                "identifier": "DEMO-42", "status": "Todo", "labels": ["agent-ready"],
-                "projectMilestone": {"name": "Example milestone"},
-            }]), encoding="utf-8")
-            state = repo / "state.md"
-            state.write_text(
-                "# Engine state: studio-demo\n\n**Phase:** build\n\n## In flight\n\n"
-                "| Ticket | Builder | Verifier | Branch | Last sha | Round | Open red / amber | Next step, owner |\n"
-                "|---|---|---|---|---|---|---|---|\n",
-                encoding="utf-8",
-            )
-            ledger = subprocess.run(
-                [sys.executable, "-B", str(SCRIPT.with_name("engine_ledger.py")),
-                 "--run", str(manifest), "--issues", str(issues), "--state", str(state),
-                 "--now", capture, "--slots-only", "--explain-pickup", "--json"],
-                capture_output=True, timeout=15,
-            )
-            self.assertIn(ledger.returncode, (0, 1), ledger.stderr.decode())
-            payload = json.loads(ledger.stdout)
-            self.assertEqual(payload["pickup"]["ranked"][0]["id"], "DEMO-42")
-            payload["findings"] = ["opaque-ledger-note"]
-            payload["pickup"]["ranked"][0]["opaque"] = "opaque-rank-note"
-            payload["pickup"]["ranked"][0]["recordedReason"] = "password: private-fixture-value"
-            pickup = repo / "pickup.json"
-            pickup.write_text(json.dumps(payload), encoding="utf-8")
-            opener = build_opener(ProxyHandler({}))
-            command = self.cli("serve", repo, "studio-demo", "--port", "0", "--pickup", str(pickup))
-            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True) as server:
-                try:
-                    assert server.stdout is not None
-                    origin = server.stdout.readline().strip()
-                    self.assertRegex(origin, r"^http://127\.0\.0\.1:\d+$")
-                    endpoint = f"{origin}/api/snapshot"
-                    with opener.open(endpoint, timeout=10) as response:
-                        raw = response.read()
-                    self.assertNotIn(b"opaque-", raw)
-                    self.assertNotIn(b"private-fixture-value", raw)
-                    section = json.loads(raw)["pickup"]
-                    self.assertEqual((section["source"], section["run"], section["capturedAt"]),
-                                     ("saved-engine-ledger", "studio-demo", capture))
-                    self.assertEqual((section["ranked"][0]["id"], section["ranked"][0]["rank"]),
-                                     ("DEMO-42", 1))
-                    self.assertIsNone(section["ranked"][0]["recordedReason"])
-                    for key, wrong in (("feature", "other-run"), ("repo", "other-org/other-repo"),
-                                       ("branch", "feature/other-run")):
-                        with self.subTest(scope_key=key):
-                            wrong_scope = dict(payload["pickup"]["scope"], **{key: wrong})
-                            pickup.write_text(json.dumps(dict(payload, pickup=dict(payload["pickup"], scope=wrong_scope))),
-                                              encoding="utf-8")
-                            with self.assertRaises(HTTPError) as failure:
-                                opener.open(endpoint, timeout=10)
-                            with failure.exception as unavailable:
-                                self.assertEqual(unavailable.code, 503)
-                                self.assertIn("does not match this Engine run", json.load(unavailable)["error"])
-                finally:
-                    server.terminate()
-                    server.wait(timeout=10)
 
 
     def test_paused_run_autoselects_single_manifest_and_preserves_history(self):

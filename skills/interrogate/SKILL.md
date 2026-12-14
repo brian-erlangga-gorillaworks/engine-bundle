@@ -3,6 +3,8 @@ name: "interrogate"
 description: "Have independent reviewers on different models try to break a change, then keep only the findings each can prove with a failing scenario, so the review is adversarial without being noisy. Used inside the high-risk swarm and on request."
 ---
 
+> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+
 # Interrogate
 
 One reviewer misses what its model tends to miss. Several reviewers on different models, each trying to break the change, catch more; requiring proof keeps the noise out.

@@ -3,6 +3,8 @@ name: "comment-pass"
 description: "Before each review round the builder removes comments that only narrate the code and keeps the ones on the keep-list, so the comments that remain are ones a future reader needs."
 ---
 
+> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+
 # Comment pass
 
 AI-written code arrives full of comments that repeat the line below them ("increment the counter", "loop over the items"). They cost reading time and go stale. Before every review round (Gate 2) the builder reads every comment the ticket added or changed and deletes each one that is not on the keep-list. Off when `verify.comments: off`.

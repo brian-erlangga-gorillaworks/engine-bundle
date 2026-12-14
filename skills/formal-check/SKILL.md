@@ -3,6 +3,8 @@ name: "formal-check"
 description: "Opt-in formal checks for V3 tickets: pick the tool from the question being asked (TLA+ by default for orderings and retries, a statechart for UI flows, property tests for data rules), prove the model catches a planted bug, and keep model and code in the same commit."
 ---
 
+> Optional extra in bstack v2 (`skills/bstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
+
 # Formal check
 
 Tests check the cases someone thought of. A model checker checks every order of steps up to a size you set, including the ones nobody thought of. That is worth the cost only where a wrong order loses money, data or trust: approvals, payroll runs, retries, imports that can run twice, two people editing one record. Those tickets are V3 (`skills/verify-ticket`).

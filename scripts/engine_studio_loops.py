@@ -4,7 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from engine_ledger import paused as state_paused
 from engine_studio_pc import ISSUE_REFERENCE, SOURCE
 from engine_studio_snapshot import table
 
@@ -20,6 +19,17 @@ NATIVE = "native-pc"
 UNAVAILABLE = "unavailable"
 PAUSED = "run-paused"
 COUNT = r"([0-9]{1,5}|unknown|[-–—])"
+
+
+def state_paused(text: str) -> str:
+    """Why the saved v1 state says not to dispatch: a rollover or a pause in progress, else ''."""
+    m = re.search(r"^\*\*Active coordinator:\*\*\s*(.+?)\s*$", text, re.M)
+    if m and "rolling over" in m.group(1).lower():
+        return "the coordinator is rolling over"
+    sec = re.search(r"^##\s+Paused for handoff\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S | re.I)
+    if sec and re.search(r"^\s*[-*]\s+\S+-\d+", sec.group(1), re.M):
+        return "the run is paused for handoff"
+    return ""
 
 
 def ticket(value: object) -> str | None:

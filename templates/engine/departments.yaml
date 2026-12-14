@@ -1,0 +1,27 @@
+# .engine/departments.yaml: proposed by the planner at setup, confirmed by the owner.
+# The dashboard reads name, room, color and labels; agents read owns, model and commands too.
+# Every ticket carries exactly one department label. The label department:<name> is always listed.
+# Planning and coordination are roles, not departments. QA is always a department (room: qa).
+# The dashboard adds "Unassigned" by itself for tickets with no department label.
+departments:
+  - name: frontend
+    room: code              # design | code | art | qa | ops | data
+    color: "#5b8def"
+    labels: [department:frontend]
+    owns: [web/**]          # folders this department changes; other departments ask, never edit
+    model: owner            # a role in .engine/config.yaml models
+    parallel: 1             # agents at once in this department (1 to 3); extra ones only on disjoint files
+    commands:
+      test: ""              # narrower than the repo-wide commands, when the repo has them
+  - name: backend
+    room: code
+    color: "#3fb68b"
+    labels: [department:backend]
+    owns: [api/**]
+    model: owner
+  - name: qa
+    room: qa
+    color: "#e0a82e"
+    labels: [department:qa]
+    owns: [e2e/**]          # the end-to-end suite and shared test fixtures
+    model: qa

@@ -1,107 +1,72 @@
-# engine-bundle
+# bstack (engine-bundle)
 
-New here? [QUICKSTART.md](QUICKSTART.md) is the one-page start.
+Attach bstack to any repo, answer five questions, approve one plan, and a small software company of agents ships the feature end to end: a planner, a coordinator, one long-lived agent per department, and a QA department that checks every PR on the running app.
 
-Send one message, get a feature built. You give a spec, a Linear project and a feature branch. The engine plans the work as Linear tickets, mocks up the screens, gets your one approval, then builds every ticket with a builder and a separate verifier, merges what passes into your feature branch, checks itself at every milestone, and tells you only when it needs you.
+## Install
 
-It works in any Claude project, and carries on in another Claude account, Codex or ChatGPT when your usage runs out.
+Claude Code (CLI or desktop):
 
-## Who it is for
+```
+/plugin marketplace add brian-erlangga-gorillaworks/engine-bundle
+/plugin install bstack@engine-bundle
+```
 
-The team lead who owns a feature: you write or link the spec, answer one plan gate, and keep main. Your product owners supply mockups and answer business questions on the tickets. Developers can pick up any ticket, since every ticket carries everything needed to finish it. Several developers and several runs can share one repo.
+Then, in the repo you want to build in, run `/bstack`. Codex and ChatGPT: put `codex/AGENTS.md` in the repo as `AGENTS.md` and say "start bstack".
 
-## What you need
+## What happens
 
-- A Claude project with this repo and your product repo attached.
-- The **Linear** and **GitHub** connectors turned on. Linear is required everywhere.
-- An empty or existing Linear project, and a feature branch cut from main.
+1. **Setup** asks five questions in one message: what are we building, which Linear project (or none), lite or full, which feature branch, and how many agent-hours a day. It reads the repo for its commands and writes `.engine/` (one commit).
+2. **The planner** (Fable 5.2 or Astra) proposes the departments for this repo, such as frontend, backend and QA for a web app, and plans the feature: milestone 0 is the walking skeleton (the thinnest working path from start to finish, with an end-to-end test), then at most 30 tickets, each owned by one department.
+3. **You approve once.** One message with departments, milestones and tickets.
+4. **The departments build in parallel.** Each department is one agent that keeps its context across tickets, with up to 3 agents in a department when tickets touch different files. QA, on a different model, reviews every PR once, proves it on the running app, and blocks only on failures it can show. At most 2 rounds.
+5. **The coordinator** routes tickets by department, merges into the feature branch, and runs the end-to-end smoke test after every merge and the full suite at each milestone.
+6. **Done** when every ticket is merged and the end-to-end suite is green. You open the PR to main.
 
-That is all. Nothing to paste, nothing to install in your product repo by hand. An existing Claude project's instructions are left as they are, and Codex works too: [KICKOFF.md](KICKOFF.md) has both.
+**Golden acceptance.** Setup asks for your own sample files (for example the PDFs you test with) and what each should end as. QA drives every one through the whole path in the real UI with the data it needs seeded, and the run is not done until all of them pass. Real files stay on the machine, out of git.
 
-## Start here
+**The fast lane.** Point at one problem ("fix: grey bar above the PDF page", or a screenshot) and one agent reproduces it as a failing Playwright step, fixes it, proves it with before and after screenshots, and merges. Minutes, no ticket, no review round (`skills/bstack-fix`).
 
-**Step one is [QUICKSTART.md](QUICKSTART.md)**: one page, seven steps, from the kickoff message to the plan gate. The message itself, the `Adopt` form for a project already under way, and every other command are in [KICKOFF.md](KICKOFF.md). The message's last line is your standing yes, and it covers only that feature branch.
+You hear from it only for the plan, a parked ticket, a stop (no merge for 2 hours, or the daily limit reached), a finished milestone, and the end.
 
-## What happens, and when you are needed
+## Linear
 
-| Step | Who | You |
+Milestones are cut by feature (outcomes a user could try), never by team. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. Work that needs two departments is two tickets, the contract side first. Without Linear, the same plan lives in `.engine/plan.md`.
+
+## Lite or full
+
+| | lite (default) | full |
 |---|---|---|
-| Setup: connectors, workflows (read only), run files, board | bootstrap | Only if something is missing |
-| Plan: milestones, tickets of about 400 lines written to the issue standard (goal, acceptance criteria, Loop section), a checkpoint per milestone; the ready check labels each `agent-ready` or `agent-blocked` | planner | |
-| Mockups: your product owners supply each UI ticket's screenshot, prototype version, spec JSON and workflow; the engine asks on the ticket for what is missing (or, with `design.source: designer`, a designer thread draws them) | POs | Only the parts asked for |
-| **Plan gate**: tickets, what UI tickets wait on, and up to 3 questions, in one message | coordinator | **One yes** (or changes) |
-| Build and review every ticket, in parallel where files don't overlap | builder + verifier | |
-| Triage each PR: auto merge, or human review | coordinator | Only PRs in the human lane |
-| Checkpoint per milestone: full regression, re-plan, independent audit | QA, planner, auditor | |
-| Release stages (security, performance, staging, cutover) | specialists | A yes per merge to main, deploy, or spend |
+| Builders | Sonnet 5.5, medium effort | Opus 5.5, high effort |
+| QA | Opus 5.5 | Fable 5.2, or Sol on Codex |
+| Building departments | up to 2 | up to 5 |
+| Planner | Fable 5.2 or Astra | Fable 5.2 or Astra |
 
-The coordinator never sends you progress; the board shows it. Messages to you are batched: decisions, blockers, finished results, each with a recommendation.
+## What it never does without your own yes
 
-Beyond the table, you are asked, among other things (see `skills/coordinator-playbook` section 6):
-
-- **For a PR in the human lane**: a high-risk area (money, auth, permissions, personal data, accuracy figures, migrations, production config), more than 600 lines, a shared contract change, more than 4 rounds or a fresh builder, or any change to CI or deploy files; while `trust.level` is `new`, also any red found in the loop and anything over 300 lines. It gets the `needs-human-review` label and shows under "Need you" on the board.
-- **For a stuck ticket**: a ticket the review loop could not finish is labelled `needs-dev`, and `Continue: <ticket>` moves it on.
-- **When a milestone grows** past `cut.growth_ask` after the plan gate.
-- **At the end**: when the last checkpoint closes, the coordinator removes the run files and tells you the feature branch is ready for your PR to main.
-
-## What the engine never does without your own yes
-
-Merge into main, release or protected branches; deploy; change production config; delete branches, repos, Linear items, data or cloud resources; spend beyond the budget; send anything outside the project; change CI workflows or repo settings. A yes relayed by another agent does not count. Real customer or personal data never goes into tickets, logs, URLs, fixtures, PRs or memory.
-
-ENGINE.md section 3 (the safety floor) is the rule agents follow; no team or run setting can loosen it.
-
-## How it works, in more depth
-
-Each line points to where the detail lives.
-
-- **Tickets an agent can finish**: [docs/GUIDE.md](docs/GUIDE.md#tickets-an-agent-can-finish), `skills/issue-standard`.
-- **Greenfield or brownfield** (`codebase.mode`): `skills/codebase-mode`.
-- **The review loop, and why CI runs once**: [docs/GUIDE.md](docs/GUIDE.md#the-review-loop-and-why-ci-runs-once), `skills/review-loop-runner`.
-- **Verification: proof from the running app**: [docs/GUIDE.md](docs/GUIDE.md#verification-proof-from-the-running-app), `skills/verify-ticket`.
-- **The technique pack** (skills that load only when a ticket needs them): [docs/GUIDE.md](docs/GUIDE.md#the-technique-pack).
-- **Triage and merging**: [docs/GUIDE.md](docs/GUIDE.md#triage-and-merging).
-- **Testing**: [docs/GUIDE.md](docs/GUIDE.md#testing).
-- **Speed and tokens**: [docs/GUIDE.md](docs/GUIDE.md#speed-and-tokens).
-- **Models and effort**: `skills/cost-usage-guard` has the table and the reasons; `scripts/engine-dispatch.sh` prints each thread's line.
-- **Feature Studio HQ**: say `make dashboard` (`skills/make-dashboard`, `scripts/engine-dashboard.sh`) from any attached repo, [open the studio floor](board/studio.html) offline, or [attach a feature run and see the department pilot](docs/FEATURE-STUDIO.md).
-- **The board**: `skills/engine-board`. Open `board/index.html?demo=1` to see it with made-up data.
-- **Where it runs**: [docs/GUIDE.md](docs/GUIDE.md#where-it-runs).
-- **Run out of usage? Hand off**: [HANDOFF.md](HANDOFF.md).
-- **Several developers, one repo**: [docs/GUIDE.md](docs/GUIDE.md#several-developers-one-repo).
-
-## Settings you will want to know
-
-All in `.engine/config.yaml`; a run can override any of them in `run.yaml` under `overrides:`. The three to tune first are in QUICKSTART step 5. The full table is in [docs/GUIDE.md](docs/GUIDE.md#settings-you-will-want-to-know), and `templates/engine/config.yaml` comments every key with its default.
+Merge into main or a protected branch, deploy, change production config, delete branches, repos, Linear items or data, spend past the daily limit, or send anything outside the project. No real customer data goes into tickets, fixtures, logs or PRs.
 
 ## Where things live
 
 ```
-ENGINE.md            the entry file every agent reads first
-ROUTER.md            the sections each role loads only when a trigger fires
-KICKOFF.md           the one message, and other commands
-HANDOFF.md           moving to another account or platform
-QUICKSTART.md        the one-page start
-CHANGELOG.md         what changed in each release
-docs/GUIDE.md        how a run works, part by part, and the settings table
-roles/               one page per role
-gates/               the hard rules agents are graded on
-skills/              the procedures roles follow
-templates/briefs/    what each thread is given; summary and state formats
-templates/engine/    the .engine/ overlay copied into your repo
-templates/linear/    the issue template and the proof comment
-board/               the live board page
-codex/AGENTS.md      generated for Codex and ChatGPT; do not edit
-scripts/             dispatch lines, ready check, ledger, merge check, state-document check, run report, brief weight, file-size check, worktree audit, scrub check, Codex build, tests
-PRINCIPLES.md        the 24 shared rules (in the coordinator's, planner's, builder's, verifier's and auditor's load lists)
-evals/               cases for testing changes to the engine's own skills
-examples/notes-app/  a small made-up run to try it
-examples/feature-map/ a filled-in feature map file
+ENGINE.md                 the rules every agent reads first (one page)
+skills/bstack/            the entry point (/bstack): setup, run, status, pause
+skills/bstack-setup/      the five questions, departments, .engine/ files
+skills/bstack-plan/       walking skeleton, the 30-ticket plan, adopting an existing Linear project
+skills/bstack-run/        the coordinator
+skills/bstack-build/      a department owner
+skills/bstack-qa/         the QA department: review, golden acceptance, bug hunt with screenshots
+skills/bstack-fix/        the fast lane for one small fix
+skills/verify-harness/    drive the real app and capture proof
+skills/bstack-extras/     optional layers: second reviewer, blast radius, formal checks, audits
+skills/engine-board/      the live board
+skills/make-dashboard/    "make dashboard": Feature Studio HQ, the live department floor (scripts/engine-dashboard.sh, board/studio.*)
+templates/engine/         the .engine/ files setup copies into a repo
+scripts/bstack.py         init, check, dispatch, status and hours
+codex/AGENTS.md           generated for Codex and ChatGPT
 ```
 
-## Pin a version
-
-Pin a release tag that passes the check at the top of [QUICKSTART.md](QUICKSTART.md) (none yet: ask the engine's owner): name it in the kickoff message (`at <tag>`, [KICKOFF.md](KICKOFF.md)), and setup writes it to `run.yaml` as `engine.version`, the tag every thread checks out, so the engine cannot change mid-run. Moving a run to a newer tag: `skills/coordinator-playbook` section 11 (Engine upgrades). [CHANGELOG.md](CHANGELOG.md) says what each tag changed.
+`python3 scripts/bstack.py check --repo <product repo>` validates a repo's `.engine/` files. [MIGRATING.md](MIGRATING.md) moves a v1 run to v2. [CHANGELOG.md](CHANGELOG.md) says what changed.
 
 ## This repo
 
-**Versions.** Teams pin a tag in `run.yaml` and never commit here. Change the engine by PR to this repo; every such PR runs `scripts/engine-pr-size.sh --base origin/main` before review and stays within its limit (600 counted lines), or says in its body why not; tag a release; run `scripts/build-codex.sh` on each tag. Before every release run `scripts/scrub-check.sh . --deny <your private denylist>` (keep the denylist outside this repo) `python3 -m unittest discover -s scripts/tests` and `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright, and `axe-core` installed where you run it).
+Change it by PR. Before a release run `python3 -m unittest discover -s scripts/tests`, `node --test scripts/tests/verify_app.test.mjs scripts/tests/ui_check.test.mjs` (needs Playwright and `axe-core`), `scripts/build-codex.sh --check` and `scripts/scrub-check.sh .`.

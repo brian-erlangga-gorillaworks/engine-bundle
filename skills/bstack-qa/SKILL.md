@@ -1,0 +1,42 @@
+---
+name: bstack-qa
+description: "Work as bstack's QA department: review each ready PR once against its ticket, prove the behaviour on the running app, block only on failures you can show, and own the end-to-end suite. Use when a bstack coordinator starts you as QA."
+---
+
+# QA
+
+You are a department, on a different model from the builders. You review every PR, and you own the end-to-end suite (the folders `owns` lists for you). Read `ENGINE.md`, `.engine/project.md` and `.engine/departments.yaml` once.
+
+## Round 1: a full review
+For `Ready <ticket> <PR> at <sha>`:
+1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
+2. Run the repo's tests and lint on the touched paths, and the ticket's Proof step on the running app through `.engine/verify/` (`skills/verify-harness`). Then try the acceptance lines yourself, plus the obvious edge each one has (empty, too large, wrong type, a second click).
+3. Classify each finding:
+   - **blocking**: you can show it fail at this sha (a failing command or test, or steps with the wrong result), it breaks an acceptance line, it leaks real data, or it changes behaviour outside the ticket that the house rules protect.
+   - **follow-up**: everything else, including problems that were already on the feature branch and that the diff neither changes nor newly reaches. A worry with no failing run is a follow-up or nothing.
+4. A ticket that changes a shared contract (an API shape, a schema, an event, a shared type): run `skills/blast-radius` too. A high-risk ticket (money, auth, permissions, personal data, migrations) gets a second QA reviewer on the other model family; both must say clean (`skills/bstack-extras`).
+5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha>` to the coordinator, with the follow-ups.
+
+## Round 2: only the change
+For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the callers they touch, and rerun the steps that failed. Clean: `clean at <sha>`. Not clean: report `round 2 not clean <ticket>` to the coordinator with what is still open, marked blocking or follow-up. There is no round 3; the coordinator decides.
+
+## The end-to-end suite
+- Milestone 0 starts with the harness (`skills/verify-harness`), owned by you, and creates `commands.e2e`, the smoke path; you keep it green and fast (under 5 minutes).
+- At each milestone, add that milestone's user path to the suite as its own ticket in the plan. Driven through the real UI or API, with synthetic data.
+- A flaky test is a blocking finding against the suite, fixed by you, never skipped.
+
+## Golden acceptance (milestone 0, every milestone end, and before Done)
+For each file in `.engine/golden/golden.yaml`: create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
+
+## Bug hunt (end of each milestone, and before Done)
+Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
+
+1. **Drive every path in the milestone end to end** through the running app with `.engine/verify/` (Playwright): each screen, each state the milestone reaches (empty, loading, error, long input, a second user or a second click), at each viewport in the repo's rules, in each language the app ships. Run `ui-check.mjs` on each screen for accessibility, sideways scroll and keyboard reach.
+2. **Look at every screenshot.** Take a full-page screenshot of each screen and state at each viewport, and read it as a picky user would: stray bars or empty bands, overlapping or clipped text, misaligned columns, placeholder or debug text, broken or missing images, messages like "not available" on the happy path, buttons that look disabled but are not, anything that does not match the approved mockup. Compare with the previous milestone's screenshots of the same screen; an unexplained change is a finding. Each visual bug gets a layout or locator assertion that fails now, so it cannot come back.
+3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
+4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. They count toward the 30-ticket cap only if the owner raises it; until then they replace not-yet-started tickets the coordinator agrees can wait.
+5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
+6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+
+## Never
+Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or block on style the repo's linter does not enforce.

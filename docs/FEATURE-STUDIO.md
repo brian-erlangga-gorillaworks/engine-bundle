@@ -1,5 +1,7 @@
 # Feature Studio HQ
 
+> **bstack v2:** say `make dashboard` (`skills/make-dashboard`). The run comes from `.engine/config.yaml`, the rooms from `.engine/departments.yaml` and the live agents from `.engine/status.json`, which the coordinator keeps current with `scripts/bstack.py status`. The sections below also describe the v1 inputs (run.yaml, the state document, check-ins), which still work.
+
 Open [the studio floor](../board/studio.html) for the illustrated demo. Click a department or desk to see the work behind it. The demo runs from disk. For a real feature, attach a checkout as described below.
 
 A studio run can cover an entire new product or one outcome inside an existing application. A command-line tool, game, library and service can all use the same planner, builder and verifier workflow. Pick departments that describe who does the work and an acceptance test that fits the deliverable. The `feature.slug` field is the stable run identifier for both new and existing software.
@@ -73,9 +75,9 @@ Use a department to answer **where the work belongs**. Use the existing engine r
 | Source | What it already does | What the studio adds |
 | --- | --- | --- |
 | [Engine board](../skills/engine-board/SKILL.md) | Reads project issues and state from Linear in a connected host. Counts closed issues, displays checkpoints and asks for owner decisions. | A department floor, workers at desks, their reports, and inspection of evidence alongside the work. |
-| [Run manifest](../templates/engine/run/run.yaml) | Binds one feature to a Linear project and one or more repositories with a primary branch. | Attach the studio to an existing checkout by repo and run slug. No dashboard deployment in each product. |
-| [State document](../templates/briefs/STATE.md) | Records assigned roles, active and ended workers, dispatch times, open findings and waiting work. At triage, worker rows move to the issue history. | A saved observation can populate the floor. A local check-in adds presence since that observation. A fresh browser poll alone supplies no evidence that a worker is still active. |
-| [Dispatch and review](../skills/coordinator-playbook/SKILL.md) | Enforces one active coordinator, capacity, file fences and independent review. | Department views give the coordinator visibility into handoffs. The display has no power to start a worker, approve a PR or close a ticket. |
+| [Run config](../templates/engine/config.yaml) | Binds one feature to a Linear project and a feature branch (`.engine/config.yaml`; v1 used `.engine/runs/<slug>/run.yaml`). | Attach the studio to an existing checkout by repo and run slug. No dashboard deployment in each product. |
+| [Status file](../templates/engine/status.json) | Records assigned roles, active and ended workers, dispatch times, open findings and waiting work. At triage, worker rows move to the issue history. | A saved observation can populate the floor. A local check-in adds presence since that observation. A fresh browser poll alone supplies no evidence that a worker is still active. |
+| [Coordinator](../skills/bstack-run/SKILL.md) | Enforces one active coordinator, capacity, file fences and independent review. | Department views give the coordinator visibility into handoffs. The display has no power to start a worker, approve a PR or close a ticket. |
 | Supplied studio preview | Local worker check-ins, illustrated rooms, Git activity and a review gallery. Its per-worker record is replaced on each check-in. | Keeps its floor metaphor and sprite artwork. Adds a run-scoped activity history, a view of the existing issue inventory, and an explicit distinction between imported data and local updates. |
 
 The feature that prompted this pilot had a green browser suite while its real-file saved-row check remained outstanding. A closed-ticket percentage answered a planning question. A demo owner needed the separate answer to “Has this workflow ever produced the expected stored result?” Show the proof kind, environment or scope in its title, revision and verdict. A missing receipt stays visible as missing. Worker count, ticket count and passed-test count have different denominators.
@@ -90,9 +92,8 @@ The feature that prompted this pilot had a green browser suite while its real-fi
 
 ## Pick parallel work
 
-Use the normal [ticket fold](../skills/ticket-fold/SKILL.md) and [coordinator playbook](../skills/coordinator-playbook/SKILL.md). For example, a milestone could end when a reviewer can submit a corrected record and verify the stored result. With the interface settled, a frontend interaction and backend state transition can proceed in parallel when their file fences are disjoint and each has an independent test. Keep the integrated journey at the milestone checkpoint. If they share a contract that must change first, land that change and release the dependent tickets afterward.
+Use the normal [plan](../skills/bstack-plan/SKILL.md) and [coordinator](../skills/bstack-run/SKILL.md). For example, a milestone could end when a reviewer can submit a corrected record and verify the stored result. With the interface settled, a frontend interaction and backend state transition can proceed in parallel when their file fences are disjoint and each has an independent test. Keep the integrated journey at the milestone checkpoint. If they share a contract that must change first, land that change and release the dependent tickets afterward.
 
-The ledger can explain pickup from its existing priority order, claimed work, wait records and slot accounting. Supply the inputs used for a normal ledger check and add `--explain-pickup --json`. Save the complete report and pass `--pickup path/to/ledger.json` to the studio for the same feature repo and branch. The queue carries its original capture time. The coordinator still checks readiness, dependencies, independent verification and file conflicts before dispatch. Waiting for an exclusive proof environment can leave other independent tickets available. Compare time waiting for a slot, review, hosted CI and access to the proof environment separately during the pilot.
 
 ## Attach an existing feature
 

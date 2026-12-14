@@ -34,6 +34,12 @@ class DashboardTest(unittest.TestCase):
         env.update(HOME=str(self.home), USERPROFILE=str(self.home), **extra)
         return env
 
+    def v1(self, slug, name=None):
+        """Write a v1 run manifest the way --init does on an engine without bstack.py."""
+        sys.path.insert(0, str(SCRIPTS))
+        import engine_dashboard
+        return engine_dashboard.init_run(self.repo, slug, name)
+
     def launch(self, *args, **env):
         return subprocess.run([sys.executable, "-B", str(LAUNCHER), "--repo", str(self.repo), *args],
                               capture_output=True, text=True, env=self.env(**env), timeout=30)
@@ -44,22 +50,27 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("studio.html?demo=1", result.stderr)
         self.assertIn("--init", result.stderr)
 
-    def test_init_writes_minimal_run_without_credentials_and_never_overwrites(self):
-        result = self.launch("--init", "pdf-import", "--name", "PDF import", "--print")
+    def test_init_runs_bstack_init_and_serves_the_v2_run(self):
+        result = self.launch("--init", "pdf-import", "--print")
         self.assertEqual(result.returncode, 0, result.stderr)
-        manifest = self.repo / ".engine" / "runs" / "pdf-import" / "run.yaml"
+        self.assertTrue((self.repo / ".engine" / "config.yaml").is_file())
+        self.assertTrue((self.repo / ".engine" / "departments.yaml").is_file())
+        self.assertIn("--run product", result.stdout)
+
+    def test_v1_init_writes_minimal_run_without_credentials_and_never_overwrites(self):
+        manifest = self.v1("pdf-import", "PDF import")
+        self.assertIn("--run pdf-import", self.launch("--print").stdout)
         text = manifest.read_text(encoding="utf-8")
         self.assertIn("slug: pdf-import", text)
         self.assertIn('feature_branch: "feature/x"', text)
         self.assertIn("https://localhost/acme/app.git", text)
         self.assertNotIn("secret", text)
-        self.assertIn("--run pdf-import", result.stdout)
         manifest.write_text(text + "# kept\n", encoding="utf-8")
-        self.launch("--init", "pdf-import", "--print")
+        self.v1("pdf-import")
         self.assertTrue(manifest.read_text(encoding="utf-8").endswith("# kept\n"))
 
     def test_scope_follows_codex_session_and_run(self):
-        self.launch("--init", "pdf-import", "--print")
+        self.v1("pdf-import")
         plain = self.launch("--print").stdout
         self.assertIn("--run pdf-import", plain)
         self.assertNotIn("--codex", plain)
@@ -94,17 +105,17 @@ class DashboardTest(unittest.TestCase):
 
     def test_several_runs_need_a_choice(self):
         for slug in ("one", "two"):
-            self.launch("--init", slug, "--print")
+            self.v1(slug)
         self.assertIn("several runs", self.launch("--print").stderr)
         self.assertIn("--run two", self.launch("--run", "two", "--print").stdout)
 
     def test_extra_flags_pass_through(self):
-        self.launch("--init", "pdf-import", "--print")
+        self.v1("pdf-import")
         out = self.launch("--print", "--", "--proofs", "p.json").stdout
         self.assertTrue(out.strip().endswith("--proofs p.json"))
 
     def test_serves_the_studio_board_with_a_check_in_that_has_no_issue(self):
-        self.launch("--init", "pdf-import", "--name", "PDF import", "--print")
+        self.v1("pdf-import", "PDF import")
         check_in = subprocess.run(
             [sys.executable, "-B", str(STUDIO), "check-in", "--repo", str(self.repo), "--run", "pdf-import",
              "--worker", "coordinator", "--role", "coordinator", "--department", "Coordination", "--status", "active"],

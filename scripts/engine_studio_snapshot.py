@@ -114,7 +114,7 @@ def v2_run(repo: Path) -> tuple[str, dict] | None:
     """A v2 engine keeps its one run in .engine/config.yaml (version: 2), not in .engine/runs/.
 
     Returns (slug, run-shaped config) or None. The slug comes from the Linear project's URL slug,
-    then the feature branch, then the repo folder.
+    then the feature branch, then the repo folder. The stall window is limits.stall_hours (default 2).
     """
     try:
         path = repo_file(Path(repo).resolve(), ".engine/config.yaml")
@@ -136,8 +136,11 @@ def v2_run(repo: Path) -> tuple[str, dict] | None:
     repos = [{"primary": True, "feature_branch": feature_branch}]
     if isinstance(config.get("repo"), str):
         repos[0]["url"] = config["repo"]
+    limits = config.get("limits") if isinstance(config.get("limits"), dict) else {}
+    hours = limits.get("stall_hours", 2)
+    stall = hours * 60 if type(hours) is int and 0 <= hours <= 8760 else 120
     run = {"feature": feature, "linear": {"project": project}, "repos": repos,
-           "overrides": {"flow": config["flow"]} if isinstance(config.get("flow"), dict) else {}}
+           "overrides": {"flow": {"stall_minutes": stall}}}
     return slug, run
 
 

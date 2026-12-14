@@ -146,14 +146,6 @@ def feature_name(value: str) -> str:
     raise argparse.ArgumentTypeError("use a plain feature name of 1–100 characters")
 
 
-# The ledger's pickup preflight steps, kept here so the Studio does not import the ledger.
-PICKUP_PREFLIGHT = [
-    "Confirm the plan/adoption gate, current readiness, and complete dependency evidence in Linear.",
-    "Verify current path fences against all claimed work and proposed peers; serialize contract changes.",
-    "Keep a separate independent verifier for each dispatched ticket.",
-]
-
-
 def humanize_slug(value: str) -> str:
     return " ".join(word[:1].upper() + word[1:] for word in re.split(r"[-_]+", value) if word)
 
@@ -178,84 +170,6 @@ def discover_runs(repo: Path) -> list[str]:
     return sorted(runs)
 
 
-def pickup_object(pairs: list[tuple[str, object]]) -> dict:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate field")
-    return result
-
-
-def pickup_id(value: object) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Z][0-9A-Z]{0,15}-[0-9]{1,12}", value, re.ASCII):
-        raise ValueError("invalid issue identifier")
-    return value
-
-
-def pickup_list(value: object) -> list:
-    if not isinstance(value, list):
-        raise ValueError("invalid pickup list")
-    return value
-
-
-def load_pickup(path: Path, run: str, repo: str, branch: object) -> dict:
-    """Verify a saved canonical ledger's run scope and expose only pickup fields."""
-    limit = 1024 * 1024
-    error = "Pickup metadata must be a local Engine Ledger JSON report."
-    try:
-        if str(path).startswith(("//", "\\")) or not path.is_file():
-            raise ValueError()
-        with path.open("rb") as stream:
-            raw = stream.read(limit + 1)
-        if len(raw) > limit:
-            raise ValueError()
-        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=pickup_object)
-        pickup = data["pickup"]
-        scope = pickup["scope"]
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        raise LiveSourceError(error) from None
-
-    repo_id = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-    if (not isinstance(scope, dict) or scope.get("feature") != run
-            or not isinstance(scope.get("repo"), str) or not repo_id.fullmatch(repo)
-            or scope["repo"].casefold() != repo.casefold()
-            or not isinstance(branch, str) or not branch or scope.get("branch") != branch):
-        raise LiveSourceError("Pickup metadata does not match this Engine run, repository and branch.")
-
-    statuses = {"state-unavailable", "paused", "phase-held", "pull-requests-unavailable", "slots-full", "needs-preflight"}
-    try:
-        status, slots = pickup["status"], pickup["freeSlots"]
-        if (status not in statuses or (slots is not None and (type(slots) is not int or slots < 0))):
-            raise ValueError()
-        ranked = []
-        for row in pickup_list(pickup["ranked"]):
-            rank, basis, state = row["rank"], row["basis"], row["status"]
-            if (type(rank) is not int or rank != len(ranked) + 1 or basis not in {"claimed", "ready-label"}
-                    or state not in {"recorded-hold", "needs-preflight"}):
-                raise ValueError()
-            ranked.append({
-                "id": pickup_id(row["id"]), "rank": rank, "basis": basis, "status": state,
-                "recordedReason": text(row.get("recordedReason")) or None,
-                "openBlockers": [pickup_id(issue) for issue in pickup_list(row["openBlockers"])],
-                "unverifiedBlockers": [pickup_id(issue) for issue in pickup_list(row["unverifiedBlockers"])],
-            })
-        waiting = [
-            {"id": pickup_id(row["id"]), "recordedReason": text(row.get("recordedReason")) or None}
-            for row in pickup_list(pickup["waiting"])
-        ]
-        captured = timestamp(pickup["capturedAt"])
-        if captured is None:
-            raise ValueError()
-        return {
-            "source": "saved-engine-ledger", "run": run, "capturedAt": utc(captured),
-            "status": status, "phase": text(pickup.get("phase"), limit=40) or None, "freeSlots": slots,
-            "runHold": text(pickup.get("runHold")) or None, "ranked": ranked, "waiting": waiting,
-            "foldCandidates": [pickup_id(issue) for issue in pickup_list(pickup["foldCandidates"])],
-            "preflight": [step for step in pickup_list(pickup["preflight"]) if step in PICKUP_PREFLIGHT],
-        }
-    except (KeyError, TypeError, ValueError, AttributeError):
-        raise LiveSourceError(error) from None
-
-
 def live_snapshot(args, database: Path | None) -> dict:
     local_workers, local_events = read_overlay(database) if database is not None else ([], [])
     now = datetime.now(timezone.utc)
@@ -267,8 +181,6 @@ def live_snapshot(args, database: Path | None) -> dict:
         feature = config["feature"]
         default_title = (feature_label(feature.get("name")) or feature_label(feature.get("label"))
                          or humanize_slug(args.run))
-        if args.pickup is not None:
-            snapshot["pickup"] = load_pickup(args.pickup, args.run, snapshot["repo"], primary.get("feature_branch"))
         snapshot["evidence"].append({"label": "Local check-ins", "value":
             "CLI reports only. Active, review and ready go offline after the run's stall window (45 minutes by default, 0 disables)."})
     else:
@@ -409,7 +321,6 @@ def main(argv=None):
     view.add_argument("--issues", type=Path, help="Opt-in local issue export")
     view.add_argument("--state", type=Path, help="Opt-in local Engine state document")
     view.add_argument("--proofs", type=Path, help="Opt-in local proof feed")
-    view.add_argument("--pickup", type=Path, help="Saved Engine Ledger JSON from --explain-pickup --json with matching run scope")
     scope = view.add_mutually_exclusive_group()
     codex_id = identifier(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "use a lowercase UUID")
     scope.add_argument("--codex-root", type=codex_id, help="Read local Codex metadata for this root thread")
@@ -435,8 +346,8 @@ def main(argv=None):
         codex_scope = args.codex_pc or args.codex_root or args.codex_project
         if args.paused and codex_scope:
             parser.error("--paused is a run-only view and cannot be combined with a Codex scope")
-        if (args.issues or args.state or args.pickup) and codex_scope and not args.run:
-            parser.error("--issues, --state and --pickup require --run")
+        if (args.issues or args.state) and codex_scope and not args.run:
+            parser.error("--issues and --state require --run")
         if (args.codex_home or args.codex_assignments) and not codex_scope:
             parser.error("--codex-home and --codex-assignments require an explicit Codex scope")
     try:

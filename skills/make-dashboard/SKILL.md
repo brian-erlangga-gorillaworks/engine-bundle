@@ -9,7 +9,7 @@ One command opens Feature Studio HQ on the owner's machine for the repo you are 
 
 ## 1. Launch
 
-From the product repo root (the engine checkout sits beside it, at the path `run.yaml`'s `engine.repo` was cloned to):
+From the product repo root, with `<engine>` the path to this engine checkout (or the installed bstack plugin's folder):
 
 ```sh
 <engine>/scripts/engine-dashboard.sh
@@ -25,7 +25,7 @@ It finds the repo's run, chooses the worker source, starts the read-only loopbac
 | Nothing | Exit 2 with the offline demo link and the `--init` hint |
 
 - Several runs: add `--run <slug>`.
-- A repo with no run: add `--init <feature-slug>` (and `--name "<title>"`). With the v2 engine it runs `scripts/bstack.py --repo . init`; on a v1 engine it writes a minimal `.engine/runs/<slug>/run.yaml` (slug, remote, current branch). Neither overwrites an existing run. Ask the owner for the slug only when the feature has no obvious name; otherwise use the Linear project's slug. `engine-setup` fills in the rest later.
+- A repo with no run: add `--init <feature-slug>` (and `--name "<title>"`). With the v2 engine it runs `scripts/bstack.py --repo . init`; on a v1 engine it writes a minimal `.engine/runs/<slug>/run.yaml` (slug, remote, current branch). Neither overwrites an existing run. Ask the owner for the slug only when the feature has no obvious name; otherwise use the Linear project's slug.
 - Anything else the serve command takes goes after `--`, for example `-- --issues issues.json --state state.md --proofs proofs.json`.
 - Running headless (cloud session, remote shell): add `--no-open` and tell the owner the printed `http://127.0.0.1:<port>` address is on that machine only.
 - `--print` shows the exact serve command without starting it.
@@ -51,7 +51,7 @@ Unassigned is always added last. Other keys (`owns`, `model`, `commands`) belong
 Each desk lights only from real evidence: a native Codex turn, or a check-in someone actually reported.
 
 - **Codex workers** appear on their own. Name each worker with a seat from `templates/engine/studio-seats.example.json` (`frontend_builder`, `qa_verifier`, ...) so it sits in the right department; copy that file to `.engine/studio-seats.json` in the product repo to change seats.
-- **The coordinator's status file**: when the coordinator keeps `.engine/status.json` (agents with id, role, department, ticket, state, updated_at; tickets with id, title, department, state, round, pr; `run.state`), every agent in it is a desk and every ticket is in the review gallery, refreshed every two seconds. An agent still `working` after the stall window shows offline; `run.state: paused` pauses the view.
+- **The coordinator's status file**: the v2 coordinator keeps `.engine/status.json` with `scripts/bstack.py status` (agents with id, role, department, ticket, state, updated_at; tickets with id, title, department, state, round, pr; `run.state`); every agent in it is a desk and every ticket is in the review gallery, refreshed every two seconds. An agent still `working` after the stall window shows offline; `run.state: paused` pauses the view.
 - **Anything else** (a Claude, ChatGPT or other worker the status file does not list) has no native feed. The coordinator checks it in when it starts, waits, hands off or ends:
 
 ```sh

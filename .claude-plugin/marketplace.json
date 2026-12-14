@@ -1,0 +1,11 @@
+{
+  "name": "engine-bundle",
+  "owner": { "name": "engine-bundle maintainers" },
+  "plugins": [
+    {
+      "name": "bstack",
+      "source": "./",
+      "description": "Departments of agents with a coordinator and QA that ship a feature end to end in any repo."
+    }
+  ]
+}

@@ -32,25 +32,17 @@ jobs:
           shim="$(mktemp -d)"
           echo 'raise ImportError("PyYAML hidden for this run")' > "$shim/yaml.py"
           PYTHONPATH="$shim" python3 -m unittest discover -s scripts/tests
-      - name: Router leaves resolve and no role lost a section
-        run: scripts/engine-router-check.sh
-      - name: Brief weight per role
-        run: scripts/engine-brief-weight.sh
       - name: Nothing private in the repo
         run: scripts/scrub-check.sh .
       - name: codex/AGENTS.md is up to date
+        run: scripts/build-codex.sh --check
+      - name: Templates pass the bstack check
         run: |
-          scripts/build-codex.sh
-          git diff --exit-code -- codex/AGENTS.md
-      - name: Eval fixture builds and its tests pass at every tag
-        run: |
-          fx="$(mktemp -d)/payroll"
-          evals/fixtures/build-payroll.sh "$fx"
-          python3 -c 'import sys; sys.exit(sys.version_info < (3, 10) and "the fixture needs Python 3.10 or later (t31-r3 uses int | Iterable[int] at run time)")'
-          for tag in base t31-r1 t31-r2 t31-r3 t32-r1; do
-            git -C "$fx" checkout -q "$tag"
-            (cd "$fx" && python3 -m unittest -q)
-          done
+          repo="$(mktemp -d)"
+          python3 scripts/bstack.py --repo "$repo" init
+          printf '# Plan\n\n## Milestone 0: skeleton\n\n| Id | Title | Department | Blocked by | State | PR |\n|---|---|---|---|---|---|\n| T1 | Skeleton | backend | | todo | |\n' > "$repo/.engine/plan.md"
+          echo 'synthetic sample' > "$repo/.engine/golden/files/sample-01.pdf"
+          python3 scripts/bstack.py --repo "$repo" check
 
   ui-scripts:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
