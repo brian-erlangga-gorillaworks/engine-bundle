@@ -31,7 +31,7 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 ## 3. The run
 
 1. **Setup** (`skills/bstack-setup`): five questions, the departments, the `.engine/` files. About 10 minutes.
-2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then at most `limits.max_tickets` tickets (default 30), each with one department.
+2. **Plan** (`skills/bstack-plan`): milestone 0 is the walking skeleton, then tickets for real work only (a user-visible change, a contract, a bug), each with one department. No cap on how many.
 3. **Owner's yes on the plan**: one message with the departments, the milestones and the ticket list. This is the only gate before the build.
 4. **Build** (`skills/bstack-run`, `skills/bstack-build`, `skills/bstack-qa`): the skeleton first and alone. Then every department works its queue in parallel. QA reviews each PR once. The coordinator merges into the feature branch and runs the end-to-end suite after each merge.
 5. **Golden acceptance**: every file in `.engine/golden/golden.yaml` goes through the whole path in the real UI (for the PDF import: upload, check, accept, saved row) with its seeds created. Milestone 0 is not done, and the run is not done, until all of them pass.
@@ -43,7 +43,8 @@ With Linear, Linear is the plan: milestones, tickets, order (blocking relations)
 
 ## 4. Limits that make the run end
 
-- **Tickets**: at most `limits.max_tickets` (30). More needs the owner's yes.
+- **Small PRs, many of them**: a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
+- **No process tickets**: a ticket is a user-visible change, a contract, a bug or the harness. Never a follow-up, a proof chase, a checkpoint or an audit.
 - **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
 - **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
