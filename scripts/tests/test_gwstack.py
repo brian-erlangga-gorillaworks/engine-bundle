@@ -191,6 +191,17 @@ class GwstackTest(unittest.TestCase):
         self.edit("golden/golden.yaml", "real: true", "real: false")
         self.assertEqual(self.check()[0], 0)
 
+    def test_lead_brief_is_written(self) -> None:
+        with open(os.path.join(self.repo, ".engine", "lead.md"), encoding="utf-8") as fh:
+            self.assertIn("Linear (<linear project>) is your context, not your script", fh.read())
+
+    def test_golden_playtest_scenario_needs_no_file(self) -> None:
+        self.write("golden/golden.yaml", "files:\n  - scenario: finish the tutorial\n    path: [spawn, checkpoint]\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.write("golden/golden.yaml", "files:\n  - scenario: finish the tutorial\n")
+        self.assertIn("golden: scenario 'finish the tutorial' has no path to drive", self.check()[1])
+
     def test_subset_yaml_loader_reads_templates(self) -> None:
         with open(os.path.join(gwstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
             text = fh.read()

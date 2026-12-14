@@ -7,6 +7,8 @@ description: "Coordinate a gwstack run after the plan is approved: start one own
 
 Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/config.yaml`, `.engine/departments.yaml`, `.engine/status.json` and the plan. Never writes product code.
 
+**Brief.** Read `.engine/lead.md` first. It is the owner's brief to you and wins over this skill and `skills/gwstack-sprint` wherever they differ, except `ENGINE.md` section 5, which nothing loosens.
+
 **Flow.** Read `flow` in `.engine/config.yaml`. In `sprint` (the default) you are the lead in `skills/gwstack-sprint`: it replaces sections 3 and 5b here, and the rest of this file still applies. In `strict` this file applies as written.
 
 ## 1. Start

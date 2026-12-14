@@ -9,6 +9,7 @@ Setup writes these once. Agents read them. `status.json` is the exception: see b
 | File | What it holds | Who writes it |
 |---|---|---|
 | `.engine/config.yaml` | The five answers, the flow, models, limits, commands | setup |
+| `.engine/lead.md` | The owner's ten-line brief to the lead: what Done means, where to commit, when to ping. Wins over the skills, never over section 5 | setup, then the owner |
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |

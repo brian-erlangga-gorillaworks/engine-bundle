@@ -31,7 +31,7 @@ from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATES = os.path.join(ROOT, "templates", "engine")
-TEMPLATE_FILES = ["config.yaml", "project.md", "departments.yaml", "status.json", "golden/golden.yaml", "golden/.gitignore"]
+TEMPLATE_FILES = ["config.yaml", "lead.md", "project.md", "departments.yaml", "status.json", "golden/golden.yaml", "golden/.gitignore"]
 
 ROLES = ("planner", "coordinator", "owner", "qa")
 MODES = ("lite", "full")
@@ -379,8 +379,12 @@ def check_golden(repo: str) -> list[str]:
             ignored = fh.read().split()
     for f in files:
         name = f.get("file") or ""
+        if not name and f.get("scenario"):
+            if not f.get("path"):
+                out.append(f"golden: scenario {f['scenario']!r} has no path to drive")
+            continue
         if not name:
-            out.append("golden: an entry has no file")
+            out.append("golden: an entry has no file or scenario")
             continue
         if not os.path.exists(os.path.join(engine_dir(repo), "golden", name)):
             out.append(f"golden: {name} is listed but not in .engine/golden/")

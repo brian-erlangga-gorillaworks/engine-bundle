@@ -17,6 +17,7 @@ Setup writes these once. Agents read them. `status.json` is the exception: see b
 | File | What it holds | Who writes it |
 |---|---|---|
 | `.engine/config.yaml` | The five answers, the flow, models, limits, commands | setup |
+| `.engine/lead.md` | The owner's ten-line brief to the lead: what Done means, where to commit, when to ping. Wins over the skills, never over section 5 | setup, then the owner |
 | `.engine/project.md` | One page: the goal, the codebase map, the commands, the house rules | setup |
 | `.engine/departments.yaml` | The departments, the folders each owns, its Linear label | setup (the planner proposes, the owner confirms) |
 | `.engine/plan.md` | The plan, only when the run has no Linear project | planner |
@@ -143,7 +144,7 @@ Run `python3 <engine>/scripts/gwstack.py scan-v1 --repo .`. If it lists anything
 ### 2. Ask the five questions in one message
 Ask all five at once, each with your recommended answer filled in so the owner can reply "yes":
 
-1. **What are we building, and which sample files must work?** A spec link, a Linear project, or a paragraph, plus the owner's own sample inputs (for example the PDFs they test with) and what each should end as. These become the golden acceptance set (`templates/engine/golden/golden.yaml`).
+1. **What are we building, and which sample files must work?** A spec link, a Linear project, or a paragraph, plus the owner's own sample inputs (for example the PDFs they test with) and what each should end as. These become the golden acceptance set (`templates/engine/golden/golden.yaml`). A game, or anything without input files, gets playtest scenarios instead: a few things a player must be able to do, start to finish.
 2. **Linear project** to track it in, or none. If the owner names one that already has tickets, say the planner will adopt it (`skills/gwstack-plan` section Adopt).
 3. **Mode**: lite (Sonnet builders, 2 to 3 departments, cheapest) or full (Opus builders, up to 5 departments). Recommend lite unless the feature touches money, auth or personal data.
 4. **Feature branch**: name it, or let setup cut `feature/<slug>` from the base branch.
@@ -163,7 +164,7 @@ Run the planner's model (`python3 scripts/gwstack.py dispatch planner`) with the
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ### 4. Write the files
-Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `config.yaml` with the answers (`flow: sprint`, and `strict_paths` proposed from the repo: auth, money, migrations, shared contracts), `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
+Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `lead.md`, the lead's ten-line brief, with the feature, the Linear project, the branches and what Done means filled in (the owner can rewrite it any time); `config.yaml` with the answers (`flow: sprint`, and `strict_paths` proposed from the repo: auth, money, migrations, shared contracts), `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
 
 With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
 
@@ -251,6 +252,8 @@ Only when the owner changes the spec or a milestone cannot be reached as planned
 ## Run (the coordinator)
 
 Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/config.yaml`, `.engine/departments.yaml`, `.engine/status.json` and the plan. Never writes product code.
+
+**Brief.** Read `.engine/lead.md` first. It is the owner's brief to you and wins over this skill and `skills/gwstack-sprint` wherever they differ, except `ENGINE.md` section 5, which nothing loosens.
 
 **Flow.** Read `flow` in `.engine/config.yaml`. In `sprint` (the default) you are the lead in `skills/gwstack-sprint`: it replaces sections 3 and 5b here, and the rest of this file still applies. In `strict` this file applies as written.
 
@@ -404,7 +407,7 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 - A flaky test is a blocking finding against the suite, fixed by you, never skipped.
 
 ### Golden acceptance (milestone 0, every milestone end, and before Done)
-For each file in `.engine/golden/golden.yaml`: create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
+For each entry in `.engine/golden/golden.yaml` (a playtest `scenario` instead of a file, for a game, is played through the same way in the real client or a scripted playtest): create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
 
 ### Bug hunt (end of each milestone, and before Done)
 Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.
