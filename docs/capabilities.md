@@ -61,6 +61,9 @@ When replacing an implementation, keep the behavior and update the test referenc
 | hours | Identify exhausted agent hours without resetting the ledger | `test_chat_preview.PreviewTest.test_hours_exhausted_explains_hold_without_resetting_it` |
 | precheck | A clean model report cannot override failed host verification | `test_adaptive.AdaptiveTest.test_red_proof_never_reaches_review_as_a_cached_success` |
 | qualification | Require paired evidence before the trial can pass | `test_focused.FocusedTest.test_trial_requires_complete_paired_evidence` |
+| recurrence | Escalate recurring rules across tickets and preserve full verification after stronger repairs | `test_focused.FocusedTest.test_rule_recurrence_routes_stronger_and_only_proven_variants_extend` |
+| variant | Hold repeated variants without fresh evidence of progress | `test_focused.FocusedTest.test_new_variant_requires_fresh_independent_proof` |
+| legacy_rule | Recognize changed action targets across old reports and budget pauses | `test_focused.FocusedTest.test_legacy_titles_and_new_ids_share_rule_across_resume` |
 | focused | Stop a failed repair before paid exploration and run all checks after the next fix | `test_focused.FocusedTest.test_red_repair_skips_exploration_then_verifies_everything` |
 | triage | Hold contradictory requirements even after passing checks | `test_focused.FocusedTest.test_conflict_stops_even_on_green` |
 | scope | Require independent review of out-of-scope suggestions | `test_focused.FocusedTest.test_suggestion_receives_independent_review` |

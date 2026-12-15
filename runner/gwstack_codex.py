@@ -344,14 +344,16 @@ updates the plan. Return the starting SHA and exact repo-relative changed_files 
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
         if "_repair_targets" in cfg:
             task += """
-During repair, run only the relevant checks and affected end-to-end paths. Reproduce the
+During repair, identify the rule behind the failure. Fix the mechanism across related paths.
+Test combinations of transitions, including reordered events, before and after the fix.
+Run only the relevant checks and affected end-to-end paths. Reproduce the
 failure before editing. Verify new controls on broken and current behavior. The host runs
 the complete contract at the resulting commit. Do not rerun unrelated suites or create galleries."""
         if "skills/correct/SKILL.md" in text:
             skill += "\n" + (engine / "skills/correct/SKILL.md").read_text(encoding="utf-8")
         if cfg.get("_escalated"):
             task += """
-Fresh repair after the same finding failed twice. Reproduce it independently and test the assumption
+Fresh repair after a product rule failed on distinct revisions. Reproduce it independently and test the assumption
 behind the previous approach before editing. Give the new evidence and regression check. Stay within
 the original scope. Do not relax acceptance criteria or consult old builder transcripts."""
     else:
@@ -381,6 +383,15 @@ bugs.json, one object per issue with unique id, title, screen, department, sever
 and screenshot. Include the full HEAD in report.md. Do not render a gallery or duplicate reports.
 Python assembles the gallery. Prioritize running existing checks and reproducing bugs. Return structured
 results before the {cfg['codex']['timeout_seconds']} second limit. Reserve time to report incomplete work as blocked."""
+        task += """
+For each bug add invariant, a stable lower-case hyphenated ID (at most 64 characters) for
+the violated behavior, independent of ticket, trigger, screen or symptom. Reuse the same
+rule across variants, e.g. stable-action-target when keyboard, pointer or delayed updates
+can send an action to another record. Keep each reproducer's id unique. Use that case id
+as patterns.ticket and the concrete mechanism as patterns.kind. Distinct failures need
+their own checks. Keep report contents and filenames free of private data."""
+        if cfg.get("_prior_rules"):
+            task += "\nEarlier rule IDs for matching only: " + ", ".join(cfg["_prior_rules"])
         task += "\n" + correct.PROMPT
     guidance = f"""Read relevant sections of {path} and {engine}/ENGINE.md as needed.
 --- playbook ---

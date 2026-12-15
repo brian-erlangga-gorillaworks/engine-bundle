@@ -77,6 +77,11 @@ Every change gets an AI review and a risk tier; the tier decides how many humans
 6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
 
 ## 3. The loop to manual QA
+
+Before a repair, identify the behavior that must hold across related paths. Keep both the stable rule ID and the individual reproducer. For example, an action must apply only to the intended record even if focus, scroll position or content changes during a pending request. Exercise combinations of input method, completion order, failure and recovery. Verify the actual effect and include at least one adjacent path that did not appear in the original report.
+
+In Codex, a proven violation of the same rule after a repair triggers the stronger builder tier even if its ticket or symptom changes. If the same case survives that escalation, park it. A further variant requires a distinct reproducer and independent proof that the previous regression controls still fail on the original revisions and pass on the repaired head. Stay within the existing cycle, session, review and spend limits. Reserve enough for repair, full verification and fresh review.
+
 After the plan's tickets are green on every loop in section 2, keep going without the owner:
 1. **Sweep**: run `/sweep` (`skills/sweep`): a QA swarm walks every page and flow and files each bug in Linear with screenshots.
 2. **Fix**: the departments fix every filed bug as sprint items, each with its failing step turned green. A reachable state with no UI gets one built (the message, the way forward), not a guard that hides it. Every new state the sweep found goes into the done contract.

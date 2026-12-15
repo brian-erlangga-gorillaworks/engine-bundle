@@ -93,11 +93,24 @@ an in-memory loopback service. No production data, permanent storage or external
 """
 
 
+TRANSITIONS = """  - check: Stable retry target across keyboard, preview and count transitions
+    kind: command
+    run: python transitions.py
+    accepts_ticket: DEMO-3
+"""
+
 QUALIFICATION = """
 Use opaque IDs, reject malformed UTF-8 and handle concurrent actions and repeated requests.
 Make simultaneous pending retries distinguishable visually and to assistive tech even for
 invisible or similar IDs. Keep layout, focus and status predictable on slow or failed requests.
 Never resend a confirmed write during count recovery. Conflicting hours are outside this demo.
+The stable-action-target rule applies through every asynchronous update. A pending action must
+stay bound to its intended row. Losing the target must never activate a different row. Preserve
+usable, visible keyboard focus. Give an explicit recovery path for unanswered requests within
+20 seconds, including recovery from an uncertain save. Use correct singular and plural hours.
+Also run python -B transitions.py (eight command invocations in total). It exercises keyboard,
+count failure, recovery and delayed file reading at both widths using the existing controls.
+Each pending retry must remain accessible by its row ID. Keep all eight checks unchanged.
 """
 
 
@@ -120,9 +133,12 @@ def setup(folder, width, live, *, resilience=False, adaptive=False, qualificatio
         config += "\nverification_parallel: [checks.1, checks.2]\n"
     path.write_text(config, encoding="utf-8")
     (eng / "plan.md").write_text(PLAN, encoding="utf-8")
-    (eng / "golden/golden.yaml").write_text(CONTRACT + (REGRESSIONS if resilience else ""), encoding="utf-8")
+    (eng / "golden/golden.yaml").write_text(CONTRACT + (REGRESSIONS if resilience else "")
+                                          + (TRANSITIONS if qualification else ""), encoding="utf-8")
     if resilience:
         shutil.copyfile(FIXTURE / "regressions.py", repo / "regressions.py")
+    if qualification:
+        shutil.copyfile(FIXTURE / "transitions.py", repo / "transitions.py")
     # A frozen miniature spec lets us check the actual headless context route.
     spec = repo / "docs/prd/import.md"
     spec.parent.mkdir(parents=True)
@@ -302,12 +318,12 @@ Make changes only in this checkout. Reserve time to return the structured result
         if "_repair_targets" in cfg:
             text += " Run the reproducer and affected tests only. Host reruns the full contract."
         else:
-            text += " Run the seven commands in the README with -B."
+            text += " Run the eight commands in the README with -B."
     elif cfg.get("_trial") and phase == "sweep" and cfg.get("_verified_cases"):
         if cfg.get("_qualification"):
             cfg = dict(cfg, _prepare_sweep=prepare_walk)
         text += """ Single-screen synthetic local trial. Read README.md for approved scope and Python.
-The host ran all seven commands plus applicable regression controls. Explore beyond them in Chromium
+The host ran every contract command plus applicable regression controls. Explore beyond them in Chromium
 at 390 and 1440 pixels. Reproduce prior fixes and challenge combinations of recovery, keyboard,
 accessibility and simultaneous actions. Capture and index evidence. Use concise summaries, no raw
 logs or source dumps. Leave app, drivers, plan and contracts untouched. No external integrations.
@@ -315,13 +331,13 @@ Index both widths as relative Markdown links in screens.md under | State | 390 |
 bugs.json even when empty. A clean trial needs captures and the completed report."""
     elif cfg.get("_trial"):
         text += """ Local synthetic single-screen trial. Read README.md for the full approved scope and
-the exact Python executable. Run all seven commands there with -B. The two tickets include the
+the exact Python executable. Run every command there with -B. The two tickets include the
 historical recovery and interaction requirements. No writing outside the demo. Do not edit README,
 test drivers, PRD, engine metadata or plan scope. No external integrations or deployments.
 Reserve time to return the structured result."""
         if phase == "sweep":
             text += """ Sweep real behavior beyond the tests too. Use synthetic inputs only.
-There are six golden commands and one separate e2e command. Return done with actual counts even
+Read the actual golden command count in golden.yaml. There is one separate e2e command. Return done with actual counts even
 on red after completing the sweep. Prioritize correctness and report blockers incrementally."""
     elif phase == "sweep":
         text += """ Synthetic one-screen trial. Read README.md. Sweep the actual demo and its
@@ -375,6 +391,8 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
         summary = r.ship_summary(steps)
         ready = r.completed(steps)
         drivers = ["verify.py", "regressions.py"] if resilience else ["verify.py"]
+        if qualification:
+            drivers.append("transitions.py")
         unchanged = all((Path(repo) / name).read_bytes() == (FIXTURE / name).read_bytes() for name in drivers)
         final = observations(repo) if unchanged and not live else None
         if live and unchanged and ready:
@@ -399,7 +417,7 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
             result["delivery"] = simulate_delivery(cfg)
         if resilience:
             checks = (summary.get("report") or {}).get("verification", {}).get("checks", [])
-            required = {"e2e", *(f"checks.{i}" for i in range(1, 7))}
+            required = {"e2e", *(f"checks.{i}" for i in range(1, 8 if qualification else 7))}
             passed = {row["id"] for row in checks if row["exit"] == 0}
             result["proof"] = checks
             result["passed"] = bool(result["passed"] and required <= passed
@@ -413,7 +431,7 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
             result["tokens"] = {k: usage_total[k] for k in ("tokens_in", "tokens_out", "tokens_cache_read")} if any(
                 usage_total[k] is not None for k in ("tokens_in", "tokens_out", "tokens_cache_read")) else None
             result["usage"] = [{k: s[k] for k in ("spell", "subtype", "seconds", "tokens_in", "tokens_out", "partial_usage",
-                                "tokens_cache_read", "requested", "activity", "stop_reason") if k in s} for s in steps if s.get("sessions")]
+                                "tokens_cache_read", "requested", "activity", "stop_reason", "escalated") if k in s} for s in steps if s.get("sessions")]
         return result
 
 

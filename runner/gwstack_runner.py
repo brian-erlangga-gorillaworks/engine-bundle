@@ -493,23 +493,27 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if focused:
                 targets.update("prevent." + p["kind"] for p in patterns)
 
+    def pending_cases():
+        missing = correct.pending(*correct.inventory(cfg["repo"]), first=correct.first_failure(cfg["repo"]))
+        return {(kind, ticket) for kind, tickets in missing.items() for ticket in tickets}
+
     def extend(report, checkpoint):
         nonlocal remaining
         if not reserve or paused(cfg) or builds >= int(cfg["loop"]["max_cycles"]):
             return
-        missing = correct.pending(*correct.inventory(cfg["repo"]), first=correct.first_failure(cfg["repo"]))
-        cases = {(kind, ticket) for kind, tickets in missing.items() for ticket in tickets}
+        cases = pending_cases()
         found = repair.keys(phase, report, checkpoint, head)
         if checkpoint:
             found |= repair.keys(phase, {}, checkpoint, head)
-        added = reserve.consider(head, found, cases, evidence, remaining, budget_left(cfg), repairs.due)
+        added = reserve.consider(head, found, cases, evidence, remaining, budget_left(cfg),
+                                 repairs.due and not repairs.variant)
         if added:
             remaining += added
             notify(f"Verified earlier fixes at {head[:12]}. Released {added} repair sessions within the {hard_limit}-session cap.")
 
     def check_progress(report, checkpoint):
         if local:
-            repairs.failure(phase, report, checkpoint, head)
+            repairs.failure(phase, report, checkpoint, head, evidence=evidence, cases=pending_cases())
         else:
             # Retain the SDK's existing stop on a repeated set without progress.
             golden = report.get("golden") or {}
@@ -640,6 +644,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 continue
             escalated = local and phase == "ship" and repairs.due
             scoped = {**cfg, "_phase": phase}
+            if local and phase == "sweep":
+                scoped["_prior_rules"] = repairs.rules[:24]
             if phase == "sweep" and compact and evidence:
                 scoped["_verified_cases"] = evidence["cases"]
             if phase == "ship" and focused and rejected:
@@ -649,6 +655,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 codex.target(scoped, phase)  # Respect explicit pins before spending a session.
                 if text:
                     instruction = text + "\n" + instruction
+                instruction += "\n" + repairs.guidance()
                 repairs.consume()
             if phase == "review":
                 job = lambda: reviewer({**cfg, "_proof": evidence, "_scope_review": scope_review}, branch, head, budget)

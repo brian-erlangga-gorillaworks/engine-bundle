@@ -26,7 +26,7 @@ class FocusedTest(unittest.TestCase):
             self.phases.append(phase)
             report, usage = factory.scripted(scoped, phase, prompt)
             if phase == "sweep":
-                report["golden"] = {"pass": 6, "total": 6}
+                report["golden"] = {"pass": 7, "total": 7}
                 self.assertIn("triage.json", prompt)
                 self.folder = self.repo / scoped["_sweep_folder"]
                 self.folder.mkdir(parents=True, exist_ok=True)
@@ -87,13 +87,90 @@ class FocusedTest(unittest.TestCase):
                         report=dict(sweep_clean=True, gallery=dict(screenshots=count)))
             with patch.object(r, "run_spell", return_value=step) as session:
                 result = asyncio.run(factory.trial_session(
-                    dict(self.cfg, _verified_cases=6), "sweep", "", 1))
+                    dict(self.cfg, _verified_cases=7), "sweep", "", 1))
             self.assertIs(session.call_args.args[0]["_prepare_sweep"], factory.prepare_walk)
             self.assertEqual(result["ok"], count == 24)
         with self.assertRaises(r.ship.Stop):
             factory.run_once(1, qualification=True)
         with self.assertRaises(r.ship.Stop):
             factory.run_once(2, live=True, qualification=True)
+
+    def test_rule_recurrence_routes_stronger_and_only_proven_variants_extend(self):
+        tiers = []
+        def handler(scoped, phase, prompt, report):
+            if phase == "sweep":
+                n = self.phases.count(phase)
+                if n > 1:
+                    self.assertIn("Earlier rule IDs", prompt)
+                    self.assertIn("stable-action-target", prompt)
+                if n <= 3:
+                    self.bugs.write_text(json.dumps([dict(
+                        id=f"B{n}", title=f"Path {n}", severity="blocking", invariant="stable-action-target")]))
+                    report.update(open_bugs=1, sweep_clean=False,
+                                  patterns=[dict(kind=f"mechanism-{n}", ticket=f"B{n}")])
+            if phase == "ship":
+                tiers.append(r.codex.target(scoped, phase)["model"])
+                n = self.phases.count("sweep")
+                if n >= 2:
+                    self.assertIn("Recurring product rules: stable-action-target", prompt)
+                    self.assertIn("combining triggers", prompt)
+                if n:
+                    folder = self.repo / "tests/gwstack" / f"mechanism-{n}"
+                    folder.mkdir(parents=True)
+                    (folder / "rule.json").write_text(json.dumps(dict(
+                        cases=[f"B{n}"], reason="fixture", layer="test")))
+                    (folder / "check.py").write_text("# mocked driver\n")
+                    report["changed_files"] = [p.relative_to(self.repo).as_posix() for p in folder.iterdir()]
+
+        def job(argv, repo, env, timeout, label, prefix):
+            return (42 if label.endswith(".broken") else 0), None
+
+        self.assertTrue(self.exercise(handler, job), self.notes)
+        self.assertEqual(tiers, ["gpt-6.2-sol"] * 2 + ["gpt-6.3-astra"] * 2)
+        self.assertEqual(self.phases, ["ship", "sweep"]*4 + ["review"])
+        state = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
+        self.assertEqual([g["limit"] for g in state["extensions"]], [9])
+
+    def test_legacy_titles_and_new_ids_share_rule_across_resume(self):
+        repair = r.repair.Repairs(self.cfg, "feature/import", "a", r.atomic_json)
+        for i, phrase in enumerate(("Completed retry moves keyboard focus to Save for a different timesheet",
+                                    "A delayed count failure moves a different retry under the pointer")):
+            head = "ab"[i]
+            repair.advanced(head)
+            repair.failure("sweep", {"patterns": [dict(kind=f"new-{i}", ticket=f"C{i}")]},
+                           dict(run=f"run{i}", findings={"case": dict(title=phrase, severity="blocking")}), head)
+        resumed = r.repair.Repairs(self.cfg, "feature/import", "b", r.atomic_json)
+        self.assertTrue(resumed.due)
+        self.assertIn("stable-action-target", resumed.guidance())
+        resumed.consume()
+        resumed.advanced("c")
+        with self.assertRaisesRegex(r.ship.Stop, "Parked"):
+            resumed.failure("sweep", {}, dict(run="run3", findings={"B": dict(
+                title="A delayed preview can save the wrong row", severity="blocking")}), "c")
+
+    def test_new_variant_requires_fresh_independent_proof(self):
+        def fail(repair, rev, evidence=None):
+            repair.failure("sweep", dict(patterns=[dict(kind="same-rule", ticket=rev)]), None,
+                           rev, cases={("same-rule", rev)}, evidence=evidence)
+
+        for scenario in ("old", "missing", "broken", "current", "same"):
+            with self.subTest(scenario=scenario):
+                repair = r.repair.Repairs(self.cfg, scenario, "A", r.atomic_json)
+                fail(repair, "A")
+                repair.advanced("B")
+                fail(repair, "B")
+                self.assertTrue(repair.due)
+                repair.consume()
+                repair.advanced("C")
+                evidence = dict(head="B" if scenario == "old" else "C", checks=[
+                    dict(id="prevent.same-rule.B.broken", exit=0 if scenario == "broken" else 42),
+                    dict(id="prevent.same-rule", exit=1 if scenario == "current" else 0)])
+                with self.assertRaisesRegex(r.ship.Stop, "Parked"):
+                    if scenario == "same":
+                        repair.failure("sweep", dict(patterns=[dict(kind="same-rule", ticket="B")]), None,
+                                       "C", cases={("same-rule", "C")}, evidence=evidence)
+                    else:
+                        fail(repair, "C", None if scenario == "missing" else evidence)
 
     def test_scope_requires_exact_head_and_valid_items(self):
         folder = self.repo / ".engine/sweep/test"
@@ -138,7 +215,7 @@ class FocusedTest(unittest.TestCase):
         self.assertTrue(self.exercise(handler, job), self.notes)
         self.assertEqual(self.phases, ["ship", "sweep", "ship", "ship", "sweep", "review"])
         self.assertEqual(self.executed.count("e2e"), 2)
-        self.assertEqual(self.executed[:7], self.executed[-7:])
-        self.assertEqual(self.executed[7:9], self.executed[9:11])
-        self.assertTrue(self.executed[7].endswith(".broken"))
-        self.assertEqual(len(self.executed), 18)
+        self.assertEqual(self.executed[:8], self.executed[-8:])
+        self.assertEqual(self.executed[8:10], self.executed[10:12])
+        self.assertTrue(self.executed[8].endswith(".broken"))
+        self.assertEqual(len(self.executed), 20)

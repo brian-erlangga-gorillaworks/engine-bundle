@@ -1,8 +1,9 @@
-"""One fresh Codex repair after the same verified failure on two distinct revisions."""
+"""Escalate recurring product rules while requiring proof before retrying a stronger repair."""
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import gwstack_ship as ship
@@ -23,6 +24,36 @@ def keys(phase, report, checkpoint, head):
                   golden.get("pass"), golden.get("total"), report.get("e2e_passed"),
                   report.get("sweep_clean"), (report.get("pipeline_eval") or {}).get("passed"))]
     return {hashlib.sha256(json.dumps([phase, item]).encode()).hexdigest() for item in items}
+
+
+def verified_cases(evidence, head, cases):
+    """Only the runner's independent replay can earn another repair attempt."""
+    if not cases or not evidence or evidence.get("head") != head:
+        return False
+    results = {row["id"]: row["exit"] for row in evidence["checks"]}
+    return all(results.get(f"prevent.{kind}.{ticket}.broken") == 42
+               and results.get(f"prevent.{kind}") == 0 for kind, ticket in cases)
+
+
+def invariants(report, checkpoint):
+    """Keep the product rule separate from the specific ticket and reproducer."""
+    causes = set()
+    for row in (checkpoint or {}).get("findings", {}).values():
+        if row.get("invariant"):
+            causes.add(row["invariant"])
+        # Older reports lacked rule IDs. Only infer target changes with explicit action evidence.
+        title = row["title"].casefold()
+        if (row["severity"] == "blocking"
+                and re.search(r"\b(save|saves|saving|submit|submits|delete|deletes|retry)\b", title)
+                and (re.search(r"\b(wrong|different|another) (row|record|item|timesheet|save retry)\b", title)
+                     or re.search(r"\bdifferent retry under (the |a stationary )?pointer\b", title))):
+            causes.add("stable-action-target")
+    for pattern in report.get("patterns") or []:
+        kind = pattern["kind"]
+        if (re.fullmatch(r"[a-z][a-z0-9-]{0,63}", kind)
+                and kind not in ("sweep-finding", "review-finding") and not kind.startswith("sweep-")):
+            causes.add(kind)
+    return causes
 
 
 class Reserve:
@@ -46,11 +77,8 @@ class Reserve:
         old, old_findings, cases = previous
         if not cases or old == head or old_findings & findings:
             return 0
-        results = {check["id"]: check["exit"] for check in evidence["checks"]}
-        for kind, ticket in cases:
-            if (results.get(f"prevent.{kind}.{ticket}.broken") != 42
-                    or results.get(f"prevent.{kind}") != 0):
-                return 0
+        if not verified_cases(evidence, head, cases):
+            return 0
         self.limit += needed
         self.grants.append(dict(head=head, previous=old, verified_cases=len(cases),
                                 added=needed, limit=self.limit))
@@ -78,24 +106,57 @@ class Repairs:
     def due(self):
         return bool(self.data["due"])
 
-    def failure(self, phase, report, checkpoint, head):
+    @property
+    def rules(self):
+        return sorted(self.data.get("rules", {}))
+
+    @property
+    def variant(self):
+        return self.data.get("variant", False) and self.due
+
+    def guidance(self):
+        recurring = self.data.get("recurring", [])
+        if not recurring:
+            return ""
+        return ("Recurring product rules: " + ", ".join(recurring[:12]) + ". Compare the current "
+                "reproducer with the earlier prevention checks. State the invariant and fix the "
+                "shared mechanism across all callers. Add executable tests combining triggers, "
+                "timing and recovery, including sibling paths which could violate the same rule. "
+                "Preserve all existing checks. Give evidence for each combination tested.")
+
+    def failure(self, phase, report, checkpoint, head, *, evidence=None, cases=()):
         found = keys(phase, report, checkpoint, head)
+        if checkpoint:
+            found |= keys(phase, {}, checkpoint, head)
         seen = self.data["seen"]
         repeated = {key for key in found if key in seen and seen[key] != head}
-        self.data.update(head=head, due=sorted(repeated), phase=phase,
+        rules = self.data.setdefault("rules", {})
+        causes = invariants(report, checkpoint)
+        recurring = sorted(k for k in causes if k in rules and rules[k]["head"] != head)
+        rule_keys = {"rule:" + k for k in recurring}
+        # A new variant may earn a further stronger attempt only when the preceding
+        # reproducer now passes, its control fails, and a distinct case is pending.
+        variant = bool(recurring and not repeated and cases and all(
+            set(cases).isdisjoint(map(tuple, rules[k]["cases"]))
+            and verified_cases(evidence, head, rules[k]["cases"]) for k in recurring))
+        used = set(self.data["used"])
+        if repeated & used or (rule_keys & used and not variant):
+            self.data["parked"] = True
+        for kind in causes:
+            rules[kind] = dict(head=head, cases=sorted(cases))
+        self.data.update(head=head, due=sorted(repeated | rule_keys), phase=phase,
+                         recurring=recurring, variant=variant, current=sorted(found),
                          summary=str(report.get("summary", ""))[:1000],
                          run=checkpoint["run"] if checkpoint else "")
         for key in found:
             seen.setdefault(key, head)
-        if repeated.intersection(self.data["used"]):
-            self.data["parked"] = True
         self.save(self.path, self.data)
         if self.data.get("parked"):
             raise ship.Stop(f"The same {phase} finding survived the stronger repair. Parked for human review.")
 
     def consume(self):
         # A crash or unavailable model must not grant a second expensive attempt.
-        self.data["used"].extend(self.data["due"])
+        self.data["used"].extend(self.data["due"] + self.data.get("current", []))
         self.data.update(parked=True, due=[])
         self.save(self.path, self.data)
 

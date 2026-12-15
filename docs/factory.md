@@ -65,7 +65,15 @@ In disposable extended Windows trials only, the runner archives newly created `d
 
 Use `--qualification` in place of `--adaptive` with a new trial directory. This adds explicit acceptance guidance learned from previous trials, including opaque identifiers and simultaneous retries. Compare results as separate runs with different starting guidance. Keep unseen examples outside the checkout. This trial starts with an approved plan and ends at a simulated local delivery.
 
+Qualification adds a seventh golden command, `python -B transitions.py`, alongside the original six commands and the separate end-to-end journey. It checks which row the browser actually submits after keyboard retries, delayed previews, count failure and count recovery at both widths. The existing drivers stay frozen. A setup error is inconclusive. A demonstrated wrong submission returns 42.
+
 Install Pillow in the host Python environment and provide FFmpeg on PATH or the Playwright video runtime on Windows. Once the full contract passes at a revision, a sandboxed script records two browser journeys in parallel at 390 and 1440 pixels. It collects 12 paired states, layout and request observations, video motion candidates and a contact sheet. Motion candidates need interpretation. The sweep still explores remaining paths, reproduces issues and records a verdict. Missing evidence blocks qualification. This example is specific to the disposable import app.
+
+### Recurring failures
+
+A sweep stores a stable behavior rule in each finding's `invariant` field. Keep each concrete case ID and reproducer distinct. The runner also matches cause slugs across tickets and recognizes explicit wrong-record actions in older blocking titles. It can request a fresh stronger builder on the next revision even if the wording or ticket differs. Model pins and the original hard caps still apply.
+
+After the stronger repair, repeating the same case parks the run. Another distinct variant can continue only if earlier controls fail on their original revisions, pass on the current revision and the new case needs a separate check. Require a complete sweep and fresh review after the fix. If the rule appears with different triggers, exercise combinations and verify the effects on actual stored records. Inspect the run ledger for the requested model and `escalated` flag.
 
 ### Runner settings
 

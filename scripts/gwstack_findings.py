@@ -51,6 +51,12 @@ def collect(repo, branch, head, run, *, imported=False, required=False):
                 or item.get("severity") not in ("blocking", "polish")):
             raise ship.Stop("Ambiguous sweep findings. Inspect the report.")
         found[item["id"]] = {"severity": item["severity"], "title": " ".join(item["title"].split())[:240]}
+        if "invariant" in item:
+            value = item["invariant"]
+            if (not isinstance(value, str) or len(value) > 64
+                    or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", value)):
+                raise ship.Stop("Invalid sweep invariant. Use a short lower-case rule ID.")
+            found[item["id"]]["invariant"] = value
     if not found:
         return None
     return dict(repo=str(Path(repo).resolve()), branch=branch, head=head, run=run,
