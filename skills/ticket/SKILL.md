@@ -25,7 +25,7 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
 - One feature issue per user-visible outcome, with the mockup screens linked; one sub-issue per department part, blocked-by relations contract side first.
 - **A feature whose output comes from an LLM, OCR or a reader/parser gets a ticket for its pipeline eval** in milestone 0 or the milestone that introduces it: `.engine/evals/pipeline.yaml` with the PRD's known-answer inputs, scored by `scripts/gwstack_pipeline_eval.py`. `/ship` gates on it.
-- Write it to Linear (team and project from `.engine/config.yaml`); headless or with `GWSTACK_LINEAR=off`, to `.engine/plan.md`. Then `python3 <engine>/scripts/gwstack.py check --repo .`.
+- With a configured Linear project and connection, write to Linear and refresh `.engine/queue.json` (`skills/gwstack-run` section 2). Otherwise use `.engine/plan.md`, including when `GWSTACK_LINEAR=off`. Run `python3 <engine>/scripts/gwstack.py --repo . check`.
 
 ## 4. Gate
 `skills/gwstack-plan` section 5: one message with the departments, milestones and tickets, at most 3 questions. The yes starts nothing by itself; the owner says `/ship` (or the runner does).

@@ -1,13 +1,13 @@
 # gwstack (engine-bundle)
 
-Five spells for building software with a swarm of agents, the same in Claude Code and headless on a Mac mini.
+[Start with the one-page cheat sheet](docs/gwstack-cheatsheet.md). Use the same five commands interactively or run headless on a Mac mini. Python schedules work and checks the results. Skills guide the builder and a fresh reviewer.
 
 | Spell | What it does | You get |
 |---|---|---|
 | `/spec <idea>` | idea to ADR + PRD, every open question asked up front in one message | `docs/prd/<feature>.md`, an ADR per real decision, the golden inputs |
 | `/mock` | PRD to clickable HTML mockups, one per screen, every state | `.engine/mocks/<flow>/`, screenshots to approve |
 | `/ticket` | spec + mocks to a Linear project: milestones, features, one sub-issue per department | the plan, for one yes. Linear is context, not a script |
-| `/ship` | you are done typing: a full swarm builds on the feature branch with verification loops built in, then sweeps, fixes and polishes, and pings you only when everything passes on its own | "Ready for your QA pass" |
+| `/ship` | build and test on the feature branch, sweep, repair and get a fresh review on the final commit | "Ready for your QA pass" |
 | `/sweep` | a QA swarm walks every page and flow end to end and files each bug in Linear with screenshots | the bug list, filed |
 
 Then you do the human pass. What you find goes into Linear as `bug` or `feedback` and back into `/ship`.
@@ -48,6 +48,8 @@ Every change gets an AI review (real bugs only, the second round looks only at t
 
 ## Headless on Mac minis
 
+Label a Linear issue `gw:ship` once. The watcher checks for new work without waking a model. A build, full sweep and fresh review share one run budget. Use `bug` or `feedback` to start another pass after manual QA. [Runner controls and limits](runner/README.md).
+
 `runner/gwstack_runner.py` runs the same spells with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview): one mini per project, picking up work from Linear labels (`gw:ship`, `gw:sweep`, `gw:loop` ...), a GitHub comment (`/gw ship`) or a schedule, and posting results back. A code-level guard denies pushes to main and protected branches, merges, branch deletes and deploys; spend is capped per run and per day. Setup and commands: [runner/README.md](runner/README.md).
 
 ## /evals: is gwstack getting better or worse?
@@ -65,7 +67,7 @@ Five spells, and three small words. Every spell knows its own behaviour and when
 | `/mock` | clickable HTML mockups for every screen and state | you approve a version |
 | `/ticket` | attaches gwstack if needed, reality check, the Linear plan (or adopts the existing project) | you say yes to the plan |
 | `/ticket next` | plans the next milestone or version | you say yes |
-| `/ship` | the swarm builds on the feature branch with every verification loop, then sweep, fix, polish, sweep until clean | golden flows and pipeline eval pass, e2e green, sweep clean: it pings you for manual QA |
+| `/ship` | the queue selects work, builders test their changes, then QA sweeps and routes fixes | golden flows and pipeline eval pass, e2e green, sweep clean, fresh review at the same commit |
 | `/ship once` | build the plan to green, no sweep rounds | every loop green |
 | `/ship fix: ...`, or a screenshot | the fast lane: reproduced, fixed and proven in minutes | the failing step passes, before and after screenshots |
 | `/ship use <check> on <x>` | turns on a heavy check: second reviewer, interrogate, formal-check, blast-radius, mutation, sampling | |
@@ -95,7 +97,9 @@ Edit `.engine/lead.md` to change how the lead works on one project, and `swarm.m
 
 ## How a run works inside
 
-The spells call the same internals as before; you never type them. `/ticket` runs setup (`skills/gwstack-setup`: the `.engine/` files, the departments) and the planner (`skills/gwstack-plan`: reality check first, a walking skeleton, then tickets for real work only). `/ship` runs the lead (`skills/gwstack-run`) in the sprint flow (`skills/gwstack-sprint`): one long-lived agent per department in its own reused worktree, small proven commits straight to the feature branch, QA on a different model keeping the branch green and reverting what breaks, and one review of each milestone's whole diff. `flow: strict` in `.engine/config.yaml` goes back to a PR and a QA round per change, and sprint runs use it anyway for `strict_paths` (auth, money, migrations, shared contracts). `/sweep` runs QA's audit and bug hunt (`skills/gwstack-audit`, `skills/gwstack-qa`); `--fix` runs `skills/gwstack-polish`.
+Run `python3 <engine>/scripts/gwstack.py --repo . queue` for a read-only decision from the local plan. A connected project adds `--snapshot .engine/queue.json` after syncing Linear. [Queue inputs and decisions](skills/gwstack-run/SKILL.md#2-route) cover both modes.
+
+The queue handles dependencies, conflicting files, department slots and pause decisions. Builders implement and test each change together. A fresh reviewer inspects the final branch without the builder conversation. The spells call the same internals as before; you never type them. `/ticket` runs setup (`skills/gwstack-setup`: the `.engine/` files, the departments) and the planner (`skills/gwstack-plan`: reality check first, a walking skeleton, then tickets for real work only). `/ship` runs the lead (`skills/gwstack-run`) in the sprint flow (`skills/gwstack-sprint`): a builder for each independent assignment in a reused worktree, small proven commits straight to the feature branch, QA on a different model keeping the branch green and reverting what breaks, and one review of each milestone's whole diff. `flow: strict` in `.engine/config.yaml` goes back to a PR and a QA round per change, and sprint runs use it anyway for `strict_paths` (auth, money, migrations, shared contracts). `/sweep` runs QA's audit and bug hunt (`skills/gwstack-audit`, `skills/gwstack-qa`); `--fix` runs `skills/gwstack-polish`.
 
 **Worktrees.** One per department, reused all run (`scripts/gwstack.py worktree ensure <department>`). `worktree prune` lists spare ones; `--apply` removes those that are clean and pushed, after your yes. Branches are never deleted.
 

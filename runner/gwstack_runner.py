@@ -4,6 +4,7 @@
   gwstack_runner.py spell SPELL [INPUT] --config runner.yaml [--post github:OWNER/REPO#N | linear:ISSUE]
   gwstack_runner.py loop  --config runner.yaml          /ship until ready for manual QA (resumed in fresh sessions), then ping
   gwstack_runner.py watch --config runner.yaml          run forever: pick up Linear issues labelled gw:<spell>
+  gwstack_runner.py status|pause|resume --config runner.yaml   local controls without an SDK call
   gwstack_runner.py check --config runner.yaml          validate the config and print what would run
 
 One machine runs one project. The spells are the same skills you type in Claude Code: the runner loads
@@ -18,19 +19,26 @@ import argparse
 import asyncio
 import datetime as dt
 import json
+import math
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any, Callable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ENGINE, "scripts"))
+sys.path.insert(0, HERE)
 import gwstack  # noqa: E402  (shared YAML loader)
+import gwstack_ship as ship  # noqa: E402
+from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
 SPELLS = ("spec", "mock", "ticket", "ship", "sweep")
@@ -40,7 +48,20 @@ HEADLESS_PROMPT = """You are running headless on a CI machine for the owner. No 
 - Where a spell would ask the owner, take your recommended answer, record the question and your answer in
   the run report, and go on. Stop only for what ENGINE.md section 5 reserves for the owner's own yes.
 - Never push, merge or open a PR into {base} or any of: {protected}. Everything goes to the feature branch.
-- Before you finish, write .engine/report.json exactly as ENGINE.md section 7 (the headless report) says."""
+- Before you finish, write .engine/report.json exactly as ENGINE.md section 7 (the headless report) says.
+- The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers."""
+
+PHASES = {
+    "ship": """Run the build pass only. Use /ship once and the scripted queue. Implement and test in the
+same context for each independent change. Complete available work, including all open sweep and polish
+findings and the latest reviewer findings. Sync the local feature checkout and plan or queue snapshot.
+Report spell=ship, branch, full head SHA and outcome. No final sweep or owner ping in this session.""",
+    "sweep": """Perform exactly one full sweep of the supplied feature head, including polish, the entire
+done contract, configured e2e suites and any pipeline eval. Do not edit the product or launch fixes.
+Record findings in .engine/sweep/. Write spell=sweep and the actual branch and full head SHA.
+Include golden.pass and total (files plus checks), e2e_passed and sweep_clean booleans, open_bugs
+including polish, and pipeline_eval.passed when applicable. Done means the sweep ran, even on red.""",
+}
 
 
 # ---------------------------------------------------------------- config
@@ -77,7 +98,7 @@ def load_config(path: str) -> dict:
 
 def check_config(cfg: dict) -> list[str]:
     out = []
-    if not os.path.isdir(os.path.join(cfg["repo"], ".git")):
+    if not os.path.exists(os.path.join(cfg["repo"], ".git")):
         out.append(f"repo: {cfg['repo']} is not a git checkout")
     if not os.path.isdir(os.path.join(cfg["engine"], "skills", "ship")):
         out.append(f"engine: {cfg['engine']} has no skills/ship (point it at this engine-bundle checkout)")
@@ -86,6 +107,10 @@ def check_config(cfg: dict) -> list[str]:
     if cfg["linear"].get("team") and not os.environ.get(cfg["linear"]["api_key_env"]):
         out.append(f"linear.team is set but {cfg['linear']['api_key_env']} is not")
     b = cfg["budget"]
+    if any(not math.isfinite(float(b[k])) or float(b[k]) < 1 for k in ("run_usd", "daily_usd")):
+        out.append("budget caps must be finite and at least $1")
+    if min(int(b["max_turns"]), int(cfg["loop"]["max_cycles"]), int(cfg["poll_minutes"])) < 1:
+        out.append("turns, build cycles and poll minutes must be positive")
     if float(b["run_usd"]) > float(b["daily_usd"]):
         out.append("budget.run_usd is more than budget.daily_usd")
     return out
@@ -147,7 +172,7 @@ def make_hooks(protected: list[str]) -> dict:
 # ---------------------------------------------------------------- one spell
 
 def build_prompt(spell: str, text: str = "") -> str:
-    if spell.split()[0] not in SPELLS:
+    if not spell.strip() or spell.split()[0] not in SPELLS:
         raise ValueError(f"unknown spell {spell!r}: one of {', '.join(SPELLS)}")
     return f"/{PLUGIN}:{spell} {text}".strip()
 
@@ -169,9 +194,9 @@ def read_report(repo: str) -> dict:
     path = os.path.join(repo, ".engine", "report.json")
     try:
         with open(path, encoding="utf-8") as fh:
-            value = json.load(fh)
+            value = json.loads(fh.read(32_769))
         return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
 
 
@@ -180,9 +205,10 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
 
     repo, protected = cfg["repo"], list(cfg["protected_branches"]) + [cfg["base_branch"]]
+    phase = cfg.get("_phase", "")
     try:
         os.remove(os.path.join(repo, ".engine", "report.json"))
-    except OSError:
+    except FileNotFoundError:
         pass
     linear_key = os.environ.get(cfg["linear"]["api_key_env"], "")
     mcp = {"linear": {"type": "http", "url": "https://mcp.linear.app/mcp",
@@ -193,7 +219,8 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
         plugins=[{"type": "local", "path": cfg["engine"]}],
         setting_sources=["project"],          # the product repo's CLAUDE.md and .claude/ settings
         system_prompt={"type": "preset", "preset": "claude_code",
-                       "append": HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))},
+                       "append": HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
+                                 + "\n" + PHASES.get(phase, "")},
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
         allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
                        "WebFetch", "WebSearch", "mcp__linear__*"],
@@ -201,7 +228,8 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),
-        env={"GWSTACK_HEADLESS": "1", **({} if linear_key else {"GWSTACK_LINEAR": "off"})},
+        env={"GWSTACK_HEADLESS": "1", "GWSTACK_PHASE": phase,
+             **({} if linear_key else {"GWSTACK_LINEAR": "off"})},
         **({"model": model} if model else {}),
         **({"effort": effort} if effort else {}),
     )
@@ -209,19 +237,12 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     async for message in query(prompt=build_prompt(spell, text), options=options):
         if isinstance(message, ResultMessage):
             result = message
-    usage = (getattr(result, "usage", None) or {}) if result else {}
     return {
         "spell": spell,
         "input": text,
         "ok": bool(result) and not result.is_error and result.subtype == "success",
         "subtype": getattr(result, "subtype", "no_result"),
-        "seconds": round(time.monotonic() - started, 1),
-        "cost_usd": float(getattr(result, "total_cost_usd", 0) or 0),
-        "tokens_in": int(usage.get("input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0))
-                     + int(usage.get("cache_creation_input_tokens", 0)),
-        "tokens_out": int(usage.get("output_tokens", 0)),
-        "turns": int(getattr(result, "num_turns", 0) or 0),
-        "session_id": getattr(result, "session_id", ""),
+        **sdk_metrics(result, started),
         "summary": (getattr(result, "result", "") or "")[-2000:],
         "report": read_report(repo),
     }
@@ -234,19 +255,52 @@ def spend_file(cfg: dict, day: str | None = None) -> str:
     return os.path.join(cfg["state_dir"], f"spend-{day}.json")
 
 
-def spent_today(cfg: dict) -> float:
+def atomic_json(path, data: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as fh:
+        json.dump(data, fh, allow_nan=False)
+    os.replace(fh.name, path)
+
+
+@contextmanager
+def project_lock(cfg: dict):
+    """Serialize watch, workflow and manual runs. The OS releases the lock after a crash."""
+    folder = Path(cfg["state_dir"])
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "runner.lock").open("a+b") as fh:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise BlockingIOError from exc
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def paused(cfg: dict) -> bool:
+    return (Path(cfg["state_dir"]) / "paused").exists() or (
+        gwstack.load_status(cfg["repo"]).get("run", {}).get("state") == "paused")
+
+
+def spent_today(cfg: dict, day: str | None = None) -> float:
     try:
-        with open(spend_file(cfg), encoding="utf-8") as fh:
-            return float(json.load(fh).get("usd", 0))
-    except (OSError, ValueError):
+        with open(spend_file(cfg, day), encoding="utf-8") as fh:
+            usd = float(json.load(fh)["usd"])
+    except FileNotFoundError:
         return 0.0
+    if not math.isfinite(usd) or usd < 0:
+        raise ValueError("Invalid spend ledger. Check it before dispatch.")
+    return usd
 
 
 def add_spend(cfg: dict, usd: float) -> float:
-    os.makedirs(cfg["state_dir"], exist_ok=True)
     total = spent_today(cfg) + usd
-    with open(spend_file(cfg), "w", encoding="utf-8") as fh:
-        json.dump({"usd": round(total, 4)}, fh)
+    atomic_json(spend_file(cfg), {"usd": total})
     return total
 
 
@@ -254,83 +308,207 @@ def budget_left(cfg: dict) -> float:
     return max(0.0, float(cfg["budget"]["daily_usd"]) - spent_today(cfg))
 
 
-# ---------------------------------------------------------------- the loop
-
-def ready_for_owner(report: dict) -> bool:
-    """Ready for the owner's manual QA: golden flows and pipeline eval pass, and no bug left open."""
-    golden = report.get("golden") or {}
-    pipeline = report.get("pipeline_eval") or {}
-    return (report.get("outcome") == "done"
-            and golden.get("total", 0) > 0 and golden.get("pass") == golden.get("total")
-            and pipeline.get("passed", True) is True
-            and int(report.get("open_bugs", 0)) == 0)
+def stopped(reason: str) -> dict:
+    return {"spell": "ship", "ok": False, "subtype": "stopped", "cost_usd": 0, "turns": 0,
+            "seconds": 0, "report": {"spell": "ship", "outcome": "blocked", "summary": reason}}
 
 
-def next_step(history: list[dict], max_cycles: int = 6) -> str | None:
-    """The next spell for the loop, or None to stop.
+async def paid(cfg, budget, job):
+    """Reserve before launching. A crash or unknown SDK bill cannot replenish the allowance."""
+    day = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    before = spent_today(cfg, day)
+    atomic_json(spend_file(cfg, day), {"usd": before + budget})
+    try:
+        step = await job()
+    except Exception as exc:
+        step = {**stopped(f"SDK call failed ({type(exc).__name__})."), "cost_unknown": True}
+    if step.get("cost_unknown"):
+        step.update(ok=False, cost_usd=budget, subtype="cost_unknown")
+        step["report"] = {"outcome": "blocked", "summary": "Unknown SDK cost. Reserved the remaining budget."}
+    else:
+        atomic_json(spend_file(cfg, day), {"usd": before + step["cost_usd"]})
+    log_step(cfg, step)
+    return step
 
-    /ship itself loops (build, sweep, fix, polish) until the work is ready for manual QA. The runner only
-    starts it again, in a fresh session, when a session ended before that (out of turns, budget or context)
-    and nothing needs the owner. Each fresh /ship resumes from .engine/status.json and Linear."""
-    if not history:
-        return "ship"
-    rep = history[-1].get("report") or {}
-    if ready_for_owner(rep) or rep.get("outcome") in ("blocked", "needs_owner"):
+
+async def run_once(cfg, spell, text):
+    budget = min(budget_left(cfg), float(cfg["budget"]["run_usd"]))
+    if paused(cfg) or budget < 1:
         return None
-    if history[-1].get("subtype") == "error_max_budget_usd":
-        return None
-    if len(history) >= max_cycles:
-        return None
-    return "ship"
+    step = await paid(cfg, budget, lambda: run_spell(cfg, spell, text, budget))
+    rep = step.get("report") or {}
+    step["ok"] = bool(step["ok"] and rep.get("spell") == spell.split()[0]
+                      and rep.get("outcome") == "done" and not rep.get("needs_owner"))
+    return step
+
+
+def ship_summary(steps):
+    step = {**steps[-1], "spell": "ship"}
+    for metric in ("seconds", "cost_usd", "turns", "tokens_in", "tokens_out",
+                   "tokens_cache_read", "tokens_cache_creation"):
+        step[metric] = sum(s.get(metric, 0) for s in steps)
+    return step
+
+
+def completed(steps: list[dict]) -> bool:
+    return bool(steps and steps[-1].get("ok") and steps[-1].get("spell") == "review"
+                and steps[-1].get("report", {}).get("verdict") == "clean"
+                and steps[-1]["report"].get("outcome") == "done")
 
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
-               runner=run_spell) -> list[dict]:
+               runner=None, reviewer=None) -> list[dict]:
+    """Drive /ship between events. Only substantive work starts a model session."""
+    runner, reviewer = runner or run_spell, reviewer or review
     notify = notify or (lambda msg: notify_owner(cfg, msg))
-    history: list[dict] = []
-    while True:
-        spell = next_step(history, int(cfg["loop"]["max_cycles"]))
-        if spell is None:
-            break
-        left = budget_left(cfg)
-        if left < 1:
-            notify(f"gwstack paused: the daily spend cap (${cfg['budget']['daily_usd']}) is reached. "
-                   f"Raise budget.daily_usd or wait for tomorrow (UTC).")
-            return history
-        step = await runner(cfg, spell, text if not history else "resume",
-                            min(left, float(cfg["budget"]["run_usd"])))
-        add_spend(cfg, step["cost_usd"])
-        history.append(step)
-        log_step(cfg, step)
-    last = history[-1] if history else {}
-    rep = last.get("report") or {}
-    if history and ready_for_owner(rep):
-        notify(f"Ready for your QA pass at {rep.get('head', '?')} on {rep.get('branch', 'the feature branch')}. "
-               f"Golden {rep['golden']['pass']}/{rep['golden']['total']}, pipeline eval "
-               f"{(rep.get('pipeline_eval') or {}).get('summary', 'n/a')}, 0 open bugs. "
-               f"File what you find in Linear with the label bug and it goes back into the loop.")
-    elif history:
-        notify(f"gwstack stopped after {last['spell']}: {rep.get('outcome') or last.get('subtype')}. "
-               f"{rep.get('needs_owner') or last.get('summary', '')[:500]}")
-    return history
+    history = []
+    branch = head = ""
+    phase = "ship"
+    instruction = text
+    rejected = None
+    builds = sweeps = reviews = 0
+    state = Path(cfg["state_dir"]) / "ship.json"
+    hold = state.with_name("review-hold.json")
+    report_path = Path(cfg["repo"]) / ".engine" / "report.json"
+    remaining = float(cfg["budget"]["run_usd"])
+
+    def record(status, reason=""):
+        atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
+                            "builds": builds, "sweeps": sweeps, "reviews": reviews,
+                            "cost_usd": round(float(cfg["budget"]["run_usd"]) - remaining, 6),
+                            "updated_at": gwstack.now()})
+
+    try:
+        while True:
+            if paused(cfg):
+                raise ship.Stop("Paused. Resume when ready.")
+            if budget_left(cfg) < 1:
+                raise ship.Stop("The daily spend cap is reached. Wait for the UTC reset.")
+            if remaining < 1:
+                raise ship.Stop("Run budget exhausted.")
+            branch, current = ship.feature(cfg, branch)
+            limits = gwstack.load_config(cfg["repo"])["limits"]
+            status = gwstack.load_status(cfg["repo"])
+            if status.get("run", {}).get("state") == "stopped":
+                raise ship.Stop(status["run"].get("stop_reason") or "Run stopped.")
+            if gwstack.agent_hours_today(status) >= limits["daily_agent_hours"]:
+                raise ship.Stop("Daily agent hours exhausted.")
+            if phase == "ship":
+                if not builds and hold.is_file():
+                    finding = json.loads(hold.read_text(encoding="utf-8"))
+                    if finding["branch"] == branch and finding["head"] == current:
+                        rejected = current
+                        instruction = f"Resolve the independent review finding at {current}: {finding['summary']}\n{text}"
+                if not builds and not instruction and (Path(cfg["repo"]) / ".engine/plan.md").is_file():
+                    # A local plan needs no model call to relay the next batch. For a new
+                    # request or a remote project the builder first reconciles current intent.
+                    project = gwstack.load_config(cfg["repo"]).get("linear") or {}
+                    if not (project.get("project") and os.environ.get(cfg["linear"]["api_key_env"])):
+                        instruction = ship.work_left(cfg)
+                        if not instruction:
+                            phase, head = "sweep", current
+                            continue
+                if builds >= int(cfg["loop"]["max_cycles"]):
+                    raise ship.Stop("Build cycle limit reached.")
+                builds += 1
+                head = current
+            else:
+                ship.pin(cfg, branch, head)
+            if phase == "sweep":
+                sweeps += 1
+            if phase == "review":
+                reviews += 1
+            record(phase)
+            budget = min(remaining, budget_left(cfg))
+            if phase == "review":
+                job = lambda: reviewer(cfg, branch, head, budget)
+            else:
+                mode = "once strict " if cfg.get("_strict") else "once "
+                task = mode + instruction if phase == "ship" else f"Check {branch} at {head}."
+                job = lambda: runner({**cfg, "_phase": phase}, phase, task, budget)
+            step = await paid(cfg, budget, job)
+            history.append(step)
+            remaining -= step["cost_usd"]
+            if remaining < -0.000001 or step.get("cost_unknown"):
+                raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
+            if phase == "ship":
+                head = ship.feature(cfg, branch)[1]
+            else:
+                ship.pin(cfg, branch, head)
+            rep = ship.result(step, phase, branch, head)
+            if phase == "ship":
+                if rep["outcome"] == "progress":
+                    prefix = "Resume from Git, the queue and status.json. "
+                    instruction = prefix + instruction.removeprefix(prefix)[:1200]
+                    continue
+                if rejected == head:
+                    raise ship.Stop("Review requested changes. A new commit is required before re-review.")
+                instruction = ship.work_left(cfg)
+                if not instruction:
+                    phase = "sweep"
+                continue
+            if phase == "sweep":
+                if rep["outcome"] != "done":
+                    raise ship.Stop("Sweep did not complete.")
+                problem = ship.sweep_problem(cfg["repo"], rep)
+                if not problem:
+                    sweep = rep
+                    phase = "review"
+                    continue
+            else:
+                if rep.get("verdict") == "clean":
+                    if ship.work_left(cfg) or paused(cfg):
+                        raise ship.Stop("Queue changed or paused during review.")
+                    ship.pin(cfg, branch, head)
+                    step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done"}
+                    atomic_json(report_path, step["report"])
+                    hold.unlink(missing_ok=True)
+                    record("ready")
+                    notify(f"Ready for your QA pass at {head} on {branch}. "
+                           f"Golden {sweep['golden']['pass']}/{sweep['golden']['total']}, "
+                           "e2e green, sweep clean, independent review clean.")
+                    return history
+                if rep.get("verdict") == "changes":
+                    atomic_json(hold, {"branch": branch, "head": head, "summary": str(rep.get("summary", ""))[:1000]})
+                if rep.get("verdict") != "changes" or reviews >= int(limits["review_rounds"]):
+                    raise ship.Stop(rep.get("summary") or "Independent review blocked.")
+                problem = "Resolve the independent review finding."
+                rejected = head
+            if sweeps >= int(limits["hunt_passes"]):
+                raise ship.Stop("Sweep limit reached. " + problem)
+            instruction = f"{problem} At {head}: {str(rep.get('summary', ''))[:1000]}"
+            phase = "ship"
+    except (ship.Stop, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
+            getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
+        reason = str(exc) if isinstance(exc, ship.Stop) else f"Cannot validate run state ({type(exc).__name__})."
+        record("stopped", reason)
+        notify(f"gwstack stopped: {reason}")
+        if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
+            stop = stopped(reason)
+            if history and report_path.parent.is_dir():
+                stop["report"].update(branch=branch, head=head)
+                atomic_json(report_path, stop["report"])
+            history.append(stop)
+        return history
 
 
 def log_step(cfg: dict, step: dict) -> None:
     os.makedirs(cfg["state_dir"], exist_ok=True)
     with open(os.path.join(cfg["state_dir"], "runs.jsonl"), "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                             "repo": cfg["repo"], **{k: v for k, v in step.items() if k != "summary"}}) + "\n")
+                             "repo": cfg["repo"], **{k: v for k, v in step.items() if k not in ("summary", "input")}}) + "\n")
 
 
 # ---------------------------------------------------------------- posting back
 
 def format_result(step: dict) -> str:
     rep = step.get("report") or {}
-    lines = [f"**gwstack /{step['spell']}**: {rep.get('outcome') or step['subtype']}",
-             rep.get("summary") or step.get("summary", "")[:1500]]
-    if rep.get("golden"):
+    outcome = rep.get("outcome") if step.get("ok") else "blocked"
+    lines = [f"**gwstack /{step['spell']}**: {outcome or step['subtype']}",
+             str(rep.get("needs_owner") or rep.get("summary") or step.get("summary", ""))[:1500]]
+    if isinstance(rep.get("golden"), dict):
         lines.append(f"Golden {rep['golden'].get('pass')}/{rep['golden'].get('total')}")
-    if rep.get("pipeline_eval"):
+    if isinstance(rep.get("pipeline_eval"), dict):
         lines.append(f"Pipeline eval: {rep['pipeline_eval'].get('summary', rep['pipeline_eval'])}")
     if "open_bugs" in rep:
         lines.append(f"Open bugs: {rep['open_bugs']}")
@@ -358,8 +536,10 @@ def linear_api(query_text: str, variables: dict, key_env: str = "LINEAR_API_KEY"
 
 
 def post_linear(issue: str, body: str, key_env: str = "LINEAR_API_KEY") -> None:
-    linear_api("mutation($i:String!,$b:String!){commentCreate(input:{issueId:$i,body:$b}){success}}",
-               {"i": issue, "b": body}, key_env)
+    data = linear_api("mutation($i:String!,$b:String!){commentCreate(input:{issueId:$i,body:$b}){success}}",
+                      {"i": issue, "b": body}, key_env)
+    if not data["commentCreate"]["success"]:
+        raise RuntimeError("Linear did not accept the comment.")
 
 
 def post(target: str, body: str, cfg: dict) -> None:
@@ -388,86 +568,150 @@ def notify_owner(cfg: dict, message: str) -> None:
 
 # ---------------------------------------------------------------- watch Linear
 
-ISSUES_QUERY = """query($team:String!,$label:String!){issues(first:20,filter:{team:{key:{eq:$team}},
-labels:{name:{eq:$label}},state:{type:{nin:["completed","canceled"]}}}){nodes{id identifier title url
-labels{nodes{id name}}}}}"""
+ISSUES_QUERY = """query($team:String!, $commands:IssueFilter!, $feedback:IssueFilter!,
+    $enabled:Boolean!, $after:String) {
+  commands:issues(last:1, filter:$commands) {
+    nodes { id identifier title url labels(first:100) { nodes { id name } } }
+  }
+  feedback:issues(first:100, after:$after, filter:$feedback) @include(if:$enabled) {
+    nodes { id identifier } pageInfo { hasNextPage endCursor }
+  }
+  issueLabels(filter:{name:{in:["gw:done","gw:failed"]},
+                      or:[{team:{key:{eq:$team}}},{team:{null:true}}]}) { nodes { id name } }
+}"""
+
+UPDATE_LABELS = """mutation($id:String!, $input:IssueUpdateInput!) {
+  issueUpdate(id:$id, input:$input) { success }
+}"""
 
 
 def spell_for_labels(names: list[str]) -> str | None:
-    for name in names:
-        if name.startswith(LABEL_PREFIX):
-            spell = name[len(LABEL_PREFIX):]
-            if spell in SPELLS or spell == "loop":
-                return spell
-    return None
+    return next((s for s in SPELLS + ("loop",) if LABEL_PREFIX + s in names), None)
 
 
-def _label_id(name: str, key_env: str) -> str | None:
-    data = linear_api("query($n:String!){issueLabels(filter:{name:{eq:$n}}){nodes{id}}}", {"n": name}, key_env)
-    nodes = data["issueLabels"]["nodes"]
-    return nodes[0]["id"] if nodes else None
+def _linear_work(linear: dict) -> tuple[dict | None, dict, dict]:
+    """Fetch the oldest explicit request or a complete snapshot of open feedback."""
+    scope = {"team": {"key": {"eq": linear["team"]}}}
+    project = linear.get("project")
+    if project:
+        field = "id" if re.fullmatch(r"(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", project) else "name"
+        scope["project"] = {field: {"eq": project}}
+    labels = linear.get("retrigger_labels") or []
+    variables = {
+        "team": linear["team"], "enabled": bool(labels),
+        "commands": {**scope, "state": {"type": {"nin": ["completed", "canceled"]}},
+                     "labels": {"name": {"in": [LABEL_PREFIX + s for s in SPELLS + ("loop",)]}}},
+        "feedback": {**scope, "state": {"type": {"in": ["unstarted", "backlog", "triage"]}},
+                     "or": [{"labels": {"name": {"eqIgnoreCase": name}}} for name in labels]},
+    }
+    feedback = {}
+    while True:
+        data = linear_api(ISSUES_QUERY, variables, linear["api_key_env"])
+        commands = data["commands"]["nodes"]
+        if commands:
+            return commands[0], {n["name"]: n["id"] for n in data["issueLabels"]["nodes"]}, {}
+        if not labels:
+            return None, {}, {}
+        feedback.update((n["id"], n["identifier"]) for n in data["feedback"]["nodes"])
+        page = data["feedback"]["pageInfo"]
+        if not page["hasNextPage"]:
+            return None, {}, feedback
+        variables["after"] = page["endCursor"]
 
 
-def swap_label(issue_id: str, old_id: str, new_name: str, key_env: str) -> None:
-    linear_api("mutation($i:String!,$l:String!){issueRemoveLabel(id:$i,labelId:$l){success}}",
-               {"i": issue_id, "l": old_id}, key_env)
-    new_id = _label_id(new_name, key_env)
-    if new_id:
-        linear_api("mutation($i:String!,$l:String!){issueAddLabel(id:$i,labelId:$l){success}}",
-                   {"i": issue_id, "l": new_id}, key_env)
+def _publish_result(path: str, state: dict, key_env: str) -> None:
+    """Checkpoint each successful write so retries never dispatch another SDK session."""
+    pending = state["pending"]
+    if "body" in pending:
+        post_linear(pending["id"], pending["body"], key_env)
+        del pending["body"]
+        atomic_json(path, state)
+    if not linear_api(UPDATE_LABELS, pending, key_env)["issueUpdate"]["success"]:
+        raise RuntimeError("Linear rejected the label update")
+    del state["pending"]
+    atomic_json(path, state)
+
+
+async def watch_once(cfg: dict) -> bool:
+    """Handle one request or retry a pending reply. Return False when the watcher should sleep."""
+    if paused(cfg):
+        return False
+    linear = cfg["linear"]
+    path = os.path.join(cfg["state_dir"], "watch.json")
+    scope = [linear["team"], linear.get("project")]
+    try:
+        with open(path, encoding="utf-8") as fh:
+            state = json.load(fh)
+    except FileNotFoundError:
+        state = {"seen": []}
+    if "pending" in state:
+        if state["scope"] != scope:
+            raise RuntimeError("Pending Linear reply for a different team/project. Check state_dir.")
+        _publish_result(path, state, linear["api_key_env"])
+        return True
+    if budget_left(cfg) < 1:
+        return False
+
+    issue, results, feedback = _linear_work(linear)
+    if not issue:
+        # Only remember currently active issues. A new label on an older issue still counts.
+        seen = set(state["seen"])
+        fresh = [identifier for uid, identifier in feedback.items() if uid not in seen]
+        if fresh and not await loop(cfg, "Fix these Linear bugs and feedback: " + ", ".join(fresh)):
+            return False
+        if seen != feedback.keys():
+            state["seen"] = sorted(feedback)
+            atomic_json(path, state)
+        return bool(fresh)
+
+    names = {n["name"]: n["id"] for n in issue["labels"]["nodes"]}
+    spell = spell_for_labels(list(names))
+    if not spell:
+        return False
+    text = f"{issue['identifier']} {issue['title']} ({issue['url']})"
+    if spell in ("ship", "loop"):
+        steps = await loop(cfg, text)
+        if not steps:
+            return False
+        ok = completed(steps)
+        step = ship_summary(steps)
+        triggers = {"gw:ship", "gw:loop"}
+    else:
+        step = await run_once(cfg, spell, text)
+        if not step:
+            return False
+        ok = step["ok"]
+        triggers = {LABEL_PREFIX + spell}
+
+    # A manual request on a bug also consumes that feedback trigger.
+    retriggers = {s.casefold() for s in linear.get("retrigger_labels") or []}
+    if any(name.casefold() in retriggers for name in names):
+        state["seen"] = sorted(set(state["seen"]) | {issue["id"]})
+    result = "gw:done" if ok else "gw:failed"
+    triggers.add("gw:failed" if ok else "gw:done")
+    changes = {"removedLabelIds": [uid for name, uid in names.items() if name in triggers]}
+    if result in results and result not in names:
+        changes["addedLabelIds"] = [results[result]]
+    state["scope"] = scope
+    state["pending"] = {"id": issue["id"], "input": changes, "body": format_result(step)}
+    atomic_json(path, state)
+    _publish_result(path, state, linear["api_key_env"])
+    return True
 
 
 async def watch(cfg: dict) -> None:
-    """Forever: run the oldest Linear issue labelled gw:<spell>, comment the result, relabel it gw:done
-    or gw:failed. An issue labelled with a retrigger label (bug, feedback) restarts the loop."""
-    team, key_env = cfg["linear"]["team"], cfg["linear"]["api_key_env"]
-    if not team:
+    if not cfg["linear"]["team"]:
         raise SystemExit("watch needs linear.team in the config")
     while True:
-        picked = None
-        for label in [f"{LABEL_PREFIX}{s}" for s in SPELLS + ("loop",)]:
-            nodes = linear_api(ISSUES_QUERY, {"team": team, "label": label}, key_env)["issues"]["nodes"]
-            if nodes:
-                picked = (nodes[0], label)
-                break
-        if picked is None and cfg["linear"].get("retrigger_labels") and _has_new_bugs(cfg):
-            await loop(cfg, "fix the open bugs and feedback in Linear")
-        if picked:
-            issue, label = picked
-            old = next(n["id"] for n in issue["labels"]["nodes"] if n["name"] == label)
-            spell = label[len(LABEL_PREFIX):]
-            text = f"{issue['identifier']} {issue['title']} ({issue['url']})"
-            try:
-                if spell == "loop":
-                    steps = await loop(cfg, text)
-                    ok = bool(steps) and ready_for_owner(steps[-1].get("report") or {})
-                    body = "\n\n---\n\n".join(format_result(s) for s in steps) or "nothing ran"
-                else:
-                    step = await run_spell(cfg, spell, text, min(budget_left(cfg), float(cfg["budget"]["run_usd"])))
-                    add_spend(cfg, step["cost_usd"])
-                    log_step(cfg, step)
-                    ok, body = step["ok"], format_result(step)
-            except Exception as exc:
-                ok, body = False, f"gwstack runner error: {exc}"
-            post_linear(issue["id"], body, key_env)
-            swap_label(issue["id"], old, f"{LABEL_PREFIX}{'done' if ok else 'failed'}", key_env)
-            continue
+        try:
+            with project_lock(cfg):
+                if await watch_once(cfg):
+                    continue
+        except BlockingIOError:  # another runner is working on this project
+            pass
+        except Exception as exc:
+            print(f"watch: {exc}", file=sys.stderr, flush=True)
         await asyncio.sleep(int(cfg["poll_minutes"]) * 60)
-
-
-def _has_new_bugs(cfg: dict) -> bool:
-    """Open, unstarted issues with a retrigger label in the team, created since the last loop."""
-    marker = os.path.join(cfg["state_dir"], "last-loop")
-    since = open(marker).read().strip() if os.path.exists(marker) else "1970-01-01T00:00:00Z"
-    q = """query($team:String!,$labels:[String!],$since:DateTimeOrDuration!){issues(first:1,filter:{team:{key:{eq:$team}},
-    labels:{name:{in:$labels}},state:{type:{in:["unstarted","backlog","triage"]}},createdAt:{gt:$since}}){nodes{id}}}"""
-    nodes = linear_api(q, {"team": cfg["linear"]["team"], "labels": cfg["linear"]["retrigger_labels"],
-                           "since": since}, cfg["linear"]["api_key_env"])["issues"]["nodes"]
-    if nodes:
-        os.makedirs(cfg["state_dir"], exist_ok=True)
-        with open(marker, "w") as fh:
-            fh.write(dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    return bool(nodes)
 
 
 # ---------------------------------------------------------------- CLI
@@ -479,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("spell", help="spec, mock, ticket, ship, sweep (quote extra words: 'sweep --fix')")
     s.add_argument("input", nargs="?", default="")
     s.add_argument("--post", help="github:OWNER/REPO#N or linear:ISSUE")
-    for name in ("loop", "watch", "check"):
+    for name in ("loop", "watch", "check", "status", "pause", "resume"):
         c = sub.add_parser(name)
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
@@ -487,7 +731,26 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--config", required=True)
     args = p.parse_args(argv)
     cfg = load_config(args.config)
+    if args.cmd == "spell":
+        words = (args.spell + " " + args.input).split()
+        if len(words) == 2 and words[0] == "ship" and words[1] in ("status", "pause", "resume", "help"):
+            args.cmd = words[1]
+    if args.cmd == "help":
+        print(gwstack.modes_text())
+        return 0
 
+    if args.cmd in ("status", "pause", "resume"):
+        root = Path(cfg["state_dir"])
+        marker = root / "paused"
+        if args.cmd == "pause":
+            root.mkdir(parents=True, exist_ok=True)
+            marker.touch()
+        if args.cmd == "resume":
+            marker.unlink(missing_ok=True)
+        state = root / "ship.json"
+        info = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"state": "idle"}
+        print(json.dumps({**info, "paused": paused(cfg), "daily_usd_left": budget_left(cfg)}, indent=2))
+        return 0
     if args.cmd == "check":
         problems = check_config(cfg)
         print("\n".join(problems) or f"ok: {cfg['repo']} with the spells from {cfg['engine']}")
@@ -497,25 +760,33 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
-    if args.cmd == "spell":
-        build_prompt(args.spell)  # validate before spending
-        if budget_left(cfg) < 1:
-            print("daily spend cap reached", file=sys.stderr)
-            return 1
-        step = asyncio.run(run_spell(cfg, args.spell, args.input,
-                                     min(budget_left(cfg), float(cfg["budget"]["run_usd"]))))
-        add_spend(cfg, step["cost_usd"])
-        log_step(cfg, step)
-        print(json.dumps({k: v for k, v in step.items() if k != "summary"}, indent=2))
-        if args.post:
-            post(args.post, format_result(step), cfg)
-        return 0 if step["ok"] else 1
-    if args.cmd == "loop":
-        steps = asyncio.run(loop(cfg, args.input))
-        return 0 if steps and ready_for_owner(steps[-1].get("report") or {}) else 1
     if args.cmd == "watch":
         asyncio.run(watch(cfg))
-    return 0
+        return 0
+    try:
+        with project_lock(cfg):
+            words = getattr(args, "spell", "ship").split()
+            if words[:1] == ["ship"] and words != ["ship", "once"]:
+                cfg["_strict"] = words[1:2] == ["strict"]
+                request = " ".join(words[2 if cfg["_strict"] else 1:] + [args.input]).strip()
+                steps = asyncio.run(loop(cfg, request))
+                if not steps:
+                    return 1
+                step, ok = ship_summary(steps), completed(steps)
+            else:
+                build_prompt(args.spell)
+                step = asyncio.run(run_once(cfg, args.spell, args.input))
+                if step is None:
+                    print("paused or daily spend cap reached", file=sys.stderr)
+                    return 1
+                ok = step["ok"]
+            print(json.dumps({k: v for k, v in step.items() if k not in ("input", "summary")}, indent=2))
+            if getattr(args, "post", None):
+                post(args.post, format_result(step), cfg)
+            return 0 if ok else 1
+    except BlockingIOError:
+        print("gwstack is already running for this project", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ description: "Spell 5 of 5. A swarm of QA agents walks every page, flow and reac
 
 # /sweep: every page, every flow, every bug filed
 
+When `GWSTACK_PHASE=sweep`, perform a single full pass, including all done contract entries, e2e suites, pipeline eval if present, and polish checks. Write findings under `.engine/sweep/` without changing the product, tests or done contract. Report as in `ENGINE.md` section 7. Return to the runner, which routes repairs and owns the final ping.
+
 Fifth spell, after `/ship`. It replaces `audit` and `polish`. **Done means** every screen and every flow in the PRD was driven in the real app, every finding has a screenshot and a failing step where one can be written, and every bug is a Linear issue (or a row in `.engine/sweep/<date>/bugs.md`). With `--fix`: until a full sweep comes back clean.
 
 | The owner says | Do |

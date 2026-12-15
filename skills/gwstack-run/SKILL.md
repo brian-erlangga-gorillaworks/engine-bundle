@@ -1,12 +1,12 @@
 ---
 name: gwstack-run
-description: "Coordinate a gwstack run after the plan is approved: start one owner agent per department and one QA agent, route tickets by department label, merge into the feature branch, run the end-to-end suite, keep status.json current, and stop when done or stuck."
+description: "Coordinate a gwstack run after the plan is approved: run the queue, assign independent changes, request fresh review, merge into the feature branch, run the end-to-end suite, keep status.json current, and stop when done or stuck."
 user-invocable: false
 ---
 
 # Run (the coordinator)
 
-Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/config.yaml`, `.engine/departments.yaml`, `.engine/status.json` and the plan. Never writes product code.
+Use the coordinator model for scope decisions, conflicts, and escalations. Let the script select work. Read `ENGINE.md`, the current batch and the relevant playbook sections. A builder owns its change through tests.
 
 **Brief.** Read `.engine/lead.md` first. It is the owner's brief to you and wins over this skill and `skills/gwstack-sprint` wherever they differ, except `ENGINE.md` section 5, which nothing loosens.
 
@@ -14,23 +14,24 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 
 ## 1. Start
 - Milestone 0 first, alone: dispatch its tickets to their departments; nothing else starts until its end-to-end test passes on the feature branch.
-- Then start one owner agent per building department and one QA agent, each as its own thread, cloud task or `codex exec` run, with its model from `python3 scripts/gwstack.py dispatch <role> --department <name>`.
+- Start only the assignments selected by section 2. Use `python3 <engine>/scripts/gwstack.py dispatch <role> --department <name>` for each model and effort. Ask for QA in a separate context when there is a revision to verify.
 - Each agent works in its department's worktree, made once and reused (`python3 scripts/gwstack.py worktree ensure <department> [--slot N]`). Never start agents with the platform's worktree isolation. At the start, run `worktree prune` and offer the owner the cleanup if it lists any.
 - Each agent's brief is short: `Read <engine>/ENGINE.md and <engine>/skills/gwstack-sprint/SKILL.md (strict flow: gwstack-build or gwstack-qa). Department: <name>. Repo: <repo>. Feature branch: <branch>. First ticket: <id>.` Nothing else; the agent reads `.engine/` itself.
 - Record every agent in `status.json` (`python3 scripts/gwstack.py status agent ...`).
 
 ## 2. Route
-- A ticket is ready when every ticket blocking it is merged. Give each department its ready tickets in plan order.
-- A department works up to its `parallel` count at once (default 1, at most 3), and the whole run up to `swarm.max_agents` (6) at once. A second or third agent in a department starts only for a ready ticket whose `Touches` share no file with the tickets already in progress there. More agents than that cost more than they save: they wait on blockers, collide on shared files and queue up for QA.
-- QA's `parallel` (default 1) is raised to 2 when 3 or more PRs wait for review for over an hour.
-- A ticket with no department label goes to the department that owns most of its `Touches`; label it.
-- QA gets every PR that its owner marks ready, in the order they arrive.
-- Owners message QA and QA messages owners directly. The coordinator only hears outcomes.
+
+At start and after each completion, fix, blocker or feedback batch, update status and run `python3 <engine>/scripts/gwstack.py --repo . queue`. No repeated status calls while nothing changes.
+
+- With Linear, refresh an ordered JSON array in `.engine/queue.json` at sync, then add `--snapshot .engine/queue.json`. Include the skeleton, completed blockers, feedback and all open parts. For example `[{"id":"DEMO-1","department":"backend","milestone":0,"state":"todo","blocked_by":[],"touches":["api/search.py"]}]`. Use the status ticket states, with owner holds marked `parked`. Keep the snapshot local. Update its rows alongside local check-ins between syncs. Reconcile reopened tickets in status too.
+- Without Linear, use `.engine/plan.md`. List comma-separated paths in the optional `Touches` column after PR. Unknown paths serialize work.
+- `dispatch` gives the next safe batch within department and swarm limits. Record each claim before the next decision. Only mark milestone 0 done after the smoke path passes. Each builder tests its own change. Send findings directly between builder and QA. Report only the outcome, revision and remaining blocker.
+- On `wait`, yield to worker completion. Use the stall limit as a fallback. On `blocked`, resolve the named blocker or report it once. On `done`, continue verification. The queue cannot approve a change.
 
 ## 3. Merge
 When QA reports `clean at <sha>`:
 1. Check the PR's head is that sha and CI is green on it.
-2. Merge through the review gate, never with a bare merge: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai <QA's risk verdict>` (`skills/ship` section 2b). Low risk merges at once; risky waits for its one human review. Move the ticket to Done when it merges.
+2. Merge through the review gate, never with a bare merge: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai <QA's risk verdict>` (`skills/ship` section 2b). Low risk merges at once; risky waits for its one human review. Move the ticket to Done when it merges.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
 When QA reports `round 2 not clean` the ticket goes to section 4.
@@ -54,4 +55,5 @@ A fix the owner asks for (`skills/gwstack-fix`) starts at once on its own agent,
 Message the owner only for: the plan gate, a parked ticket, a stop, a milestone finished (one line), and the end. Batch them. Every message opens with what the owner needs to do, if anything.
 
 ## 7. Done
+In a runner build pass, end after the build report. For interactive `/ship`, finish the sweep and fresh review in `skills/ship` before announcing readiness.
 Every ticket merged or parked with the owner's say-so, every golden file passing (`skills/gwstack-qa` section Golden acceptance), a final bug hunt over the whole feature with no blocking bug, and `commands.e2e` and `commands.e2e_full` green on the feature branch. Set `run.state: done`, list Follow-ups and parked tickets, and tell the owner the feature branch is ready for their PR to the base branch. Never open or merge anything into the base branch, in either flow.

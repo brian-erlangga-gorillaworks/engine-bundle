@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -5,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
@@ -68,6 +71,12 @@ class MergeTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("never", why)
 
+    def test_requires_explicit_feature_target(self) -> None:
+        for feature in ("", None, "feature/other"):
+            c = {**cfg(), "feature": feature}
+            v = gr.classify(["web/a.tsx"], 40, c, ai="low")
+            self.assertFalse(gr.merge_decision(self.PR, [], 40, True, [], c, v)[0], feature)
+
     def test_red_checks_block(self) -> None:
         v = gr.classify(["web/a.tsx"], 40, cfg(), ai="low")
         self.assertFalse(gr.merge_decision(self.PR, [], 40, False, [], cfg(), v)[0])
@@ -81,6 +90,52 @@ class MergeTest(unittest.TestCase):
         self.assertFalse(gr.merge_decision(self.PR, [], 40, True, other, cfg(), v)[0])
         good = [{"state": "APPROVED", "user": "brian", "commit_id": "abc"}]
         self.assertTrue(gr.merge_decision(self.PR, [], 40, True, good, cfg(), v)[0])
+
+
+class MergeCliTest(unittest.TestCase):
+    HEAD = "a" * 40
+    ARGS = ["merge", "--owner-repo", "brian/pdf", "--pr", "7"]
+
+    def setUp(self) -> None:
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+        stack.enter_context(mock.patch.object(gr, "review_config", return_value=cfg()))
+        stack.enter_context(mock.patch.object(gr, "eval_watch_globs", return_value=[]))
+        pr = {**MergeTest.PR, "head_sha": self.HEAD}
+        approvals = [{"state": "APPROVED", "user": "brian", "commit_id": self.HEAD}]
+        stack.enter_context(mock.patch.object(gr, "pr_facts", return_value=(pr, ["web/a.tsx"], 40, True, approvals)))
+        self.gh = stack.enter_context(mock.patch.object(gr, "gh", return_value={"merged": True}))
+        self.log = stack.enter_context(mock.patch.object(gr, "log_outcome"))
+
+    def test_only_merge_requires_head_and_ai_verdict(self) -> None:
+        for args in (["--ai", "low"], ["--reviewed-head", self.HEAD]):
+            with self.assertRaises(SystemExit) as exc:
+                gr.main(self.ARGS + args)
+            self.assertEqual(exc.exception.code, 2)
+        self.assertEqual(gr.main(["classify", "--files", "web/a.tsx"]), 1)
+        self.gh.assert_not_called()
+
+    def test_stale_or_abbreviated_review_refused_even_with_approval(self) -> None:
+        for head in ("b" * 40, self.HEAD[:7]):
+            for tier in ("low", "risky"):
+                self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", head, "--ai", tier]), 1)
+        self.gh.assert_not_called()
+        self.log.assert_not_called()
+
+    def test_merge_pins_the_reviewed_head(self) -> None:
+        for tier in ("low", "risky"):
+            self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", self.HEAD, "--ai", tier]), 0)
+            self.gh.assert_called_with("-X", "PUT", "repos/brian/pdf/pulls/7/merge",
+                                       "-f", "merge_method=squash", "-f", f"sha={self.HEAD}")
+            self.assertEqual(self.log.call_args.args[3], tier)
+
+    def test_rejected_merge_is_never_logged_as_success(self) -> None:
+        self.gh.side_effect = [subprocess.CalledProcessError(1, "gh", stderr="HTTP 409"), {"merged": False}]
+        for _ in range(2):
+            self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", self.HEAD, "--ai", "low"]), 1)
+        self.log.assert_not_called()
 
 
 class OutcomeTest(unittest.TestCase):

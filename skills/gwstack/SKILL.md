@@ -15,7 +15,7 @@ The owner's whole surface is five spells plus three small words. Each spell is i
 | `/spec <idea>` | `skills/spec`: idea to ADR + PRD |
 | `/mock` | `skills/mock`: PRD to approved mockups |
 | `/ticket` (`/ticket next` for the next milestone) | `skills/ticket`: the Linear project, or adopt one; attaches gwstack (`skills/gwstack-setup`) when needed |
-| `/ship` | `skills/ship`: the swarm builds, sweeps, fixes and polishes until ready for manual QA, then pings |
+| `/ship` | `skills/ship`: the queue selects work, builders test their changes, QA sweeps, then a fresh reviewer checks the final head before manual QA |
 | `/sweep` (`--report-only`, `--fix`) | `skills/sweep`: every page and flow, every bug filed in Linear with screenshots |
 | `/gwstack status` | three lines from `status.json`: done/total, what is moving per department, what needs the owner |
 | `/gwstack pause` | set `run.state: paused`, tell each agent to push and stop, reply with what was paused |

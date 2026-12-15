@@ -3,7 +3,7 @@
 one human, and log outcomes so the classifier can be tuned.
 
   gwstack_review.py classify [--base REF] [--head REF] [--files F ...] [--ai low|risky --ai-reason TEXT] [--repo PATH]
-  gwstack_review.py merge --pr N [--owner-repo OWNER/REPO] [--ai low|risky --ai-reason TEXT] [--repo PATH]
+  gwstack_review.py [--repo PATH] merge --pr N --reviewed-head SHA --ai low|risky [--owner-repo OWNER/REPO] [--ai-reason TEXT]
   gwstack_review.py outcome merged|reverted|escaped-bug|fixed-forward --ref PR_OR_SHA [--tier low|risky] [--note TEXT] [--repo PATH]
   gwstack_review.py stats [--days N] [--repo PATH]
 
@@ -120,7 +120,9 @@ def merge_decision(pr: dict, files: list[str], lines: int, checks_green: bool, r
     base = pr.get("base", "")
     if base in cfg["never_into"] or any(fnmatch.fnmatch(base, p) for p in cfg["never_into"]):
         return False, f"never auto-merged into {base}: that is the owner's call"
-    if cfg.get("feature") and base != cfg["feature"]:
+    if not cfg.get("feature"):
+        return False, "set branch.feature in .engine/config.yaml before merging"
+    if base != cfg["feature"]:
         return False, f"base is {base}, not the feature branch {cfg['feature']}"
     if pr.get("draft"):
         return False, "draft"
@@ -241,9 +243,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--lines", type=int, default=0)
     m = sub.add_parser("merge")
     m.add_argument("--pr", type=int, required=True)
+    m.add_argument("--reviewed-head", required=True, help="full commit SHA reviewed by the independent reviewer")
     m.add_argument("--owner-repo")
     for q in (c, m):
-        q.add_argument("--ai", choices=("low", "risky"))
+        q.add_argument("--ai", choices=("low", "risky"), required=q is m)
         q.add_argument("--ai-reason", default="")
         q.add_argument("--skip-eval", action="store_true", help="do not run the pipeline eval (it counts as moved)")
     o = sub.add_parser("outcome")
@@ -266,6 +269,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             owner_repo = args.owner_repo or origin_repo(repo)
             pr, files, lines, green, reviews = pr_facts(owner_repo, args.pr)
+            if not args.reviewed_head or args.reviewed_head != pr["head_sha"]:
+                print(f"not merged: review must cover the current PR head {pr['head_sha']}")
+                return 1
         watch = eval_watch_globs(repo)
         touches = any(_match(f, g) for f in files for g in watch)
         result = eval_moved(repo) if touches and not args.skip_eval else None
@@ -277,7 +283,16 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             print(f"not merged: {why}")
             return 1
-        gh("-X", "PUT", f"repos/{owner_repo}/pulls/{args.pr}/merge", "-f", "merge_method=squash")
+        # GitHub checks the SHA again in case a push landed after pr_facts.
+        try:
+            response = gh("-X", "PUT", f"repos/{owner_repo}/pulls/{args.pr}/merge",
+                          "-f", "merge_method=squash", "-f", f"sha={args.reviewed_head}")
+        except subprocess.CalledProcessError as exc:
+            print(f"merge unconfirmed for #{args.pr}: {exc.stderr or exc}", file=sys.stderr)
+            return 1
+        if response.get("merged") is not True:
+            print(f"merge unconfirmed for #{args.pr}: {response.get('message', 'check the PR')}")
+            return 1
         log_outcome(repo, "merged", f"#{args.pr}", verdict["tier"], why, verdict["reasons"])
         print(f"merged #{args.pr}: {why}")
         return 0

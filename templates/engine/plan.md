@@ -6,14 +6,14 @@ one row per ticket. The coordinator updates the State column; nobody else edits 
 ## Milestone 0: walking skeleton
 <one line: the thinnest path from start to finish a user can run, and the e2e test that proves it>
 
-| Id | Title | Department | Blocked by | State | PR |
-|---|---|---|---|---|---|
-| T1 | <title> | <department> | | todo | |
+| Id | Title | Department | Blocked by | State | PR | Touches |
+|---|---|---|---|---|---|---|
+| T1 | <title> | <department> | | todo | | |
 
 ## Milestone 1: <user-visible outcome>
 
-| Id | Title | Department | Blocked by | State | PR |
-|---|---|---|---|---|---|
+| Id | Title | Department | Blocked by | State | PR | Touches |
+|---|---|---|---|---|---|---|
 
 ## Follow-ups
 <findings that did not block their ticket; one line each with the ticket it came from>

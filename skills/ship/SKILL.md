@@ -1,9 +1,13 @@
 ---
 name: ship
-description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual QA: you are the lead, a full swarm builds on the feature branch with verification loops built in (tests, golden flows, screenshots, and a pipeline eval for LLM or reader features), then sweeps, fixes and polishes, and pings the owner only when everything passes on its own. Adopts a project already under way. Also the fast fix for a screenshot or fix: note. Use when the owner says /ship, go, build it, ship it, fix: ..., or sends a screenshot."
+description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual QA: you are the lead, the queue schedules independent changes on the feature branch with verification loops built in (tests, golden flows, screenshots, and a pipeline eval for LLM or reader features), then sweeps, fixes and polishes, and pings the owner only when everything passes on its own. Adopts a project already under way. Also the fast fix for a screenshot or fix: note. Use when the owner says /ship, go, build it, ship it, fix: ..., or sends a screenshot."
 ---
 
-# /ship: the swarm builds it, verified, and pings you to test
+# /ship
+
+Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.
+
+**Runner phase.** If `GWSTACK_PHASE=ship`, perform the build pass only. Follow sections 0–2b, finish available fixes and write the build report in `ENGINE.md` section 7. Return immediately. Python owns the remaining phases.
 
 Fourth spell. It replaces the old `go` and the lead prompt you used to type. **Bare `/ship` runs the whole loop until the work is ready for the owner's manual QA**: build, sweep, fix what the sweep filed, polish, sweep again, and only then ping. No extra prompt needed. **Done means** every entry of the done contract (`.engine/golden/golden.yaml`: golden files, flows, state coverage, the pipeline eval, red-team suites, whatever this project's contract holds) passes on the feature branch in the real app, the e2e suite is green, and a full sweep, including its state inventory and motion checks, finds no open bug. Then, and only then, the owner gets "ready for your QA pass".
 
@@ -18,7 +22,7 @@ Fourth spell. It replaces the old `go` and the lead prompt you used to type. **B
 ## Your brief (this is the lead prompt, so the owner never types it)
 You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins over this page, never over `ENGINE.md` section 5.
 - **Git is the truth about what is built; Linear is the intent.** Read the feature branch (its log, its diff from the base, the code) to know what exists, and Linear (and the PRD) to know what it is for and what is left. Where they disagree, the branch wins for "done" and Linear is corrected in the next batch. Linear is context, not a script: restructure, skip or add work as the code teaches you; no agent waits on it.
-- **Use the full swarm, on the configured models.** Start every agent with the model and effort `scripts/gwstack.py dispatch <role> [--department <name>]` prints (from `.engine/config.yaml` `models:`), never a model of your own choosing. One long-lived agent per department, up to `swarm.max_agents` at once where work does not touch the same files, plus QA on a different model. Use subagents however you like.
+- **Use the queue** in `skills/gwstack-run` section 2. Keep each change and its tests in the same context. Load playbooks when needed. Separate parallel work only for independent changes. Use fresh QA for review. Do not start idle agents or relay transcripts.
 - **Everything goes to the feature branch.** Never commit, push or merge to the base branch or main. Promoting the branch is the owner's call.
 - **The owner is not your test loop.** Ping only when the verification below passes on its own, in one line with what changed and the screenshots. Otherwise only when stuck or a decision is theirs.
 
@@ -29,7 +33,7 @@ You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins o
 - UI in the plan with no approved mockups: build from the PRD and say so in the first message.
 
 ## 1. Build
-`skills/gwstack-run` in the flow from `.engine/config.yaml` (sprint by default, `skills/gwstack-sprint`): milestone 0 alone first, then every department in parallel in its own reused worktree (`scripts/gwstack.py worktree ensure <department>`), small proven commits, QA guarding the branch and reverting what breaks. Departments build UI to the mockups in `.engine/mocks/`.
+`skills/gwstack-run` in the flow from `.engine/config.yaml` (sprint by default, `skills/gwstack-sprint`): milestone 0 alone first, then each selected department in its own reused worktree (`scripts/gwstack.py worktree ensure <department>`), small proven commits, QA guarding the branch and reverting what breaks. Departments build UI to the mockups in `.engine/mocks/`.
 
 ## 2. Verification loops (built in, never optional)
 Every change is proven by the agent that made it, then the branch is proven by QA. Each loop runs on its own, with no human:
@@ -62,8 +66,8 @@ Every change gets an AI review and a risk tier; the tier decides how many humans
 2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
 3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
    - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.
-   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
-4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n>` merges it. Nothing waits on them except that PR; the swarm works on.
+   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
+4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai risky` merges it. Nothing waits on them except that PR; the swarm works on.
 5. **Steward, every open PR**: a QA agent keeps each waiting PR ready to land: merges the feature branch into it on a conflict, fixes failing tests at the root (never skips one), and re-runs the AI review on the delta. The steward never approves and never merges; only the gate does.
 6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
 
@@ -76,10 +80,12 @@ After the plan's tickets are green on every loop in section 2, keep going withou
 
 Stop and ask the owner only for: a decision that changes the goal, a risky change's one review (section 2b, batched; the loop keeps going meanwhile), anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
 
-## 4. Ping the owner for manual QA
+## 4. Fresh review and manual QA
+
+Start a fresh reviewer in a separate, read-only context at the QA tier. Supply the feature branch, full SHA, base and done contract. Have it inspect the diff, callers and tests without the builder transcript. Require a clean verdict with evidence at that exact SHA. A concrete defect returns to the builder and repeats verification with a new reviewer, within `limits.review_rounds`. Missing evidence, an unavailable reviewer or exhausted rounds stops the run. Recheck the branch and SHA before sending the result.
 Only when section 3 ends clean: `Ready for your QA pass at <sha> on <branch>: <what changed>. Golden <n>/<n>, pipeline eval <score>, e2e green, sweep clean.` With screenshots of the changed screens. What the owner finds (text, screenshots, or Linear issues labelled `bug` or `feedback`) comes back as sprint items and re-enters the loop at step 2.
 
-Headless (the runner): write `.engine/report.json` (`ENGINE.md` section 7); the runner posts it.
+In the headless loop, Python runs the final review and sends the result. Never launch a duplicate reviewer for that step.
 
 ## 5. Done
 `skills/gwstack-run` section 7, plus the pipeline eval passing and a clean sweep. Never open or merge anything into the base branch; promoting the feature branch is the owner's call.

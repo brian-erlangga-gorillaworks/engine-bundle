@@ -8,16 +8,16 @@ base_branch: main                  # never pushed to; nothing is merged into it
 protected_branches: [main, master, production, "release/*"]
 
 budget:
-  run_usd: 50                      # one spell stops here (the SDK's max_budget_usd)
+  run_usd: 50                      # shared by all build, sweep and fresh review sessions in one run
   daily_usd: 200                   # the runner pauses and pings you here (UTC day)
   max_turns: 400
 
 loop:
-  max_cycles: 6                    # /ship sessions (each resumes the last) before it stops and pings
+  max_cycles: 6                    # maximum build sessions, including fixes and progress retries
 
 linear:
   team: ENG                        # team key whose gw:<spell> labels this machine watches
-  project: ""                      # optional: the project the spells file into
+  project: ""                      # exact Linear project name or UUID (empty watches the entire team)
   api_key_env: LINEAR_API_KEY
   retrigger_labels: [bug, feedback]   # a new unstarted issue with one of these restarts the loop
 
@@ -27,4 +27,4 @@ notify:                            # where "ready for your QA pass" and stops go
   command: ""                      # e.g. "osascript -e 'display notification ...'" or a Slack webhook script; gets the message as its last argument
 
 poll_minutes: 5
-state_dir: ~/.gwstack-runner       # spend per day and runs.jsonl
+state_dir: ~/.gwstack-runner       # dedicated to this project across watch, CLI and GitHub triggers

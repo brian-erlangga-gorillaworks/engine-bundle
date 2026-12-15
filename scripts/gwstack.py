@@ -4,6 +4,7 @@
   gwstack.py help                                         the spells and commands, and what done means for each
   gwstack.py init     [--repo PATH]                       copy the templates into PATH/.engine/ (never overwrites)
   gwstack.py check    [--repo PATH]                       validate config, departments, plan and status
+  gwstack.py --repo PATH queue [--snapshot FILE]          next safe ticket batch as JSON, without changing the run
   gwstack.py dispatch ROLE|sweeper [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
   gwstack.py status   agent ID --role R [--department D] [--ticket T] [--model M] [--state S] [--note N]
   gwstack.py status   ticket ID [--title T] [--department D] [--state S] [--round N] [--pr URL]
@@ -305,7 +306,7 @@ def check_departments(deps: list[dict], cfg: dict) -> list[str]:
 TICKET_ROW = re.compile(r"^\|\s*([A-Za-z]+-?\d+)\s*\|")
 
 
-def plan_tickets(text: str) -> list[dict]:
+def plan_tickets(text: str, *, strict: bool = False) -> list[dict]:
     tickets, milestone = [], None
     for line in text.splitlines():
         m = re.match(r"^## Milestone (\d+)", line)
@@ -318,10 +319,16 @@ def plan_tickets(text: str) -> list[dict]:
         if milestone is None:
             continue
         row = TICKET_ROW.match(line)
+        if (strict and not row and line.lstrip().startswith("|")
+                and not re.match(r"^\|\s*(?:id\s*\||:?-+\s*:?\s*\|)", line, re.I)):
+            raise ValueError(f"Invalid ticket row in milestone {milestone}")
         if row:
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:].removesuffix("|"))]
+            blockers = cells[3] if len(cells) > 3 else ""
             tickets.append({"id": cells[0], "milestone": milestone,
                             "department": cells[2] if len(cells) > 2 else "",
+                            "blocked_by": [] if blockers.lower() in ("", "none", "-") else re.split(r"[,\s]+", blockers),
+                            "touches": cells[6].split(",") if len(cells) > 6 and cells[6] else [],
                             "state": cells[4] if len(cells) > 4 else ""})
     return tickets
 
@@ -588,6 +595,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("help")
     sub.add_parser("init")
     sub.add_parser("check")
+    sub.add_parser("queue").add_argument("--snapshot", help="repo-relative JSON list of Linear tickets")
     sub.add_parser("hours")
     sub.add_parser("scan-v1")
     ps = sub.add_parser("pr-size")
@@ -635,6 +643,12 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         print("gwstack check: ok" if not problems else f"gwstack check: {len(problems)} problem(s)")
         return 1 if problems else 0
+
+    if args.cmd == "queue":
+        import gwstack_queue
+        result = gwstack_queue.decide(repo, args.snapshot)
+        print(json.dumps(result))
+        return int(result.get("error", False))
 
     if args.cmd == "dispatch":
         print(dispatch(load_config(repo), load_departments(repo), args.role,
