@@ -8,4 +8,4 @@ A v1 run has `.engine/runs/<feature>/run.yaml`, a Linear state document and many
 4. **Open PRs.** A PR whose ticket is real becomes that department's first ticket; QA reviews it as round 1. A PR for a process ticket is closed after your yes.
 5. **Remove v1 files** in one commit once you say yes to setup's cleanup list: `.engine/runs/`, `.engine/roles/`, `.engine/lessons/`, `.engine/feature-map/` (keep `.engine/verify/`, it is the v2 harness). The Linear state document can be archived; v2 does not read it.
 
-The v1 labels (`agent-ready`, `agent-blocked`, `proof-owed`, `review-followup`, `checkpoint`, `needs-dev`) are no longer read. Leave them or remove them; nothing depends on them.
+Preserve old Linear labels. No new department tags are required. Readiness, review and hold labels can still restrict work. See [ticket planning and pickup](docs/tickets.md).

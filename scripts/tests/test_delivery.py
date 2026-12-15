@@ -210,6 +210,27 @@ class Adapters(unittest.TestCase):
             with self.assertRaisesRegex(r.ship.Stop, "Squash parent"):
                 d.route(REMOTE, "feature", args, decision, {})
 
+    def test_owner_flow_cannot_be_completed_by_delivery(self):
+        self.cfg = {"delivery": {}}
+        self.cfg["delivery"].update(linear_project_id="p", linear_project="demo",
+                                    linear_team="DEMO", flow_issues=["DEMO-1"])
+        project = dict(linear=dict(project="demo", team="DEMO"))
+        issue = dict(labels={"nodes": []}, children={"nodes": []}, state={"name": "Todo"})
+        with patch.object(d, "read_issue", return_value=issue):
+            def read(action, to=""):
+                args = argparse.Namespace(action=action, to=to)
+                result, _ = d.tracker(self.cfg, args, project, ["DEMO-1"], None)
+                return result["issues"][0]["labels"]
+            for state in ("In Review", "Done"):
+                with self.assertRaisesRegex(r.ship.Stop, "owner action"):
+                    read("move", state)
+            self.assertEqual(read("move", "In Progress"), [])
+            self.assertEqual(read("draft"), [])
+            for action in ("merge", "push", None):
+                self.assertIn("blocked", read(action))
+            self.cfg["delivery"]["flow_issues"] = []
+            self.assertEqual(read("move", "Done"), [])
+
     def test_move_only_exact_active_state(self):
         page = {"hasNextPage": False}
         issue = dict(identifier="DEMO-1", id="i", updatedAt="then", archivedAt=None, project={"id": "p"},

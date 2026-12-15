@@ -10,7 +10,7 @@
 | `/mock` | Try the screens and approve a version. Skip this for work without a UI. |
 | `/ticket` | Confirm the project, feature branch and plan. Existing work carries forward. |
 | `/ship` | Builders implement and test independent changes. QA sweeps the feature. Findings go back for fixes and polish. A fresh reviewer checks the final commit. |
-| **You test** | When you get “Ready for your QA pass”, test that commit. In a watched project, file a new Linear issue labeled `bug` or `feedback` to restart the loop. |
+| **You test** | When you get “Ready for your QA pass”, test that commit. File findings. Only start another feature run explicitly. Use `/ticket pickup <issue>` for a single read-only check. |
 
 In Claude Code use the plugin names, such as `/gwstack:spec` and `/gwstack:ship`. To try a local checkout, run [`claude --plugin-dir /path/to/engine-bundle`](https://code.claude.com/docs/en/cli-reference) from your product repo.
 

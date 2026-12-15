@@ -78,7 +78,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 ## 6. How every agent works
 
 - **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and your slice of the plan. Then the code. Do not reread engine files mid-run.
-- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, one sub-issue per department part, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
+- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, optional sub-issues for independently verifiable prerequisites, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
 - **Smallest change that meets the acceptance criteria.** No new layers, no speculative options.
 - **Prove it on the real thing.** Drive the change in the running app through `.engine/verify/` (`skills/verify-harness`), or run the test that exercises it. "It compiles" is not proof.
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.

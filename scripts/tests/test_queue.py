@@ -161,6 +161,26 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.snapshot(ticket("T1", "", labels=["department:qa"]))["dispatch"][0]["role"], "qa")
         self.assertEqual(self.snapshot(ticket("T1", "", touches=["web/a", "api/b"]))["action"], "blocked")
 
+    def test_optional_routes_and_human_holds(self):
+        self.assertNotIn("department:", (self.eng / "departments.yaml").read_text())
+        plain = ticket("T1", path="api/a")
+        del plain["department"]
+        self.assertEqual(self.snapshot(plain)["dispatch"][0]["department"], "backend")
+        self.cli("status", "ticket", "T1", "--department", "frontend", "--state", "ready")
+        for tags in (["department:qa", "department:backend"], ["department:missing"],
+                     ["agent-ready"], ["agent-blocked"], ["needs owner"]):
+            self.assertEqual(self.snapshot(dict(plain, labels=tags))["action"], "blocked")
+        self.assertEqual(self.snapshot(ticket("T1", labels=["department:qa"]))["action"], "blocked")
+        self.assertEqual(self.snapshot(ticket("T1", "", labels=["Department:Backend"]))["dispatch"][0]["role"], "owner")
+
+    def test_outside_work_keeps_its_paths(self):
+        for tag in ("agent-ready", "agent-blocked", "external-dep", "⏸ waiting"):
+            active = ticket("T1", labels=[tag], path="web", state="in_progress")
+            other = ticket("T2", "backend", path="web/input.js")
+            result = self.snapshot(active, other)
+            self.assertEqual(result["active"], ["T1"])
+            self.assertFalse(result["dispatch"])
+
     def test_blocked_is_neither_done_nor_wait(self):
         self.cli("status", "agent", "guard", "--role", "qa")
         one = ticket("T1", blocked_by=["T2"])

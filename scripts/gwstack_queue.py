@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 
 import gwstack
+import gwstack_ticket as ticket_gate
 
 
 def _paths(touches: list[str]) -> list[str]:
@@ -37,12 +38,14 @@ def _overlap(a: list[str], b: list[str]) -> bool:
 
 
 def _department(ticket: dict, deps: dict) -> str:
-    if ticket.get("department"):
-        return ticket["department"]
     labels = set(ticket["labels"])
-    matches = [name for name, d in deps.items() if labels.intersection(label.casefold() for label in d["labels"])]
-    if matches:
-        return matches[0] if len(matches) == 1 else ""
+    routes = {v.partition(":")[2] for v in labels if v.startswith("department:")}
+    routes.update(name for name, d in deps.items()
+                  if labels.intersection(label.casefold() for label in d.get("labels", [])))
+    if ticket.get("department"):
+        routes.add(ticket["department"])
+    if routes:
+        return routes.pop() if len(routes) == 1 else ""
     scores = {name: sum(any(fnmatch.fnmatchcase(path, glob.casefold()) for glob in d.get("owns", []))
                         for path in ticket["touches"]) for name, d in deps.items()}
     best = max(scores.values())
@@ -76,14 +79,23 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
                 raise ValueError(f"{key} needs a list for {field}")
         t["labels"] = [label.strip().casefold() for label in t["labels"]]
         # Local check-ins advance the queue between Linear syncs. Never erase an owner hold.
-        if t["state"] == "parked" or "needs owner" in t["labels"] or t.get("needs_owner"):
-            t["state"] = "parked"
+        labels = set(t["labels"])
+        local_state = live.get(key, {}).get("state")
+        if t["state"] == "parked" or ticket_gate.held(labels) or t.get("needs_owner") or (
+                "agent-ready" in labels and t["state"] not in ("done", "cancelled")):
+            # An outside claim still occupies paths even when local pickup is forbidden.
+            active = ("in_progress", "in_review")
+            if t["state"] not in active:
+                t["state"] = local_state if local_state in active else "parked"
         elif (key in live and t["state"] != "cancelled"
               and (not snapshot or live[key]["state"] not in ("done", "cancelled"))):
             # A previously completed ticket can be reopened in Linear.
             t["state"] = live[key]["state"]
         t["touches"] = _paths(t["touches"])
-        t["department"] = _department(t, deps) or live.get(key, {}).get("department")
+        # Never let a previous local assignment override ambiguous or unknown tracker aliases.
+        if not snapshot and not t.get("department"):
+            t["department"] = live.get(key, {}).get("department")
+        t["department"] = _department(t, deps)
     if not any(t["milestone"] == 0 and t["state"] != "cancelled" for t in tickets.values()):
         raise ValueError("Include milestone 0 in the plan or snapshot")
     # Feedback can already be in progress before it reaches the plan.
@@ -145,7 +157,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
             reason = reason or f"{key} blocked by {blocker} ({tickets.get(blocker, {}).get('state', 'missing')})"
             continue
         if dept not in deps:
-            reason = reason or f"Assign {key} to one configured department"
+            reason = reason or f"Resolve local ownership for {key} with paths or a configured slot"
             continue
         # Reserve one QA slot unless QA is already counted or a one-agent run must alternate.
         reserve = int(cap > 1 and dept != qa and not used[qa])

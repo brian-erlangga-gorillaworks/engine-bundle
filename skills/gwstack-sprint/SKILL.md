@@ -1,6 +1,6 @@
 ---
 name: gwstack-sprint
-description: "The default gwstack build flow: the owner tests and sends feedback, the lead fans it out to the departments at once, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch. Use when config flow is sprint (the default)."
+description: "The default gwstack build flow: the owner tests and sends feedback, one builder implements and tests each outcome, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch. Use when config flow is sprint (the default)."
 user-invocable: false
 ---
 
@@ -16,15 +16,15 @@ Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict
 - At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
 
 ## The lead (the coordinator)
-1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), split it into items with one department each, record the new queue rows and dispatch the selected work as `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` Start only the work that fits the queue. Keep other feedback ready for the next batch.
-   Then, in the same pass, file each item in Linear as a sub-issue of the feature issue it belongs to (label `bug` or `feedback` and its department, the screenshot described without real data), so the tree stays the record. Linear is written after the hand-off, never before it.
+1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), group it by independently verifiable outcome, record the new queue rows and dispatch the selected work as `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` Start only the work that fits the queue. Keep other feedback ready for the next batch.
+   Then, in the same pass, file each item in Linear as a sub-issue of the feature issue it belongs to (label `bug` or `feedback`, the screenshot described without real data), so the tree stays the record. Linear is written after the hand-off, never before it.
 2. **Between feedback**, the scripted queue selects the next safe batch, as in `skills/gwstack-run` section 2.
 3. **Tell the owner when to test.** When QA reports a head green that contains items the owner sent: `Ready to test at <sha>: F12 <problem>, F13 <problem>.` One line, batched.
-4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end, in one pass: move issues whose acceptance passes on the green head to Done, each with one comment saying what landed and its commits (that comment is what the next agent reads as a blocker's result), and close a feature issue when all its parts are done. Only you write Linear in the sprint flow; departments and QA report to you. Agents never wait on Linear.
+4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end, in one pass: exclude owner-only flow issues and holds per `docs/tickets.md`. With publication authority, move other issues whose acceptance passes on the green head to Done, each with one comment saying what landed and its commits (that comment is what the next agent reads as a blocker's result), and close a feature issue when all its parts are done. Only you write Linear in the sprint flow; departments and QA report to you. Agents never wait on Linear.
 5. **Milestone review, on the feature branch.** When a milestone's tickets are done, note the green head as its end (its start is the previous milestone's end, or for milestone 0 the point where the feature branch left the base branch) and ask fresh QA for the milestone pass (below). When it is clean, tell the owner in one line, with the golden results and the screenshots. No PR to the base branch.
 6. **Stuck**: `skills/gwstack-run` section 4, reading "no merge" as "no green head with new work".
 
-## A department
+## A builder in a local slot
 Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, its parent feature, its siblings' states, its blockers. For each item or ticket, in your worktree:
 1. `git pull --rebase origin <feature>`.
 2. Reproduce it: a failing test or Playwright step for a behaviour change (`skills/gwstack-fix` steps 2 and 3). A pure refactor or copy change needs none.

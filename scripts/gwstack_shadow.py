@@ -14,6 +14,7 @@ import sys
 from urllib.parse import quote
 
 import gwstack
+import gwstack_ticket as ticket_gate
 import gwstack_pr_ci as pr_ci
 import gwstack_proof as proof
 import gwstack_review as review
@@ -226,11 +227,10 @@ def tracker(linear, cfg, now):
                 or item["projectId"] != linear["projectId"] or not isinstance(item["labels"], list)):
             raise ValueError("Ambiguous tracker snapshot")
         states[key] = item["status"]
-        labels = {label.casefold() for label in item["labels"]}
+        labels = {label.strip().casefold() for label in item["labels"]}
         if labels & {"high-risk", "needs-human-review", "prod-touch", "security"}:
             high.add(key)
-        if (labels & {"needs owner", "agent-blocked", "blocked", "external-dep", "proof-owed", "checkpoint"}
-                or any(label.startswith("⏸") for label in labels)):
+        if "agent-ready" in labels or ticket_gate.held(labels):
             hold.add(key)
         if item["parentId"]:
             hold.add(item["parentId"])

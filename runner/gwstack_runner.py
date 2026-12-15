@@ -44,6 +44,7 @@ import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
+import gwstack_ticket as ticket_gate  # noqa: E402
 import gwstack_spec as discovery  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
@@ -87,7 +88,7 @@ DEFAULTS: dict[str, Any] = {
     "protected_branches": ["main", "master", "production", "release/*"],
     "budget": {"run_usd": 50.0, "daily_usd": 200.0, "max_turns": 400},
     "loop": {"max_cycles": 6},
-    "linear": {"team": "", "project": "", "api_key_env": "LINEAR_API_KEY", "retrigger_labels": ["bug", "feedback"]},
+    "linear": {"team": "", "project": "", "api_key_env": "LINEAR_API_KEY", "allow_feedback_ship": False, "retrigger_labels": ["bug", "feedback"]},
     "notify": {"linear_issue": "", "github": "", "command": ""},
     "poll_minutes": 5,
     "state_dir": "~/.gwstack-runner",
@@ -928,12 +929,14 @@ def notify_owner(cfg: dict, message: str) -> None:
 # ---------------------------------------------------------------- watch Linear
 
 ISSUES_QUERY = """query($team:String!, $commands:IssueFilter!, $feedback:IssueFilter!,
-    $enabled:Boolean!, $after:String) {
-  commands:issues(last:1, filter:$commands) {
-    nodes { id identifier title url labels(first:100) { nodes { id name } } }
+    $enabled:Boolean!, $after:String, $before:String) {
+  commands:issues(last:10, before:$before, filter:$commands) {
+    pageInfo { hasPreviousPage startCursor }
+    nodes { id identifier title url labels(first:100) { nodes { id name } pageInfo { hasNextPage } } }
   }
   feedback:issues(first:100, after:$after, filter:$feedback) @include(if:$enabled) {
-    nodes { id identifier } pageInfo { hasNextPage endCursor }
+    nodes { id identifier labels(first:100) { nodes { name } pageInfo { hasNextPage } } }
+    pageInfo { hasNextPage endCursor }
   }
   issueLabels(filter:{name:{in:["gw:done","gw:failed"]},
                       or:[{team:{key:{eq:$team}}},{team:{null:true}}]}) { nodes { id name } }
@@ -948,6 +951,14 @@ def spell_for_labels(names: list[str]) -> str | None:
     return next((s for s in SPELLS + ("loop",) if LABEL_PREFIX + s in names), None)
 
 
+def _feature_trigger_allowed(issue: dict) -> bool:
+    labels = issue.get("labels") or {}
+    if labels.get("pageInfo", {}).get("hasNextPage") is not False or not isinstance(labels.get("nodes"), list):
+        return False
+    tags = {n["name"].strip().casefold() for n in labels["nodes"]}
+    return "agent-ready" not in tags and not ticket_gate.held(tags)
+
+
 def _linear_work(linear: dict) -> tuple[dict | None, dict, dict]:
     """Fetch the oldest explicit request or a complete snapshot of open feedback."""
     scope = {"team": {"key": {"eq": linear["team"]}}}
@@ -955,7 +966,7 @@ def _linear_work(linear: dict) -> tuple[dict | None, dict, dict]:
     if project:
         field = "id" if re.fullmatch(r"(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", project) else "name"
         scope["project"] = {field: {"eq": project}}
-    labels = linear.get("retrigger_labels") or []
+    labels = (linear.get("retrigger_labels") or []) if linear.get("allow_feedback_ship") is True else []
     variables = {
         "team": linear["team"], "enabled": bool(labels),
         "commands": {**scope, "state": {"type": {"nin": ["completed", "canceled"]}},
@@ -966,12 +977,21 @@ def _linear_work(linear: dict) -> tuple[dict | None, dict, dict]:
     feedback = {}
     while True:
         data = linear_api(ISSUES_QUERY, variables, linear["api_key_env"])
-        commands = data["commands"]["nodes"]
-        if commands:
-            return commands[0], {n["name"]: n["id"] for n in data["issueLabels"]["nodes"]}, {}
+        # A held request must not starve an unrelated authorized feature command.
+        for command in reversed(data["commands"]["nodes"]):
+            if _feature_trigger_allowed(command):
+                return command, {n["name"]: n["id"] for n in data["issueLabels"]["nodes"]}, {}
+        previous = data["commands"].get("pageInfo", {})
+        if previous.get("hasPreviousPage"):
+            cursor = previous.get("startCursor")
+            if not cursor or cursor == variables.get("before"):
+                raise ValueError("Incomplete Linear command pagination")
+            variables["before"] = cursor
+            continue
         if not labels:
             return None, {}, {}
-        feedback.update((n["id"], n["identifier"]) for n in data["feedback"]["nodes"])
+        feedback.update((n["id"], n["identifier"]) for n in data["feedback"]["nodes"]
+                        if _feature_trigger_allowed(n))
         page = data["feedback"]["pageInfo"]
         if not page["hasNextPage"]:
             return None, {}, feedback
@@ -1025,7 +1045,7 @@ async def watch_once(cfg: dict) -> bool:
 
     names = {n["name"]: n["id"] for n in issue["labels"]["nodes"]}
     spell = spell_for_labels(list(names))
-    if not spell:
+    if not spell or not _feature_trigger_allowed(issue):
         return False
     text = f"{issue['identifier']} {issue['title']} ({issue['url']})"
     if spell in ("ship", "loop"):

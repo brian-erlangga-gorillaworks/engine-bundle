@@ -7,6 +7,8 @@ description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual 
 
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
 
+A single issue or readiness label never starts the feature loop. For single-ticket pickup, follow `docs/tickets.md` and stop after preflight. For authorized feature work, recheck actual blockers, holds, access and overlap before claiming each outcome. Keep implementation and tests together with one builder and use fresh review.
+
 Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.
 
 **Runner phase.** If `GWSTACK_PHASE=ship`, perform the build pass only. Follow sections 0–2b, finish available fixes and write the build report in `ENGINE.md` section 7. Return immediately. Python owns the remaining phases.

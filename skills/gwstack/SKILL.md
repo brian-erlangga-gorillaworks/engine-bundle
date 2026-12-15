@@ -32,7 +32,7 @@ The owner's whole surface is five spells plus three small words. Each spell is i
 | no `.engine/config.yaml` | build it, start | `/ticket` (it attaches gwstack and plans), then `/ship` |
 | `.engine/config.yaml`, no plan yet | anything | `/ticket`, then `/ship` |
 | a plan, run not done | start, resume | `/ship`, which resumes from where `status.json` says it stopped |
-| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the lead fans it out to the departments at once (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
+| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the builder groups feedback by outcome (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
 | anything else | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress |
 | a run | sprint, strict | set `flow` in `.engine/config.yaml`; agents switch at their next item |
 | a repo with many worktrees | clean up worktrees | `scripts/gwstack.py worktree prune`, show the count, `--apply` on the owner's yes |

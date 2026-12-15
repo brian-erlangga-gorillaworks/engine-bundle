@@ -21,7 +21,8 @@ linear:
   team: ENG                        # team key whose gw:<spell> labels this machine watches
   project: ""                      # exact Linear project name or UUID (empty watches the entire team)
   api_key_env: LINEAR_API_KEY
-  retrigger_labels: [bug, feedback]   # a new unstarted issue with one of these restarts the loop
+  allow_feedback_ship: false  # opt in only for a dedicated feature-wide feedback queue
+  retrigger_labels: [bug, feedback]
 
 notify:                            # where "ready for your QA pass" and stops go (any or all)
   linear_issue: ""                 # an issue id, e.g. the feature issue

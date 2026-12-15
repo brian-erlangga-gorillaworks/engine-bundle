@@ -150,6 +150,13 @@ def read_issue(query, key, project_id, team):
     return issue
 
 
+def owner_flow(rule, key):
+    protected = rule.get("flow_issues", [])
+    require(isinstance(protected, list) and all(isinstance(k, str) and shadow.ISSUE.fullmatch(k)
+                                                for k in protected), "Invalid delivery.flow_issues.")
+    return key in protected
+
+
 def tracker(cfg, args, project, keys, query):
     settings = project.get("linear") or {}
     if not settings.get("project"):
@@ -167,6 +174,13 @@ def tracker(cfg, args, project, keys, query):
         require(shadow.ISSUE.fullmatch(key) and key.startswith(team + "-"), "Ticket outside configured team.")
         issue = records[key] = read_issue(query, key, project_id, team)
         labels = [n["name"] for n in issue["labels"]["nodes"]]
+        action = getattr(args, "action", None)
+        if owner_flow(rule, key):
+            # Only a human can accept paired dev evidence or check an existing PR for auto-close.
+            if action == "move":
+                require(args.to == "In Progress", "Flow review and completion require owner action.")
+            elif action != "draft":
+                labels.append("blocked")
         if issue["children"]["nodes"]:
             labels.append("blocked")
         data["issues"].append(dict(id=key, projectId=project_id, status=issue["state"]["name"],
@@ -251,6 +265,8 @@ def publish(cfg, args, remote, feature, ticket):
     if draft:
         check_ref(remote, feature, args.base_head)
         title = f"{ticket or 'Feature'} changes at {args.head[:12]}"
+        if owner_flow(cfg.get("delivery", {}), ticket):
+            title = "Part of " + title
         pr = api(remote, "pulls", "POST", dict(head=branch, base=feature, draft=True, title=title))
         require(pr["draft"] is True and pr["head"]["sha"] == args.head and pr["base"]["ref"] == feature,
                 "Unconfirmed draft. Inspect the remote before retrying.")

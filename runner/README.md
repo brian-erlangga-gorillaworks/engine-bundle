@@ -77,9 +77,9 @@ python3 runner/gwstack_runner.py check --config "$cfg"
 python3 runner/gwstack_runner.py watch --config "$cfg"
 ```
 
-Use [launchd](../templates/ci/com.gwstack.runner.plist) to keep the watcher running. Create the trigger and result labels in Linear. Set `linear.project` to the exact project name or UUID when a team has more than one project. Leaving it blank watches the entire team, including existing unstarted bugs and feedback on the first poll.
+Use [launchd](../templates/ci/com.gwstack.runner.plist) to keep the watcher running. Create the trigger and result labels in Linear. Set `linear.project` to the exact project name or UUID when a team has more than one project. Leaving it blank watches the entire team.
 
-- Add `gw:ship` to one issue. The watcher comments the result and replaces the trigger with `gw:done` or `gw:failed` when those labels exist. `gw:loop` is an alias. Filing a new unstarted `bug` or `feedback` issue starts another pass. The watcher groups new findings into one run.
+- Add `gw:ship` to one issue. The watcher comments the result and replaces the trigger with `gw:done` or `gw:failed` when those labels exist. `gw:loop` is an alias. Feedback labels alone are inert by default, even with a legacy retrigger list. Set `linear.allow_feedback_ship: true` only in a dedicated feature queue where all new and existing unstarted feedback should trigger a full run. Single-issue readiness and holds take precedence.
 - Other labels run one spell each. Choose `gw:spec`, `gw:mock`, `gw:ticket` or `gw:sweep`. A standalone sweep just finds bugs.
 - The watcher polls every `poll_minutes` with no model calls while idle. Failed result posts are retried from local state without repeating the work. A timeout after Linear receives a comment can duplicate that comment.
 

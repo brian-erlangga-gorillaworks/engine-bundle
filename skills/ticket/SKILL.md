@@ -1,16 +1,17 @@
 ---
 name: ticket
-description: "Spell 3 of 5. Turn the spec and mockups into a Linear project with milestones, feature issues and one sub-issue per department, used as the agents' context and not a script. Also plans the next milestone. Use when the owner says /ticket, make the Linear project, plan it, ticket it, or next milestone."
+description: "Spell 3 of 5. Turn the spec and mockups into a Linear project with milestones, feature issues and independently verifiable outcomes. Also plans the next milestone. Use when the owner says /ticket, make the Linear project, plan it, ticket it, or next milestone."
 ---
 
 # /ticket: spec + mocks to a Linear project
 
 Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Sequence independently verifiable changes, identify dependencies and give each ticket an observable outcome.
 
-Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and it lives in Linear (or `.engine/plan.md` with no Linear). Linear is the agents' context, not their script: `/ship` may restructure, skip or add work as it learns.
+Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and the approved plan is recorded. Publishing and running require their own authority.
 
 | The owner says | Do |
 |---|---|
+| `/ticket pickup <issue>` | Read-only single-issue preflight in `docs/tickets.md`. Report eligibility or holds and stop. Never invoke /ship. |
 | `/ticket reconcile --report-only` | Run only the read-only reconciliation below, then stop |
 | `/ticket` | sections 1 to 4 |
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
@@ -18,7 +19,7 @@ Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5
 
 ## Read-only reconciliation
 
-Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
+Use the outcome and readiness rubric from `docs/tickets.md` in memory, including for legacy work. Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
 
 For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to 4. Never write files, alter the queue, change Git state or modify Linear. Read the approved PRD, ADR, mock journeys, latest sweep and relevant test evidence. Compare the tested revision with the published feature, open PRs, local plan and existing Linear project including completed items and parent relationships. Page through all results. Flag missing approvals, unavailable data and stale evidence.
 
@@ -38,9 +39,9 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
 - Milestone 0 is the walking skeleton with its e2e test over the golden inputs.
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
-- One feature issue per user-visible outcome, with the mockup screens linked; one sub-issue per department part, blocked-by relations contract side first.
+- Use `docs/tickets.md` for each outcome. Assemble and check the proposal yourself. One builder implements and tests across permitted layers. A fresh reviewer verifies independently.
 - **A feature whose output comes from an LLM, OCR or a reader/parser gets a ticket for its pipeline eval** in milestone 0 or the milestone that introduces it: `.engine/evals/pipeline.yaml` with the PRD's known-answer inputs, scored by `scripts/gwstack_pipeline_eval.py`. `/ship` gates on it.
-- With a configured Linear project and connection, write to Linear and refresh `.engine/queue.json` (`skills/gwstack-run` section 2). Otherwise use `.engine/plan.md`, including when `GWSTACK_LINEAR=off`. Run `python3 <engine>/scripts/gwstack.py --repo . check`.
+- Prepare the proposal before writing. After explicit publishing approval, use Linear and refresh the local queue as in `skills/gwstack-run` section 2. With Linear off, use `.engine/plan.md`. Validate with `scripts/gwstack.py --repo . check`.
 
 ## 4. Gate
-`skills/gwstack-plan` section 5: one message with the departments, milestones and tickets, at most 3 questions. The yes starts nothing by itself; the owner says `/ship` (or the runner does).
+Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Only a person may apply `agent-ready`. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.

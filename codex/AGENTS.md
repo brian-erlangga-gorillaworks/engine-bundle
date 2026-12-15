@@ -87,7 +87,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 ### 6. How every agent works
 
 - **Read once.** `.engine/project.md`, your department's entry in `.engine/departments.yaml`, your skill, and your slice of the plan. Then the code. Do not reread engine files mid-run.
-- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, one sub-issue per department part, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
+- **Your slice of the plan, not the whole plan.** With Linear the plan is a tree: project, milestone, feature issue, optional sub-issues for independently verifiable prerequisites, bugs and feedback as sub-issues of their feature (`skills/gwstack-plan` section 3). Load your issue, its parent feature, your siblings' titles and states, and your blockers with their last comment (what landed). Not the project's other milestones, not the whole spec.
 - **Smallest change that meets the acceptance criteria.** No new layers, no speculative options.
 - **Prove it on the real thing.** Drive the change in the running app through `.engine/verify/` (`skills/verify-harness`), or run the test that exercises it. "It compiles" is not proof.
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
@@ -215,10 +215,11 @@ Next: `/ticket`.
 
 Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Sequence independently verifiable changes, identify dependencies and give each ticket an observable outcome.
 
-Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and it lives in Linear (or `.engine/plan.md` with no Linear). Linear is the agents' context, not their script: `/ship` may restructure, skip or add work as it learns.
+Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and the approved plan is recorded. Publishing and running require their own authority.
 
 | The owner says | Do |
 |---|---|
+| `/ticket pickup <issue>` | Read-only single-issue preflight in `docs/tickets.md`. Report eligibility or holds and stop. Never invoke /ship. |
 | `/ticket reconcile --report-only` | Run only the read-only reconciliation below, then stop |
 | `/ticket` | sections 1 to 4 |
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
@@ -226,7 +227,7 @@ Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5
 
 ### Read-only reconciliation
 
-Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
+Use the outcome and readiness rubric from `docs/tickets.md` in memory, including for legacy work. Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
 
 For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to 4. Never write files, alter the queue, change Git state or modify Linear. Read the approved PRD, ADR, mock journeys, latest sweep and relevant test evidence. Compare the tested revision with the published feature, open PRs, local plan and existing Linear project including completed items and parent relationships. Page through all results. Flag missing approvals, unavailable data and stale evidence.
 
@@ -246,17 +247,19 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
 - Milestone 0 is the walking skeleton with its e2e test over the golden inputs.
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
-- One feature issue per user-visible outcome, with the mockup screens linked; one sub-issue per department part, blocked-by relations contract side first.
+- Use `docs/tickets.md` for each outcome. Assemble and check the proposal yourself. One builder implements and tests across permitted layers. A fresh reviewer verifies independently.
 - **A feature whose output comes from an LLM, OCR or a reader/parser gets a ticket for its pipeline eval** in milestone 0 or the milestone that introduces it: `.engine/evals/pipeline.yaml` with the PRD's known-answer inputs, scored by `scripts/gwstack_pipeline_eval.py`. `/ship` gates on it.
-- With a configured Linear project and connection, write to Linear and refresh `.engine/queue.json` (`skills/gwstack-run` section 2). Otherwise use `.engine/plan.md`, including when `GWSTACK_LINEAR=off`. Run `python3 <engine>/scripts/gwstack.py --repo . check`.
+- Prepare the proposal before writing. After explicit publishing approval, use Linear and refresh the local queue as in `skills/gwstack-run` section 2. With Linear off, use `.engine/plan.md`. Validate with `scripts/gwstack.py --repo . check`.
 
 ### 4. Gate
-`skills/gwstack-plan` section 5: one message with the departments, milestones and tickets, at most 3 questions. The yes starts nothing by itself; the owner says `/ship` (or the runner does).
+Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Only a person may apply `agent-ready`. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.
 
 
 ## /ship
 
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
+
+A single issue or readiness label never starts the feature loop. For single-ticket pickup, follow `docs/tickets.md` and stop after preflight. For authorized feature work, recheck actual blockers, holds, access and overlap before claiming each outcome. Keep implementation and tests together with one builder and use fresh review.
 
 Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.
 
@@ -402,7 +405,7 @@ Use a unique run folder inside `.engine/sweep/` (the runner supplies its exact n
 For visual products save synthetic PNGs under `evidence/` with simple file names. Index the captures in `screens.md` using a Markdown table headed `| State | English 390 | French 1440 |`, adapting the variants. Use one row per state and a relative Markdown link to the corresponding PNG in each variant cell. In `report.md` use `| ID | Finding | Reproduce | Evidence |` with IDs such as B01 for blockers or P02 for polish. Link the PNGs in the evidence column.
 
 ### 4. File in Linear
-One issue per blocking finding and one per screen for its polish findings, as sub-issues of the feature they belong to (else under a `Sweep <date>` issue in the current milestone), labelled `bug` and `department:<name>`. Upload each screenshot to the issue (Linear `prepare_file_upload`, embedded in the description). Description: what is wrong, steps to reproduce, expected vs actual, the screenshot, the failing step's path. Before filing, search the project for an open issue on the same screen and symptom; comment there instead of duplicating. Headless or `GWSTACK_LINEAR=off`: `.engine/sweep/<date>/bugs.md` and `bugs.json` (one object per bug: id, invariant, screen, severity, department, title, screenshot path).
+One issue per blocking finding and one per screen for its polish findings, as sub-issues of the feature they belong to (else under a `Sweep <date>` issue in the current milestone), labelled `bug`. Upload each screenshot to the issue (Linear `prepare_file_upload`, embedded in the description). Description: what is wrong, steps to reproduce, expected vs actual, the screenshot, the failing step's path. Before filing, search the project for an open issue on the same screen and symptom; comment there instead of duplicating. Headless or `GWSTACK_LINEAR=off`: `.engine/sweep/<date>/bugs.md` and `bugs.json` (one object per bug: id, invariant, screen, severity, department, title, screenshot path).
 
 Real data never goes into an issue or a screenshot: sweep with synthetic data only, and describe golden files by name.
 
@@ -474,7 +477,7 @@ The owner's whole surface is five spells plus three small words. Each spell is i
 | no `.engine/config.yaml` | build it, start | `/ticket` (it attaches gwstack and plans), then `/ship` |
 | `.engine/config.yaml`, no plan yet | anything | `/ticket`, then `/ship` |
 | a plan, run not done | start, resume | `/ship`, which resumes from where `status.json` says it stopped |
-| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the lead fans it out to the departments at once (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
+| a run in the sprint flow | a screenshot, with or without a note; feedback; fix ...; this is broken | the builder groups feedback by outcome (`skills/gwstack-sprint`). A screenshot alone is feedback: no prefix needed |
 | anything else | a screenshot, with or without a note; fix ...; this is broken | `skills/gwstack-fix` (the fast lane), beside any run in progress |
 | a run | sprint, strict | set `flow` in `.engine/config.yaml`; agents switch at their next item |
 | a repo with many worktrees | clean up worktrees | `scripts/gwstack.py worktree prune`, show the count, `--apply` on the owner's yes |
@@ -527,18 +530,18 @@ Where the platform offers a choice card or form, use it. Otherwise a numbered me
 ### 3. Propose the departments
 Run the planner's model (`python3 scripts/gwstack.py dispatch planner`) with the repo notes from step 1 and the goal. It proposes 2 to 5 departments for this repo and this feature:
 
-- Split by the parts of the codebase that change for this feature and can be built in parallel without editing the same files. Typical: frontend, backend, qa for a web app; gameplay, engine, content, qa for a game; core, integrations, docs, qa for a library.
-- Each gets `name` (lowercase), `room`, `labels` (always `department:<name>`), `owns` (globs), `model` (`owner`, or `qa` for QA).
+- Prefer a single builder slot spanning the permitted paths and an independent QA slot. Add local slots for real access boundaries or independent work. Existing routes remain valid.
+- Each gets `name` (lowercase), `room`, `owns` (globs), `model` (`owner`, or `qa` for QA).
 - QA is always a department. It owns the end-to-end suite.
 - Lite mode: at most 2 building departments plus QA. Merge the smallest ones.
-- A department that would own fewer than 2 tickets is merged into its neighbour.
+- Never merge access boundaries for convenience.
 
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ### 4. Write the files
 Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `lead.md`, the lead's ten-line brief, with the feature, the Linear project, the branches and what Done means filled in (the owner can rewrite it any time); `config.yaml` with the answers (`flow: sprint`, and `strict_paths` proposed from the repo: auth, money, migrations, shared contracts), `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
 
-With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
+Do not create or require Linear department labels. Local slots, ownership and review settings stay in `.engine/`.
 
 Commit `.engine/` to the feature branch: `chore: attach gwstack`. That commit is the only change setup makes to the repo.
 
@@ -574,45 +577,32 @@ With Linear the plan is a tree, and the tree is the agents' context:
 project        the goal and "Done means" (under 300 words)
   milestone    an outcome a user could try
     feature    one issue per user-visible outcome: Goal, Acceptance, Proof at the user's level
-      part     one sub-issue per department: the ticket format below, its department label,
-               blocked-by relations (the contract side first)
+      part     optional independently verifiable prerequisite with a blocking relation
       bug      bugs and owner feedback land as sub-issues of the feature they belong to
 ```
 
 An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent feature, its siblings' titles and states, and its blockers with their last comment. Keep issues few and well written: a reader of one slice should need nothing else.
 
 - A ticket is real work only: a user-visible change, a contract, a bug, or the verify harness. Never a follow-up, a proof chase, a checkpoint, an audit or a "split" of another ticket. There is no cap on how many real tickets the plan has.
-- A ticket (a part) is what one department builds for one feature. Work that needs two departments is two parts under the same feature: the contract side first (the API with its request and response shapes), then the side that uses it, blocked by the first.
+- One builder owns each outcome through implementation and tests, using the relevant playbooks. Keep frontend and backend together where permitted. Split for an independent contract, dependency or access boundary. Always use a fresh reviewer.
 - Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as small commits (sprint flow) or small PRs (strict flow, `limits.pr_lines`); that split is the owner's job while building, not the planner's, and never creates tickets.
-- Each ticket holds, and nothing else:
-
-```
-Goal: <one sentence, what the user or caller can do after>
-Department: <name>
-Acceptance:
-- <checkable outcome>   (2 to 5 lines)
-Proof: <the command, test or e2e step that shows it works>
-Blocked by: <ticket ids, or none>
-Touches: <the files or folders you expect>
-```
-
-No process sections, no gates, no copied rules. Agents already have `ENGINE.md`.
+- Use the outcome template and risk checks in `docs/tickets.md`. Keep the source links, explicit dependencies, proof and file boundaries. Do not create, require or rewrite department tags.
 
 ### 4. Write it
-- **Linear**: the tree in section 3. One milestone per section 1 and 2 milestone; under it one feature issue per outcome, and one sub-issue per department part in the configured team and project, with its `department:<name>` label and blocking relations. The project description is the goal and the "Done means" path from `project.md`, under 300 words.
+- **Linear**. After explicit publishing approval, write the scoped outcomes and real blocking relations in the selected team and project. Keep the project goal short.
 - **No Linear**: `.engine/plan.md` from the template; its milestone sections hold the same parts, and a feature is the run of rows that share a title prefix.
 - Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ### 5. The one gate
-Send the owner one message: the departments (name, what each owns, model), the milestones, the ticket list grouped by milestone with each ticket's department, and at most 3 questions, each with your recommended answer. Their yes starts the run. A yes covers merges into the feature branch only.
+Present outcomes by milestone with evidence, dependencies, eligibility and up to three open questions with recommendations. Plan approval, publishing, human readiness and starting a run are separate decisions.
 
 ### Adopt: a project already under way (Linear tickets, merged code, open PRs)
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
 2. **Read every open ticket and open PR**: title, state, labels, parent, blocking relations. Read closed tickets only by title.
 3. **Sort the open tickets** into **real** (a user-visible change or a contract the feature still needs, as step 1 showed), **done in fact** (the behaviour already works on the branch), **process** (follow-ups, proof chasing, checkpoints, audits, duplicate slices of one change) and **parked** (needs the owner, an external dependency).
-4. **Plan from step 1, once it is complete.** Milestone 0 is making the main path pass end to end with an e2e test, using the real tickets that block it. Fold the rest into real tickets under feature milestones, each with one department label, as parts under feature issues (section 3): re-parent existing issues instead of recreating them. An open PR whose ticket is real becomes that department's first ticket, reviewed by QA as round 1.
-5. **Show the owner** the step 1 result, the four lists with a count and a one-line reason for each process or done-in-fact ticket, and the new plan. Cancelling or closing tickets and PRs is part of that one gate; never before the yes.
-6. **After the yes**, close the done-in-fact tickets and cancel the process ones with a comment pointing to the adopted plan, label the real ones, and start the run.
+4. **Plan from verified gaps.** Prioritize the end-to-end path in milestone 0. Reuse issues and PRs, link prerequisites, and flag missing acceptance evidence for fresh review. Preserve existing labels.
+5. **Show the owner** what works, the four lists with reasons, and the proposed plan. Identify human-only status decisions separately.
+6. **After explicit publishing approval**, apply only approved edits. Never bulk retag or auto-start work. Respect owner-only completion rules in `docs/tickets.md`.
 
 ### Show on the dashboard
 Record yourself as `planner` when you start and `done` when the plan is sent (`ENGINE.md` section 1, every agent shows on the dashboard). A reality check records itself as `qa`.
@@ -640,7 +630,7 @@ Use the coordinator model for scope decisions, conflicts, and escalations. Let t
 
 At start and after each completion, fix, blocker or feedback batch, update status and run `python3 <engine>/scripts/gwstack.py --repo . queue`. No repeated status calls while nothing changes.
 
-- With Linear, refresh an ordered JSON array in `.engine/queue.json` at sync, then add `--snapshot .engine/queue.json`. Include the skeleton, completed blockers, feedback and all open parts. For example `[{"id":"DEMO-1","department":"backend","milestone":0,"state":"todo","blocked_by":[],"touches":["api/search.py"]}]`. Use the status ticket states, with owner holds marked `parked`. Keep the snapshot local. Update its rows alongside local check-ins between syncs. Reconcile reopened tickets in status too.
+- With Linear, refresh an ordered JSON array in `.engine/queue.json` at sync, then add `--snapshot .engine/queue.json`. Include the skeleton, completed blockers, feedback and all open parts. For example `[{"id":"DEMO-1","labels":[],"milestone":0,"state":"todo","blocked_by":[],"touches":["api/search.py"]}]`. Use the status ticket states, with owner holds marked `parked`. Include all labels, real blocked-by relations and paths. Use optional local slots for ambiguous ownership. Hold single-issue work outside the feature queue. Recheck current access, ownership, scope, review capacity and blockers at pickup per `docs/tickets.md`. Keep the snapshot local. Update its rows alongside local check-ins between syncs. Reconcile reopened tickets in status too.
 - Without Linear, use `.engine/plan.md`. List comma-separated paths in the optional `Touches` column after PR. Unknown paths serialize work.
 - `dispatch` gives the next safe batch within department and swarm limits. Record each claim before the next decision. Only mark milestone 0 done after the smoke path passes. Each builder tests its own change. Send findings directly between builder and QA. Report only the outcome, revision and remaining blocker.
 - On `wait`, yield to worker completion. Use the stall limit as a fallback. On `blocked`, resolve the named blocker or report it once. On `done`, continue verification. The queue cannot approve a change.
@@ -688,15 +678,15 @@ Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict
 - At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
 
 ### The lead (the coordinator)
-1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), split it into items with one department each, record the new queue rows and dispatch the selected work as `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` Start only the work that fits the queue. Keep other feedback ready for the next batch.
-   Then, in the same pass, file each item in Linear as a sub-issue of the feature issue it belongs to (label `bug` or `feedback` and its department, the screenshot described without real data), so the tree stays the record. Linear is written after the hand-off, never before it.
+1. **Feedback in, fanned out at once.** A screenshot or a message from the owner is the top of every queue. Read it as a picky user (`skills/gwstack-fix` section Steering by screenshot), group it by independently verifiable outcome, record the new queue rows and dispatch the selected work as `F<n>: <problem>. Screen: <where>. Done when: <the check that shows it fixed>.` Record each item (`status ticket F<n> --department <d> --state in_progress --title "<problem>"`). Reply to the owner in one line: `Got it: <n> items, frontend 2, backend 1.` Start only the work that fits the queue. Keep other feedback ready for the next batch.
+   Then, in the same pass, file each item in Linear as a sub-issue of the feature issue it belongs to (label `bug` or `feedback`, the screenshot described without real data), so the tree stays the record. Linear is written after the hand-off, never before it.
 2. **Between feedback**, the scripted queue selects the next safe batch, as in `skills/gwstack-run` section 2.
 3. **Tell the owner when to test.** When QA reports a head green that contains items the owner sent: `Ready to test at <sha>: F12 <problem>, F13 <problem>.` One line, batched.
-4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end, in one pass: move issues whose acceptance passes on the green head to Done, each with one comment saying what landed and its commits (that comment is what the next agent reads as a blocker's result), and close a feature issue when all its parts are done. Only you write Linear in the sprint flow; departments and QA report to you. Agents never wait on Linear.
+4. **Linear in batches, never a gate.** Every `limits.linear_sync_hours` (2) and at each milestone end, in one pass: exclude owner-only flow issues and holds per `docs/tickets.md`. With publication authority, move other issues whose acceptance passes on the green head to Done, each with one comment saying what landed and its commits (that comment is what the next agent reads as a blocker's result), and close a feature issue when all its parts are done. Only you write Linear in the sprint flow; departments and QA report to you. Agents never wait on Linear.
 5. **Milestone review, on the feature branch.** When a milestone's tickets are done, note the green head as its end (its start is the previous milestone's end, or for milestone 0 the point where the feature branch left the base branch) and ask fresh QA for the milestone pass (below). When it is clean, tell the owner in one line, with the golden results and the screenshots. No PR to the base branch.
 6. **Stuck**: `skills/gwstack-run` section 4, reading "no merge" as "no green head with new work".
 
-### A department
+### A builder in a local slot
 Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, its parent feature, its siblings' states, its blockers. For each item or ticket, in your worktree:
 1. `git pull --rebase origin <feature>`.
 2. Reproduce it: a failing test or Playwright step for a behaviour change (`skills/gwstack-fix` steps 2 and 3). A pure refactor or copy change needs none.
@@ -771,8 +761,8 @@ The planner (`python3 scripts/gwstack.py dispatch planner`). **Done means** the 
 
 1. **Check the current one is done**: `skills/gwstack-run` section 7. If it is not, say what is left in three lines and stop; the owner can say `go` or ask for next anyway.
 2. **Gather**: the Linear project's next milestone (its feature issues, as written), the Follow-ups list, parked tickets, the open findings from the latest `.engine/audit/` report, and what the owner has said since.
-3. **Plan it** as `skills/gwstack-plan` sections 2 to 4: feature issues with one sub-issue per department, new golden checks for the new outcomes (asked of the owner in the gate message, with a suggestion for each). Reuse what Linear already has; restructure it where it is wrong, since Linear is context, not script.
-4. **One gate**: one message with the milestone, its features, the new golden checks, and what was dropped or deferred. Their yes starts `go` (`skills/gwstack-run`).
+3. **Plan it** as `skills/gwstack-plan` sections 2 to 4: one issue per independently verifiable outcome, new golden checks for the new outcomes (asked of the owner in the gate message, with a suggestion for each). Reuse what Linear already has; restructure it where it is wrong, since Linear is context, not script.
+4. Present the milestone, features, golden checks and deferred work for approval. Starting a run is separate.
 
 A new version on the same repo keeps `.engine/` and the departments. A new feature branch is the owner's call: ask in the gate message, recommending a new branch per version.
 

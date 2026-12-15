@@ -121,12 +121,12 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("T3 department 'mobile'", out)
         self.assertNotIn("T9", out)
 
-    def test_departments_need_qa_and_own_label(self) -> None:
+    def test_departments_need_qa_but_aliases_are_optional(self) -> None:
         self.edit("departments.yaml", "room: qa", "room: code")
-        self.edit("departments.yaml", "labels: [department:backend]", "labels: [backend]")
+        self.edit("departments.yaml", "name: backend", "name: backend\n    labels: backend")
         out = self.check()[1]
         self.assertIn("QA is always a department", out)
-        self.assertIn("backend labels must include department:backend", out)
+        self.assertIn("backend labels must be a list", out)
 
     def test_lite_mode_caps_building_departments(self) -> None:
         extra = "  - name: data\n    room: data\n    labels: [department:data]\n"
@@ -207,7 +207,7 @@ class GwstackTest(unittest.TestCase):
         with open(os.path.join(gwstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         deps = gwstack._SubsetLoader(text).load()["departments"]
-        self.assertEqual(deps[0]["labels"], ["department:frontend"])
+        self.assertNotIn("labels", deps[0])
         self.assertEqual(deps[0]["color"], "#5b8def")
         with open(os.path.join(gwstack.TEMPLATES, "config.yaml"), encoding="utf-8") as fh:
             cfg = gwstack._SubsetLoader(fh.read()).load()

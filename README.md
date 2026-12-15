@@ -8,7 +8,7 @@
 |---|---|---|
 | `/spec <idea>` | idea to ADR + PRD, a focused interview with examples and follow-ups | `docs/prd/<feature>.md`, an ADR per real decision, the golden inputs |
 | `/mock` | Design a working end-to-end prototype with simulated data | `.engine/mocks/<feature>/v<n>/index.html`, interaction tests and screenshots for approval |
-| `/ticket` | spec + mocks to a Linear project: milestones, features, one sub-issue per department | the plan, for one yes. Linear is context, not a script |
+| `/ticket` | spec + mocks to a Linear project: milestones, features, one ticket per outcome | the plan, for one yes. Linear is context, not a script |
 | `/ship` | build and test on the feature branch, sweep, repair and get a fresh review on the final commit | "Ready for your QA pass" |
 | `/sweep` | a QA swarm walks every page and flow end to end and files each bug in Linear with screenshots | the bug list, filed |
 
@@ -52,7 +52,7 @@ Every change gets an AI review (real bugs only, the second round looks only at t
 
 ## Headless on Mac minis
 
-Label a Linear issue `gw:ship` once. The watcher checks for new work without waking a model. A build, full sweep and fresh review share one run budget. Use `bug` or `feedback` to start another pass after manual QA. [Runner controls and limits](runner/README.md).
+Label a Linear issue `gw:ship` once. The watcher checks for new work without waking a model. A build, full sweep and fresh review share one run budget. Feedback triggers require explicit project opt-in. [Runner controls and limits](runner/README.md).
 
 `runner/gwstack_runner.py` runs the same spells with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview): one mini per project, picking up work from Linear labels (`gw:ship`, `gw:sweep`, `gw:loop` ...), a GitHub comment (`/gw ship`) or a schedule, and posting results back. A code-level guard denies pushes to main and protected branches, merges, branch deletes and deploys; spend is capped per run and per day. Setup and commands: [runner/README.md](runner/README.md).
 
@@ -111,7 +111,7 @@ The queue handles dependencies, conflicting files, department slots and pause de
 
 ## Linear
 
-Linear is the plan and the agents' context, as a tree: project, milestone (an outcome a user could try, never a team), feature issue, and one sub-issue per department part, with blocked-by relations. Your feedback and the bugs QA finds land as sub-issues of their feature. Each agent loads only its slice (its issue, the parent feature, its siblings' states, its blockers and what they landed) instead of the whole spec. Departments are labels: `department:frontend`, `department:backend`, `department:qa`. In the sprint flow the lead writes Linear right after handing work out, and syncs states in one batch every 2 hours; no agent waits on it. Without Linear, the same plan lives in `.engine/plan.md`.
+Plan one ticket per outcome with real dependency relations. One builder uses playbooks through implementation and tests. A fresh reviewer checks the result. Local ownership slots keep file conflicts visible. Legacy labels still help group older issues. See [ticket planning and pickup](docs/tickets.md).
 
 ## Lite or full
 

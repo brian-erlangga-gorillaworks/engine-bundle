@@ -1,0 +1,54 @@
+{
+  "issue": "DEMO-1",
+  "team": "Demo",
+  "project": "Lookup",
+  "problem": "A returning reader loses their place",
+  "goal": "Resume the last page on reload",
+  "start": "Reader on page 4",
+  "rules": "Only the signed-in reader can resume",
+  "excluded": "Sharing positions",
+  "context": [
+    "docs/reader.md#AC4@v2"
+  ],
+  "context_approved": true,
+  "touches": [
+    "web/reader"
+  ],
+  "dependencies": [
+    "DEMO-2"
+  ],
+  "decisions": [],
+  "acceptance": [
+    {
+      "criterion": "AC4",
+      "expected": "Reload opens page 4",
+      "proof": "reader-resume e2e with seed short-book"
+    }
+  ],
+  "risks": {
+    "account_or_secret": {
+      "yes": false,
+      "why": "Local fixture identity"
+    },
+    "sensitive_or_settings": {
+      "yes": false,
+      "why": "Reader view only"
+    },
+    "human_judgment": {
+      "yes": false,
+      "why": "Assert current page"
+    },
+    "second_repo": {
+      "yes": false,
+      "why": "Fixture lives here"
+    },
+    "design_decision": {
+      "yes": false,
+      "why": "Approved in AC4"
+    },
+    "migration_contention": {
+      "yes": false,
+      "why": "No schema changes"
+    }
+  }
+}

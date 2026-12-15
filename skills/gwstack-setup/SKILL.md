@@ -34,18 +34,18 @@ Where the platform offers a choice card or form, use it. Otherwise a numbered me
 ## 3. Propose the departments
 Run the planner's model (`python3 scripts/gwstack.py dispatch planner`) with the repo notes from step 1 and the goal. It proposes 2 to 5 departments for this repo and this feature:
 
-- Split by the parts of the codebase that change for this feature and can be built in parallel without editing the same files. Typical: frontend, backend, qa for a web app; gameplay, engine, content, qa for a game; core, integrations, docs, qa for a library.
-- Each gets `name` (lowercase), `room`, `labels` (always `department:<name>`), `owns` (globs), `model` (`owner`, or `qa` for QA).
+- Prefer a single builder slot spanning the permitted paths and an independent QA slot. Add local slots for real access boundaries or independent work. Existing routes remain valid.
+- Each gets `name` (lowercase), `room`, `owns` (globs), `model` (`owner`, or `qa` for QA).
 - QA is always a department. It owns the end-to-end suite.
 - Lite mode: at most 2 building departments plus QA. Merge the smallest ones.
-- A department that would own fewer than 2 tickets is merged into its neighbour.
+- Never merge access boundaries for convenience.
 
 Show the list to the owner in the same message as the plan (section 5), not as a separate question.
 
 ## 4. Write the files
 Copy `templates/engine/` files into the product repo's `.engine/` (`python3 <engine>/scripts/gwstack.py init`), including `golden/` with the owner's samples in `golden/files/` (gitignored: real files stay on the machine) and one entry per file in `golden.yaml`. Then: `lead.md`, the lead's ten-line brief, with the feature, the Linear project, the branches and what Done means filled in (the owner can rewrite it any time); `config.yaml` with the answers (`flow: sprint`, and `strict_paths` proposed from the repo: auth, money, migrations, shared contracts), `project.md` filled (under 800 words), `departments.yaml` with the proposal, `status.json` with `run.state: running`. With no Linear project, also `plan.md` (the planner fills it). Run `python3 <engine>/scripts/gwstack.py check --repo .` and fix what it reports.
 
-With Linear: create the `department:<name>` labels in the team if they are missing (creating labels needs no owner yes; deleting does).
+Do not create or require Linear department labels. Local slots, ownership and review settings stay in `.engine/`.
 
 Commit `.engine/` to the feature branch: `chore: attach gwstack`. That commit is the only change setup makes to the repo.
 

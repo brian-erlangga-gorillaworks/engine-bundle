@@ -59,6 +59,8 @@ The merge path checks the evidence again before the write and verifies the retur
 
 Start from [the external example](../runner/codex.example.yaml). Pin `delivery.repository` to the exact GitHub owner/repo and `delivery.feature` to the configured feature. Keep `delivery.enabled: false` until a trusted operator approves writes. Set `delivery.allow` to a list of explicitly delegated actions only. For risky changes pin `delivery.reviewer` to the lowercase individual login in the feature's `review.human_reviewer`. Never use an organization or the author.
 
+For [prototype-backed journeys](tickets.md), use the external `delivery.flow_issues` list of exact issue IDs to prevent automatic completion and preserve owner review. It is empty by default.
+
 For a linked Linear project, pin `delivery.linear_project` to the project's configured string, `delivery.linear_project_id` to its UUID and `delivery.linear_team` to the team key. The runner needs the configured Linear API environment variable for direct live lookups. A desktop connector snapshot works for shadow only. No tracker credentials are passed to the model commands. Use the local plan during Codex builds.
 
 Examples below are previews. Each request must independently pass the live gates. Always summarize the proposed operation and target. Append `--apply` only under explicit owner authorization for the action and target, with that action allowed and delivery enabled. Never infer approval from the example, a successful verification or a shadow file.

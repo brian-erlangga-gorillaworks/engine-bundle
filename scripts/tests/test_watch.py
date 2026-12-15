@@ -25,10 +25,11 @@ def page(*labels, feedback=(), cursor=None):
         return {"id": "id-" + name, "name": name}
 
     issue = {"id": "1", "identifier": "DEMO-1", "title": "Search", "url": "https://example.org/1",
-             "labels": {"nodes": [label(s) for s in labels]}}
+             "labels": {"nodes": [label(s) for s in labels], "pageInfo": {"hasNextPage": False}}}
     return {"commands": {"nodes": [issue] if labels else []},
             "issueLabels": {"nodes": [label("gw:done"), label("gw:failed")]},
-            "feedback": {"nodes": [{"id": uid, "identifier": "DEMO-" + uid} for uid in feedback],
+            "feedback": {"nodes": [{"id": uid, "identifier": "DEMO-" + uid, "labels": {"nodes": [label("bug")],
+                              "pageInfo": {"hasNextPage": False}}} for uid in feedback],
                          "pageInfo": {"hasNextPage": bool(cursor), "endCursor": cursor}}}
 
 
@@ -101,7 +102,34 @@ class WatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Checkout needs attention", self.post_linear.call_args.args[1])
         self.assertEqual(self.linear_api.call_args.args[1]["input"]["addedLabelIds"], ["id-gw:failed"])
 
+    async def test_one_ticket_is_never_a_feature_trigger(self):
+        self.linear_api.return_value = page(feedback=["1"])
+        self.assertFalse(await r.watch_once(self.cfg))
+        self.assertFalse(self.linear_api.call_args.args[1]["enabled"])
+        self.cfg["linear"]["allow_feedback_ship"] = True
+        for label in ("agent-ready", "agent-blocked", "needs owner"):
+            self.linear_api.return_value = page("gw:ship", label)
+            self.assertFalse(await r.watch_once(self.cfg))
+            item = page(feedback=["1"])
+            item["feedback"]["nodes"][0]["labels"]["nodes"].append({"name": label})
+            self.linear_api.return_value = item
+            self.assertFalse(await r.watch_once(self.cfg))
+        self.loop.assert_not_awaited()
+        self.post_linear.assert_not_called()
+
+    async def test_hold_does_not_starve_other_commands(self):
+        first = page("gw:ship", "agent-blocked")
+        first["commands"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "next"}
+        second = page("gw:spec")
+        second["commands"]["nodes"][0]["identifier"] = "DEMO-2"
+        self.linear_api.side_effect = [first, second, UPDATED]
+        self.assertTrue(await r.watch_once(self.cfg))
+        self.assertEqual(self.linear_api.call_args_list[1].args[1]["before"], "next")
+        self.loop.assert_not_awaited()
+        self.assertTrue(self.run_once.await_args.args[2].startswith("DEMO-2 "))
+
     async def test_no_dispatch_keeps_command_and_feedback(self):
+        self.cfg["linear"]["allow_feedback_ship"] = True
         self.linear_api.side_effect = [page("gw:spec"), page("gw:ship", "Bug"), page(feedback=["1"])]
         self.run_once.return_value = None
         self.loop.side_effect = [[], [], [STEP]]
@@ -113,6 +141,7 @@ class WatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("DEMO-1", self.loop.await_args.args[1])
 
     async def test_feedback_batched_once_across_pages_and_explicit_requests(self):
+        self.cfg["linear"]["allow_feedback_ship"] = True
         self.linear_api.side_effect = [
             page("gw:ship", "gw:loop", "Bug", "gw:failed"), UPDATED,
             page(feedback=["1", "2"], cursor="next"), page(feedback=["3"]),

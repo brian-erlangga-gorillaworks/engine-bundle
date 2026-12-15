@@ -310,8 +310,9 @@ def check_departments(deps: list[dict], cfg: dict) -> list[str]:
         names.add(name)
         if d.get("room") not in ROOMS:
             out.append(f"departments: {name} room must be one of {', '.join(ROOMS)}")
-        if f"department:{name}" not in (d.get("labels") or []):
-            out.append(f"departments: {name} labels must include department:{name}")
+        aliases = d.get("labels", [])
+        if not isinstance(aliases, list) or any(not isinstance(v, str) or not v.strip() for v in aliases):
+            out.append(f"departments: {name} labels must be a list of legacy aliases")
         par = d.get("parallel", 1)
         if not isinstance(par, int) or not 1 <= par <= MAX_PARALLEL:
             out.append(f"departments: {name} parallel must be 1 to {MAX_PARALLEL}")
@@ -383,7 +384,7 @@ def check_plan(text: str, deps: list[dict], cfg: dict) -> list[str]:
         if t["id"] in seen:
             out.append(f"plan: {t['id']} is listed twice")
         seen.add(t["id"])
-        if names and t["department"] not in names:
+        if names and t["department"] and t["department"] not in names:
             out.append(f"plan: {t['id']} department {t['department']!r} is not in departments.yaml")
         if t["state"] and t["state"] not in TICKET_STATES:
             out.append(f"plan: {t['id']} state {t['state']!r} must be one of {', '.join(TICKET_STATES)}")

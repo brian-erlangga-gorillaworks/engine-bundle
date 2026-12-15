@@ -71,3 +71,9 @@ When replacing an implementation, keep the behavior and update the test referenc
 | scope | Require independent review of out-of-scope suggestions | `test_focused.FocusedTest.test_suggestion_receives_independent_review` |
 | trial_log | Preserve recognized Windows browser shutdown logs without accepting dirty inputs | `test_adaptive.AdaptiveTest.test_trial_preserves_only_new_chromium_shutdown_logs_during_verification` |
 | gpu_log | Preserve isolated Windows trial diagnostics without ignoring unrelated changes | `test_adaptive.AdaptiveTest.test_trial_gpu_diagnostics_preserved_and_other_edits_still_block` |
+| eligibility | Reject unsupported eligibility and propose only | `test_ticket.TicketTest.test_proposal_never_grants_readiness` |
+| recheck | Recheck the current issue and its actual blockers at each pickup | `test_ticket.TicketTest.test_recheck_each_time` |
+| approval | Hold missing human approval or changed scope | `test_ticket.TicketTest.test_human_and_approved_context_required` |
+| aliases | Route without department labels while respecting legacy holds | `test_queue.QueueTest.test_optional_routes_and_human_holds` |
+| triggers | Keep single-ticket readiness separate from feature dispatch | `test_watch.WatchTest.test_one_ticket_is_never_a_feature_trigger` |
+| owner_flow | Protect configured prototype issues from automatic promotion and closure | `test_delivery.Adapters.test_owner_flow_cannot_be_completed_by_delivery` |

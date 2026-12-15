@@ -85,7 +85,7 @@ The feature that prompted this pilot had a green browser suite while its real-fi
 ## Linear setup for the pilot
 
 1. Keep the existing home team, feature project, root issue where applicable, and vertical milestones. A milestone should deliver a user workflow across departments.
-2. Use one primary department label on a pilot issue. The studio understands `Frontend`, `Backend`, `Design`, `QA` and `Coordination`. Add project-scoped saved views filtered by those labels. An unlabeled or ambiguously labeled issue belongs in Unassigned until its owner classifies it.
+2. Existing department labels can group older issues. Leave ambiguous or unlabelled issues in Unassigned. No retagging is required.
 3. Keep a single issue through design, implementation and independent verification. Show contributors as workers attached to it. Split a child issue when it has its own deliverable, dependency or acceptance criterion. A department handoff by itself needs one assignment change.
 4. Keep readiness, owner decisions, proof owed and release gates in their existing records. Record a business decision once in the project's decision record and link it from affected issues.
 5. Consider a separate Linear team when a department actually needs distinct membership, access, workflow administration or a persistent backlog spanning projects. Team creation is a separate organizational decision. See the Teams and Custom Views pages in Linear's documentation.
