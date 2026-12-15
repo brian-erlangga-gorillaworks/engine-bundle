@@ -60,3 +60,4 @@ When replacing an implementation, keep the behavior and update the test referenc
 | reserve | Hold on stale, missing or failed evidence, repeated defects and hard limits | `test_adaptive.AdaptiveTest.test_exact_controls_and_fresh_head_required` |
 | hours | Identify exhausted agent hours without resetting the ledger | `test_chat_preview.PreviewTest.test_hours_exhausted_explains_hold_without_resetting_it` |
 | precheck | A clean model report cannot override failed host verification | `test_adaptive.AdaptiveTest.test_red_proof_never_reaches_review_as_a_cached_success` |
+| gpu_log | Preserve isolated Windows trial diagnostics without ignoring unrelated changes | `test_adaptive.AdaptiveTest.test_trial_gpu_diagnostics_preserved_and_other_edits_still_block` |

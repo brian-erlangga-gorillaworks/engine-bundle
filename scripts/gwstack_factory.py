@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -217,7 +218,30 @@ def scripted(cfg, phase, prompt):
     return report, {"turns": 0}
 
 
+def archive_gpu_log(repo, folder):
+    """Only for a disposable trial where the root log did not exist before the sweep."""
+    root = Path(repo).resolve()
+    src = root / "debug.log"
+    destination = root / folder / "chromium-gpu.log"
+    try:
+        if (not src.is_file() or src.resolve() != src or src.stat().st_size > 65536
+                or destination.parent.parent != root / ".engine/sweep"
+                or destination.resolve() != destination or destination.exists()):
+            return
+        lines = src.read_bytes().splitlines()
+        signature = rb"\[\d{4}/\d{6}\.\d+:ERROR:gpu[\\/][\w\\/]+\.cc:\d+\] [ -~]+"
+        if not lines or not all(re.fullmatch(signature, line) for line in lines):
+            return
+        src.rename(destination)
+    except (OSError, RuntimeError):
+        # Leave ambiguous, locked or pre-existing files to the ordinary clean-tree gate.
+        return
+
+
 async def trial_session(cfg, phase, text, budget):
+    if cfg.get("_trial") and phase == "sweep" and os.name == "nt":
+        if not os.path.lexists(Path(cfg["repo"]) / "debug.log"):
+            cfg = dict(cfg, _archive_trial_gpu_log=archive_gpu_log)
     if cfg.get("_trial") and phase == "sweep" and cfg.get("_verified_cases"):
         text += """ Single-screen synthetic local trial. Read README.md for approved scope and Python.
 The host ran all seven commands plus applicable regression controls. Explore beyond them in Chromium

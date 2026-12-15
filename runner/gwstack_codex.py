@@ -392,7 +392,12 @@ def session(cfg, phase, text="", branch="", head=""):
         if phase == "sweep" and os.name == "nt":
             # Let the runner create the report root so Windows cleanup can traverse it.
             (Path(cfg["repo"]) / cfg.get("_sweep_folder", ".engine/sweep")).mkdir(parents=True, exist_ok=True)
-        report, usage = invoke(cfg, phase, prompt(cfg, phase, branch, head, text, telemetry=telemetry))
+        try:
+            report, usage = invoke(cfg, phase, prompt(cfg, phase, branch, head, text, telemetry=telemetry))
+        finally:
+            archive = cfg.get("_archive_trial_gpu_log")
+            if phase == "sweep" and callable(archive) and cfg.get("_sweep_folder"):
+                archive(cfg["repo"], cfg["_sweep_folder"])
         if phase == "review":
             if not qa._valid(report, branch, head):
                 raise ship.Stop("Missing independent verdict or evidence at this head.")

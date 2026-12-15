@@ -59,6 +59,8 @@ The builder sees all 20 historical cases. This measures repair against known reg
 
 Use the same command with `--adaptive` in place of `--resilience` and a new output path. The trial starts at seven sessions with eleven as the absolute maximum. Each extension releases only enough to fund a builder, a sweep and fresh review. The JSON budget shows the revision, number of covered cases and slots released. A pass still requires the same checks and local delivery preview. Inspect the final sweep evidence even when all commands pass.
 
+During an extended Windows demo sweep only, a newly created root `debug.log` containing exclusively Chromium GPU diagnostics can move into the unique sweep folder as `chromium-gpu.log`. Existing or unrecognized files continue to block a dirty checkout. Normal project runs do not use this behavior.
+
 The external Codex runner supports two separate opt-ins.
 
 - Set `codex.initial_sessions` below `codex.run_sessions` to hold the difference in reserve. For example, use 7 initial, 11 run and 11 daily, and allow five build cycles. A new revision must pass independent checks for the earlier pending cases, including a failing historical control and a successful current check. Repeated or unresolved findings cannot unlock extra sessions. The daily, review, hunt and cycle limits remain hard stops. A new invocation does not inherit progress credit. Projects with no executable prevention cases cannot earn an extension.

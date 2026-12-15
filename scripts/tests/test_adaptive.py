@@ -31,6 +31,34 @@ class AdaptiveTest(unittest.TestCase):
                 self.assertEqual(reserve.limit, 7)
                 self.assertFalse(reserve.grants)
 
+    def test_trial_gpu_diagnostics_preserved_and_other_edits_still_block(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cfg = factory.setup(Path(temp), 1, False)
+            repo = Path(cfg["repo"])
+            leaf = ".engine/sweep/test-run"
+            (repo / leaf).mkdir(parents=True, exist_ok=True)
+            log = repo / "debug.log"
+            target = repo / leaf / "chromium-gpu.log"
+            branch, head = r.ship.feature(cfg)
+            line = b"[1215/130655.477:ERROR:gpu\\ipc\\client\\foo.cc:122] Context failed.\r\n"
+            for rejected in (b"other application log", line + b"unexpected text\n", line * 1300):
+                log.write_bytes(rejected)
+                factory.archive_gpu_log(repo, leaf)
+                self.assertEqual(log.read_bytes(), rejected)
+                self.assertFalse(target.exists())
+            log.write_bytes(line)
+            factory.archive_gpu_log(repo, "../outside")
+            self.assertTrue(log.exists())
+            factory.archive_gpu_log(repo, leaf)
+            self.assertEqual(target.read_bytes(), line)
+            r.ship.pin(cfg, branch, head)
+            log.write_bytes(line * 2)
+            factory.archive_gpu_log(repo, leaf)
+            self.assertEqual(target.read_bytes(), line)
+            self.assertEqual(log.read_bytes(), line * 2)
+            with self.assertRaises(r.ship.Stop):
+                r.ship.pin(cfg, branch, head)
+
     def test_budget_rejects_invalid_thresholds(self):
         for threshold in (-1, 0, True, 1.5, "2", 12):
             with self.assertRaises(r.ship.Stop):
