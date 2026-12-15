@@ -51,6 +51,8 @@ def check(cfg):
     initial = opts.get("initial_sessions", opts.get("run_sessions"))
     if type(initial) is not int or type(opts.get("run_sessions")) is not int or not 1 <= initial <= opts["run_sessions"]:
         errors.append("Set codex.initial_sessions between 1 and run_sessions.")
+    if type(opts.get("focused_repairs", False)) is not bool:
+        errors.append("Set codex.focused_repairs to true or false.")
     if type(opts.get("compact_sweep", False)) is not bool:
         errors.append("Set codex.compact_sweep to true or false.")
     if type(opts.get("recover_timeout", False)) is not bool:
@@ -304,7 +306,7 @@ git writes, remote operations, deployments or permission changes. Omit personal 
                         f"{base}...{head}{fallback}. "
                         f"Exclude from .engine/ these paths: {', '.join(qa.EXCLUDED)}.")
             return compose(guidance=common, playbook=qa.PROMPT, requirements=selected,
-                           task=qa.evidence(cfg), review=str(diff))
+                           task=qa.evidence(cfg) + cfg.get("_scope_review", ""), review=str(diff))
     engine = Path(cfg["engine"])
     path = engine / "skills" / phase / "SKILL.md"
     skill = path.read_text(encoding="utf-8")
@@ -340,6 +342,11 @@ excluding live .engine reports. Python commits that exact list. Return the start
 copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
 updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
+        if "_repair_targets" in cfg:
+            task += """
+During repair, run only the relevant checks and affected end-to-end paths. Reproduce the
+failure before editing. Verify new controls on broken and current behavior. The host runs
+the complete contract at the resulting commit. Do not rerun unrelated suites or create galleries."""
         if "skills/correct/SKILL.md" in text:
             skill += "\n" + (engine / "skills/correct/SKILL.md").read_text(encoding="utf-8")
         if cfg.get("_escalated"):
@@ -357,6 +364,16 @@ unknown expected outcomes. pipeline_eval is null only when no pipeline applies."
 The host already ran the complete independent verification at this HEAD. All {cfg['_verified_cases']}
 golden cases, e2e and all required prevention checks passed. Report these actual counts. Do not
 rerun those commands. Perform the full exploratory sweep yourself, including the affected flows."""
+        if cfg["codex"].get("focused_repairs"):
+            task += """
+Only report reproducible, in-scope product defects in bugs.json. Include functional, accessibility
+and visual defects even when all commands pass. Write [] to bugs.json if clean.
+Do not file hypothetical enhancements as defects.
+Write triage.json with {"head":"<full SHA>","items":[]} even if empty. Each item has exactly
+category ("conflict" or "suggestion"), title and basis (approved source or conflicting clauses),
+max 300 characters each. Conflicting requirements need owner resolution. Suggestions are optional,
+clearly outside the approved scope and subject to independent review. Missing evidence blocks.
+Never use these categories to discard a failed test, a regression or a demonstrated usability defect."""
         if cfg.get("_sweep_folder"):
             task += f"""
 Use only {cfg['_sweep_folder']}/ for output. Save confirmed findings incrementally as a JSON array in

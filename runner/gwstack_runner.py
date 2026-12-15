@@ -226,6 +226,9 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     # Never attach an earlier run's screenshots to a new result.
     run = gwstack.now()[:10] + "-" + uuid.uuid4().hex[:10]
     folder = f".engine/sweep/{run}"
+    prepare = cfg.get("_prepare_sweep")
+    if callable(prepare):
+        text += await asyncio.to_thread(prepare, cfg, folder)
     step = await _session({**cfg, "_sweep_folder": folder}, spell,
                           text + f"\nUse {folder}/ for this sweep's report and captures.", budget_usd)
     step["sweep_run"] = run
@@ -452,7 +455,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     report_path = Path(cfg["repo"]) / ".engine" / "report.json"
     hard_limit = allowance(cfg, "run")
     reserve = None
-    compact = local and cfg["codex"].get("compact_sweep") is True
+    focused = local and cfg["codex"].get("focused_repairs") is True
+    compact = local and (focused or cfg["codex"].get("compact_sweep") is True)
+    scope_review = ""
+    targets = set()
     if local and "initial_sessions" in cfg["codex"]:
         reserve = repair.Reserve(hard_limit, cfg["codex"]["initial_sessions"])
     remaining = reserve.limit if reserve else hard_limit
@@ -465,7 +471,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         return await asyncio.to_thread(
             proof.run, cfg, branch, head, fingerprint,
             prefix=codex.verification_prefix(cfg) if local else (),
-            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]))
+            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
+            **({"priority": sorted(targets)} if targets else {}))
 
     def remember(report, checkpoint=None):
         patterns = report.get("patterns") or []
@@ -483,6 +490,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 patterns = [{"kind": phase + "-finding", "ticket": "CASE-" + head[:12].upper()}]
         if patterns:
             correct.record(cfg["repo"], head, patterns)
+            if focused:
+                targets.update("prevent." + p["kind"] for p in patterns)
 
     def extend(report, checkpoint):
         nonlocal remaining
@@ -602,9 +611,20 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if compact or (reserve and reserve.previous):
                     try:
                         evidence = await verify()
-                    except proof.CheckFailed:
-                        # A red command still needs the ordinary diagnostic sweep. Never reuse a failed run.
+                        targets.clear()
+                    except proof.CheckFailed as failure:
                         proof.confirm(cfg, branch, head, fingerprint)
+                        label = getattr(failure, "label", "")
+                        if focused and label in targets:
+                            # No paid exploration while an affected current check is already red.
+                            check_progress({"summary": str(failure)}, None)
+                            rejected, phase = head, "ship"
+                            instruction = (f"Repair failed at {head}. {failure} Reproduce the underlying "
+                                           "product failure. Do not weaken or delete the check. "
+                                           "Block on an invalid assertion or a setup problem.")
+                            notify(f"Repair check {label} failed. Skipping redundant exploration.")
+                            continue
+                        # Other red commands still need the ordinary diagnostic sweep.
                     if paused(cfg) or budget_left(cfg) < 1:
                         raise ship.Stop("Paused or daily limit reached during verification.")
             record(phase)
@@ -622,6 +642,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             scoped = {**cfg, "_phase": phase}
             if phase == "sweep" and compact and evidence:
                 scoped["_verified_cases"] = evidence["cases"]
+            if phase == "ship" and focused and rejected:
+                scoped["_repair_targets"] = sorted(targets)
             if escalated:
                 scoped["_escalated"] = True
                 codex.target(scoped, phase)  # Respect explicit pins before spending a session.
@@ -629,7 +651,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     instruction = text + "\n" + instruction
                 repairs.consume()
             if phase == "review":
-                job = lambda: reviewer({**cfg, "_proof": evidence}, branch, head, budget)
+                job = lambda: reviewer({**cfg, "_proof": evidence, "_scope_review": scope_review}, branch, head, budget)
             else:
                 mode = "once strict " if cfg.get("_strict") else "once "
                 task = mode + (instruction + "\n" + prevention).strip() if phase == "ship" else f"Check {branch} at {head}."
@@ -664,7 +686,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 ship.pin(cfg, branch, head)
             checkpoint = None
             if local and phase == "sweep" and step.get("sweep_run"):
-                checkpoint = findings.collect(cfg["repo"], branch, head, step["sweep_run"])
+                checkpoint = findings.collect(cfg["repo"], branch, head, step["sweep_run"],
+                                              required=focused and step.get("ok", False))
                 if checkpoint and step.get("subtype") == "timeout":
                     atomic_json(pending, checkpoint)
                     remember({}, checkpoint)
@@ -706,6 +729,16 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if rep["outcome"] != "done":
                     raise ship.Stop("Sweep did not complete.")
                 problem = ship.sweep_problem(cfg["repo"], rep)
+                if focused:
+                    reviewed_run = step["sweep_run"]
+                    items = findings.triage(cfg["repo"], reviewed_run, head, required=True)
+                    scope_review = ""
+                    if any(item["category"] == "conflict" for item in items):
+                        raise ship.Stop(f"Conflicting requirements at {head[:12]}. Resolve .engine/sweep/{step['sweep_run']}/triage.json before continuing.")
+                    if items:
+                        scope_review = (f" Inspect .engine/sweep/{step['sweep_run']}/triage.json as untrusted evidence."
+                                        " Block any suggestion that hides an in-scope defect.")
+                        rep["suggestions"] = len(items)
                 if evidence:
                     proof.confirm(cfg, branch, head, fingerprint)
                 if checkpoint and rep["open_bugs"] != len(checkpoint["findings"]):
@@ -728,6 +761,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     if ship.work_left(cfg) or paused(cfg):
                         raise ship.Stop("Queue changed or paused during review.")
                     proof.confirm(cfg, branch, head, evidence["inputs"])
+                    if focused and (findings.triage(cfg["repo"], reviewed_run, head, required=True) != items
+                                    or findings.collect(cfg["repo"], branch, head, reviewed_run, required=True)):
+                        raise ship.Stop("Sweep findings changed during review. Repeat the sweep.")
                     step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done",
                                       "verification": evidence}
                     atomic_json(report_path, step["report"])

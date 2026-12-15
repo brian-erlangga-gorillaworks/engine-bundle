@@ -61,10 +61,21 @@ Use the same command with `--adaptive` in place of `--resilience` and a new outp
 
 During an extended Windows demo sweep only, a newly created root `debug.log` containing exclusively Chromium GPU diagnostics can move into the unique sweep folder as `chromium-gpu.log`. Existing or unrecognized files continue to block a dirty checkout. Normal project runs do not use this behavior.
 
-The external Codex runner supports two separate opt-ins.
+### Qualification trial
+
+Use `--qualification` in place of `--adaptive` with a new trial directory. This adds explicit acceptance guidance learned from previous trials, including opaque identifiers and simultaneous retries. Compare results as separate runs with different starting guidance. Keep unseen examples outside the checkout. This trial starts with an approved plan and ends at a simulated local delivery.
+
+Install Pillow in the host Python environment and provide FFmpeg on PATH or the Playwright video runtime on Windows. Once the full contract passes at a revision, a sandboxed script records two browser journeys in parallel at 390 and 1440 pixels. It collects 12 paired states, layout and request observations, video motion candidates and a contact sheet. Motion candidates need interpretation. The sweep still explores remaining paths, reproduces issues and records a verdict. Missing evidence blocks qualification. This example is specific to the disposable import app.
+
+### Runner settings
+
+The external Codex runner supports these opt-ins.
 
 - Set `codex.initial_sessions` below `codex.run_sessions` to hold the difference in reserve. For example, use 7 initial, 11 run and 11 daily, and allow five build cycles. A new revision must pass independent checks for the earlier pending cases, including a failing historical control and a successful current check. Repeated or unresolved findings cannot unlock extra sessions. The daily, review, hunt and cycle limits remain hard stops. A new invocation does not inherit progress credit. Projects with no executable prevention cases cannot earn an extension.
 - Set `codex.compact_sweep: true` to have Python run configured checks before a full exploratory sweep. Only verified counts reach the sweep model. A red command returns to the regular diagnostic sweep. Recheck revision and input fingerprints after exploration and after review. A failed or stale result cannot establish readiness. The project must have reproducible, isolated checks.
+
+- Set `codex.focused_repairs: true` to include compact sweeps and focus each repair on reproducing and testing affected paths. Python prioritizes affected prevention checks when compatible with configured parallel groups. A failing current check for a targeted repair returns directly to the builder within the existing retry limits. Every check must pass at the new revision before approval, including broken controls with their expected failure code.
+- Focused sweeps record all in-scope issues including polish in `bugs.json` and save `triage.json` alongside it. Use `{"head":"<full commit>","items":[]}` when there are no separate decisions. Each item needs a category, title and basis. A `conflict` pauses for a product decision. The independent reviewer checks each `suggestion` against approved scope. Missing, inconsistent or changed findings block approval.
 
 In a Codex project chat, `$gwstack-chat ship` follows the playbook directly. It does not start the external runner or use its session reserve. Preview the checkout first. Working and waiting records consume agent hours until reconciled with real writers. Never erase the ledger or raise limits to hide abandoned records.
 

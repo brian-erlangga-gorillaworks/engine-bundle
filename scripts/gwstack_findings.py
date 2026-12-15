@@ -25,10 +25,12 @@ def _artifact(repo, run, name, limit):
     return data
 
 
-def collect(repo, branch, head, run, *, imported=False):
+def collect(repo, branch, head, run, *, imported=False, required=False):
     """Runner-created folders have a unique ID. An older import must name the exact head."""
     payload = _artifact(repo, run, "bugs.json", 256_000)
     if payload is None:
+        if required:
+            raise ship.Stop("Missing sweep findings. Save bugs.json even when empty.")
         return None
     if imported:
         report = _artifact(repo, run, "report.md", 512_000)
@@ -53,6 +55,27 @@ def collect(repo, branch, head, run, *, imported=False):
         return None
     return dict(repo=str(Path(repo).resolve()), branch=branch, head=head, run=run,
                 digest=hashlib.sha256(payload).hexdigest(), findings=found)
+
+
+def triage(repo, run, head, *, required=False):
+    """Only undecided requirements and suggestions go here. Bugs never get filtered."""
+    payload = _artifact(repo, run, "triage.json", 32000)
+    if payload is None and not required:
+        return []
+    try:
+        doc = json.loads((payload or b"").decode("utf-8-sig"))
+    except ValueError as exc:
+        raise ship.Stop("Missing or invalid sweep triage. Check triage.json.") from exc
+    if not isinstance(doc, dict) or doc.get("head") != head or not isinstance(doc.get("items"), list):
+        raise ship.Stop("Triage must match the sweep revision.")
+    items = doc["items"]
+    if len(items) > 24 or any(
+            not isinstance(item, dict) or set(item) != {"category", "title", "basis"}
+            or item["category"] not in ("conflict", "suggestion")
+            or not all(isinstance(item[k], str) and 0 < len(item[k].strip()) <= 300 for k in ("title", "basis"))
+            for item in items):
+        raise ship.Stop("Every triage entry needs a category, title and approved scope reference.")
+    return items
 
 
 def instruction(data, repo, branch, head):

@@ -92,7 +92,15 @@ an in-memory loopback service. No production data, permanent storage or external
 """
 
 
-def setup(folder, width, live, *, resilience=False, adaptive=False):
+QUALIFICATION = """
+Use opaque IDs, reject malformed UTF-8 and handle concurrent actions and repeated requests.
+Make simultaneous pending retries distinguishable visually and to assistive tech even for
+invisible or similar IDs. Keep layout, focus and status predictable on slow or failed requests.
+Never resend a confirmed write during count recovery. Conflicting hours are outside this demo.
+"""
+
+
+def setup(folder, width, live, *, resilience=False, adaptive=False, qualification=False):
     repo = folder / "app"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
@@ -126,7 +134,8 @@ def setup(folder, width, live, *, resilience=False, adaptive=False):
             raise r.ship.Stop("Trial matched the wrong outcome.")
     r.atomic_json(repo / intent.INDEX, dict(mapping, approved=True))
     intent.load(repo)
-    (repo / "README.md").write_text(BRIEF + sys.executable + "\n" + (HISTORY if resilience else ""), encoding="utf-8")
+    (repo / "README.md").write_text(BRIEF + sys.executable + "\n" + (HISTORY if resilience else "")
+                                    + (QUALIFICATION if qualification else ""), encoding="utf-8")
     for name in ("index.html", "service.py", "verify.py"):
         shutil.copyfile(FIXTURE / name, repo / name)
     git(repo, "add", ".")
@@ -141,6 +150,9 @@ def setup(folder, width, live, *, resilience=False, adaptive=False):
         cfg["_trial"] = True
         if adaptive:
             cfg["codex"].update(initial_sessions=7, run_sessions=11, daily_sessions=11, compact_sweep=True)
+            if qualification:
+                cfg["_qualification"] = True
+                cfg["codex"]["focused_repairs"] = True
     if live:
         problems = r.check_config(cfg)
         if problems:
@@ -238,11 +250,50 @@ def archive_gpu_log(repo, folder):
         return
 
 
+def prepare_walk(cfg, folder):
+    """Collect baseline evidence in confinement. The independent sweep still owns the verdict."""
+    branch, head = r.ship.feature(cfg)
+    path = Path(cfg["repo"]) / folder
+    (path / "evidence").mkdir(parents=True)
+    shutil.copyfile(FIXTURE / "walk.py", path / "walk.py")
+    # On Windows, files created by the sandbox can be unreadable to the dashboard.
+    states = ("empty no-file invalid selected preview saving save-failed recovered "
+              "quoted count-failed count-recovered reloaded").split()
+    outputs = ["screens.md", "contact.png", "observations.json"]
+    for width in (390, 1440):
+        outputs += [f"evidence/{state}-{width}.png" for state in states]
+        outputs.append(f"evidence/journey-{width}.webm")
+    for name in outputs:
+        (path / name).touch(exist_ok=False)
+    cmd = r.codex.verification_prefix(cfg) + [sys.executable, "-B", str(path / "walk.py")]
+    result = subprocess.run(cmd, cwd=cfg["repo"], env=r.proof.environment(), timeout=120, capture_output=True)
+    r.ship.pin(cfg, branch, head)
+    if result.returncode or any(not (path / name).stat().st_size for name in outputs):
+        raise r.ship.Stop(f"Trial browser evidence incomplete at {head[:12]}. "
+                          + result.stderr.decode(errors="replace")[-400:])
+    return """
+The host also captured 12 states at both widths on this commit in this sweep folder.
+Inspect contact.png, observations.json (motion candidates are signals, not verdicts) and
+the relevant originals or video segments. Keep screens.md and append evidence for new
+paths. Complete exploratory coverage beyond the scripted journey, batching both widths
+and prior fixes into one concise pass where possible. Avoid duplicate captures and logs."""
+
+
 async def trial_session(cfg, phase, text, budget):
     if cfg.get("_trial") and phase == "sweep" and os.name == "nt":
         if not os.path.lexists(Path(cfg["repo"]) / "debug.log"):
             cfg = dict(cfg, _archive_trial_gpu_log=archive_gpu_log)
-    if cfg.get("_trial") and phase == "sweep" and cfg.get("_verified_cases"):
+    if cfg.get("_qualification") and phase == "ship":
+        text += """ Local single-screen demo. Read README.md for full approved scope and Python.
+Keep the plan scope, README, drivers and contracts unchanged. No external integrations.
+Make changes only in this checkout. Reserve time to return the structured result."""
+        if "_repair_targets" in cfg:
+            text += " Run the reproducer and affected tests only. Host reruns the full contract."
+        else:
+            text += " Run the seven commands in the README with -B."
+    elif cfg.get("_trial") and phase == "sweep" and cfg.get("_verified_cases"):
+        if cfg.get("_qualification"):
+            cfg = dict(cfg, _prepare_sweep=prepare_walk)
         text += """ Single-screen synthetic local trial. Read README.md for approved scope and Python.
 The host ran all seven commands plus applicable regression controls. Explore beyond them in Chromium
 at 390 and 1440 pixels. Reproduce prior fixes and challenge combinations of recovery, keyboard,
@@ -270,14 +321,17 @@ Allow three minutes for this one-page app. Return done with real counts if compl
     if phase == "sweep" and cfg.get("_trial") and cfg["codex"].get("compact_sweep") and step.get("ok"):
         report = step["report"]
         folder = Path(cfg["repo"]) / ".engine/sweep" / step["sweep_run"]
+        minimum = 24 if cfg.get("_qualification") else 2
         if report.get("sweep_clean") and (not (folder / "report.md").is_file()
-                or not (folder / "bugs.json").is_file() or (report.get("gallery") or {}).get("screenshots", 0) < 2):
+                or not (folder / "bugs.json").is_file() or (report.get("gallery") or {}).get("screenshots", 0) < minimum):
             step.update(ok=False, subtype="blocked")
             report.update(outcome="blocked", summary="Missing visual sweep evidence for the trial.")
     return step
 
 
-def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=False):
+def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=False, qualification=False):
+    if qualification:
+        adaptive = True
     if adaptive:
         resilience = True
     if resilience and (not live or width != 1):
@@ -289,7 +343,7 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
         else:
             folder = Path(trial_dir).resolve()
             folder.mkdir(exist_ok=False)
-        cfg = setup(folder, width, live, resilience=resilience, adaptive=adaptive)
+        cfg = setup(folder, width, live, resilience=resilience, adaptive=adaptive, qualification=qualification)
         repo = cfg["repo"]
         (Path(repo) / ".engine/sweep").mkdir(exist_ok=True)
         baseline = observations(repo)
@@ -397,6 +451,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Use real Codex sessions, four by default")
     parser.add_argument("--resilience", action="store_true", help="Single live builder, 20 additional cases, seven sessions maximum")
+    parser.add_argument("--qualification", action="store_true", help="Adaptive trial with focused repairs and paired browser captures")
     parser.add_argument("--adaptive", action="store_true", help="Extended trial with compact sweeps and 7 to 11 sessions")
     parser.add_argument("--trial-dir", type=Path, help="Keep the trial in a new directory for independent checks")
     parser.add_argument("--builders", type=int, choices=[1, 2], default=2)
@@ -405,13 +460,14 @@ def main():
     args = parser.parse_args()
     if args.discovery_only and not args.live:
         parser.error("--discovery-only requires --live")
-    if args.discovery_only and (args.resilience or args.adaptive or args.trial_dir):
+    if args.discovery_only and (args.resilience or args.adaptive or args.qualification or args.trial_dir):
         parser.error("Discovery runs separately from the build trial")
     if args.trial_dir and args.out and args.out.resolve().is_relative_to(args.trial_dir.resolve()):
         parser.error("Keep the result outside the new trial directory")
     try:
         result = discovery() if args.discovery_only else run_once(
-            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir, adaptive=args.adaptive)
+            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir, adaptive=args.adaptive,
+            qualification=args.qualification)
     except (r.ship.Stop, OSError, subprocess.SubprocessError) as exc:
         result = dict(passed=False, error=str(exc)[:400])
     if args.out:

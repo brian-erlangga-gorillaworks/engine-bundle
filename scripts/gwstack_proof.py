@@ -225,7 +225,7 @@ def confirm(cfg, branch, head, fingerprint):
         raise ship.Stop("Verification inputs changed. Repeat the sweep at a stable revision.")
 
 
-def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None):
+def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, priority=()):
     repo = cfg["repo"]
     ship.pin(cfg, branch, head)
     project = gwstack.load_config(repo)
@@ -236,6 +236,14 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None):
     limit = cfg.get("verification_timeout_seconds", 900)
     if type(limit) is not int or limit < 1:
         raise ship.Stop("Set a positive verification_timeout_seconds.")
+    # Focus on the affected prevention suites first. No result can cross a commit,
+    # and the remaining jobs must run before this function can return evidence.
+    if priority:
+        labels = {k for k in priority if k.startswith("prevent.")}
+        def targeted(job):
+            return job[0] in labels or (job[0].endswith(".broken") and job[0].rsplit(".", 2)[0] in labels)
+        if not any(targeted(job) and job[0] in parallel for job in jobs):
+            jobs = sorted(jobs, key=lambda job: not targeted(job))
     results = []
     if env is None:
         env = environment()
@@ -245,8 +253,10 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None):
         started = time.monotonic()
         code, passed = _job(argv, repo, env, limit, label, prefix)
         if code != expected:
-            raise CheckFailed(f"Verification {label} returned exit {code}, expected {expected}. "
-                            "Reproduce the failure before retrying.")
+            failure = CheckFailed(f"Verification {label} returned exit {code}, expected {expected}. "
+                                  "Reproduce the failure before retrying.")
+            failure.label = label
+            raise failure
         result = {"id": label, "exit": code, "seconds": round(time.monotonic() - started, 2)}
         if passed:
             result["tests_passed"] = passed
