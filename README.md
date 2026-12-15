@@ -25,7 +25,7 @@ Claude Code (CLI or desktop):
 
 For **headless Codex on Windows**, use the [PowerShell quick start](runner/README.md#codex-on-windows). It uses the signed-in Codex CLI, local plan and a fresh read-only review. No Claude SDK or API key is required for this mode.
 
-For interactive Codex and ChatGPT, put `codex/AGENTS.md` in the repo as `AGENTS.md` and say "start gwstack".
+For **interactive Codex**, link the [chat skill](docs/gwstack-cheatsheet.md#in-a-codex-project-chat) and type `$`, select **gwstack Chat**, then enter `preview`. Keep the project's own instructions. The combined `codex/AGENTS.md` is a reference and can exceed Codex's [default project instruction limit](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
 
 ## A project already under way
 

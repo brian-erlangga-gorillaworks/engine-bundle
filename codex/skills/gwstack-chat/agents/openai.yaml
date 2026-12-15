@@ -1,0 +1,6 @@
+interface:
+  display_name: "gwstack Chat"
+  short_description: "Preview a feature or work on one issue in chat"
+  default_prompt: "Use $gwstack-chat preview to inspect this checkout without making changes."
+policy:
+  allow_implicit_invocation: false

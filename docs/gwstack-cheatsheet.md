@@ -14,7 +14,40 @@
 
 In Claude Code use the plugin names, such as `/gwstack:spec` and `/gwstack:ship`. To try a local checkout, run [`claude --plugin-dir /path/to/engine-bundle`](https://code.claude.com/docs/en/cli-reference) from your product repo.
 
-In Codex, open the product repo and say “Use gwstack from <bundle path>. Read ENGINE.md and skills/ship/SKILL.md there. Run /ship on my current feature branch.” The bundle's `codex/AGENTS.md` is also available when you need the combined instructions.
+## In a Codex project chat
+
+Use the existing checkout for your feature. Select the model and effort below the composer. The chat uses your selected model. The project's role table does not switch it. For a trial, pick a moderate effort and use a single chat. Type `$`, choose **gwstack Chat**, then type the action. The examples show `$gwstack-chat` for the selected skill. Some installations show the qualified name `gwstack:gwstack-chat` in the picker.
+
+| Type in chat | What to expect |
+|---|---|
+| `$gwstack-chat preview` | Local branch, commit, known upstream lag, queue and acceptance blockers. No network, edits or additional sessions. |
+| `$gwstack-chat check why the Save label sits high on mobile` | Focused read-only investigation and one proposed regression check. |
+| `$gwstack-chat fix the Save label and test it at 390px` | Reproduce, implement and test that issue in this chat. |
+| `$gwstack-chat sweep --report-only` | Full diagnostic when the local app and fixtures are ready. |
+| `$gwstack-chat ship` | Use the full playbook in chat. Completion requires all checks and fresh review. |
+
+The first three actions work without an unattended runner. Preview reads only locally known references and the local plan. It does not fetch, query Linear, launch models or verify the app. A preview with no blockers is not a release verdict. Keep existing project rules in mind, especially if another checkout still uses a coordinator-only workflow.
+
+### One-time setup
+
+Link the explicit [chat skill](../codex/skills/gwstack-chat/SKILL.md) from a stable bundle checkout into a [Codex skill location](https://learn.chatgpt.com/docs/build-skills). This user link works across local projects. For one repo only, use that repo's `.agents/skills` folder instead. Run from the bundle root and keep it in place.
+
+Windows PowerShell
+
+```powershell
+$skills = Join-Path $HOME ".agents/skills"
+New-Item -ItemType Directory -Force -Path $skills | Out-Null
+New-Item -ItemType Junction -Path "$skills/gwstack-chat" -Target (Resolve-Path "codex/skills/gwstack-chat").Path
+```
+
+macOS or Linux
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/codex/skills/gwstack-chat" "$HOME/.agents/skills/gwstack-chat"
+```
+
+Use a new chat. If the skill does not appear, restart Codex or point the chat directly at the skill file. The skill uses Git and Python 3.10+ from this machine. Keep the linked folder attached to the full bundle. No need to copy the combined manual into a product repo.
 
 ## When you want to step in
 
