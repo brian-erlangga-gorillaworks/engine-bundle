@@ -30,7 +30,7 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 ## 3. Merge
 When QA reports `clean at <sha>`:
 1. Check the PR's head is that sha and CI is green on it.
-2. Merge into the feature branch (squash). Move the ticket to Done.
+2. Merge through the review gate, never with a bare merge: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai <QA's risk verdict>` (`skills/ship` section 2b). Low risk merges at once; risky waits for its one human review. Move the ticket to Done when it merges.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
 When QA reports `round 2 not clean` the ticket goes to section 4.

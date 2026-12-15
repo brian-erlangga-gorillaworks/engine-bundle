@@ -78,6 +78,7 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
 - A builder never approves its own PR. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
+- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Merges go through `scripts/gwstack_review.py merge`, which never merges into the base branch or a protected branch.
 - In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ### 6. How every agent works
@@ -258,6 +259,18 @@ Golden flows prove the UI path. They do not catch a prompt tweak that turns 37.5
 
 Real files and what they contain never go into git, tickets, logs or PRs; the eval prints file names, field names and pass/fail only.
 
+### 2b. Review gate: most changes merge with no human, risky ones get exactly one
+Every change gets an AI review and a risk tier; the tier decides how many humans see it: **zero or one, never two**. Settings: `review:` in `.engine/config.yaml`.
+
+1. **AI review, every change**: QA on a different model (`skills/gwstack-qa`): real bugs only, each shown failing; round 2 looks only at the delta and never reopens closed findings. QA ends its review with a risk verdict, `low` or `risky` with one line why, judged against `.engine/project.md` (what the product is, where a mistake is costly).
+2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
+3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
+   - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.
+   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
+4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n>` merges it. Nothing waits on them except that PR; the swarm works on.
+5. **Steward, every open PR**: a QA agent keeps each waiting PR ready to land: merges the feature branch into it on a conflict, fixes failing tests at the root (never skips one), and re-runs the AI review on the delta. The steward never approves and never merges; only the gate does.
+6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
+
 ### 3. The loop to manual QA
 After the plan's tickets are green on every loop in section 2, keep going without the owner:
 1. **Sweep**: run `/sweep` (`skills/sweep`): a QA swarm walks every page and flow and files each bug in Linear with screenshots.
@@ -265,7 +278,7 @@ After the plan's tickets are green on every loop in section 2, keep going withou
 3. **Polish**: once a sweep files no blocking bug, run `/sweep --fix` for the polish findings (`skills/gwstack-polish`).
 4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to `limits.hunt_passes` (3) sweeps. What is still open after that goes to the owner as one list with a recommendation each.
 
-Stop and ask the owner only for: a decision that changes the goal, anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
+Stop and ask the owner only for: a decision that changes the goal, a risky change's one review (section 2b, batched; the loop keeps going meanwhile), anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
 
 ### 4. Ping the owner for manual QA
 Only when section 3 ends clean: `Ready for your QA pass at <sha> on <branch>: <what changed>. Golden <n>/<n>, pipeline eval <score>, e2e green, sweep clean.` With screenshots of the changed screens. What the owner finds (text, screenshots, or Linear issues labelled `bug` or `feedback`) comes back as sprint items and re-enters the loop at step 2.
@@ -518,7 +531,7 @@ Runs on the coordinator's model for the whole run. Reads `ENGINE.md`, `.engine/c
 ### 3. Merge
 When QA reports `clean at <sha>`:
 1. Check the PR's head is that sha and CI is green on it.
-2. Merge into the feature branch (squash). Move the ticket to Done.
+2. Merge through the review gate, never with a bare merge: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai <QA's risk verdict>` (`skills/ship` section 2b). Low risk merges at once; risky waits for its one human review. Move the ticket to Done when it merges.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
 When QA reports `round 2 not clean` the ticket goes to section 4.
@@ -572,10 +585,11 @@ Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, it
 3. Make the smallest change, inside the folders your department `owns`. A change another department owns goes to it as an item, through the lead.
 4. Run the fast checks: the tests and lint for the touched paths, and the item's own check. Green, or no push.
 5. Commit one complete change: `<department>: <what> (<F-id or ticket>)`. Check `python3 <engine>/scripts/gwstack.py commit-size`: over `limits.commit_lines` (150), split it into commits that each pass on their own.
-6. Push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
+5b. Classify it (`skills/ship` section 2b): `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <low|risky> --ai-reason "<why>"`, giving your own honest risk verdict. Risky (exit 1): do not push to the feature branch; open a PR into it instead, with the reasons at the top, and tell the lead `F12 risky PR #<n>`. QA reviews it and the owner is its one human reviewer.
+6. Low risk: push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
 7. Report one line to the lead: `F12 pushed <sha>`. Take the next item.
 
-**Take the strict flow instead** (a branch, a PR, a QA round, the coordinator merges; `skills/gwstack-build`) when the change touches `strict_paths`, or money totals, auth, permissions, personal data or a migration, or changes a contract another department builds against.
+**Take the strict flow instead** (a branch, a PR, a QA round, the gate merges; `skills/gwstack-build`) when step 5b says risky, or the change touches money totals, auth, permissions, personal data or a migration, or changes a contract another department builds against.
 
 A revert from QA comes with the failing step and its screenshot. Fix forward and push again; do not revert the revert.
 
@@ -692,7 +706,7 @@ For `Ready <ticket> <PR> at <sha>`:
    - **blocking**: you can show it fail at this sha (a failing command or test, or steps with the wrong result), it breaks an acceptance line, it leaks real data, or it changes behaviour outside the ticket that the house rules protect.
    - **follow-up**: everything else, including problems that were already on the feature branch and that the diff neither changes nor newly reaches. A worry with no failing run is a follow-up or nothing.
 4. A ticket that changes a shared contract (an API shape, a schema, an event, a shared type): run `skills/blast-radius` too. A high-risk ticket (money, auth, permissions, personal data, migrations) gets a second QA reviewer on the other model family; both must say clean (`skills/gwstack-extras`).
-5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha>` to the coordinator, with the follow-ups.
+5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha> risk <low|risky>: <one line why>` to the coordinator, with the follow-ups. The risk verdict feeds the review gate (`skills/ship` section 2b): `risky` when a mistake here would be costly (money, people's data, security, an outside submission, a prompt or reader whose output moved), else `low`.
 
 ### Round 2: only the change
 For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the callers they touch, and rerun the steps that failed. Clean: `clean at <sha>`. Not clean: report `round 2 not clean <ticket>` to the coordinator with what is still open, marked blocking or follow-up. There is no round 3; the coordinator decides.
@@ -803,7 +817,7 @@ The core run proves every ticket on the running app, has QA review it once on an
 
 | Layer | Default | Switch on for | How |
 |---|---|---|---|
-| Second QA reviewer on the other model family | high-risk tickets only (money, auth, permissions, personal data, migrations) | any ticket the owner names | The coordinator starts a second QA agent (`dispatch qa --platform <the other one>`). Both must say clean. Still 2 rounds at most. |
+| Second QA reviewer on the other model family | high-risk tickets only (money, auth, permissions, personal data, migrations) | any ticket the owner names | The coordinator starts a second QA agent (`dispatch qa --platform <the other one>`). Both must say clean. Still 2 rounds at most. This is a second AI reviewer, never a second human: a change has at most one human reviewer (`skills/ship` section 2b). |
 | Blast radius | tickets that change a shared contract (an API shape, a schema, an event, a shared type) | | QA runs `skills/blast-radius` |
 | Interrogate | off | a contested design before it is built | `skills/interrogate` |
 | Formal check | off | a rule that tests rarely reach (money totals, state machines, concurrency) | `skills/formal-check` |

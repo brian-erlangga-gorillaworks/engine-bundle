@@ -5,6 +5,7 @@
   gwstack_evals.py run     [--task ID ...] [--repeat N] [--out FILE] [--dry-run] [--keep]
   gwstack_evals.py compare RESULT [--baseline evals/baseline.json]
   gwstack_evals.py baseline RESULT                  make RESULT the new evals/baseline.json
+  gwstack_evals.py outcomes --repo PATH [--days N]  real-run outcomes of the review gate in a product repo
 
 Each task (evals/tasks/*.yaml) copies a fixture repo into a fresh git checkout, runs one spell headless
 through runner/gwstack_runner.py (the Claude Agent SDK), then runs hidden checks the agent never sees.
@@ -169,6 +170,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--baseline", default=os.path.join(EVALS, "baseline.json"))
     b = sub.add_parser("baseline")
     b.add_argument("result")
+    oc = sub.add_parser("outcomes")
+    oc.add_argument("--repo", required=True)
+    oc.add_argument("--days", type=int, default=30)
     args = p.parse_args(argv)
 
     if args.cmd == "list":
@@ -211,6 +215,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"worse: {line}")
         print("verdict: " + ("worse than the baseline" if worse else "no regression"))
         return 1 if worse else 0
+    if args.cmd == "outcomes":
+        import gwstack_review as gr
+        repo = os.path.abspath(args.repo)
+        st = gr.stats(gr.read_outcomes(repo, args.days), float(gr.review_config(repo).get("target_auto_share", 0.5)))
+        print(f"last {args.days} days: {st['merged']} merged, {st['auto_share']:.0%} with no human, "
+              f"came back per 1000: low {st['came_back_per_1000']['low']}, risky {st['came_back_per_1000']['risky']}")
+        for line in st["advice"]:
+            print(f"advice: {line}")
+        return 0
     if args.cmd == "baseline":
         result = json.load(open(args.result))
         if result.get("dry_run"):

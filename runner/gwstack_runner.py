@@ -120,7 +120,7 @@ def guard_bash(command: str, protected: list[str]) -> str | None:
             if _branch_matches(target, protected):
                 return f"pushing to {target} needs the owner's own yes; push to the feature branch"
     if re.search(r"\bgh\s+pr\s+merge\b", cmd) or re.search(r"\bgh\s+api\b[^;&|]*/pulls/\d+/merge\b", cmd):
-        return "merging a PR needs the owner's own yes"
+        return "merge through scripts/gwstack_review.py merge, the review gate (it never merges into the base branch)"
     if re.search(r"\bgit\s+branch\s+[^;&|]*-(D|d|-delete)\b", cmd):
         return "deleting branches needs the owner's own yes"
     if re.search(r"\bgh\s+repo\s+delete\b|\bgh\s+api\b[^;&|]*-X\s*DELETE", cmd):

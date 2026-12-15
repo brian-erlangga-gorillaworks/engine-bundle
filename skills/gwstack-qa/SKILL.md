@@ -19,7 +19,7 @@ For `Ready <ticket> <PR> at <sha>`:
    - **blocking**: you can show it fail at this sha (a failing command or test, or steps with the wrong result), it breaks an acceptance line, it leaks real data, or it changes behaviour outside the ticket that the house rules protect.
    - **follow-up**: everything else, including problems that were already on the feature branch and that the diff neither changes nor newly reaches. A worry with no failing run is a follow-up or nothing.
 4. A ticket that changes a shared contract (an API shape, a schema, an event, a shared type): run `skills/blast-radius` too. A high-risk ticket (money, auth, permissions, personal data, migrations) gets a second QA reviewer on the other model family; both must say clean (`skills/gwstack-extras`).
-5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha>` to the coordinator, with the follow-ups.
+5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha> risk <low|risky>: <one line why>` to the coordinator, with the follow-ups. The risk verdict feeds the review gate (`skills/ship` section 2b): `risky` when a mistake here would be costly (money, people's data, security, an outside submission, a prompt or reader whose output moved), else `low`.
 
 ## Round 2: only the change
 For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the callers they touch, and rerun the steps that failed. Clean: `clean at <sha>`. Not clean: report `round 2 not clean <ticket>` to the coordinator with what is still open, marked blocking or follow-up. There is no round 3; the coordinator decides.

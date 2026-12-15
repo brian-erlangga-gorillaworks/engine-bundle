@@ -30,7 +30,8 @@ cron / launchd      ──┘   (Agent SDK, one     └─> "Ready for your QA p
 
 ## What keeps it safe
 - `permission_mode="dontAsk"` with an allow list: anything else is denied, never prompted.
-- A `PreToolUse` hook (`guard_bash`) denies pushes to `base_branch` and `protected_branches`, force pushes, branch deletes, `gh pr merge`, and deploy or infrastructure commands. A hook's deny holds in every permission mode.
+- A `PreToolUse` hook (`guard_bash`) denies pushes to `base_branch` and `protected_branches`, force pushes, branch deletes, raw merges (`gh pr merge`, the merge API) and deploy or infrastructure commands. A hook's deny holds in every permission mode.
+- Merges go only through the review gate (`scripts/gwstack_review.py merge`): low-risk PRs into the feature branch merge with no human, risky ones wait for your one review, and nothing ever merges into the base branch.
 - Spend: `budget.run_usd` per spell (the SDK's `max_budget_usd`) and `budget.daily_usd` per UTC day; at the cap it stops and pings you.
 - The spells' own safety floor (`ENGINE.md` section 5) and real-data rules apply unchanged.
 - Every run is appended to `~/.gwstack-runner/runs.jsonl` with its time, cost, tokens and outcome.

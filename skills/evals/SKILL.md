@@ -27,4 +27,7 @@ For this engine repo, not the product. A product feature's own evals (golden flo
 3. Tell the owner in three lines: passed/total and bugs, the deltas that matter, and the verdict.
 4. A change that is better, or equal and cheaper, can become the new baseline: `gwstack_evals.py baseline <file>` and commit `evals/baseline.json` with the change, on the owner's yes.
 
+## Real outcomes, not just the fixed tasks
+The fixed tasks catch a skill change that breaks something. Real runs show the slow drift: `python3 scripts/gwstack_evals.py outcomes --repo <product repo>` reads the review gate's log (`.engine/review/outcomes.jsonl`): how many merges went in with no human, and how many changes came back (reverted, escaped bugs, fix-forwards) per 1000 merges, per risk tier. Include it in the report when a product repo is at hand. Auto-merged changes coming back more often means the risk classifier is too loose; a low auto-merge share with nothing coming back means it is too strict (`skills/ship` section 2b).
+
 Headless: the runner can run it on a schedule on a spare Mac mini (`python3 scripts/gwstack_evals.py run && python3 scripts/gwstack_evals.py compare <newest>`); post the table to the PR that changed the skills.

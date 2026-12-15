@@ -17,6 +17,20 @@ flow: sprint              # sprint (default): departments commit small changes s
 strict_paths: []          # globs that always take the strict flow, even in sprint: auth, money, migrations, shared contracts.
                           #   Setup proposes them from the repo, e.g. ["src/auth/**", "**/migrations/**"]
 
+review:                   # the risk gate (scripts/gwstack_review.py, skills/ship section Review gate)
+  auto_merge: true        # low risk + green checks + done contract + clean AI review: merged into the feature branch, no human
+  human_reviewer: ""      # the ONE human for risky changes (GitHub login); empty: the repo owner. Never more than one
+  max_auto_lines: 600     # changed non-test lines; bigger is risky
+  eval_moves_are_risky: true   # a prompt or reader change that changes the pipeline eval result goes to the human
+  target_auto_share: 0.5  # `gwstack_review.py stats` warns when fewer merges than this go in with no human
+  risky_paths:            # always one human. Edit per project; setup proposes them from the repo
+    auth: ["**/auth/**", "**/login/**", "**/session*", "**/permissions/**"]
+    credentials: ["**/.env*", "**/secrets/**", "**/*credential*"]
+    billing: ["**/billing/**", "**/payments/**"]
+    user data: ["**/migrations/**", "**/schema.*", "**/privacy/**"]
+    ci and deploy: [".github/workflows/**"]
+    # submission: ["src/submission/**"]   # e.g. anything that sends data to an outside agency
+
 swarm:
   max_agents: 6           # agents building or checking at once (departments' parallel slots plus QA; the lead not counted)
 

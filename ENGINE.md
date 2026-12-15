@@ -70,6 +70,7 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
 - A builder never approves its own PR. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
+- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Merges go through `scripts/gwstack_review.py merge`, which never merges into the base branch or a protected branch.
 - In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ## 6. How every agent works

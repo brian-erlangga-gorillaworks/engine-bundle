@@ -55,6 +55,18 @@ Golden flows prove the UI path. They do not catch a prompt tweak that turns 37.5
 
 Real files and what they contain never go into git, tickets, logs or PRs; the eval prints file names, field names and pass/fail only.
 
+## 2b. Review gate: most changes merge with no human, risky ones get exactly one
+Every change gets an AI review and a risk tier; the tier decides how many humans see it: **zero or one, never two**. Settings: `review:` in `.engine/config.yaml`.
+
+1. **AI review, every change**: QA on a different model (`skills/gwstack-qa`): real bugs only, each shown failing; round 2 looks only at the delta and never reopens closed findings. QA ends its review with a risk verdict, `low` or `risky` with one line why, judged against `.engine/project.md` (what the product is, where a mistake is costly).
+2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
+3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
+   - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.
+   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
+4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n>` merges it. Nothing waits on them except that PR; the swarm works on.
+5. **Steward, every open PR**: a QA agent keeps each waiting PR ready to land: merges the feature branch into it on a conflict, fixes failing tests at the root (never skips one), and re-runs the AI review on the delta. The steward never approves and never merges; only the gate does.
+6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
+
 ## 3. The loop to manual QA
 After the plan's tickets are green on every loop in section 2, keep going without the owner:
 1. **Sweep**: run `/sweep` (`skills/sweep`): a QA swarm walks every page and flow and files each bug in Linear with screenshots.
@@ -62,7 +74,7 @@ After the plan's tickets are green on every loop in section 2, keep going withou
 3. **Polish**: once a sweep files no blocking bug, run `/sweep --fix` for the polish findings (`skills/gwstack-polish`).
 4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to `limits.hunt_passes` (3) sweeps. What is still open after that goes to the owner as one list with a recommendation each.
 
-Stop and ask the owner only for: a decision that changes the goal, anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
+Stop and ask the owner only for: a decision that changes the goal, a risky change's one review (section 2b, batched; the loop keeps going meanwhile), anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
 
 ## 4. Ping the owner for manual QA
 Only when section 3 ends clean: `Ready for your QA pass at <sha> on <branch>: <what changed>. Golden <n>/<n>, pipeline eval <score>, e2e green, sweep clean.` With screenshots of the changed screens. What the owner finds (text, screenshots, or Linear issues labelled `bug` or `feedback`) comes back as sprint items and re-enters the loop at step 2.
