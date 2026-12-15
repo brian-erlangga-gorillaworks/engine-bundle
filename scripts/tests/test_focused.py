@@ -131,6 +131,39 @@ class FocusedTest(unittest.TestCase):
         state = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
         self.assertEqual([g["limit"] for g in state["extensions"]], [9])
 
+    def test_ledger_retries_windows_lock_and_preserves_previous_state(self):
+        path = Path(self.cfg["state_dir"]) / "repair-attempts.json"
+        r.atomic_json(path, {"turn": 1})
+        replace = r.os.replace
+        error = PermissionError("temporary lock")
+        error.winerror = 5
+        attempts = []
+
+        def transient(src, dest):
+            attempts.append(dest)
+            if len(attempts) < 3:
+                raise error
+            replace(src, dest)
+
+        with patch.object(r.os, "replace", side_effect=transient), patch.object(r.time, "sleep"):
+            r.atomic_json(path, {"turn": 2})
+        self.assertEqual(len(attempts), 3)
+        with patch.object(r.os, "replace", side_effect=error) as locked, patch.object(r.time, "sleep"):
+            with self.assertRaises(PermissionError):
+                r.atomic_json(path, {"turn": 3})
+        self.assertEqual(locked.call_count, 5)
+        self.assertEqual(json.loads(path.read_text()), {"turn": 2})
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_explicit_rule_precedes_legacy_target_inference(self):
+        case = dict(severity="blocking",
+                    title="A confirmed save loses its outcome when another row is selected")
+        checkpoint = dict(findings={"B": case})
+        self.assertEqual(r.repair.invariants({}, checkpoint), set())
+        case["invariant"] = "truthful-row-save-status"
+        case["title"] = "Save for a different row clears a confirmation"
+        self.assertEqual(r.repair.invariants({}, checkpoint), {"truthful-row-save-status"})
+
     def test_legacy_titles_and_new_ids_share_rule_across_resume(self):
         repair = r.repair.Repairs(self.cfg, "feature/import", "a", r.atomic_json)
         for i, phrase in enumerate(("Completed retry moves keyboard focus to Save for a different timesheet",

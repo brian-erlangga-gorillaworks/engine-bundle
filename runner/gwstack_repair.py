@@ -41,12 +41,13 @@ def invariants(report, checkpoint):
     for row in (checkpoint or {}).get("findings", {}).values():
         if row.get("invariant"):
             causes.add(row["invariant"])
+            continue
         # Older reports lacked rule IDs. Only infer target changes with explicit action evidence.
         title = row["title"].casefold()
         if (row["severity"] == "blocking"
-                and re.search(r"\b(save|saves|saving|submit|submits|delete|deletes|retry)\b", title)
-                and (re.search(r"\b(wrong|different|another) (row|record|item|timesheet|save retry)\b", title)
-                     or re.search(r"\bdifferent retry under (the |a stationary )?pointer\b", title))):
+                and (re.search(r"\b(?:saves?|saving|submits?|deletes?|retries) (?:for )?(?:the |a )?"
+                               r"(?:wrong|different|another) (?:row|record|item|timesheet)\b", title)
+                     or re.search(r"\bdifferent (?:save )?retry under (?:the |a stationary )?pointer\b", title))):
             causes.add("stable-action-target")
     for pattern in report.get("patterns") or []:
         kind = pattern["kind"]

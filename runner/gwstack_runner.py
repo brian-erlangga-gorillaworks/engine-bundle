@@ -318,9 +318,23 @@ def spend_file(cfg: dict, day: str | None = None) -> str:
 def atomic_json(path, data: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as fh:
-        json.dump(data, fh, allow_nan=False)
-    os.replace(fh.name, path)
+    fh = tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8")
+    temp = Path(fh.name)
+    try:
+        with fh:
+            json.dump(data, fh, allow_nan=False)
+        # Windows readers can briefly prevent replacement. Never truncate the previous ledger.
+        for delay in (0.02, 0.05, 0.1, 0.2, None):
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                    raise
+                time.sleep(delay)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 @contextmanager
