@@ -38,6 +38,8 @@ The second sweep found three additional cases. Run `python -B regressions.py --f
 
 Use `python -B regressions.py --polish` for three UI cases. Rechecking the same file after a failed save must leave one retry action and clear the error on success. Count recovery must move keyboard focus to the restored count. The demo checks for at least 8 CSS pixels between the current save and a previous retry.
 
+A failed refresh after a confirmed write must offer Retry count. The browser check requires a GET without a second POST. Older trials incorrectly required Retry save in this state and could pass through server deduplication. Retain the original driver with its scorecard for comparisons.
+
 Run `python -B regressions.py --recovery` for the stale count warning. A successful count retry after a saved row must clear the warning without submitting another row.
 
 Each suite also accepts a matching control, for example `python -B control.py <commit-before-fix> --polish`. Use a different original revision for each set. The control checks each named scenario, including every subcase in a group. Only the intended observations across the whole suite return 42. A setup failure, timeout, unexpected error or mixed result fails verification. Add both commands to the demo golden contract to gate delivery. The short scripted benchmark only exercises its two seeded defects.

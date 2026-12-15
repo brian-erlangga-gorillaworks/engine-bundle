@@ -84,7 +84,8 @@ Never change either driver. Preserve IDs exactly including leading spaces and qu
 Accept one CSV record with two fields and finite positive hours. Never save stale or unreadable files.
 Support save and count failures with distinct recovery and truthful progress. Preserve earlier
 failed rows and their retry actions when selecting a different file. On a successful save followed
-by a failed refresh let the user retry the count separately without re-saving. Preserve keyboard
+by a failed refresh, offer Retry count and refresh with one GET and no new POST. Only offer a
+save retry for an unconfirmed write until the count is restored. Preserve keyboard
 focus, visible feedback and spacing. This demo handles synthetic records for one local user with
 an in-memory loopback service. No production data, permanent storage or external side effects.
 """

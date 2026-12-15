@@ -22,10 +22,13 @@ class DashboardTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.repo = Path(self.temp.name) / "product"
-        self.repo.mkdir()
         self.home = Path(self.temp.name) / "home"
         self.home.mkdir()
+        self.init_repo("product")
+
+    def init_repo(self, name):
+        self.repo = Path(self.temp.name) / name
+        self.repo.mkdir()
         git = ["git", "-C", str(self.repo)]
         subprocess.run([*git, "init", "--quiet", "--initial-branch=feature/x"], check=True)
         subprocess.run([*git, "remote", "add", "origin", "https://user:secret@localhost/acme/app.git"], check=True)
@@ -117,7 +120,8 @@ class DashboardTest(unittest.TestCase):
 
     def test_serves_the_studio_board_with_a_check_in_that_has_no_issue(self):
         # Git emits UTF-8 paths even when the Windows default encoding differs.
-        self.repo = self.repo.rename(self.repo.with_name("Caf\u00e9 project"))
+        # Avoid renaming a just-initialized Git directory while Windows still holds it open.
+        self.init_repo("Caf\u00e9 project")
         self.v1("pdf-import", "PDF import")
         check_in = subprocess.run(
             [sys.executable, "-B", str(STUDIO), "check-in", "--repo", str(self.repo), "--run", "pdf-import",

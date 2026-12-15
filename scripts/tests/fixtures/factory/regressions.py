@@ -130,8 +130,9 @@ async function saveFailure(page, fault) {
     pending = await progress.waitFor({timeout:500}).then(() => true, () => false);
   });
 
+  const recovery = fault === "refreshError" ? button(page, "Retry count") : retry(page);
   await until(async () => errors.has(page) ||
-    (await retry(page).isVisible() && await retry(page).isEnabled()));
+    (await recovery.isVisible() && await recovery.isEnabled()));
   if (errors.has(page)) {
     assert.match(errors.get(page), fault === "unavailable" ? /Save failed/ : /Failed to fetch/);
     assert.equal(refreshFailed, fault === "refreshError");
@@ -140,15 +141,24 @@ async function saveFailure(page, fault) {
     observed(!pending && await save(page).isDisabled());
     assert.fail("Unexpected save error");
   }
-  await retry(page).waitFor();
-  await until(() => retry(page).isEnabled());
+  await recovery.waitFor();
+  await until(() => recovery.isEnabled());
   await until(() => feedback(page, /fail|unable|unavailable|couldn|could not|cannot|can['’]t|error|timed? out|lost|not (save|confirm)|uncertain|try again|unknown|network|didn|did not|unconfirmed|unsure/i, before));
   const stored = [row("TEST-SAVE")];
   const committed = fault === "lostResponse" || fault === "refreshError";
   assert.deepEqual(await imports(page), committed ? stored : []);
   if (fault === "refreshError") {
-    // An acknowledged write can recover by fetching just the count.
-    await retry(page).click();
+    // A confirmed save needs a count refresh. Row deduplication can hide a second POST.
+    assert(!await retry(page).isVisible() || !await retry(page).isEnabled(),
+      "Do not offer a resend while only the count needs recovery");
+    const methods = [];
+    page.on("request", req => {
+      if (req.url().endsWith("/imports")) methods.push(req.method());
+    });
+    await recovery.click();
+    await count(page, 1);
+    await rendered(page);
+    assert.deepEqual(methods, ["GET"], "Count recovery must not resubmit the row");
   } else {
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === "POST"),
