@@ -18,7 +18,6 @@ import glob
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -106,9 +105,9 @@ def parse_output(stdout: str) -> dict | None:
 
 def run_one(cmd: str, path: str, cwd: str, timeout: int) -> tuple[dict | None, str]:
     """Run the pipeline on one input. Returns (output or None, a short reason with no values)."""
-    full = cmd.replace("{input}", shlex.quote(path))
+    full, env = gwstack.eval_command(cmd, input=path)
     try:
-        proc = subprocess.run(full, shell=True, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(full, shell=True, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     if proc.returncode != 0:
@@ -147,7 +146,7 @@ def evaluate(repo: str, cfg: dict, runner=run_one) -> dict:
     cases: dict[str, dict] = {}
     fields_right = fields_total = 0
     for case in cfg.get("cases") or []:
-        name = case["input"]
+        name = case["input"].replace(os.sep, "/")
         path = os.path.join(golden, name)
         field_pass = {f: True for f in case["expect"]}
         reasons = []
@@ -168,7 +167,7 @@ def evaluate(repo: str, cfg: dict, runner=run_one) -> dict:
     patterns = [patterns] if isinstance(patterns, str) else patterns
     paths = sorted({p for pat in patterns for p in glob.glob(os.path.join(golden, pat))})
     for path in paths:
-        name = os.path.relpath(path, golden)
+        name = os.path.relpath(path, golden).replace(os.sep, "/")
         out, reason = runner(cmd, path, repo, timeout)
         missing = [f for f in required if out is not None and out.get(f) in (None, "")]
         ok = out is not None and not missing

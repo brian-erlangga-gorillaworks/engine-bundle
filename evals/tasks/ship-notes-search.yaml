@@ -6,5 +6,5 @@ checks:
   - name: search works through the API
     cmd: "node {evals}/checks/notes_search.mjs {repo}"
   - name: the repo's own tests pass
-    cmd: "cd {repo} && npm test --silent"
+    cmd: "node --test"
 budget_usd: 15

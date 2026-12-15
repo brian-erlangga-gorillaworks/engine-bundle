@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime as dt
 import glob
 import json
@@ -49,27 +50,27 @@ def load_tasks(ids: list[str] | None = None) -> list[dict]:
     return tasks
 
 
-def fill(cmd: str, repo: str) -> str:
-    return cmd.replace("{repo}", repo).replace("{evals}", EVALS).replace("{engine}", ROOT)
+def fill(cmd: str, repo: str) -> tuple[str, dict[str, str]]:
+    return gwstack.eval_command(cmd, repo=repo, evals=EVALS, engine=ROOT)
 
 
-def make_repo(task: dict) -> str:
+def make_repo(task: dict, repo: str) -> None:
     """A fresh git checkout of the fixture on a feature branch, plus the task's setup commands."""
-    repo = tempfile.mkdtemp(prefix=f"gweval-{task['id']}-")
     shutil.copytree(os.path.join(EVALS, "fixtures", task["fixture"]), repo, dirs_exist_ok=True)
-    env = {**os.environ, "GIT_AUTHOR_NAME": "eval", "GIT_AUTHOR_EMAIL": "eval",
-           "GIT_COMMITTER_NAME": "eval", "GIT_COMMITTER_EMAIL": "eval"}
+    identity = {"GIT_AUTHOR_NAME": "eval", "GIT_AUTHOR_EMAIL": "eval",
+                "GIT_COMMITTER_NAME": "eval", "GIT_COMMITTER_EMAIL": "eval"}
     for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "fixture"], ["checkout", "-qb", "feature/eval"]):
-        subprocess.run(["git", "-C", repo, *args], check=True, env=env, capture_output=True)
+        subprocess.run(["git", "-C", repo, *args], check=True, env={**os.environ, **identity}, capture_output=True)
     for cmd in task.get("setup") or []:
-        subprocess.run(fill(cmd, repo), shell=True, cwd=repo, check=True, env=env, capture_output=True)
-    return repo
+        full, env = fill(cmd, repo)
+        subprocess.run(full, shell=True, cwd=repo, check=True, env={**env, **identity}, capture_output=True)
 
 
 def run_checks(task: dict, repo: str) -> tuple[int, list[dict]]:
     bugs, results = 0, []
     for check in task.get("checks") or []:
-        proc = subprocess.run(fill(check["cmd"], repo), shell=True, cwd=repo, capture_output=True, text=True, timeout=600)
+        full, env = fill(check["cmd"], repo)
+        proc = subprocess.run(full, shell=True, cwd=repo, env=env, capture_output=True, text=True, timeout=600)
         m = re.findall(r"^bugs=(\d+)\s*$", proc.stdout, re.M)
         n = int(m[-1]) if m else (0 if proc.returncode == 0 else 1)
         if proc.returncode != 0:
@@ -81,8 +82,10 @@ def run_checks(task: dict, repo: str) -> tuple[int, list[dict]]:
 
 
 async def run_task(task: dict, spell_runner: Callable, keep: bool = False) -> dict:
-    repo = make_repo(task)
-    try:
+    prefix = f"gweval-{task['id']}-"
+    # TemporaryDirectory retries removal of read-only Git objects on Windows.
+    with contextlib.nullcontext(tempfile.mkdtemp(prefix=prefix)) if keep else tempfile.TemporaryDirectory(prefix=prefix) as repo:
+        make_repo(task, repo)
         cfg = {"repo": repo, "engine": ROOT, "model": "", "base_branch": "main",
                "protected_branches": ["main"], "budget": {"run_usd": float(task.get("budget_usd", 10)),
                                                           "daily_usd": 1e9, "max_turns": 400},
@@ -94,9 +97,6 @@ async def run_task(task: dict, spell_runner: Callable, keep: bool = False) -> di
                 "tokens": int(step.get("tokens_in", 0)) + int(step.get("tokens_out", 0)),
                 "cost_usd": round(float(step.get("cost_usd", 0)), 4), "turns": step.get("turns", 0),
                 "subtype": step.get("subtype", ""), "checks": checks, **({"repo": repo} if keep else {})}
-    finally:
-        if not keep:
-            shutil.rmtree(repo, ignore_errors=True)
 
 
 async def dry_runner(cfg: dict, spell: str, text: str, budget: float) -> dict:

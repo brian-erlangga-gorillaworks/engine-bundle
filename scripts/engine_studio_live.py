@@ -264,7 +264,7 @@ def live_snapshot(args, database: Path | None) -> dict:
     return snapshot
 
 
-def serve(args, database):
+def serve(args, database, *, on_ready=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             port = self.server.server_port
@@ -325,14 +325,17 @@ def serve(args, database):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        print(f"http://127.0.0.1:{server.server_port}", flush=True)
+        url = f"http://127.0.0.1:{server.server_port}"
+        print(url, flush=True)
+        if on_ready is not None:
+            on_ready(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
 
 
-def main(argv=None):
+def main(argv=None, *, on_ready=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     view = commands.add_parser("serve", help="Serve the board and its read-only snapshot on loopback")
@@ -395,7 +398,7 @@ def main(argv=None):
                 parser.error("--department: choose from " + ", ".join(names.values()))
             args.department = names[args.department.casefold()]
         if args.command == "serve":
-            serve(args, database)
+            serve(args, database, on_ready=on_ready)
         else:
             record_check_in(database, args.worker, args.role, args.department, args.status, args.issue or "")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):

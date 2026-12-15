@@ -87,9 +87,9 @@ def eval_moved(repo: str) -> tuple[bool, str]:
     return False, "pipeline eval unchanged"
 
 
-def classify(files: list[str], lines: int, cfg: dict, *, eval_watch: list[str] = (),
-             eval_result: tuple[bool, str] | None = None, ai: str | None = None, ai_reason: str = "") -> dict:
-    """Low or risky, with every reason. Pure apart from what the caller passes in."""
+def risk_reasons(files: list[str], lines: int, cfg: dict, *, eval_watch: list[str] = (),
+                 eval_result: tuple[bool, str] | None = None) -> list[str]:
+    """Independent path, size and eval checks that can also run before a local commit."""
     reasons = []
     for area, globs in (cfg.get("risky_paths") or {}).items():
         hit = sorted({f for f in files for g in globs if _match(f, g)})
@@ -105,6 +105,13 @@ def classify(files: list[str], lines: int, cfg: dict, *, eval_watch: list[str] =
         moved, why = eval_result if eval_result is not None else (True, "touches the pipeline but the eval was not run")
         if moved:
             reasons.append(f"prompt or reader change: {why}")
+    return reasons
+
+
+def classify(files: list[str], lines: int, cfg: dict, *, eval_watch: list[str] = (),
+             eval_result: tuple[bool, str] | None = None, ai: str | None = None, ai_reason: str = "") -> dict:
+    """Combine deterministic checks with the reviewer's risk verdict."""
+    reasons = risk_reasons(files, lines, cfg, eval_watch=eval_watch, eval_result=eval_result)
     if ai == "risky":
         reasons.append(f"AI reviewer: {ai_reason or 'risky'}")
     elif ai is None:

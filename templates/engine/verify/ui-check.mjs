@@ -323,10 +323,20 @@ async function checkKeyboard(page, maxTabsOption) {
 }
 
 function runDetector(target, version, ignore) {
-  const res = spawnSync("npx", ["--yes", `impeccable@${version}`, "detect", "--json", target.detectorTarget], {
+  const args = ["--yes", `impeccable@${version}`, "detect", "--json"];
+  const env = { ...process.env, DO_NOT_TRACK: "1", IMPECCABLE_TELEMETRY: "off" };
+  // Windows installs npx as a batch file. Expand the target once inside quotes so
+  // spaces, ampersands and percent escapes in a path or URL stay in one argument.
+  const windows = process.platform === "win32";
+  if (windows) env.UI_CHECK_TARGET = target.detectorTarget.replaceAll('"', "%22");
+  const res = spawnSync(windows ? "cmd.exe" : "npx", windows
+    ? ["/d", "/v:off", "/s", "/c", "npx.cmd", ...args, '"%UI_CHECK_TARGET%"']
+    : [...args, target.detectorTarget], {
     encoding: "utf8",
     timeout: 120000,
-    env: { ...process.env, DO_NOT_TRACK: "1", IMPECCABLE_TELEMETRY: "off" },
+    windowsHide: true,
+    windowsVerbatimArguments: windows,
+    env,
   });
   // Exit 0 = clean, 2 = findings, anything else = the scan did not run.
   if (res.status !== 0 && res.status !== 2) {

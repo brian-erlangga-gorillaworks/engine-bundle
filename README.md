@@ -23,7 +23,9 @@ Claude Code (CLI or desktop):
 /plugin install gwstack@engine-bundle
 ```
 
-Codex and ChatGPT: put `codex/AGENTS.md` in the repo as `AGENTS.md` and say "start gwstack".
+For **headless Codex on Windows**, use the [PowerShell quick start](runner/README.md#codex-on-windows). It uses the signed-in Codex CLI, local plan and a fresh read-only review. No Claude SDK or API key is required for this mode.
+
+For interactive Codex and ChatGPT, put `codex/AGENTS.md` in the repo as `AGENTS.md` and say "start gwstack".
 
 ## A project already under way
 

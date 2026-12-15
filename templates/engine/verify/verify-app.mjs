@@ -131,8 +131,25 @@ function procStat(pid) {
 }
 
 function alive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
   if (HAS_PROC) { const st = procStat(pid); return Boolean(st && st.state !== "Z"); }
   try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+// A Windows launcher such as "start /b" exits immediately. While starting up,
+// remember its live children instead: taskkill /T needs a living tree root.
+function followWindowsLaunchers(processes) {
+  if (process.platform !== "win32") return;
+  for (let i = processes.length - 1; i >= 0; i--) {
+    const { name, pid } = processes[i];
+    if (!pid || alive(pid)) continue;
+    const result = spawnSync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      `Get-CimInstance Win32_Process -Filter "ParentProcessId = ${pid}" | Select-Object -ExpandProperty ProcessId`,
+    ], { encoding: "utf8", windowsHide: true, timeout: 10000 });
+    const children = (result.stdout || "").trim().split(/\s+/).map(Number).filter(alive);
+    if (children.length) processes.splice(i, 1, ...children.map((pid) => ({ name, pid })));
+  }
 }
 
 // Signal the whole process group even when its leader has exited: a start command that is a
@@ -145,6 +162,7 @@ function killGroup(pid) {
 }
 
 function groupAlive(pid) {
+  if (process.platform === "win32") return alive(pid);
   if (HAS_PROC) {
     if (alive(pid)) return true;
     return fs.readdirSync("/proc").some((d) => /^\d+$/.test(d) && (() => { const st = procStat(d); return st && st.pgrp === pid && st.state !== "Z"; })());
@@ -155,6 +173,13 @@ function groupAlive(pid) {
 // SIGTERM the group, wait, then SIGKILL whatever is left. True when nothing of it is running.
 async function stopGroup(pid) {
   if (!groupAlive(pid)) return true;
+  if (process.platform === "win32") {
+    // Node can only terminate the shell on Windows. Kill the entire tree before
+    // disposing of data files that the server may still have open.
+    const result = spawnSync("taskkill.exe", ["/pid", String(pid), "/t", "/f"], { windowsHide: true, timeout: 10000 });
+    for (let i = 0; i < 30 && alive(pid); i++) await sleep(100);
+    return result.status === 0 && !alive(pid);
+  }
   killGroup(pid);
   for (let i = 0; i < 30 && groupAlive(pid); i++) await sleep(100);
   if (groupAlive(pid)) {
@@ -239,7 +264,8 @@ async function up(flags) {
   const processes = [];
   for (const proc of cfg.start) {
     const log = fs.openSync(path.join(artifacts, "logs", `${proc.name}.log`), "a");
-    const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+    const child = spawn(proc.cmd, { shell: true, cwd: proc.cwd || process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
+    fs.closeSync(log);
     child.unref();
     processes.push({ name: proc.name, pid: child.pid });
   }
@@ -254,10 +280,12 @@ async function up(flags) {
   const deadline = Date.now() + 1000 * (cfg.startTimeoutSeconds || 90);
   let health = await checkHealth(cfg);
   while (!health.ok && Date.now() < deadline) {
+    followWindowsLaunchers(processes);
     if (processes.every((p) => !groupAlive(p.pid))) break;   // the leader may exit and leave its server running
     await sleep(500);
     health = await checkHealth(cfg);
   }
+  followWindowsLaunchers(processes);
   if (!health.ok) return abandon(session, { step: "up", error: "app never became healthy", health, logs: path.join(artifacts, "logs") });
   if (cfg.seed) {
     const seeded = runShell(cfg.seed, process.cwd(), env);
@@ -271,7 +299,8 @@ async function up(flags) {
   if (head != null) daemonArgs.push("--head", head);
   if (flags.video) daemonArgs.push("--video");
   const log = fs.openSync(path.join(artifacts, "logs", "browser.log"), "a");
-  const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, stdio: ["ignore", log, log] });
+  const daemon = spawn(process.execPath, daemonArgs, { cwd: process.cwd(), env, detached: true, windowsHide: true, stdio: ["ignore", log, log] });
+  fs.closeSync(log);
   daemon.unref();
   session.daemon = { pid: daemon.pid, port: 0, token, portFile };
   const browserDeadline = Date.now() + 30000;

@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs 3000",
-    "test": "node --test test/"
+    "test": "node --test"
   }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gwstack headless runner: fire the spells with the Claude Agent SDK on a CI machine (a Mac mini).
+"""gwstack headless runner for local Codex CLI or Claude Agent SDK sessions.
 
   gwstack_runner.py spell SPELL [INPUT] --config runner.yaml [--post github:OWNER/REPO#N | linear:ISSUE]
   gwstack_runner.py loop  --config runner.yaml          /ship until ready for manual QA (resumed in fresh sessions), then ping
@@ -7,11 +7,7 @@
   gwstack_runner.py status|pause|resume --config runner.yaml   local controls without an SDK call
   gwstack_runner.py check --config runner.yaml          validate the config and print what would run
 
-One machine runs one project. The spells are the same skills you type in Claude Code: the runner loads
-this engine repo as a plugin and sends `/gwstack:<spell> <input>`. Nothing is forked for headless use.
-
-Needs: Python 3.10+, `pip install claude-agent-sdk`, ANTHROPIC_API_KEY, git credentials that can push to
-the feature branch, and LINEAR_API_KEY for Linear. See runner/README.md.
+Use provider: codex for local feature work with saved Codex login. See runner/README.md.
 """
 from __future__ import annotations
 
@@ -38,6 +34,7 @@ sys.path.insert(0, os.path.join(ENGINE, "scripts"))
 sys.path.insert(0, HERE)
 import gwstack  # noqa: E402  (shared YAML loader)
 import gwstack_ship as ship  # noqa: E402
+import gwstack_codex as codex  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
@@ -67,6 +64,9 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 # ---------------------------------------------------------------- config
 
 DEFAULTS: dict[str, Any] = {
+    "provider": "claude",
+    "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800,
+              "cli": "", "model": "", "reviewer_model": ""},
     "repo": "",
     "engine": ENGINE,
     "model": "",                   # empty: the lead runs on .engine/config.yaml models.<mode>.coordinator
@@ -90,6 +90,8 @@ def load_config(path: str) -> dict:
             cfg[key].update(value)
         else:
             cfg[key] = value
+    if cfg["provider"] == "codex" and raw.get("budget"):
+        cfg["_usd_configured"] = True
     cfg["repo"] = os.path.abspath(os.path.expanduser(str(cfg["repo"] or ".")))
     cfg["engine"] = os.path.abspath(os.path.expanduser(str(cfg["engine"])))
     cfg["state_dir"] = os.path.expanduser(str(cfg["state_dir"]))
@@ -102,6 +104,10 @@ def check_config(cfg: dict) -> list[str]:
         out.append(f"repo: {cfg['repo']} is not a git checkout")
     if not os.path.isdir(os.path.join(cfg["engine"], "skills", "ship")):
         out.append(f"engine: {cfg['engine']} has no skills/ship (point it at this engine-bundle checkout)")
+    if cfg.get("provider") == "codex":
+        return out + codex.check(cfg)
+    if cfg.get("provider") != "claude":
+        return out + ["provider must be claude or codex"]
     if not os.environ.get("ANTHROPIC_API_KEY"):
         out.append("ANTHROPIC_API_KEY is not set (the Agent SDK uses API keys, not a claude.ai login)")
     if cfg["linear"].get("team") and not os.environ.get(cfg["linear"]["api_key_env"]):
@@ -202,6 +208,8 @@ def read_report(repo: str) -> dict:
 
 async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | None = None) -> dict:
     """Run one spell to its end. Returns the metrics and the spell's own report."""
+    if cfg.get("provider") == "codex":
+        return await codex.run_spell(cfg, spell, text)
     from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
 
     repo, protected = cfg["repo"], list(cfg["protected_branches"]) + [cfg["base_branch"]]
@@ -252,7 +260,8 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
 
 def spend_file(cfg: dict, day: str | None = None) -> str:
     day = day or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
-    return os.path.join(cfg["state_dir"], f"spend-{day}.json")
+    ledger = "sessions" if cfg.get("provider") == "codex" else "spend"
+    return os.path.join(cfg["state_dir"], f"{ledger}-{day}.json")
 
 
 def atomic_json(path, data: dict) -> None:
@@ -290,12 +299,12 @@ def paused(cfg: dict) -> bool:
 def spent_today(cfg: dict, day: str | None = None) -> float:
     try:
         with open(spend_file(cfg, day), encoding="utf-8") as fh:
-            usd = float(json.load(fh)["usd"])
+            used = float(json.load(fh)["sessions" if cfg.get("provider") == "codex" else "usd"])
     except FileNotFoundError:
         return 0.0
-    if not math.isfinite(usd) or usd < 0:
+    if not math.isfinite(used) or used < 0:
         raise ValueError("Invalid spend ledger. Check it before dispatch.")
-    return usd
+    return used
 
 
 def add_spend(cfg: dict, usd: float) -> float:
@@ -304,8 +313,15 @@ def add_spend(cfg: dict, usd: float) -> float:
     return total
 
 
+def allowance(cfg: dict, period: str) -> float:
+    if cfg.get("provider") == "codex":
+        return int(cfg["codex"][period + "_sessions"])
+    return float(cfg["budget"][period + "_usd"])
+
+
 def budget_left(cfg: dict) -> float:
-    return max(0.0, float(cfg["budget"]["daily_usd"]) - spent_today(cfg))
+    left = max(0, allowance(cfg, "daily") - spent_today(cfg))
+    return int(left) if cfg.get("provider") == "codex" else left
 
 
 def stopped(reason: str) -> dict:
@@ -317,6 +333,16 @@ async def paid(cfg, budget, job):
     """Reserve before launching. A crash or unknown SDK bill cannot replenish the allowance."""
     day = dt.datetime.now(dt.timezone.utc).date().isoformat()
     before = spent_today(cfg, day)
+    if cfg.get("provider") == "codex":
+        atomic_json(spend_file(cfg, day), {"sessions": int(before) + 1})
+        try:
+            step = await job()
+        except Exception as exc:
+            step = stopped(f"Codex call failed ({type(exc).__name__}). Inspect local changes before retrying.")
+        step.pop("cost_usd", None)
+        step.update(provider="codex", sessions=1)
+        log_step(cfg, step)
+        return step
     atomic_json(spend_file(cfg, day), {"usd": before + budget})
     try:
         step = await job()
@@ -332,10 +358,14 @@ async def paid(cfg, budget, job):
 
 
 async def run_once(cfg, spell, text):
-    budget = min(budget_left(cfg), float(cfg["budget"]["run_usd"]))
+    budget = min(budget_left(cfg), allowance(cfg, "run"))
     if paused(cfg) or budget < 1:
         return None
+    if cfg.get("provider") == "codex":
+        codex.preflight(cfg, spell)
     step = await paid(cfg, budget, lambda: run_spell(cfg, spell, text, budget))
+    if cfg.get("provider") == "codex":
+        atomic_json(Path(cfg["state_dir"]) / ("last-" + spell.split()[0] + ".json"), step)
     rep = step.get("report") or {}
     step["ok"] = bool(step["ok"] and rep.get("spell") == spell.split()[0]
                       and rep.get("outcome") == "done" and not rep.get("needs_owner"))
@@ -344,7 +374,8 @@ async def run_once(cfg, spell, text):
 
 def ship_summary(steps):
     step = {**steps[-1], "spell": "ship"}
-    for metric in ("seconds", "cost_usd", "turns", "tokens_in", "tokens_out",
+    metric_name = "sessions" if "sessions" in step else "cost_usd"
+    for metric in ("seconds", metric_name, "turns", "tokens_in", "tokens_out",
                    "tokens_cache_read", "tokens_cache_creation"):
         step[metric] = sum(s.get(metric, 0) for s in steps)
     return step
@@ -359,7 +390,8 @@ def completed(steps: list[dict]) -> bool:
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
-    runner, reviewer = runner or run_spell, reviewer or review
+    local = cfg.get("provider") == "codex"
+    runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
     notify = notify or (lambda msg: notify_owner(cfg, msg))
     history = []
     branch = head = ""
@@ -370,12 +402,12 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     state = Path(cfg["state_dir"]) / "ship.json"
     hold = state.with_name("review-hold.json")
     report_path = Path(cfg["repo"]) / ".engine" / "report.json"
-    remaining = float(cfg["budget"]["run_usd"])
+    remaining = allowance(cfg, "run")
 
     def record(status, reason=""):
         atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
                             "builds": builds, "sweeps": sweeps, "reviews": reviews,
-                            "cost_usd": round(float(cfg["budget"]["run_usd"]) - remaining, 6),
+                            ("sessions" if local else "cost_usd"): round(allowance(cfg, "run") - remaining, 6),
                             "updated_at": gwstack.now()})
 
     try:
@@ -403,7 +435,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     # A local plan needs no model call to relay the next batch. For a new
                     # request or a remote project the builder first reconciles current intent.
                     project = gwstack.load_config(cfg["repo"]).get("linear") or {}
-                    if not (project.get("project") and os.environ.get(cfg["linear"]["api_key_env"])):
+                    if local or not (project.get("project") and os.environ.get(cfg["linear"]["api_key_env"])):
                         instruction = ship.work_left(cfg)
                         if not instruction:
                             phase, head = "sweep", current
@@ -418,6 +450,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 sweeps += 1
             if phase == "review":
                 reviews += 1
+            if local:
+                codex.preflight(cfg, phase)
+                if phase == "sweep":
+                    ship.contract_size(cfg["repo"])
             record(phase)
             budget = min(remaining, budget_left(cfg))
             if phase == "review":
@@ -428,7 +464,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 job = lambda: runner({**cfg, "_phase": phase}, phase, task, budget)
             step = await paid(cfg, budget, job)
             history.append(step)
-            remaining -= step["cost_usd"]
+            remaining -= step["sessions" if local else "cost_usd"]
             if remaining < -0.000001 or step.get("cost_unknown"):
                 raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
             if phase == "ship":
@@ -485,6 +521,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         notify(f"gwstack stopped: {reason}")
         if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
             stop = stopped(reason)
+            if local:
+                stop.pop("cost_usd")
+                stop.update(provider="codex", sessions=0)
             if history and report_path.parent.is_dir():
                 stop["report"].update(branch=branch, head=head)
                 atomic_json(report_path, stop["report"])
@@ -512,7 +551,8 @@ def format_result(step: dict) -> str:
         lines.append(f"Pipeline eval: {rep['pipeline_eval'].get('summary', rep['pipeline_eval'])}")
     if "open_bugs" in rep:
         lines.append(f"Open bugs: {rep['open_bugs']}")
-    lines.append(f"{step['seconds'] / 60:.0f} min, ${step['cost_usd']:.2f}, {step['turns']} turns")
+    charge = f"{step['sessions']} Codex sessions" if "sessions" in step else f"${step['cost_usd']:.2f}"
+    lines.append(f"{step['seconds'] / 60:.0f} min, {charge}, {step['turns']} turns")
     return "\n\n".join(x for x in lines if x)
 
 
@@ -731,6 +771,7 @@ def main(argv: list[str] | None = None) -> int:
         c.add_argument("--config", required=True)
     args = p.parse_args(argv)
     cfg = load_config(args.config)
+    local = cfg.get("provider") == "codex"
     if args.cmd == "spell":
         words = (args.spell + " " + args.input).split()
         if len(words) == 2 and words[0] == "ship" and words[1] in ("status", "pause", "resume", "help"):
@@ -749,16 +790,31 @@ def main(argv: list[str] | None = None) -> int:
             marker.unlink(missing_ok=True)
         state = root / "ship.json"
         info = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"state": "idle"}
-        print(json.dumps({**info, "paused": paused(cfg), "daily_usd_left": budget_left(cfg)}, indent=2))
+        key = "daily_sessions_left" if local else "daily_usd_left"
+        print(json.dumps({**info, "paused": paused(cfg), key: budget_left(cfg)}, indent=2))
         return 0
     if args.cmd == "check":
         problems = check_config(cfg)
         print("\n".join(problems) or f"ok: {cfg['repo']} with the spells from {cfg['engine']}")
-        print(f"spent today: ${spent_today(cfg):.2f} of ${cfg['budget']['daily_usd']}")
+        if local:
+            if (Path(cfg["repo"]) / ".engine").is_dir():
+                for label, validate in (("Local queue", lambda: ship.work_left(cfg)),
+                                        ("Acceptance", lambda: ship.contract_size(cfg["repo"]))):
+                    try:
+                        validate()
+                    except ship.Stop as exc:
+                        print(f"{label} before /ship: {exc}")
+            if not problems:
+                print(f"Codex sessions today: {int(spent_today(cfg))} of {allowance(cfg, 'daily')}")
+        else:
+            print(f"spent today: ${spent_today(cfg):.2f} of ${cfg['budget']['daily_usd']}")
         return 1 if problems else 0
     problems = check_config(cfg)
     if problems:
         print("\n".join(problems), file=sys.stderr)
+        return 2
+    if local and (args.cmd == "watch" or getattr(args, "post", None)):
+        print("Codex local mode does not post or watch Linear.", file=sys.stderr)
         return 2
     if args.cmd == "watch":
         asyncio.run(watch(cfg))
@@ -784,6 +840,9 @@ def main(argv: list[str] | None = None) -> int:
             if getattr(args, "post", None):
                 post(args.post, format_result(step), cfg)
             return 0 if ok else 1
+    except ship.Stop as exc:
+        print(f"gwstack stopped: {exc}", file=sys.stderr)
+        return 1
     except BlockingIOError:
         print("gwstack is already running for this project", file=sys.stderr)
         return 2

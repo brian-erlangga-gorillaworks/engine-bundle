@@ -1,6 +1,37 @@
-# gwstack on a Mac mini
+# Headless gwstack
 
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md)
+
+## Codex on Windows
+
+Use a dedicated local sprint checkout and one state directory per feature. Python runs the queue, retry limits and completion checks. Each Codex process does substantive work. A builder implements and tests, a sweep checks the feature, and an independent read-only reviewer inspects the final Git diff and acceptance contract. The runner sends findings back for a bounded repair. You can set `codex.reviewer_model` for a different model. The reviewer always gets a new session.
+
+### First run
+
+1. Install Git, Python 3.10+, a current native Codex CLI and the product's toolchain. In PowerShell run `codex login status` and use `codex login` if needed. The [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) reuses your saved login. No Claude packages, API keys or plugin installation are needed for a signed-in ChatGPT user.
+2. Use a trusted, clean checkout on the configured **feature** branch. Fetch the latest refs. Keep the base available as `origin/<base>` or a local branch. Finish any other writers first. Keep `.engine/config.yaml`, departments, run state, approved plan and golden expectations current. Git needs a local commit identity. Start the product's local test dependencies separately.
+3. From the bundle root run `Copy-Item .\runner\codex.example.yaml "$HOME\notes-search.yaml"` once. Edit the copy for your checkout, state directory and base. Use forward slashes in YAML. If PATH only offers a script shim, point `codex.cli` at the actual native executable.
+4. Run the commands below individually. The check validates the CLI login, [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox), current branch, known upstream and checkout. It cannot discover unpushed edits in another checkout or prove that the app works.
+
+```powershell
+$cfg = "$HOME\notes-search.yaml"
+$runner = ".\runner\gwstack_runner.py"
+python $runner check --config $cfg
+python $runner spell "sweep --report-only" --config $cfg
+python $runner spell ship --config $cfg
+```
+
+`spell ship` and `loop` run the same headless loop. A report-only sweep is useful when adopting an existing feature. Check the findings in `.engine/sweep/` and `last-sweep.json` under the configured state directory. A completed diagnostic can contain failures. Only the full loop may report readiness. The CLI stays attached to the terminal and exits with a nonzero code on a stop. Sleep or closing the terminal can interrupt a run.
+
+### Controls and boundaries
+
+- Use `python $runner status --config $cfg` from another terminal with the same variables. Replace `status` with `pause` to stop between phases. Use `resume` to clear the runner marker and start the loop again. A separate project pause in `.engine/status.json` still applies.
+- Each invocation of `codex exec` reserves one session, including timeouts. Daily limits reset at midnight UTC per state directory. A build, sweep and review can use three sessions. A repair may require three more. Limits bound launches and wall time per call. Token usage and plan consumption vary. Inspect `runs.jsonl` for input, cached input, output and timing. Cached input is part of the input count. Do not use the Claude dollar budget in this config.
+- This mode reads the **local plan**. It disables Linear dispatch, posting, remote notifications and implicit CLI user config. The runner uses `workspace-write` for build and test tools and `read-only` for review. The check expects shell access without approvals. Use a trusted repo, no production credentials and local test infrastructure that works within the sandbox. Standalone model sessions can have different tools from the desktop chat.
+- The builder returns its edited file list. Python checks the branch, exact paths and risk rules, then makes a **local** commit. Strict PR work, risky paths, acceptance changes and uncertain eval changes stop for review. Inspect any uncommitted files after a stop. The runner never pushes or merges. The independent reviewer checks the resulting branch against its base. Keep the diff reviewable.
+- For interactive discovery, mock review and ticket decisions, use the matching playbook in chat. The Codex runner supports `ship`, `ship once` (build only), and a report-only `sweep`. Use `ship` for the complete verification loop. A raw slash command in PowerShell has no meaning.
+
+## Claude Agent SDK on a Mac mini
 
 One machine, one project, building on its own. The runner is a small [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) program that loads this repo as a plugin and sends the same spells you type in Claude Code (`/gwstack:ship`, `/gwstack:sweep`, ...). Both modes share the same playbooks.
 

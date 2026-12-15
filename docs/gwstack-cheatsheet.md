@@ -1,6 +1,6 @@
 # gwstack cheat sheet
 
-**Already have a feature branch and tickets? Start with `/ship`.** For a watched project, add `gw:ship` to one Linear issue instead. Use one entry point per run.
+**Taking over a feature?** Let existing writers finish and choose the exact commit. If coverage or ticket state is unclear, start with `/sweep --report-only`. Once the plan and expected outcomes are reliable, run `/ship`. For a watched project, add `gw:ship` to one Linear issue instead. Use one entry point per run.
 
 ## A new feature
 
@@ -27,6 +27,20 @@ In Codex, open the product repo and say “Use gwstack from <bundle path>. Read 
 | Check progress or pause | `/gwstack status` or `/gwstack pause` |
 | List commands | `/gwstack help` |
 | Evaluate the bundle itself | `/evals` in the engine repo |
+
+## Headless Codex on Windows
+
+Use [these setup steps](../runner/README.md#codex-on-windows) once. From the bundle folder in PowerShell, with the saved config outside the product checkout, run one command at a time.
+
+```powershell
+$runner = ".\runner\gwstack_runner.py"
+$cfg = "$HOME\notes-search.yaml"
+python $runner check --config $cfg
+python $runner spell "sweep --report-only" --config $cfg
+python $runner spell ship --config $cfg
+```
+
+Use `status`, `pause` or `resume` in place of `check`. Pause takes effect between sessions. Resume clears the runner pause. Start `spell ship` again if it has exited. The terminal can be minimized. Keep the PC awake. This local mode uses your Codex sign-in and commits locally on the feature branch.
 
 ## Headless on a Mac mini
 

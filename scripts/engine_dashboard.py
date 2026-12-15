@@ -29,7 +29,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import sys
 import threading
@@ -48,7 +47,7 @@ CODEX_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]
 
 def git(repo: Path, *args: str) -> str:
     try:
-        out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
+        out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=True)
     except (OSError, subprocess.CalledProcessError):
         return ""
     return out.stdout.strip()
@@ -149,7 +148,7 @@ def plan(args) -> list[str]:
               file=sys.stderr)
         raise SystemExit(2)
 
-    command = [sys.executable, str(STUDIO), "serve", "--repo", str(repo), "--port", str(args.port)]
+    command = ["serve", "--repo", str(repo), "--port", str(args.port)]
     if run:
         command += ["--run", run]
     if args.name:
@@ -194,22 +193,16 @@ def main(argv=None) -> int:
 
     command = plan(args)
     if args.print:
-        print(shlex.join(command))
+        print(shlex.join([sys.executable, str(STUDIO), *command]))
         return 0
-    if not args.no_open:
-        url = f"http://127.0.0.1:{args.port}/"
-        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
-    server = subprocess.Popen(command)
-    def stop(*_):
-        server.terminate()
-    if hasattr(signal, "SIGTERM"):
-        signal.signal(signal.SIGTERM, stop)
-    try:
-        return server.wait()
-    except KeyboardInterrupt:
-        server.terminate()
-        server.wait()
-        return 0
+
+    # Keep the listener in this process. Windows termination cannot forward SIGTERM to a child.
+    from engine_studio_live import main as studio_main
+
+    def open_browser(url):
+        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+    return studio_main(command, on_ready=None if args.no_open else open_browser)
 
 
 if __name__ == "__main__":

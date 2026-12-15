@@ -54,7 +54,7 @@ class FieldTest(unittest.TestCase):
 
 class EvalTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = tempfile.mkdtemp()
+        self.repo = tempfile.mkdtemp(prefix="gw eval & %TEMP% ")
         self.addCleanup(shutil.rmtree, self.repo)
         shutil.copytree(READER_APP, self.repo, dirs_exist_ok=True)
         os.makedirs(os.path.join(self.repo, ".engine", "evals"), exist_ok=True)
@@ -67,14 +67,18 @@ class EvalTest(unittest.TestCase):
 
     def break_reader(self) -> None:
         path = os.path.join(self.repo, "reader.py")
-        src = open(path).read().replace("round(sum(hours), 2)", "round(sum(hours) / 10, 2)")
-        open(path, "w").write(src)
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read().replace("round(sum(hours), 2)", "round(sum(hours) / 10, 2)")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(src)
 
     def test_passes_then_baseline_then_catches_regression(self) -> None:
         ok = self.run_cli("--update-baseline")
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         self.assertIn("2/2 known-answer files, 4/4 smoke", ok.stdout)
-        base = json.load(open(os.path.join(self.repo, ".engine", "evals", "baseline.json")))
+        with open(os.path.join(self.repo, ".engine", "evals", "baseline.json"), encoding="utf-8") as fh:
+            base = json.load(fh)
+        self.assertIn("files/ts-a.txt", base["smoke"])
         self.assertNotIn("Sam", json.dumps(base))  # pass/fail only, never values
         self.break_reader()
         bad = self.run_cli()

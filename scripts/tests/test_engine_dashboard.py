@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -86,7 +87,7 @@ class DashboardTest(unittest.TestCase):
         seats.write_text('{"version": 1, "seats": {}}', encoding="utf-8")
         out = self.launch("--print").stdout
         self.assertIn("--codex-pc", out)
-        self.assertIn(str(seats), out)
+        self.assertIn(str(seats.resolve()), out)
 
     def test_v2_config_is_the_run(self):
         config = self.repo / ".engine" / "config.yaml"
@@ -115,20 +116,37 @@ class DashboardTest(unittest.TestCase):
         self.assertTrue(out.strip().endswith("--proofs p.json"))
 
     def test_serves_the_studio_board_with_a_check_in_that_has_no_issue(self):
+        # Git emits UTF-8 paths even when the Windows default encoding differs.
+        self.repo = self.repo.rename(self.repo.with_name("Caf\u00e9 project"))
         self.v1("pdf-import", "PDF import")
         check_in = subprocess.run(
             [sys.executable, "-B", str(STUDIO), "check-in", "--repo", str(self.repo), "--run", "pdf-import",
              "--worker", "coordinator", "--role", "coordinator", "--department", "Coordination", "--status", "active"],
             capture_output=True, text=True, timeout=30)
         self.assertEqual(check_in.returncode, 0, check_in.stderr)
-        server = subprocess.Popen([sys.executable, "-B", str(LAUNCHER), "--repo", str(self.repo), "--no-open",
-                                   "--port", "0"], stdout=subprocess.PIPE, text=True, env=self.env())
-        self.addCleanup(server.wait, 10)
-        self.addCleanup(server.terminate)
-        url = server.stdout.readline().strip()
-        self.assertTrue(url.startswith("http://127.0.0.1:"), url)
+        with subprocess.Popen([sys.executable, "-B", str(LAUNCHER), "--repo", str(self.repo), "--no-open",
+                               "--port", "0"], stdout=subprocess.PIPE, text=True, env=self.env()) as server:
+            try:
+                url = server.stdout.readline().strip()
+                self.assertTrue(url.startswith("http://127.0.0.1:"), url)
+                port = int(url.rsplit(":", 1)[1])
+                self.check_board(url, port)
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+        # A separate Studio process used to survive launcher termination on Windows.
+        # The Windows venv launcher can exit before its interpreter releases the socket.
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                if probe.connect_ex(("127.0.0.1", port)) != 0:
+                    return
+            time.sleep(0.1)
+        self.fail("Studio kept listening after launcher termination")
+
+    def check_board(self, url, port):
         opener = build_opener(ProxyHandler({}))
-        port = url.rsplit(":", 1)[1]
         def get(path):
             request = Request(url + path, headers={"Host": f"127.0.0.1:{port}"})
             for _ in range(20):

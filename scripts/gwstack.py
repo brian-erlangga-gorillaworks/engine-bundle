@@ -204,6 +204,20 @@ def read_yaml(path: str) -> Any:
         return load_yaml(fh.read())
 
 
+def eval_command(cmd: str, **paths: str) -> tuple[str, dict[str, str]]:
+    """Expand path placeholders as quoted shell arguments, including paths with spaces or &."""
+    env = os.environ.copy()
+    if os.name == "nt":
+        # python3 can be the Microsoft Store alias even when Python is installed.
+        cmd = re.sub(r"^\s*python3(?=\s|$)", "{python}", cmd)
+        paths["python"] = sys.executable
+    for key, path in paths.items():
+        var = f"GWSTACK_EVAL_{key.upper()}"
+        env[var] = path
+        cmd = cmd.replace("{" + key + "}", f'"%{var}%"' if os.name == "nt" else f'"${{{var}}}"')
+    return cmd, env
+
+
 def load_config(repo: str) -> dict:
     path = os.path.join(engine_dir(repo), "config.yaml")
     cfg = read_yaml(path) if os.path.exists(path) else read_yaml(os.path.join(TEMPLATES, "config.yaml"))
@@ -308,28 +322,42 @@ TICKET_ROW = re.compile(r"^\|\s*([A-Za-z]+-?\d+)\s*\|")
 
 def plan_tickets(text: str, *, strict: bool = False) -> list[dict]:
     tickets, milestone = [], None
+    touches_col = None
     for line in text.splitlines():
         m = re.match(r"^## Milestone (\d+)", line)
         if m:
             milestone = int(m.group(1))
+            touches_col = None
             continue
         if line.startswith("## "):
             milestone = None
             continue
         if milestone is None:
             continue
-        row = TICKET_ROW.match(line)
-        if (strict and not row and line.lstrip().startswith("|")
-                and not re.match(r"^\|\s*(?:id\s*\||:?-+\s*:?\s*\|)", line, re.I)):
-            raise ValueError(f"Invalid ticket row in milestone {milestone}")
-        if row:
-            cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:].removesuffix("|"))]
-            blockers = cells[3] if len(cells) > 3 else ""
-            tickets.append({"id": cells[0], "milestone": milestone,
-                            "department": cells[2] if len(cells) > 2 else "",
-                            "blocked_by": [] if blockers.lower() in ("", "none", "-") else re.split(r"[,\s]+", blockers),
-                            "touches": cells[6].split(",") if len(cells) > 6 and cells[6] else [],
-                            "state": cells[4] if len(cells) > 4 else ""})
+        header = re.match(r"^\|\s*id\s*\|", line, re.I)
+        if not header and not TICKET_ROW.match(line):
+            if strict and line.lstrip().startswith("|") and not re.match(r"^\|\s*:?-+\s*:?\s*\|", line):
+                raise ValueError(f"Invalid ticket row in milestone {milestone}")
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:].removesuffix("|"))]
+        if header:
+            # Older plans can have an extra Linear ID, which is not evidence of disjoint paths.
+            touches_col = next((i for i, cell in enumerate(cells) if cell.lower() == "touches"), None)
+            continue
+        touches = cells[touches_col] if touches_col is not None and touches_col < len(cells) else ""
+        blockers = cells[3] if len(cells) > 3 else ""
+        tickets.append({"id": cells[0], "milestone": milestone,
+                        "department": cells[2] if len(cells) > 2 else "",
+                        "blocked_by": [] if blockers.lower() in ("", "none", "-") else re.split(r"[,\s]+", blockers),
+                        "touches": touches.split(",") if touches else [],
+                        "state": cells[4] if len(cells) > 4 else ""})
+
+    # Legacy plans hyphenate milestone dependencies but declare compact ticket IDs.
+    declared = {t["id"] for t in tickets}
+    for ticket in tickets:
+        for i, blocker in enumerate(ticket["blocked_by"]):
+            if re.fullmatch(r"M\d+-\d{2}", blocker) and blocker.replace("-", "") in declared:
+                ticket["blocked_by"][i] = blocker.replace("-", "")
     return tickets
 
 
@@ -529,7 +557,7 @@ def counted_lines(numstat: str) -> tuple[int, int]:
 
 def git(repo: str, *args: str, check: bool = True) -> str:
     import subprocess
-    return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, encoding="utf-8").stdout
 
 
 def worktree_root(repo: str, cfg: dict) -> str:
@@ -542,7 +570,7 @@ def worktree_root(repo: str, cfg: dict) -> str:
 
 
 def main_checkout(repo: str) -> str:
-    common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = os.path.normpath(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     return os.path.dirname(common) if os.path.basename(common) == ".git" else common
 
 
@@ -567,7 +595,7 @@ def list_worktrees(repo: str) -> list[dict]:
             cur = {}
             continue
         key, _, value = line.partition(" ")
-        cur[key] = value or True
+        cur[key] = os.path.normpath(value) if key == "worktree" else value or True
     return out
 
 

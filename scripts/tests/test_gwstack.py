@@ -46,8 +46,9 @@ def run(*args: str) -> tuple[int, str]:
 
 class GwstackTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.repo)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = tmp.name
         self.assertEqual(run("--repo", self.repo, "init")[0], 0)
         self.write("plan.md", PLAN)
         self.write("golden/files/sample-01.pdf", "synthetic sample")
@@ -218,8 +219,10 @@ class SprintFlowTest(unittest.TestCase):
 
     def setUp(self) -> None:
         import subprocess
-        self.base = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.base)
+        tmp = tempfile.TemporaryDirectory(prefix="gw café ")
+        self.addCleanup(tmp.cleanup)
+        # Git expands Windows 8.3 aliases and resolves symlinks in the temp path.
+        self.base = os.path.realpath(tmp.name)
         self.remote = os.path.join(self.base, "remote.git")
         self.repo = os.path.join(self.base, "app")
         sh = lambda *a, cwd=None: subprocess.run(list(a), cwd=cwd, check=True, capture_output=True)

@@ -21,13 +21,23 @@ class EvalsTest(unittest.TestCase):
 
     def test_untouched_fixtures_fail_their_checks(self) -> None:
         """A check that passes before the spell runs measures nothing."""
-        out = tempfile.mktemp(suffix=".json")
+        tmp = tempfile.TemporaryDirectory(prefix="gw eval & ")
+        self.addCleanup(tmp.cleanup)
+        out = os.path.join(tmp.name, "results.json")
         proc = subprocess.run([sys.executable, os.path.join(SCRIPTS, "gwstack_evals.py"), "run", "--dry-run", "--out", out],
-                              capture_output=True, text=True, timeout=300)
+                              env={**os.environ, "TMPDIR": tmp.name}, capture_output=True, text=True, timeout=300)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        result = json.load(open(out))
+        self.assertTrue(os.path.isfile(out), proc.stderr)
+        with open(out, encoding="utf-8") as fh:
+            result = json.load(fh)
         self.assertEqual(result["total"]["passed"], 0)
         self.assertTrue(all(t["bugs"] > 0 for t in result["tasks"].values()))
+        for run in result["runs"]:
+            # A missing interpreter also exits nonzero. Require the check's actual score.
+            self.assertIn("bugs=", run["checks"][0]["output"], run)
+            if run["id"] == "ship-notes-search":
+                self.assertTrue(run["checks"][1]["ok"], run)
+        self.assertEqual(os.listdir(tmp.name), ["results.json"])
 
     def test_compare_flags_regressions(self) -> None:
         base = {"tasks": {"a": {"pass": True, "bugs": 0, "minutes": 10, "tokens": 1000, "cost_usd": 1.0}}}

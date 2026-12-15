@@ -1,0 +1,15 @@
+# Copy outside the product checkout. Use a dedicated checkout and state directory per feature.
+provider: codex
+repo: C:/Projects/notes-search
+base_branch: main
+protected_branches: [main, master, production, release/*]
+state_dir: ~/.gwstack-runner/notes-search
+codex:
+  # cli: C:/Tools/codex.exe
+  # model: ""
+  # reviewer_model: ""
+  run_sessions: 5
+  daily_sessions: 8
+  timeout_seconds: 1800
+loop:
+  max_cycles: 2

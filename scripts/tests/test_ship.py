@@ -77,6 +77,115 @@ class ShipTest(unittest.TestCase):
         return asyncio.run(r.loop(self.cfg, "DEMO-1 search", notify=self.pings.append,
                                   runner=runner or self.build, reviewer=reviewer or self.review))
 
+    def codex_response(self, cfg, phase, prompt):
+        self.calls.append((phase, prompt))
+        report = dict(branch="feature/search", head=self.git("rev-parse", "HEAD"), summary="Verified search.")
+        if phase == "review":
+            report.update(verdict="clean")
+        else:
+            report.update(spell=phase, outcome="done", needs_owner="")
+            if phase == "ship":
+                (self.repo / "search.py").write_text("def search(query): return []\n")
+                report["changed_files"] = ["search.py"]
+            else:
+                report.update(**CLEAN, pipeline_eval=None)
+        return report, {"turns": 1, "tokens_in": 35, "tokens_cache_read": 10}
+
+    def codex_loop(self, respond=None):
+        self.cfg["provider"] = "codex"
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test")
+        with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response):
+            return asyncio.run(r.loop(self.cfg, "private request", notify=self.pings.append))
+
+    def test_blank_expectations_block_a_clean_sweep(self):
+        (self.eng / "golden/golden.yaml").write_text(
+            'files:\n  - scenario: sample\n    path: [search]\n    expect: {count: ""}\n')
+        with self.assertRaisesRegex(r.ship.Stop, "blank golden"):
+            r.ship.sweep_problem(str(self.repo), CLEAN)
+
+    def test_codex_stopped_or_strict_build_never_reserves_a_session(self):
+        self.cfg.update(provider="codex", _strict=True)
+        with self.assertRaisesRegex(r.ship.Stop, "Strict"):
+            asyncio.run(r.run_once(self.cfg, "ship once", ""))
+        self.cfg["_strict"] = False
+        with patch.object(r.gwstack, "load_status", return_value={"run": {"state": "stopped"}}):
+            with self.assertRaisesRegex(r.ship.Stop, "stopped"):
+                asyncio.run(r.run_once(self.cfg, "ship once", ""))
+        self.assertEqual(r.spent_today(self.cfg), 0)
+
+    def test_codex_pins_local_commit_and_charges_sessions(self):
+        steps = self.codex_loop()
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual([s[0] for s in self.calls], ["ship", "sweep", "review"])
+        self.assertNotIn("private request", self.calls[-1][1])
+        self.assertIn("search.py", self.calls[-1][1])
+        self.assertNotEqual(self.head, self.git("rev-parse", "HEAD"))
+        self.assertEqual(steps[-1]["report"]["head"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.git("log", "-1", "--format=", "--name-only"), "search.py")
+        summary = r.ship_summary(steps)
+        self.assertEqual(summary["sessions"], 3)
+        self.assertEqual(summary["tokens_in"], 105)
+        self.assertNotIn("cost_usd", summary)
+        self.assertIn("3 Codex sessions", r.format_result(summary))
+        self.assertEqual(r.spent_today(self.cfg), 3)
+        self.cfg["provider"] = "claude"
+        self.assertEqual(r.spent_today(self.cfg), 0)
+
+    def test_codex_never_commits_unrelated_changes(self):
+        def extra(*args):
+            (self.repo / "other").write_text("unexpected")
+            return self.codex_response(*args)
+        steps = self.codex_loop(extra)
+        self.assertFalse(r.completed(steps))
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
+        self.assertIn("differ", self.pings[-1])
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_codex_blocks_dirty_initial_checkout(self):
+        (self.repo / "other").write_text("my work")
+        self.assertFalse(r.completed(self.codex_loop()))
+        self.assertFalse(self.calls)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
+
+    def test_codex_stops_on_tracking_branch_divergence(self):
+        self.cfg["provider"] = "codex"
+        self.git("branch", "upstream")
+        self.git("branch", "--set-upstream-to=upstream")
+        self.git("checkout", "-q", "upstream")
+        self.git("commit", "--allow-empty", "-qm", "upstream change")
+        self.git("checkout", "-q", "feature/search")
+        with self.assertRaisesRegex(r.ship.Stop, "behind"):
+            asyncio.run(r.run_once(self.cfg, "sweep --report-only", ""))
+        self.assertEqual(r.spent_today(self.cfg), 0)
+
+    def test_codex_risky_path_requires_review_and_keeps_index_clean(self):
+        def risky(*args):
+            report, usage = self.codex_response(*args)
+            (self.repo / "auth").mkdir()
+            (self.repo / "auth/login.py").write_text("# example")
+            report["changed_files"].append("auth/login.py")
+            return report, usage
+        self.assertFalse(r.completed(self.codex_loop(risky)))
+        self.assertIn("strict review", self.pings[-1])
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_codex_stops_at_session_cap_without_qa_claim(self):
+        self.cfg["codex"]["run_sessions"] = 2
+        steps = self.codex_loop()
+        self.assertFalse(r.completed(steps))
+        self.assertEqual(r.ship_summary(steps)["sessions"], 2)
+        self.assertIn("budget exhausted", self.pings[-1])
+
+    def test_codex_stale_verdict_is_blocked(self):
+        def stale(*args):
+            report, usage = self.codex_response(*args)
+            if "verdict" in report:
+                report["head"] = self.head
+            return report, usage
+        self.assertFalse(r.completed(self.codex_loop(stale)))
+        self.assertIn("verdict", self.pings[-1])
+
     def test_build_sweep_review_one_run_budget_and_compact_log(self):
         steps = self.drive()
         self.assertTrue(r.completed(steps), self.pings)

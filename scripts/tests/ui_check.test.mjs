@@ -138,12 +138,18 @@ test("a page served with a strict Content-Security-Policy is still checked", asy
   }
 });
 
-test("detector findings are amber, run once per file, and a bad output never stops the run", () => {
+test("detector findings are amber, run once per file, and a bad output never stops the run", (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "ui-check-detector-"));
+  t.after(() => fs.rmSync(work, { recursive: true, force: true }));
   const count = path.join(work, "count");
   const output = path.join(work, "out.json");
-  const env = { PATH: `${path.join(FIX, "fakebin")}${path.delimiter}${process.env.PATH}`, UI_CHECK_FAKE_COUNT: count, UI_CHECK_FAKE_DETECTOR: output };
-  const good = path.join(FIX, "good.html");
+  const good = path.join(work, "a & b.html");
+  fs.copyFileSync(path.join(FIX, "good.html"), good);
+  const env = {
+    PATH: `${path.join(FIX, "fakebin")}${path.delimiter}${process.env.PATH}`,
+    npm_config_offline: "true",
+    UI_CHECK_EXPECTED_TARGET: good, UI_CHECK_FAKE_COUNT: count, UI_CHECK_FAKE_DETECTOR: output,
+  };
 
   fs.writeFileSync(output, JSON.stringify([{ antipattern: "overused-font", name: "Overused font", snippet: "Primary font: inter", category: "slop" }]));
   let r = runEnv(env, `${good}?state=a`, `${good}?state=b`, "--widths", "390", "--detector", "impeccable");

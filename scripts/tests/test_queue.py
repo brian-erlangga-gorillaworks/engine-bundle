@@ -79,6 +79,40 @@ class QueueTest(unittest.TestCase):
             self.cli("status", "ticket", key, "--state", "done")
         self.assertEqual(self.cli("queue")["action"], "done")
 
+    def test_legacy_blockers_resolve_only_to_declared_milestone_tickets(self):
+        known, unknown, other = ("-".join(parts) for parts in [("M0", "07"), ("M0", "99"), ("T1", "01")])
+        plan = f"""## Milestone 0
+| Id | Title | Department | Blocked by | State | PR |
+|---|---|---|---|---|---|
+| M008 | List | frontend | {known} | todo | |
+| M007 | Save | backend | | done | |
+| M009 | Edit | frontend | {known}, {unknown} | todo | |
+| T101 | Review | qa | {other} | todo | |
+"""
+        (self.eng / "plan.md").write_text(plan, encoding="utf-8")
+        rows = gwstack.plan_tickets(plan, strict=True)
+        self.assertEqual(rows[2]["blocked_by"], ["M007", unknown])
+        self.assertEqual(rows[3]["blocked_by"], [other])
+        self.assertEqual(ids(self.cli("queue")), ["M008"])
+        self.cli("status", "ticket", "M008", "--state", "done")
+        self.assertIn(f"{unknown} (missing)", self.cli("queue")["reason"])
+
+    def test_legacy_extra_ids_are_not_touches(self):
+        plan = """## Milestone 0
+| Id | Title | Department | Blocked by | State | PR | Touches |
+|---|---|---|---|---|---|---|
+| T1 | Save | backend | | done | | api/save |
+## Milestone 1
+| Id | Title | Department | Blocked by | State | PR |
+|---|---|---|---|---|---|
+| T2 | List | frontend | | todo | | DEMO-2 |
+| T3 | Edit | backend | | todo | | DEMO-3 |
+"""
+        (self.eng / "plan.md").write_text(plan, encoding="utf-8")
+        rows = gwstack.plan_tickets(plan, strict=True)
+        self.assertEqual([t["touches"] for t in rows], [["api/save"], [], []])
+        self.assertEqual(ids(self.cli("queue")), ["T2"])
+
     def test_active_ticket_agent_and_qa_are_each_counted_once(self):
         self.config(cap=3, parallel=3)
         self.cli("status", "ticket", "A-1", "--state", "in_progress")
@@ -160,13 +194,14 @@ class QueueTest(unittest.TestCase):
             self.cli("status", "run", "--state", state, "--stop-reason", "hold")
             self.assertEqual(self.cli("queue")["action"], "blocked")
 
-    @patch.dict(os.environ, {"GWSTACK_LINEAR": "on"})
+    # Restoring os.environ via clear/update drops empty Git config values on Windows.
+    @patch.object(os, "environ", {**os.environ, "GWSTACK_LINEAR": "on"})
     def test_linear_requires_explicit_complete_snapshot(self):
         (self.eng / "config.yaml").write_text("linear:\n  project: demo\n", encoding="utf-8")
         self.assertIn("--snapshot", self.cli("queue", code=1)["reason"])
         self.snapshot(ticket("DEMO-1"))
         self.assertEqual(ids(self.cli("queue", "--snapshot", ".engine/queue.json")), ["DEMO-1"])
-        with patch.dict(os.environ, {"GWSTACK_LINEAR": "off"}):
+        with patch.object(os, "environ", {**os.environ, "GWSTACK_LINEAR": "off"}):
             self.assertEqual(ids(self.cli("queue")), ["T1"])
 
     def test_bad_inputs_never_look_finished(self):

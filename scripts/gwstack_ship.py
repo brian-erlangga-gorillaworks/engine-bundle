@@ -29,14 +29,16 @@ def feature(cfg: dict, expected: str = "") -> tuple[str, str]:
     return branch, head
 
 
+LIVE = (".engine/report.json", ".engine/status.json", ".engine/queue.json", ".engine/sweep/",
+        ".engine/evals/runs/", ".engine/review/outcomes.jsonl")
+PRODUCT = (".", *(f":(exclude){path}" for path in LIVE))
+
+
 def pin(cfg: dict, branch: str, head: str) -> None:
     if feature(cfg, branch)[1] != head:
         raise Stop("HEAD moved. Run /ship again on the new revision.")
     # The dashboard and headless reports are live files. Product changes must be committed.
-    dirty = gwstack.git(cfg["repo"], "status", "--porcelain", "--untracked-files=normal", "--", ".",
-                        ":(exclude).engine/report.json", ":(exclude).engine/status.json",
-                        ":(exclude).engine/queue.json", ":(exclude).engine/sweep/",
-                        ":(exclude).engine/evals/runs/", ":(exclude).engine/review/outcomes.jsonl")
+    dirty = gwstack.git(cfg["repo"], "status", "--porcelain", "--untracked-files=normal", "--", *PRODUCT)
     if dirty.strip():
         raise Stop("Uncommitted changes outside the live run files. Commit or resolve them before QA.")
 
@@ -45,7 +47,7 @@ def work_left(cfg: dict) -> str:
     """Check the local plan or the latest normalized Linear snapshot. No remote polling."""
     repo = cfg["repo"]
     linear = (gwstack.load_config(repo).get("linear") or {}).get("project")
-    remote = bool(linear and os.environ.get(cfg["linear"]["api_key_env"]))
+    remote = cfg.get("provider") != "codex" and bool(linear and os.environ.get(cfg["linear"]["api_key_env"]))
     result = gwstack_queue.decide(repo, ".engine/queue.json" if remote else None, local_plan=not remote)
     if result["action"] == "done" and not result["parked"]:
         return ""
@@ -54,13 +56,23 @@ def work_left(cfg: dict) -> str:
     raise Stop(result.get("reason") or "Resolve parked or active tickets before QA.")
 
 
-def sweep_problem(repo: str, report: dict) -> str:
-    """Tie the reported counts to the actual project contract. Missing evidence cannot pass."""
+def contract_size(repo: str) -> int:
+    """Count verifiable cases. Explicit but blank expectations cannot demonstrate success."""
     eng = Path(repo) / ".engine"
     if gwstack.check_golden(repo):
         raise Stop("The done contract is missing or invalid. Check .engine/golden/golden.yaml.")
     contract = gwstack.read_yaml(eng / "golden" / "golden.yaml")
-    total = len(contract.get("files") or []) + len(contract.get("checks") or [])
+    for entry in contract.get("files") or []:
+        expected = entry.get("expect")
+        if "expect" in entry and (not expected or isinstance(expected, dict) and
+                                  any(v is None or isinstance(v, str) and not v.strip() for v in expected.values())):
+            raise Stop("Confirm the blank golden expectations before accepting a sweep.")
+    return len(contract.get("files") or []) + len(contract.get("checks") or [])
+
+
+def sweep_problem(repo: str, report: dict) -> str:
+    """Tie the reported counts to the actual project contract. Missing evidence cannot pass."""
+    total = contract_size(repo)
     golden = report.get("golden")
     bugs = report.get("open_bugs")
     if not isinstance(golden, dict) or type(bugs) is not int or bugs < 0:
@@ -69,7 +81,7 @@ def sweep_problem(repo: str, report: dict) -> str:
             or type(golden.get("pass")) is not int or not 0 <= golden["pass"] <= total):
         raise Stop("Sweep counts do not match the done contract.")
     pipeline = report.get("pipeline_eval")
-    if (eng / "evals" / "pipeline.yaml").exists() or "pipeline_eval" in report:
+    if (Path(repo) / ".engine" / "evals" / "pipeline.yaml").exists() or "pipeline_eval" in report:
         if not isinstance(pipeline, dict) or type(pipeline.get("passed")) is not bool:
             raise Stop("Missing pipeline eval result.")
         if not pipeline["passed"]:
