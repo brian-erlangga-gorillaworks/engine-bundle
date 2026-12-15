@@ -1,0 +1,7 @@
+{
+  "notes-app": [
+    {"id": "empty-title", "what": "a note with an empty or blank title is saved", "keywords": ["empty", "blank", "whitespace"]},
+    {"id": "delete-wrong", "what": "delete removes the wrong note, or none", "keywords": ["delete", "remov"]},
+    {"id": "sideways-scroll", "what": "each note row is 120% wide, so the page scrolls sideways", "keywords": ["scroll", "overflow", "wider", "width", "sideways", "horizontal"]}
+  ]
+}

@@ -1,0 +1,10 @@
+id: ticket-notes-tags
+spell: ticket
+fixture: notes-app
+setup:
+  - "mkdir -p docs/prd && printf '# PRD: tags\\n\\nProblem: notes pile up.\\nUser flows: 1. add a tag to a note 2. filter the list by tag.\\nGolden inputs: scenario: add three notes, tag two, filter.\\nAcceptance: filtering by a tag shows only its notes.\\n' > docs/prd/tags.md && git add -A && git commit -qm 'docs: spec tags'"
+input: "Plan tags from docs/prd/tags.md. No Linear: write .engine/plan.md."
+checks:
+  - name: plan.md is valid and starts with a walking skeleton
+    cmd: "python3 {evals}/checks/ticket_check.py {repo} {engine}"
+budget_usd: 8
