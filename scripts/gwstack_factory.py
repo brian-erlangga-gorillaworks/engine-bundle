@@ -90,7 +90,7 @@ an in-memory loopback service. No production data, permanent storage or external
 """
 
 
-def setup(folder, width, live, *, resilience=False):
+def setup(folder, width, live, *, resilience=False, adaptive=False):
     repo = folder / "app"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
@@ -137,6 +137,8 @@ def setup(folder, width, live, *, resilience=False):
         cfg["codex"].update(run_sessions=7, daily_sessions=7, timeout_seconds=900, idle_seconds=210,
                             recover_timeout=True)
         cfg["_trial"] = True
+        if adaptive:
+            cfg["codex"].update(initial_sessions=7, run_sessions=11, daily_sessions=11, compact_sweep=True)
     if live:
         problems = r.check_config(cfg)
         if problems:
@@ -215,7 +217,15 @@ def scripted(cfg, phase, prompt):
 
 
 async def trial_session(cfg, phase, text, budget):
-    if cfg.get("_trial"):
+    if cfg.get("_trial") and phase == "sweep" and cfg.get("_verified_cases"):
+        text += """ Single-screen synthetic local trial. Read README.md for approved scope and Python.
+The host ran all seven commands plus applicable regression controls. Explore beyond them in Chromium
+at 390 and 1440 pixels. Reproduce prior fixes and challenge combinations of recovery, keyboard,
+accessibility and simultaneous actions. Capture and index evidence. Use concise summaries, no raw
+logs or source dumps. Leave app, drivers, plan and contracts untouched. No external integrations.
+Index both widths as relative Markdown links in screens.md under | State | 390 | 1440 |. Save
+bugs.json even when empty. A clean trial needs captures and the completed report."""
+    elif cfg.get("_trial"):
         text += """ Local synthetic single-screen trial. Read README.md for the full approved scope and
 the exact Python executable. Run all seven commands there with -B. The two tickets include the
 historical recovery and interaction requirements. No writing outside the demo. Do not edit README,
@@ -231,10 +241,20 @@ reachable states. Use the exact Python path from README with -B verify.py servic
 Inspect form, keyboard, error and retry paths. No deployment, localization, multi-user persistence
 or PDF ingestion is in scope. Include actual defects. No external services. Keep the report concise.
 Allow three minutes for this one-page app. Return done with real counts if completed, even on red."""
-    return await r.run_spell(cfg, phase, text, budget)
+    step = await r.run_spell(cfg, phase, text, budget)
+    if phase == "sweep" and cfg.get("_trial") and cfg["codex"].get("compact_sweep") and step.get("ok"):
+        report = step["report"]
+        folder = Path(cfg["repo"]) / ".engine/sweep" / step["sweep_run"]
+        if report.get("sweep_clean") and (not (folder / "report.md").is_file()
+                or not (folder / "bugs.json").is_file() or (report.get("gallery") or {}).get("screenshots", 0) < 2):
+            step.update(ok=False, subtype="blocked")
+            report.update(outcome="blocked", summary="Missing visual sweep evidence for the trial.")
+    return step
 
 
-def run_once(width, live=False, *, resilience=False, trial_dir=None):
+def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=False):
+    if adaptive:
+        resilience = True
     if resilience and (not live or width != 1):
         raise r.ship.Stop("The extended trial requires --live --builders 1.")
     with contextlib.ExitStack() as stack:
@@ -244,7 +264,7 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None):
         else:
             folder = Path(trial_dir).resolve()
             folder.mkdir(exist_ok=False)
-        cfg = setup(folder, width, live, resilience=resilience)
+        cfg = setup(folder, width, live, resilience=resilience, adaptive=adaptive)
         repo = cfg["repo"]
         (Path(repo) / ".engine/sweep").mkdir(exist_ok=True)
         baseline = observations(repo)
@@ -281,6 +301,9 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None):
                                 and (s["report"].get("open_bugs") or s["report"].get("verdict") == "changes"
                                      or s["report"].get("outcome") == "blocked")])
         result["context_usage"] = usage.summarize(s for s in steps if s.get("sessions"))
+        if adaptive:
+            state = json.loads((folder / "state/ship.json").read_text(encoding="utf-8"))
+            result["budget"] = dict(initial=7, maximum=11, limit=state["session_limit"], extensions=state["extensions"])
         if ready and unchanged:
             result["delivery"] = simulate_delivery(cfg)
         if resilience:
@@ -349,6 +372,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Use real Codex sessions, four by default")
     parser.add_argument("--resilience", action="store_true", help="Single live builder, 20 additional cases, seven sessions maximum")
+    parser.add_argument("--adaptive", action="store_true", help="Extended trial with compact sweeps and 7 to 11 sessions")
     parser.add_argument("--trial-dir", type=Path, help="Keep the trial in a new directory for independent checks")
     parser.add_argument("--builders", type=int, choices=[1, 2], default=2)
     parser.add_argument("--out", type=Path)
@@ -356,13 +380,13 @@ def main():
     args = parser.parse_args()
     if args.discovery_only and not args.live:
         parser.error("--discovery-only requires --live")
-    if args.discovery_only and (args.resilience or args.trial_dir):
+    if args.discovery_only and (args.resilience or args.adaptive or args.trial_dir):
         parser.error("Discovery runs separately from the build trial")
     if args.trial_dir and args.out and args.out.resolve().is_relative_to(args.trial_dir.resolve()):
         parser.error("Keep the result outside the new trial directory")
     try:
         result = discovery() if args.discovery_only else run_once(
-            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir)
+            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir, adaptive=args.adaptive)
     except (r.ship.Stop, OSError, subprocess.SubprocessError) as exc:
         result = dict(passed=False, error=str(exc)[:400])
     if args.out:

@@ -54,7 +54,14 @@ def preview(repo):
     active = queue.get("active_count", len(queue["active"]))
     if active:
         blockers.append(f"Verify {active} recorded active entries before starting work.")
-    if queue["action"] in ("blocked", "wait") or queue["parked"]:
+    if queue.get("reason") == "Daily agent hours exhausted":
+        status = gwstack.load_status(str(repo))
+        live = sum(a.get("state") in ("working", "waiting") for a in status.get("agents") or [])
+        used = gwstack.agent_hours_today(status)
+        cap = project["limits"]["daily_agent_hours"]
+        data["hours"] = dict(recorded=used, daily_limit=cap, open_entries=live)
+        blockers.append(f"Daily agent hours exhausted ({used}/{cap}). Verify {live} open records against actual workers.")
+    elif queue["action"] in ("blocked", "wait") or queue["parked"]:
         blockers.append("Reconcile the local plan and run state.")
     try:
         data["acceptance_cases"] = ship.contract_size(str(repo))

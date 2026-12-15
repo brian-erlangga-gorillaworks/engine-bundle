@@ -72,6 +72,20 @@ class PreviewTest(unittest.TestCase):
                 self.assertEqual(result["reviewer"], {"model": "gpt-6.3-astra", "effort": "high"})
                 self.assertEqual(result["escalation"], {"model": "gpt-6.3-astra", "effort": "high"})
 
+    def test_hours_exhausted_explains_hold_without_resetting_it(self):
+        subprocess.check_output([sys.executable, str(ROOT / "scripts/gwstack.py"),
+                                 "--repo", str(self.repo), "init"], cwd=ROOT)
+        eng = self.repo / ".engine"
+        config = eng / "config.yaml"
+        import re
+        config.write_text(re.sub(r"daily_agent_hours: [0-9]+", "daily_agent_hours: 0",
+                                 config.read_text(encoding="utf-8")), encoding="utf-8")
+        before = (eng / "status.json").read_bytes()
+        result = self.preview("--action", "ship")
+        self.assertEqual(result["hours"], dict(recorded=0, daily_limit=0, open_entries=0))
+        self.assertIn("Daily agent hours exhausted", " ".join(result["blockers"]))
+        self.assertEqual((eng / "status.json").read_bytes(), before)
+
     def test_preview_reports_known_drift_and_contract_without_dispatch(self):
         subprocess.check_output([sys.executable, str(ROOT / "scripts/gwstack.py"),
                                  "--repo", str(self.repo), "init"], cwd=ROOT)

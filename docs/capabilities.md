@@ -56,3 +56,7 @@ When replacing an implementation, keep the behavior and update the test referenc
 | pending_repair | Keep incomplete prevention work eligible for recovery only | `test_recovery.RecoveryTest.test_pending_rule_allows_checkpoint_but_never_approval` |
 | sweep_prevention | An interrupted sweep still requires coverage for its recorded cases | `test_ship.ShipTest.test_first_policy_keeps_timed_out_findings_until_a_real_check_exists` |
 | trial | Require all seven commands in the live repair trial | `test_recovery.RecoveryTest.test_resilience_trial_contract` |
+| adaptive | Spend the reserve only after independent checks prove earlier repairs | `test_adaptive.AdaptiveTest.test_new_findings_release_only_enough_for_full_cycle` |
+| reserve | Hold on stale, missing or failed evidence, repeated defects and hard limits | `test_adaptive.AdaptiveTest.test_exact_controls_and_fresh_head_required` |
+| hours | Identify exhausted agent hours without resetting the ledger | `test_chat_preview.PreviewTest.test_hours_exhausted_explains_hold_without_resetting_it` |
+| precheck | A clean model report cannot override failed host verification | `test_adaptive.AdaptiveTest.test_red_proof_never_reaches_review_as_a_cached_success` |

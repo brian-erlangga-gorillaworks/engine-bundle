@@ -25,6 +25,38 @@ def keys(phase, report, checkpoint, head):
     return {hashlib.sha256(json.dumps([phase, item]).encode()).hexdigest() for item in items}
 
 
+class Reserve:
+    """Release only enough for a complete repair cycle after independently measured progress."""
+
+    def __init__(self, maximum, initial):
+        if type(initial) is not int or not 1 <= initial <= maximum:
+            raise ship.Stop("Set codex.initial_sessions between 1 and run_sessions.")
+        self.maximum = maximum
+        self.limit = initial
+        self.previous = None
+        self.grants = []
+
+    def consider(self, head, findings, pending, evidence, remaining, daily, repeated):
+        previous = self.previous
+        self.previous = (head, findings, pending)
+        needed = 3 - remaining
+        if (not previous or needed <= 0 or daily < 3 or self.limit + needed > self.maximum
+                or not evidence or evidence.get("head") != head or repeated or not findings):
+            return 0
+        old, old_findings, cases = previous
+        if not cases or old == head or old_findings & findings:
+            return 0
+        results = {check["id"]: check["exit"] for check in evidence["checks"]}
+        for kind, ticket in cases:
+            if (results.get(f"prevent.{kind}.{ticket}.broken") != 42
+                    or results.get(f"prevent.{kind}") != 0):
+                return 0
+        self.limit += needed
+        self.grants.append(dict(head=head, previous=old, verified_cases=len(cases),
+                                added=needed, limit=self.limit))
+        return needed
+
+
 class Repairs:
     """External journal, scoped to this checkout and the runner's last verified or built head."""
 

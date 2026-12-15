@@ -48,6 +48,11 @@ def check(cfg):
     opts = cfg["codex"]
     if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
         errors.append("Set codex.parallel_builders from 1 to 4.")
+    initial = opts.get("initial_sessions", opts.get("run_sessions"))
+    if type(initial) is not int or type(opts.get("run_sessions")) is not int or not 1 <= initial <= opts["run_sessions"]:
+        errors.append("Set codex.initial_sessions between 1 and run_sessions.")
+    if type(opts.get("compact_sweep", False)) is not bool:
+        errors.append("Set codex.compact_sweep to true or false.")
     if type(opts.get("recover_timeout", False)) is not bool:
         errors.append("Set codex.recover_timeout to true or false.")
     if type(opts.get("escalate", True)) is not bool:
@@ -303,6 +308,22 @@ git writes, remote operations, deployments or permission changes. Omit personal 
     engine = Path(cfg["engine"])
     path = engine / "skills" / phase / "SKILL.md"
     skill = path.read_text(encoding="utf-8")
+    if phase == "sweep" and cfg.get("_verified_cases"):
+        # Omit interactive routing and publication guidance. Keep all exploration requirements.
+        skill = """Act as a principal QA engineer. Use the real app with synthetic inputs. Exercise
+every in-scope journey and reachable state, including keyboard and assistive access, responsive
+layout, error recovery, races, retries, partial failure, record identity and persistence. Inventory
+backend and UI branches first. Force each state and check the way forward. Record transitions with
+video, sample frames every 50 ms and monitor layout shifts over 0.01, flashes and lost focus. Compare
+against approved intent. Inspect visuals and motion across supported widths and languages.
+Batch browser probes in local scripts. Inspect small result summaries and cropped evidence instead
+of dumping source, logs or DOMs. Inspect a contact sheet of screenshots and zoom in on problems.
+Reuse relevant test helpers. Find new defects beyond scripted
+coverage. Preserve reproducible steps, expected vs actual and evidence for each distinct cause.
+Write report.md with | ID | Finding | Reproduce | Evidence | and screens.md with state rows
+and relative PNG links for each viewport. Use only the assigned folder. Record confirmed blocking
+and polish issues incrementally. No production inputs. Block if any required coverage is missing."""
+
     if phase == "ship":
         # The local runner owns scheduling, remote actions, and QA. Keep the
         # implementation contract and verification rules, with a path for detail.
@@ -331,6 +352,11 @@ the original scope. Do not relax acceptance criteria or consult old builder tran
 No product changes or fixes. Save reproducible findings under .engine/sweep/ and summarize the top failures.
 Use done for a completed sweep even on red. Use blocked for missing prerequisites, skipped tests or
 unknown expected outcomes. pipeline_eval is null only when no pipeline applies."""
+        if cfg.get("_verified_cases"):
+            task += f"""
+The host already ran the complete independent verification at this HEAD. All {cfg['_verified_cases']}
+golden cases, e2e and all required prevention checks passed. Report these actual counts. Do not
+rerun those commands. Perform the full exploratory sweep yourself, including the affected flows."""
         if cfg.get("_sweep_folder"):
             task += f"""
 Use only {cfg['_sweep_folder']}/ for output. Save confirmed findings incrementally as a JSON array in

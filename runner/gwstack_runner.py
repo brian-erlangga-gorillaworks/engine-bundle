@@ -450,7 +450,22 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     hold = state.with_name("review-hold.json")
     pending = state.with_name("sweep-hold.json")
     report_path = Path(cfg["repo"]) / ".engine" / "report.json"
-    remaining = allowance(cfg, "run")
+    hard_limit = allowance(cfg, "run")
+    reserve = None
+    compact = local and cfg["codex"].get("compact_sweep") is True
+    if local and "initial_sessions" in cfg["codex"]:
+        reserve = repair.Reserve(hard_limit, cfg["codex"]["initial_sessions"])
+    remaining = reserve.limit if reserve else hard_limit
+    evidence = None
+
+    async def verify():
+        record("verifying")
+        env = proof.environment([cfg["linear"]["api_key_env"]])
+        env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
+        return await asyncio.to_thread(
+            proof.run, cfg, branch, head, fingerprint,
+            prefix=codex.verification_prefix(cfg) if local else (),
+            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]))
 
     def remember(report, checkpoint=None):
         patterns = report.get("patterns") or []
@@ -468,6 +483,20 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 patterns = [{"kind": phase + "-finding", "ticket": "CASE-" + head[:12].upper()}]
         if patterns:
             correct.record(cfg["repo"], head, patterns)
+
+    def extend(report, checkpoint):
+        nonlocal remaining
+        if not reserve or paused(cfg) or builds >= int(cfg["loop"]["max_cycles"]):
+            return
+        missing = correct.pending(*correct.inventory(cfg["repo"]), first=correct.first_failure(cfg["repo"]))
+        cases = {(kind, ticket) for kind, tickets in missing.items() for ticket in tickets}
+        found = repair.keys(phase, report, checkpoint, head)
+        if checkpoint:
+            found |= repair.keys(phase, {}, checkpoint, head)
+        added = reserve.consider(head, found, cases, evidence, remaining, budget_left(cfg), repairs.due)
+        if added:
+            remaining += added
+            notify(f"Verified earlier fixes at {head[:12]}. Released {added} repair sessions within the {hard_limit}-session cap.")
 
     def check_progress(report, checkpoint):
         if local:
@@ -490,7 +519,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     def record(status, reason=""):
         atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
                             "builds": builds, "sweeps": sweeps, "reviews": reviews,
-                            ("sessions" if local else "cost_usd"): round(allowance(cfg, "run") - remaining, 6),
+                            ("sessions" if local else "cost_usd"): round((reserve.limit if reserve else hard_limit) - remaining, 6),
+                            **({"session_limit": reserve.limit, "extensions": reserve.grants} if reserve else {}),
                             "updated_at": gwstack.now()})
 
     try:
@@ -568,6 +598,15 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     raise ship.Stop("Review the project checks on an isolated test host before setting "
                                     "trusted_verification: true in the SDK runner config.")
                 fingerprint = proof.plan(cfg["repo"])[2]
+                evidence = None
+                if compact or (reserve and reserve.previous):
+                    try:
+                        evidence = await verify()
+                    except proof.CheckFailed:
+                        # A red command still needs the ordinary diagnostic sweep. Never reuse a failed run.
+                        proof.confirm(cfg, branch, head, fingerprint)
+                    if paused(cfg) or budget_left(cfg) < 1:
+                        raise ship.Stop("Paused or daily limit reached during verification.")
             record(phase)
             budget = min(remaining, budget_left(cfg))
             if (local and phase == "ship" and not text and not rejected and not sweeps and not prevention
@@ -581,6 +620,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 continue
             escalated = local and phase == "ship" and repairs.due
             scoped = {**cfg, "_phase": phase}
+            if phase == "sweep" and compact and evidence:
+                scoped["_verified_cases"] = evidence["cases"]
             if escalated:
                 scoped["_escalated"] = True
                 codex.target(scoped, phase)  # Respect explicit pins before spending a session.
@@ -665,6 +706,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if rep["outcome"] != "done":
                     raise ship.Stop("Sweep did not complete.")
                 problem = ship.sweep_problem(cfg["repo"], rep)
+                if evidence:
+                    proof.confirm(cfg, branch, head, fingerprint)
                 if checkpoint and rep["open_bugs"] != len(checkpoint["findings"]):
                     raise ship.Stop("Sweep counts disagree with the saved findings. Inspect the report.")
                 if checkpoint:
@@ -675,13 +718,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if problem:
                     remember(rep, checkpoint)
                 if not problem:
-                    record("verifying")
-                    env = proof.environment([cfg["linear"]["api_key_env"]])
-                    env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
-                    evidence = await asyncio.to_thread(
-                        proof.run, cfg, branch, head, fingerprint,
-                        prefix=codex.verification_prefix(cfg) if local else (),
-                        env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]))
+                    if not evidence:
+                        evidence = await verify()
                     sweep = rep
                     phase = "review"
                     continue
@@ -710,6 +748,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     raise ship.Stop(rep.get("summary") or "Independent review blocked.")
                 problem = "Resolve the independent review finding."
             check_progress(rep, checkpoint)
+            if reserve and (phase == "review" or (rep["open_bugs"] and rep["e2e_passed"]
+                    and rep["golden"]["pass"] == rep["golden"]["total"]
+                    and (rep.get("pipeline_eval") or {"passed": True})["passed"])):
+                extend(rep, checkpoint)
             rejected = head
             instruction = f"{problem} At {head}: {str(rep.get('summary', ''))[:1000]}"
             if checkpoint:

@@ -53,6 +53,17 @@ python -B scripts/gwstack_factory.py --live --resilience --builders 1 --trial-di
 
 The builder sees all 20 historical cases. This measures repair against known regressions, so reserve different examples for independent evaluation. Seven sessions are available across building, sweeping, repairs and fresh review. Each has a 900 second hard limit and a 210 second inactivity cutoff. The host requires all seven commands, unchanged drivers and a simulated delivery to the reviewed commit. A timeout or incomplete usage can leave partial token data. Check `usage_complete` before comparing totals. No model receives the reference solution. Keep the trial directory private.
 
+### Adaptive trial
+
+Use the same command with `--adaptive` in place of `--resilience` and a new output path. The trial starts at seven sessions with eleven as the absolute maximum. Each extension releases only enough to fund a builder, a sweep and fresh review. The JSON budget shows the revision, number of covered cases and slots released. A pass still requires the same checks and local delivery preview. Inspect the final sweep evidence even when all commands pass.
+
+The external Codex runner supports two separate opt-ins.
+
+- Set `codex.initial_sessions` below `codex.run_sessions` to hold the difference in reserve. For example, use 7 initial, 11 run and 11 daily, and allow five build cycles. A new revision must pass independent checks for the earlier pending cases, including a failing historical control and a successful current check. Repeated or unresolved findings cannot unlock extra sessions. The daily, review, hunt and cycle limits remain hard stops. A new invocation does not inherit progress credit. Projects with no executable prevention cases cannot earn an extension.
+- Set `codex.compact_sweep: true` to have Python run configured checks before a full exploratory sweep. Only verified counts reach the sweep model. A red command returns to the regular diagnostic sweep. Recheck revision and input fingerprints after exploration and after review. A failed or stale result cannot establish readiness. The project must have reproducible, isolated checks.
+
+In a Codex project chat, `$gwstack-chat ship` follows the playbook directly. It does not start the external runner or use its session reserve. Preview the checkout first. Working and waiting records consume agent hours until reconciled with real writers. Never erase the ledger or raise limits to hide abandoned records.
+
 ### Using recovery in a real project
 
 In the external runner config, set `codex.recover_timeout` to true **only** for an exclusively owned local sprint checkout. Set `codex.idle_seconds` below `codex.timeout_seconds` if you want early termination for inactivity. Zero disables the inactivity limit. Start from a clean feature branch with executable verification and explicit Touches paths. A timed-out serial builder can be retried once with at least three sessions and one build cycle left. The runner can save eligible work as a local unverified WIP commit. An uncertain diff, pause or changed verification inputs requires inspection. Parallel workers and escalations do not receive this retry.

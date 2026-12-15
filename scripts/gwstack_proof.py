@@ -23,6 +23,10 @@ import gwstack_ship as ship
 PIPELINE = "python3 <engine>/scripts/gwstack_pipeline_eval.py run --repo ."
 
 
+class CheckFailed(ship.Stop):
+    """A check returned the wrong exit code. Setup errors still stop immediately."""
+
+
 def environment(extra=()):
     """Do not pass the runner's model, publishing or tracker credentials to tests."""
     excluded = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "LINEAR_API_KEY", "GITHUB_TOKEN",
@@ -241,7 +245,7 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None):
         started = time.monotonic()
         code, passed = _job(argv, repo, env, limit, label, prefix)
         if code != expected:
-            raise ship.Stop(f"Verification {label} returned exit {code}, expected {expected}. "
+            raise CheckFailed(f"Verification {label} returned exit {code}, expected {expected}. "
                             "Reproduce the failure before retrying.")
         result = {"id": label, "exit": code, "seconds": round(time.monotonic() - started, 2)}
         if passed:
