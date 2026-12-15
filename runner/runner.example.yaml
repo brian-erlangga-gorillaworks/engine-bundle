@@ -1,0 +1,30 @@
+# runner.yaml: one Mac mini, one project. Copy beside the runner (outside any repo) and fill in.
+#   python3 runner/gwstack_runner.py check --config ~/gwstack/runner.yaml
+repo: ~/code/my-product            # the product repo checkout this machine builds (on its feature branch)
+engine: ~/code/engine-bundle       # this repo; the spells load from here as a plugin
+model: ""                          # the lead's model. Empty: .engine/config.yaml models.<mode>.coordinator.
+effort: ""                         # the lead's effort (low | medium | high | xhigh | max). Agents per role: models: in .engine/config.yaml
+base_branch: main                  # never pushed to; nothing is merged into it
+protected_branches: [main, master, production, "release/*"]
+
+budget:
+  run_usd: 50                      # one spell stops here (the SDK's max_budget_usd)
+  daily_usd: 200                   # the runner pauses and pings you here (UTC day)
+  max_turns: 400
+
+loop:
+  max_cycles: 6                    # /ship sessions (each resumes the last) before it stops and pings
+
+linear:
+  team: ENG                        # team key whose gw:<spell> labels this machine watches
+  project: ""                      # optional: the project the spells file into
+  api_key_env: LINEAR_API_KEY
+  retrigger_labels: [bug, feedback]   # a new unstarted issue with one of these restarts the loop
+
+notify:                            # where "ready for your QA pass" and stops go (any or all)
+  linear_issue: ""                 # an issue id, e.g. the feature issue
+  github: ""                       # OWNER/REPO#N
+  command: ""                      # e.g. "osascript -e 'display notification ...'" or a Slack webhook script; gets the message as its last argument
+
+poll_minutes: 5
+state_dir: ~/.gwstack-runner       # spend per day and runs.jsonl

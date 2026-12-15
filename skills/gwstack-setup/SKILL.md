@@ -1,6 +1,7 @@
 ---
 name: gwstack-setup
 description: "First-time setup of gwstack in a repo: ask the owner five questions, read the repo, propose departments, and write the .engine/ files. Use when the repo has no .engine/config.yaml."
+user-invocable: false
 ---
 
 # Setup

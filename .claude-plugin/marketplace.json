@@ -1,11 +1,13 @@
 {
   "name": "engine-bundle",
-  "owner": { "name": "engine-bundle maintainers" },
+  "owner": {
+    "name": "engine-bundle maintainers"
+  },
   "plugins": [
     {
       "name": "gwstack",
       "source": "./",
-      "description": "Departments of agents with a coordinator and QA that ship a feature end to end in any repo."
+      "description": "Five spells that take a feature from idea to ready-for-QA with a swarm of agents, in Claude Code or headless."
     }
   ]
 }

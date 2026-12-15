@@ -1,6 +1,7 @@
 ---
 name: gwstack-sprint
 description: "The default gwstack build flow: the owner tests and sends feedback, the lead fans it out to the departments at once, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch. Use when config flow is sprint (the default)."
+user-invocable: false
 ---
 
 # Sprint (the default flow)
@@ -30,10 +31,11 @@ Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, it
 3. Make the smallest change, inside the folders your department `owns`. A change another department owns goes to it as an item, through the lead.
 4. Run the fast checks: the tests and lint for the touched paths, and the item's own check. Green, or no push.
 5. Commit one complete change: `<department>: <what> (<F-id or ticket>)`. Check `python3 <engine>/scripts/gwstack.py commit-size`: over `limits.commit_lines` (150), split it into commits that each pass on their own.
-6. Push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
+5b. Classify it (`skills/ship` section 2b): `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <low|risky> --ai-reason "<why>"`, giving your own honest risk verdict. Risky (exit 1): do not push to the feature branch; open a PR into it instead, with the reasons at the top, and tell the lead `F12 risky PR #<n>`. QA reviews it and the owner is its one human reviewer.
+6. Low risk: push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
 7. Report one line to the lead: `F12 pushed <sha>`. Take the next item.
 
-**Take the strict flow instead** (a branch, a PR, a QA round, the coordinator merges; `skills/gwstack-build`) when the change touches `strict_paths`, or money totals, auth, permissions, personal data or a migration, or changes a contract another department builds against.
+**Take the strict flow instead** (a branch, a PR, a QA round, the gate merges; `skills/gwstack-build`) when step 5b says risky, or the change touches money totals, auth, permissions, personal data or a migration, or changes a contract another department builds against.
 
 A revert from QA comes with the failing step and its screenshot. Fix forward and push again; do not revert the revert.
 

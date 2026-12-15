@@ -293,7 +293,9 @@ class SprintFlowTest(unittest.TestCase):
 
 
 class ModesTest(unittest.TestCase):
-    MODES = ["/gwstack", "go", "polish", "audit", "fix: ...", "next", "status", "pause", "dashboard", "help"]
+    MODES = ["/spec <idea>", "/mock", "/ticket", "/ticket next", "/ship", "/ship fix: ...", "/sweep",
+             "/sweep --report-only", "/sweep --fix", "/gwstack status", "/gwstack pause", "/gwstack dashboard"]
+    OLD_WORDS = ["go", "audit", "polish", "next"]
 
     def test_help_prints_every_mode(self) -> None:
         code, out = run("help")
@@ -303,15 +305,17 @@ class ModesTest(unittest.TestCase):
 
     def test_help_lists_skills_and_heavy_checks(self) -> None:
         out = run("help")[1]
-        for name in ("verify-harness", "blast-radius", "worktree prune", "interrogate", "formal-check", "independent-audit", "use <check> on"):
+        for name in ("interrogate", "formal-check", "independent-audit", "use <check> on", "pipeline eval"):
             self.assertIn(name, out)
         self.assertLessEqual(len(out.splitlines()), 60)
 
     def test_router_routes_every_mode(self) -> None:
         with open(os.path.join(gwstack.ROOT, "skills", "gwstack", "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        for mode in self.MODES:
-            self.assertIn(f"`{mode}`", text)
+        for spell in ("spec", "mock", "ticket", "ship", "sweep"):
+            self.assertIn(f"`skills/{spell}`", text)
+        for word in self.OLD_WORDS + ["/gwstack status", "/gwstack pause", "/gwstack dashboard"]:
+            self.assertIn(f"`{word}`", text)
 
     def test_swarm_size_checked(self) -> None:
         cfg = gwstack.load_config(tempfile.gettempdir() + "/no-such-repo")
@@ -360,7 +364,9 @@ class AliasTest(unittest.TestCase):
 class DocsLinksTest(unittest.TestCase):
     """Every engine path named in backticks or links in the core pages exists."""
 
-    PAGES = ["README.md", "ENGINE.md"] + [f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(gwstack.ROOT, "skills"))) if d.startswith("gwstack")]
+    PAGES = ["README.md", "ENGINE.md", "runner/README.md"] + [
+        f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(gwstack.ROOT, "skills")))
+        if d.startswith("gwstack") or d in ("spec", "mock", "ticket", "ship", "sweep", "evals")]
 
     def test_paths_exist(self) -> None:
         import re

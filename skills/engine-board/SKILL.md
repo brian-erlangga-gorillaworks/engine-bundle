@@ -1,6 +1,7 @@
 ---
 name: "engine-board"
 description: "Publish and read the live board for a run: one page that reads the Linear project live and shows percent done, finished and new in 24 hours, checkpoints, milestones, just finished, what is moving and what needs the owner."
+user-invocable: false
 ---
 
 # Engine board

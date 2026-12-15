@@ -70,6 +70,7 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
 - A builder never approves its own PR. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
+- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Merges go through `scripts/gwstack_review.py merge`, which never merges into the base branch or a protected branch.
 - In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ## 6. How every agent works
@@ -83,3 +84,19 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 - **Report in two lines** to the coordinator: the outcome and the head sha, then what it unblocks or what is open.
 - **A step your platform cannot do** (no browser, no connector): skip it, say so in the report in one line, and go on.
 - The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules decide code style and commands. They win over this file there, and never over section 5.
+
+## 7. Headless runs (the runner on a Mac mini)
+`runner/gwstack_runner.py` fires the same spells with the Claude Agent SDK, with `GWSTACK_HEADLESS=1` set (and `GWSTACK_LINEAR=off` when it has no Linear key). Headless, nobody answers questions: take your recommended answer, write the question and the answer into the report, and go on. Section 5 still holds; the runner also denies pushes to protected branches, merges, branch deletes and deploys in code.
+
+Before a headless spell ends, it writes `.engine/report.json` (not committed), which the runner posts to Linear or the PR and uses to decide what runs next:
+
+```
+{"spell": "ship", "outcome": "done | progress | blocked | needs_owner",
+ "summary": "<three lines for the owner>", "branch": "<feature branch>", "head": "<sha>",
+ "golden": {"pass": 6, "total": 6},
+ "pipeline_eval": {"passed": true, "summary": "6/6 known-answer files, 25/25 smoke, field accuracy 100%"},
+ "open_bugs": 0, "needs_owner": "<the decision or yes needed, or empty>",
+ "questions": [{"q": "<what you would have asked>", "a": "<the answer you took>"}]}
+```
+
+`done` means the spell's own Done is met (for `/ship`: ready for the owner's manual QA). `progress` means it stopped early with work left and the next session can resume. Leave out `pipeline_eval` when the feature has none.

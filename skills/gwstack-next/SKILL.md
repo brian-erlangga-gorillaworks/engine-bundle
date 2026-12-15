@@ -1,6 +1,7 @@
 ---
 name: gwstack-next
 description: "gwstack next mode: when a milestone or version is done, plan the next one from Linear, the follow-ups, the parked work and the last audit, get the owner's one yes, and start it. Use when the owner says next, next milestone, or next version."
+user-invocable: false
 ---
 
 # Next (the next milestone or version)

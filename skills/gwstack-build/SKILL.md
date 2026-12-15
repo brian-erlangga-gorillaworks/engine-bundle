@@ -1,6 +1,7 @@
 ---
 name: gwstack-build
 description: "Work as a gwstack department owner: build your department's tickets one after another on the feature branch, prove each on the running app, and hand the PR to QA. Use when a gwstack coordinator starts you for a department."
+user-invocable: false
 ---
 
 # Build (a department owner)

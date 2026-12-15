@@ -17,6 +17,20 @@ flow: sprint              # sprint (default): departments commit small changes s
 strict_paths: []          # globs that always take the strict flow, even in sprint: auth, money, migrations, shared contracts.
                           #   Setup proposes them from the repo, e.g. ["src/auth/**", "**/migrations/**"]
 
+review:                   # the risk gate (scripts/gwstack_review.py, skills/ship section Review gate)
+  auto_merge: true        # low risk + green checks + done contract + clean AI review: merged into the feature branch, no human
+  human_reviewer: ""      # the ONE human for risky changes (GitHub login); empty: the repo owner. Never more than one
+  max_auto_lines: 600     # changed non-test lines; bigger is risky
+  eval_moves_are_risky: true   # a prompt or reader change that changes the pipeline eval result goes to the human
+  target_auto_share: 0.5  # `gwstack_review.py stats` warns when fewer merges than this go in with no human
+  risky_paths:            # always one human. Edit per project; setup proposes them from the repo
+    auth: ["**/auth/**", "**/login/**", "**/session*", "**/permissions/**"]
+    credentials: ["**/.env*", "**/secrets/**", "**/*credential*"]
+    billing: ["**/billing/**", "**/payments/**"]
+    user data: ["**/migrations/**", "**/schema.*", "**/privacy/**"]
+    ci and deploy: [".github/workflows/**"]
+    # submission: ["src/submission/**"]   # e.g. anything that sends data to an outside agency
+
 swarm:
   max_agents: 6           # agents building or checking at once (departments' parallel slots plus QA; the lead not counted)
 
@@ -47,16 +61,23 @@ commands:                 # found by setup from the repo; the repo's own docs wi
   e2e: ""                 # the end-to-end smoke path, run after every merge; milestone 0 creates it
   e2e_full: ""            # the whole end-to-end suite, run at each milestone's end (optional)
 
-models:                   # tiers per mode; setup checks each id is offered on the platforms in use
+models:                   # who runs on which model, per mode. `gwstack.py dispatch <role>` prints the model and effort.
+                          # planner: plans (/ticket). coordinator: the lead (/ship's main session, and the runner's
+                          # model when runner.yaml leaves model empty). owner: the department builders. qa: review,
+                          # golden checks, bug judgement. sweeper (optional, else qa): walking screens and reading logs
+                          # in /sweep, cheap and parallel; findings are still judged at the qa tier.
+                          # effort: low | medium | high | xhigh | max. Setup checks each id is offered on the platforms in use.
   platforms: [claude]     # add codex to put QA on the other model family
   lite:
     planner: {claude: claude-fable-5-2, codex: gpt-6.2-astra, effort: high}
     coordinator: {claude: claude-sonnet-5-5, codex: gpt-6.2-sol, effort: medium}
     owner: {claude: claude-sonnet-5-5, codex: gpt-6.2-sol, effort: medium}
     qa: {claude: claude-opus-5-5, codex: gpt-6.2-sol, effort: medium}
+    sweeper: {claude: claude-haiku-5-5, codex: gpt-6.2-sol, effort: low}
   full:
     planner: {claude: claude-fable-5-2, codex: gpt-6.2-astra, effort: high}
     coordinator: {claude: claude-opus-5-5, codex: gpt-6.2-astra, effort: medium}
     owner: {claude: claude-opus-5-5, codex: gpt-6.2-sol, effort: high}
     qa: {claude: claude-fable-5-2, codex: gpt-6.2-sol, effort: high}
+    sweeper: {claude: claude-sonnet-5-5, codex: gpt-6.2-sol, effort: medium}
   # An owner that fails the same check twice is re-run once at the planner's model.

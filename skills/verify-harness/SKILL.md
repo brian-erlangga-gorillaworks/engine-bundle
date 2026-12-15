@@ -1,6 +1,7 @@
 ---
 name: verify-harness
 description: "Give a repo a scripted way to drive its real app (start it, click through it, read state, capture proof, clean up), so builders and QA prove every ticket on the running app. Use in gwstack milestone 0, or whenever a repo has no .engine/verify/."
+user-invocable: false
 ---
 
 # Verify harness

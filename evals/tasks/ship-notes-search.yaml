@@ -1,0 +1,10 @@
+id: ship-notes-search
+spell: "ship once"
+fixture: notes-app
+input: "Add search: GET /api/notes?q=<text> returns notes whose title contains the text, any case, and a search box on the page that uses it."
+checks:
+  - name: search works through the API
+    cmd: "node {evals}/checks/notes_search.mjs {repo}"
+  - name: the repo's own tests pass
+    cmd: "cd {repo} && npm test --silent"
+budget_usd: 15

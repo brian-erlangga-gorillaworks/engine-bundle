@@ -1,6 +1,7 @@
 ---
 name: gwstack-plan
 description: "Plan a gwstack run: a walking-skeleton milestone first, then tickets for real work only, each owned by one department and shipped as small PRs, written to Linear or .engine/plan.md. Also adopts an existing Linear project and re-plans after a spec change."
+user-invocable: false
 ---
 
 # Plan
