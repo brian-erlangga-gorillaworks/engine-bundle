@@ -461,7 +461,7 @@ def capacity_problem(cfg, sessions):
 
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
-               runner=None, reviewer=None) -> list[dict]:
+               runner=None, reviewer=None, *, authorize_phase=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
     local = cfg.get("provider") == "codex"
     runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
@@ -573,6 +573,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if remaining < 1:
                 raise ship.Stop("Run budget exhausted. Inspect the last report and resume /ship when budget allows.")
             branch, current = ship.feature(cfg, branch)
+            if authorize_phase:
+                authorize_phase(phase, branch, current)
             if local and repairs is None:
                 repairs = repair.Repairs(cfg, branch, current, atomic_json)
             limits = gwstack.load_config(cfg["repo"])["limits"]
@@ -702,6 +704,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     and cfg["codex"].get("recover_timeout") is True):
                 import gwstack_recovery as recovery
                 snapshot = recovery.capture(cfg, branch, head)
+            if authorize_phase:
+                authorize_phase(phase, branch, head)
             step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
@@ -805,6 +809,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     if focused and (findings.triage(cfg["repo"], reviewed_run, head, required=True) != items
                                     or findings.collect(cfg["repo"], branch, head, reviewed_run, required=True)):
                         raise ship.Stop("Sweep findings changed during review. Repeat the sweep.")
+                    if authorize_phase:
+                        authorize_phase("ready", branch, head)
                     step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done",
                                       "verification": evidence}
                     atomic_json(report_path, step["report"])

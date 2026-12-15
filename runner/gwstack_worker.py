@@ -1,0 +1,224 @@
+"""One operator-approved local feature loop. No network listener or publication."""
+import argparse
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+import re
+import socket
+import time
+
+import gwstack_desk as desk
+import gwstack_recovery as recovery
+
+r = desk.runner
+require = desk.require
+digest = desk.ready.ticket.digest
+
+
+def base_revision(cfg):
+    for prefix in ("refs/remotes/origin/", "refs/heads/"):
+        ref = prefix + cfg["base_branch"]
+        revision = r.gwstack.git(cfg["repo"], "rev-parse", "--verify", "--quiet",
+                                ref + "^{commit}", check=False).strip()
+        if revision:
+            return revision
+    raise r.ship.Stop("Missing review base.")
+
+
+def scope(repo):
+    # Freeze the approved checks and their local drivers. New prevention cases may accumulate.
+    jobs, hashes, _ = r.proof.recovery_inputs(repo)
+    root = Path(repo).resolve()
+    drivers = {}
+    for _, argv, _ in jobs:
+        for arg in argv:
+            file = (root / arg).resolve()
+            if file.is_relative_to(root) and file.is_file():
+                drivers[arg] = hashlib.sha256(file.read_bytes()).hexdigest()
+    return digest([jobs, hashes, drivers])
+
+
+def describe(cfg):
+    repo = Path(cfg["repo"]).resolve()
+    state = Path(cfg["state_dir"])
+    info = cfg["desk"]
+    opts = cfg["codex"]
+    require(state.is_absolute() and not state.resolve().is_relative_to(repo)
+            and Path(cfg["engine"]).resolve() == Path(r.ENGINE).resolve()
+            and not Path(r.ENGINE).resolve().is_relative_to(repo)
+            and cfg["provider"] == "codex" and opts["parallel_builders"] == 1
+            and opts.get("focused_repairs") is True and cfg["delivery"]["enabled"] is False
+            and cfg["delivery"]["autonomous"] is False and not any(k.startswith("_") for k in cfg),
+            "Expected an isolated, single-builder, local Codex configuration.")
+    require(all(isinstance(info[k], str) and info[k].strip() for k in ("repository", "project", "slot")),
+            "Missing Desk identity.")
+    branch, head = r.ship.feature(cfg)
+    r.ship.pin(cfg, branch, head)
+    identity = r.gwstack.load_status(repo)["run"]
+    require(identity.get("linear_project") in (None, "", info["project"])
+            and identity.get("branch") in (None, "", branch), "Project identity mismatch.")
+    plan = (repo / ".engine/plan.md").read_text(encoding="utf-8-sig")
+    require(r.gwstack.plan_tickets(plan, strict=True), "Missing local tickets.")
+    base = base_revision(cfg)
+    require(base != head and r.gwstack.git(repo, "merge-base", base, head).strip() == base,
+            "Reconcile the feature with its review base.")
+    manifest = repo / ".engine/handoff.json"
+    if manifest.exists():
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        require((data["project"], data["branch"], data["base"], data["base_branch"]) ==
+                (info["project"], branch, base, cfg["base_branch"]), "Wrong publication context.")
+    targets = {p: r.codex.target(cfg, p) for p in ("ship", "sweep", "review")}
+    if opts["escalate"]:
+        targets["repair"] = r.codex.target(dict(cfg, _escalated=True), "ship")
+    return dict(version=1, action="feature-ship", host=socket.gethostname(), provider="codex",
+                repository=info["repository"], project=info["project"], slot=info["slot"],
+                profile=digest(str(r.codex.subscription.profile("codex"))),
+                branch=branch, head=head, base=base, config=digest(cfg), scope=scope(repo),
+                engine=desk.engine_digest(), targets=targets, session_limit=opts["run_sessions"])
+
+
+def validate(grant, now):
+    require(grant["active"] is True and grant["execution"]["action"] == "feature-ship"
+            and grant["execution"]["version"] == 1 and grant["execution"]["provider"] == "codex"
+            and re.fullmatch("[a-f0-9]{32}", grant["run"])
+            and isinstance(grant["approval"], str) and grant["approval"].strip()
+            and type(grant["expires"]) is int and 0 < grant["expires"] - now <= 86400,
+            "Missing or expired feature approval.")
+
+
+async def run(config, expected):
+    """The trusted worker owns both files. Only a digest crosses the dispatch boundary."""
+    config = Path(config).resolve(strict=True)
+    approval = config.with_name("approved.json")
+    cfg = r.load_config(config)
+    repo = Path(cfg["repo"]).resolve()
+    require(not config.is_relative_to(repo) and not approval.is_symlink()
+            and re.fullmatch("[a-f0-9]{64}", expected), "Invalid worker inputs.")
+
+    def read():
+        grant = json.loads(approval.read_text(encoding="utf-8"))
+        require(digest(grant) == expected, "Feature approval changed.")
+        validate(grant, time.time())
+        return grant
+
+    with r.project_lock(cfg):
+        grant = read()
+        spec = describe(cfg)
+        require(digest(spec) == digest(grant["execution"]), "Stale machine, scope or checkout.")
+        marker = Path(cfg["state_dir"]) / ("feature-" + grant["run"] + ".json")
+        require(not marker.exists(), "Reconcile the previous attempt.")
+        require(not r.paused(cfg), "Worker paused.")
+        r.codex.preflight(cfg, "ship")
+        require(not r.check_config(cfg), "Worker preflight held.")
+        for target in spec["targets"].values():
+            r.codex.subscription.authorize(cfg, "codex", target)
+        opts = cfg["codex"]
+        budget = min(r.budget_left(cfg), opts.get("initial_sessions", opts["run_sessions"]))
+        require(budget >= 2 and not r.capacity_problem(cfg, budget), "Insufficient QA budget.")
+        plan = repo / ".engine/plan.md"
+        original = plan.read_text(encoding="utf-8-sig")
+
+        def guard(phase, branch, head):
+            read()
+            require(not r.paused(cfg) and digest(r.load_config(config)) == spec["config"]
+                    and desk.engine_digest() == spec["engine"] and branch == spec["branch"]
+                    and base_revision(cfg) == spec["base"]
+                    and digest(str(r.codex.subscription.profile("codex"))) == spec["profile"]
+                    and r.gwstack.git(repo, "merge-base", spec["head"], head).strip() == spec["head"]
+                    and recovery._state_only(original, plan.read_text(encoding="utf-8-sig"))
+                    and scope(repo) == spec["scope"], "Reconcile changed feature inputs.")
+            if phase != "commit":
+                r.ship.pin(cfg, branch, head)
+            if phase == "ready":
+                r.codex.subscription.authorize(cfg, "codex", spec["targets"]["review"])
+
+        guard("ship", spec["branch"], spec["head"])
+        receipt = dict(run=grant["run"], grant=expected, state="started")
+        with marker.open("x", encoding="utf-8") as stream:
+            json.dump(receipt, stream)
+        def before_commit(branch, head):
+            try:
+                guard("commit", branch, head)
+            except Exception:
+                raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
+
+        scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit)
+        steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard)
+        receipt.update(state="held", sessions=sum(step.get("sessions", 0) for step in steps))
+        if r.completed(steps):
+            report = steps[-1]["report"]
+            guard("ready", report["branch"], report["head"])
+            receipt.update(state="qa-ready", head=report["head"], proof=digest(report["verification"]))
+        r.atomic_json(marker, receipt)
+        return receipt
+
+
+def dispatch(registry, transport, claims, read, send):
+    """Desk side. read supplies a trusted approved feature grant. send is fixed to a worker,
+    receives only its grant hash and must return the authenticated terminal response.
+    """
+    grant = read()
+    spec = grant["execution"]
+    key = digest(grant)
+    host, slot = spec["host"], spec["slot"]
+
+    def current(*, final=False):
+        validate(grant, time.time())
+        require(key == digest(read()) and spec["engine"] == desk.engine_digest(), "Approval changed.")
+        fleet = registry.read()
+        rows = [m for m in fleet["machines"] if m["host"] == host]
+        require(len(rows) == 1, "Ambiguous host.")
+        row = rows[0]
+        check = fleet["checks"][f"{host}/1/{slot}"]
+        require(row["paused"] is False and row["scope"] == "project/" + spec["project"]
+                and type(row["profile"]) is int and row["profile"] == 1 and row.get("slot", "primary") == slot
+                and {"model": row["model"], "effort": row["effort"]} == spec["targets"]["ship"]
+                and check["state"] == "plan" and (final or 0 <= time.time() - check["start"] <= 300),
+                "Machine paused, changed or missing a fresh plan login.")
+
+    current()
+    job = transport.Work("feature-" + grant["run"], spec["repository"], spec["head"], (".engine",))
+    token = claims.acquire(host, job, {job}, set(), isolated=False)
+    require(token, "Worker or repository reserved.")
+    uncertain = False
+    try:
+        current()
+        uncertain = True
+        response = send(host, key)
+        require(response["run"] == grant["run"] and response["grant"] == key
+                and type(response["sessions"]) is int and 0 <= response["sessions"] <= spec["session_limit"]
+                and (response["state"] == "held" or (response["state"] == "qa-ready"
+                     and response["sessions"] >= 2 and re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", response["head"])
+                     and re.fullmatch("[0-9a-f]{64}", response["proof"]))), "Uncertain worker response.")
+        if response["state"] == "qa-ready":
+            # The run can outlast the initial login snapshot. Revalidate the approval and assignment.
+            current(final=True)
+        uncertain = False
+        return response
+    finally:
+        if not uncertain:
+            require(claims.release(job.key, token), "Claim changed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["describe", "run"])
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--grant")
+    args = parser.parse_args()
+    try:
+        if args.action == "describe":
+            result = describe(r.load_config(args.config))
+        else:
+            result = asyncio.run(run(args.config, args.grant))
+    except Exception:
+        # Unexpected exceptions may contain credentials, CLI output or client paths.
+        print(json.dumps({"state": "reconcile"}))
+        return 2
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

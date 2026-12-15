@@ -83,6 +83,11 @@ When replacing an implementation, keep the behavior and update the test referenc
 | critical | Block payment merges after a green human vote | `test_shadow.Decisions.test_payments_require_actual_human_merge` |
 | trigger | Preserve distinct prevention controls when a display ID repeats | `test_focused.FocusedTest.test_display_id_reuse_preserves_distinct_controls` |
 | chatgpt | Require ChatGPT login for each Codex session | `test_codex.CodexTest.test_login_is_checked_before_each_call` |
+| arc_inspection | A paused Arc inspection cannot dispatch a feature | `test_worker.Worker.test_arc_inspection_is_not_approval` |
+| sandbox_preflight | Refuse sandbox setup failures before model launch | `test_worker.Worker.test_sandbox_rejects_loopback_before_model` |
+| feature_dispatch | Require fresh sweep and independent review after a worker repair | `test_worker.Worker.test_feature_worker_repair_and_exact_review` |
+| feature_revoke | Withdraw approval before final QA | `test_worker.Worker.test_revocation_after_review_never_goes_green` |
+| feature_proof | Stop when an approved check driver changes | `test_worker.Worker.test_modified_acceptance_driver_stops_before_sweep` |
 | desk_pickup | Dispatch one assigned candidate and require verification | `test_desk_bridge.Bridge.test_single_candidate_not_a_loop` |
 | desk_hold | Keep uncertain claims reserved | `test_desk_bridge.Bridge.test_ambiguous_or_blocked_claim_retained` |
 | desk_scope | Prevent out-of-scope ticket commits | `test_desk_bridge.Bridge.test_scope_violation_never_commits` |

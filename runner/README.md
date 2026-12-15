@@ -1,6 +1,6 @@
 # Headless gwstack
 
-[Owner cheat sheet](../docs/gwstack-cheatsheet.md)
+[Owner cheat sheet](../docs/gwstack-cheatsheet.md) · [Approved Desk feature runs](../docs/desk-feature.md)
 
 ## Subscription controls
 

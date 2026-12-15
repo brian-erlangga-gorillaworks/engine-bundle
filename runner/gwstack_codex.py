@@ -102,16 +102,35 @@ def check(cfg, *, discovery_only=False):
         require_chatgpt(exe, cfg["repo"], kwargs["env"])
         for phase in (("spec",) if discovery_only else ("ship", "review")):
             subscription.authorize(cfg, "codex", target(cfg, phase))
-        if os.name == "nt":
-            probe = subprocess.run([exe, "sandbox", "-c", "windows.sandbox=elevated",
-                                    "-c", "sandbox_mode=read-only", "--", "git", "rev-parse", "HEAD"], **kwargs)
-            if probe.returncode or probe.stdout.strip() != head.encode():
-                errors.append("Windows Codex sandbox could not read HEAD. Check CLI setup and checkout access.")
+        probe_sandbox(cfg, head, discovery_only=discovery_only)
     except ship.Stop as exc:
         errors.append(str(exc))
     except (OSError, subprocess.SubprocessError):
         errors.append("Could not check Git and the Codex CLI in this checkout.")
     return errors
+
+
+def probe_sandbox(cfg, head, *, discovery_only=False):
+    """Exercise the reviewer and verifier boundaries without opening a model session."""
+    prefix = verification_prefix(cfg)
+    for mode in (("read-only",) if discovery_only else ("read-only", "workspace-write")):
+        argv = [("sandbox_mode=" + mode if arg == "sandbox_mode=workspace-write" else arg) for arg in prefix]
+        result = subprocess.run([*argv, "git", "rev-parse", "HEAD"], cwd=cfg["repo"],
+                                env=environment(cfg, "check"), capture_output=True,
+                                stdin=subprocess.DEVNULL, timeout=30)
+        if result.returncode or result.stdout.strip() != head.encode():
+            detail = " (loopback unavailable)" if b"bwrap: loopback" in result.stderr else ""
+            raise ship.Stop(f"Codex {mode} sandbox could not read HEAD{detail}. Check worker setup.")
+    # A sandbox can read the product while the separately staged playbook is inaccessible.
+    files = [Path(cfg["engine"]) / "ENGINE.md",
+             Path(cfg["engine"]) / "skills" / ("spec" if discovery_only else "ship") / "SKILL.md"]
+    if not discovery_only:
+        files.extend(sorted((Path(cfg["engine"]) / "evals/checks").glob("*.mjs")))
+    proof = subprocess.run([*argv, "git", "hash-object", "--no-filters", "--", *map(str, files)],
+                           cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
+                           stdin=subprocess.DEVNULL, timeout=30)
+    if proof.returncode or len(proof.stdout.splitlines()) != len(files):
+        raise ship.Stop("Codex sandbox cannot read the installed engine or checks. Verify worker paths.")
 
 
 def preflight(cfg, spell):
@@ -491,6 +510,8 @@ def session(cfg, phase, text="", branch="", head=""):
             if report.get("pipeline_eval") is None:
                 report.pop("pipeline_eval", None)
             if phase == "ship" and not report.get("needs_owner") and report["outcome"] != "blocked":
+                if callable(cfg.get("_before_commit")):
+                    cfg["_before_commit"](branch, head)
                 report["head"] = head = commit(cfg, branch, head, report, rules)
             if phase == "sweep" and report["outcome"] == "done":
                 ship.sweep_problem(cfg["repo"], report)
