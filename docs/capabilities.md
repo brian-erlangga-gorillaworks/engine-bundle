@@ -77,3 +77,7 @@ When replacing an implementation, keep the behavior and update the test referenc
 | aliases | Route without department labels while respecting legacy holds | `test_queue.QueueTest.test_optional_routes_and_human_holds` |
 | triggers | Keep single-ticket readiness separate from feature dispatch | `test_watch.WatchTest.test_one_ticket_is_never_a_feature_trigger` |
 | owner_flow | Protect configured prototype issues from automatic promotion and closure | `test_delivery.Adapters.test_owner_flow_cannot_be_completed_by_delivery` |
+| approved_run | Refresh and claim independent work inside a trusted run | `test_ready.ReadyTest.test_adapter_progress_without_batch_barrier` |
+| human_resume | Never silently clear a human hold | `test_ready.ReadyTest.test_holds_are_sticky_across_refreshes` |
+| human_merge | Require a verified human merge on the current revision | `test_ready.ReadyTest.test_critical_merge_and_changed_pr` |
+| critical | Block payment merges after a green human vote | `test_shadow.Decisions.test_payments_require_actual_human_merge` |

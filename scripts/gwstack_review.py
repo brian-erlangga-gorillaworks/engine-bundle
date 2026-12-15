@@ -86,10 +86,16 @@ def eval_moved(repo: str) -> tuple[bool, str]:
     return False, "pipeline eval unchanged"
 
 
+def critical(files, cfg):
+    """A human must perform the merge. Repository overrides can only add protected paths."""
+    patterns = [*DEFAULT_RISKY["billing"], "**/*payment*", *(cfg.get("critical_paths") or [])]
+    return any(_match(path.casefold(), pattern.casefold()) for path in files for pattern in patterns)
+
+
 def risk_reasons(files: list[str], lines: int, cfg: dict, *, eval_watch: list[str] = (),
                  eval_result: tuple[bool, str] | None = None) -> list[str]:
     """Independent path, size and eval checks that can also run before a local commit."""
-    reasons = []
+    reasons = ["critical path requires human merge"] if critical(files, cfg) else []
     for area, globs in (cfg.get("risky_paths") or {}).items():
         hit = sorted({f for f in files for g in globs if _match(f, g)})
         if hit:
@@ -132,6 +138,8 @@ def merge_decision(pr: dict, files: list[str], lines: int, checks_green: bool, r
         return False, f"base is {base}, not the feature branch {cfg['feature']}"
     if pr.get("draft"):
         return False, "draft"
+    if critical(files, cfg) or pr.get("critical") is True:
+        return False, "critical PR requires an actual human merge"
     if not checks_green:
         return False, "checks are not green on the head"
     if not cfg.get("auto_merge", True) and verdict["tier"] == "low":

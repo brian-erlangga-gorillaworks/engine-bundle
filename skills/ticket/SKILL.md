@@ -44,4 +44,4 @@ Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved protot
 - Prepare the proposal before writing. After explicit publishing approval, use Linear and refresh the local queue as in `skills/gwstack-run` section 2. With Linear off, use `.engine/plan.md`. Validate with `scripts/gwstack.py --repo . check`.
 
 ## 4. Gate
-Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Only a person may apply `agent-ready`. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.
+Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Inside an explicitly authorized feature run with tracker maintenance, use `docs/approved-run.md` and `scripts/gwstack_ready.py ticket` to deduplicate, file missing approved work, sync dependencies and apply `agent-ready` automatically to eligible issues. Outside it, stop at recommendations. Only a person grants readiness under the legacy cloud policy. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.

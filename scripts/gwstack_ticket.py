@@ -10,7 +10,7 @@ import time
 RISKS = ("account_or_secret", "sensitive_or_settings", "human_judgment",
          "second_repo", "design_decision", "migration_contention")
 HOLDS = {"needs owner", "needs-owner", "agent-blocked", "blocked", "external-dep",
-         "proof-owed", "checkpoint"}
+         "proof-owed", "checkpoint", "needs-human-review"}
 
 
 def held(labels):

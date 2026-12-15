@@ -14,6 +14,8 @@ Use these commands for a trusted feature you can test on this machine. Keep the 
 
 The headless ship loop saves the feature QA receipt. A chat summary cannot substitute for that receipt. PR verification uses a separate receipt. Neither command automatically starts delivery. A diagnostic sweep can report failures and cannot grant a pass. Human product acceptance and promotion from feature to release remain separate.
 
+Critical PRs, including payment changes, require an actual human merge even after approval. See [approved feature runs](approved-run.md) for hold and resume evidence. Additional protected paths belong under `review.critical_paths`.
+
 ## PR proof
 
 Codex should locate the owner's external runner config, use the named PR's live full commit IDs and choose an existing trusted PR checkout. The config's main checkout must be clean on the published feature. The separate checkout must be clean on the PR's topic branch at its current tip, from the same repository and including the exact published feature commit. Use a separate trusted test environment with dependencies available. Never run an unfamiliar contributor's code or use client data just to obtain a pass.

@@ -7,6 +7,8 @@ description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual 
 
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
 
+Inside an explicitly approved connected feature run use `docs/approved-run.md` and `scripts/gwstack_ready.py` on every completion, verification, finding, changed PR, human unblock and bounded catch-up. Recompute gaps, dependencies and readiness automatically. Claim only an eligible `agent-ready` issue after rechecking it, remove readiness on claim, block or completion, and keep independent work moving. Never clear human holds or merge critical PRs. Require verified developer resolution and actual human merge for critical work.
+
 A single issue or readiness label never starts the feature loop. For single-ticket pickup, follow `docs/tickets.md` and stop after preflight. For authorized feature work, recheck actual blockers, holds, access and overlap before claiming each outcome. Keep implementation and tests together with one builder and use fresh review.
 
 Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.

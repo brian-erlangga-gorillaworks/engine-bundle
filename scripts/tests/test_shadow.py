@@ -42,6 +42,11 @@ class Decisions(unittest.TestCase):
         self.policy["auto_merge"] = False
         self.assertEqual(self.decide(), "hold")
 
+    def test_payments_require_actual_human_merge(self):
+        vote = dict(user="Lead", state="APPROVED", commit_id=HEAD)
+        for path in ("src/payments/handler.py", "Payments.cs", "billing/invoice.py"):
+            self.assertEqual(self.decide(files=[path], reviews=[vote]), "hold")
+
     def test_risky_needs_one_current_independent_vote(self):
         self.pr["files"] = ["db/migrations/new.sql"]
         self.assertEqual(self.decide(), "would_request_review")

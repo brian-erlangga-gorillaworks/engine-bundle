@@ -1,5 +1,7 @@
 # gwstack cheat sheet
 
+For [approved connected runs](approved-run.md), approve the feature scope and tracker maintenance once. The planner handles `agent-ready`. If a human hold appears, resolve it, remove the hold and restore readiness. A payment PR requires human merge.
+
 **Taking over a feature?** Let existing writers finish and choose the exact commit. If coverage or ticket state is unclear, start with `/sweep --report-only`. Once the plan and expected outcomes are reliable, run `/ship`. For a watched project, add `gw:ship` to one Linear issue instead. Use one entry point per run.
 
 ## A new feature

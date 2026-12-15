@@ -45,7 +45,7 @@ An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent fea
 - Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ## 5. The one gate
-Present outcomes by milestone with evidence, dependencies, eligibility and up to three open questions with recommendations. Plan approval, publishing, human readiness and starting a run are separate decisions.
+Present outcomes by milestone with evidence, dependencies, eligibility and up to three open questions with recommendations. Plan approval, publishing and starting a run are separate decisions. Use `docs/approved-run.md` for automatic readiness only inside an authorized feature run.
 
 ## Adopt: a project already under way (Linear tickets, merged code, open PRs)
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.

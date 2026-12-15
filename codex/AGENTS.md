@@ -252,12 +252,14 @@ Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved protot
 - Prepare the proposal before writing. After explicit publishing approval, use Linear and refresh the local queue as in `skills/gwstack-run` section 2. With Linear off, use `.engine/plan.md`. Validate with `scripts/gwstack.py --repo . check`.
 
 ### 4. Gate
-Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Only a person may apply `agent-ready`. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.
+Show outcomes, blockers, proof, local work and readiness recommendations. Explain each hold. Inside an explicitly authorized feature run with tracker maintenance, use `docs/approved-run.md` and `scripts/gwstack_ready.py ticket` to deduplicate, file missing approved work, sync dependencies and apply `agent-ready` automatically to eligible issues. Outside it, stop at recommendations. Only a person grants readiness under the legacy cloud policy. Plan approval never authorizes pickup, a feature run or a tracker mutation on its own.
 
 
 ## /ship
 
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
+
+Inside an explicitly approved connected feature run use `docs/approved-run.md` and `scripts/gwstack_ready.py` on every completion, verification, finding, changed PR, human unblock and bounded catch-up. Recompute gaps, dependencies and readiness automatically. Claim only an eligible `agent-ready` issue after rechecking it, remove readiness on claim, block or completion, and keep independent work moving. Never clear human holds or merge critical PRs. Require verified developer resolution and actual human merge for critical work.
 
 A single issue or readiness label never starts the feature loop. For single-ticket pickup, follow `docs/tickets.md` and stop after preflight. For authorized feature work, recheck actual blockers, holds, access and overlap before claiming each outcome. Keep implementation and tests together with one builder and use fresh review.
 
@@ -594,7 +596,7 @@ An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent fea
 - Then `python3 scripts/gwstack.py check --repo .` (it counts tickets and departments in `plan.md`; with Linear, count them yourself against the limit).
 
 ### 5. The one gate
-Present outcomes by milestone with evidence, dependencies, eligibility and up to three open questions with recommendations. Plan approval, publishing, human readiness and starting a run are separate decisions.
+Present outcomes by milestone with evidence, dependencies, eligibility and up to three open questions with recommendations. Plan approval, publishing and starting a run are separate decisions. Use `docs/approved-run.md` for automatic readiness only inside an authorized feature run.
 
 ### Adopt: a project already under way (Linear tickets, merged code, open PRs)
 1. **Find what already works**: the reality check (section 0) on the feature branch. Its bug list, not the ticket states, is the starting point.
@@ -630,7 +632,7 @@ Use the coordinator model for scope decisions, conflicts, and escalations. Let t
 
 At start and after each completion, fix, blocker or feedback batch, update status and run `python3 <engine>/scripts/gwstack.py --repo . queue`. No repeated status calls while nothing changes.
 
-- With Linear, refresh an ordered JSON array in `.engine/queue.json` at sync, then add `--snapshot .engine/queue.json`. Include the skeleton, completed blockers, feedback and all open parts. For example `[{"id":"DEMO-1","labels":[],"milestone":0,"state":"todo","blocked_by":[],"touches":["api/search.py"]}]`. Use the status ticket states, with owner holds marked `parked`. Include all labels, real blocked-by relations and paths. Use optional local slots for ambiguous ownership. Hold single-issue work outside the feature queue. Recheck current access, ownership, scope, review capacity and blockers at pickup per `docs/tickets.md`. Keep the snapshot local. Update its rows alongside local check-ins between syncs. Reconcile reopened tickets in status too.
+- With Linear, refresh an ordered JSON array in `.engine/queue.json` at sync, then add `--snapshot .engine/queue.json`. Include the skeleton, completed blockers, feedback and all open parts. For example `[{"id":"DEMO-1","labels":[],"milestone":0,"state":"todo","blocked_by":[],"touches":["api/search.py"]}]`. Use the status ticket states, with owner holds marked `parked`. Include all labels, real blocked-by relations and paths. Use optional local slots for ambiguous ownership. Use `docs/approved-run.md` for explicitly authorized connected runs. Claim managed work through the event policy before recording active paths in the local queue. Keep standalone work separate. Recheck current access, ownership, scope, review capacity and blockers at pickup per `docs/tickets.md`. Keep the snapshot local. Update its rows alongside local check-ins between syncs. Reconcile reopened tickets in status too.
 - Without Linear, use `.engine/plan.md`. List comma-separated paths in the optional `Touches` column after PR. Unknown paths serialize work.
 - `dispatch` gives the next safe batch within department and swarm limits. Record each claim before the next decision. Only mark milestone 0 done after the smoke path passes. Each builder tests its own change. Send findings directly between builder and QA. Report only the outcome, revision and remaining blocker.
 - On `wait`, yield to worker completion. Use the stall limit as a fallback. On `blocked`, resolve the named blocker or report it once. On `done`, continue verification. The queue cannot approve a change.
@@ -638,7 +640,7 @@ At start and after each completion, fix, blocker or feedback batch, update statu
 ### 3. Merge
 When QA reports `clean at <sha>`:
 1. Check the PR's head is that sha and CI is green on it.
-2. Follow `docs/delivery.md` for independent PR verification and controlled feature merges. Hold without proof, authorization or required human review. Ticket closure needs separate published acceptance evidence and authorization.
+2. Follow `docs/delivery.md` for independent PR verification and controlled feature merges. Hold without proof, authorization or required human review. Critical work including payments always requires actual human merge. Ticket closure needs separate published acceptance evidence and authorization.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
 When QA reports `round 2 not clean` the ticket goes to section 4.

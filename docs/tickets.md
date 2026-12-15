@@ -15,7 +15,11 @@ For a prototype-backed journey, compare the approved flow ID and version with `f
 
 One builder uses the relevant playbooks through implementation and tests. Split for an independent outcome, prerequisite or access boundary. Fresh review is independent. No new department tags. Old tags can group dashboard history and route legacy tickets. An internal slot can disambiguate ownership without changing Linear. Never infer edit permission from a route. Stop for unknown boundaries, overlap, missing blockers or review capacity.
 
-## Propose eligibility
+## Choose the run policy
+
+Inside an explicitly approved connected feature run, follow [approved-run reconciliation](approved-run.md). The planner automatically applies and removes `agent-ready` throughout the run. Keep the six checks for routing and eligibility. Local work can proceed when its own approvals, access and safety requirements are met. The human-only label rule below is specific to the legacy standalone cloud policy.
+
+## Propose legacy cloud eligibility
 
 For each prospective single-issue handoff, normalize the facts as in [the example](../templates/engine/ticket.example.json). Pipe JSON on stdin to `python scripts/gwstack_ticket.py propose` from the bundle. Keep it in memory for report-only. Do not put machine metadata in Linear. Explain each answer with current evidence.
 
@@ -28,7 +32,7 @@ For each prospective single-issue handoff, normalize the facts as in [the exampl
 
 An unknown answer holds the proposal. Any yes requires local handling, still subject to approval, access and scheduling checks. An unresolved decision blocks implementation even locally. Six supported negatives allow a recommendation only. Only a person may add `agent-ready`. Never infer that decision from plan approval, an issue comment by an agent or a label alone.
 
-## Recheck a named issue
+## Recheck a named issue outside an approved run
 
 `/ticket pickup <issue>` is read-only. Use a trusted connector now. Get the person's approval record and the exact reviewed packet from outside the issue text. Verify the human actor and approval of this issue and scope. If that cannot be established, stop. Read all current issue pages, labels, relations, outstanding decisions, access policy, relevant open PRs, ownership, repository adoption and reviewer capacity. Rebuild the ticket from those facts including all six answers and versions. Compare against the approved packet. Never recycle the queue, a prior verdict or an attached JSON file as a live read.
 
