@@ -65,6 +65,15 @@ class QueueTest(unittest.TestCase):
         text = path.read_text(encoding="utf-8").replace("parallel: 1", f"parallel: {parallel}")
         path.write_text(text, encoding="utf-8")
 
+    def test_forecast_does_not_dispatch_dependants(self):
+        self.config(1)
+        before = (self.eng / "plan.md").read_bytes()
+        result = gwstack_queue.decide(self.repo, local_plan=True, forecast=True)
+        self.assertEqual((ids(result), result["batches"], result["forecast_stop"]), (["T1"], 4, ""))
+        self.assertEqual(before, (self.eng / "plan.md").read_bytes())
+        self.config(6)
+        self.assertEqual(gwstack_queue.decide(self.repo, local_plan=True, forecast=True)["batches"], 3)
+
     def test_plan_status_and_milestone_zero(self):
         before = (self.eng / "status.json").read_bytes()
         self.assertEqual(ids(self.cli("queue")), ["T1"])

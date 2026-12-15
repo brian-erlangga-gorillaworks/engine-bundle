@@ -1,5 +1,5 @@
 # Copy outside the product checkout. Use a dedicated checkout and state directory per feature.
-provider: codex
+provider: codex  # Native ChatGPT login required on this worker, no API-key fallback
 repo: C:/Projects/notes-search
 base_branch: main
 protected_branches: [main, master, production, release/*]

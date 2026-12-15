@@ -31,7 +31,9 @@ def environment(extra=()):
     """Do not pass the runner's model, publishing or tracker credentials to tests."""
     excluded = {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "LINEAR_API_KEY", "GITHUB_TOKEN",
                 "GH_TOKEN", "CODEX_API_KEY", *extra}
-    return {k: v for k, v in os.environ.items() if k not in excluded and not k.startswith("CODEX_")}
+    excluded = {k.upper() for k in excluded}
+    return {k: v for k, v in os.environ.items() if k.upper() not in excluded and
+            not k.upper().startswith(("CODEX_", "OPENAI_", "ANTHROPIC_", "AZURE_OPENAI_"))}
 
 
 def _command(value, label):

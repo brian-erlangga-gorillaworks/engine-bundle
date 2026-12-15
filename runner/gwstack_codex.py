@@ -39,9 +39,25 @@ def verification_prefix(cfg):
 def environment(cfg, phase):
     # Never attach a nested CLI to the desktop's app runtime or the parent thread.
     exclude = {"ANTHROPIC_API_KEY", "LINEAR_API_KEY", cfg["linear"]["api_key_env"], "GITHUB_TOKEN", "GH_TOKEN"}
-    env = {k: v for k, v in os.environ.items() if k not in exclude
-           and (not k.startswith("CODEX_") or k in ("CODEX_HOME", "CODEX_API_KEY"))}
+    exclude = {k.upper() for k in exclude}
+    env = {k: v for k, v in os.environ.items() if k.upper() not in exclude
+           and (not k.upper().startswith(("CODEX_", "OPENAI_", "ANTHROPIC_", "AZURE_OPENAI_"))
+                or k.upper() == "CODEX_HOME")}
     return dict(env, GWSTACK_LINEAR="off", GWSTACK_HEADLESS="1", GWSTACK_PHASE=phase)
+
+
+def require_chatgpt(exe, repo, env):
+    """Check the exact worker environment. Never log raw status or accept an unknown login."""
+    if not exe or Path(exe).suffix.lower() in (".cmd", ".bat", ".ps1"):
+        raise ship.Stop("Codex CLI unavailable for ChatGPT sign-in.")
+    try:
+        status = subprocess.run([exe, "login", "status"], cwd=repo, env=env, timeout=30,
+                                stdin=subprocess.DEVNULL, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ship.Stop("Could not verify Codex ChatGPT sign-in on this worker.") from None
+    lines = (status.stdout + b"\n" + status.stderr).strip().splitlines()
+    if status.returncode or lines != [b"Logged in using ChatGPT"]:
+        raise ship.Stop("ChatGPT login required on this worker. API keys and unknown logins are refused.")
 
 
 def check(cfg, *, discovery_only=False):
@@ -82,8 +98,7 @@ def check(cfg, *, discovery_only=False):
         preflight(cfg, "spec" if discovery_only else "sweep")
         kwargs = dict(cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
                       stdin=subprocess.DEVNULL, timeout=30)
-        if subprocess.run([exe, "login", "status"], **kwargs).returncode:
-            errors.append("Sign in with codex login under the runner account.")
+        require_chatgpt(exe, cfg["repo"], kwargs["env"])
         if os.name == "nt":
             probe = subprocess.run([exe, "sandbox", "-c", "windows.sandbox=elevated",
                                     "-c", "sandbox_mode=read-only", "--", "git", "rev-parse", "HEAD"], **kwargs)
@@ -182,7 +197,11 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
     with tempfile.TemporaryDirectory(prefix="gwstack-", ignore_cleanup_errors=True) as folder:
         spec, result = Path(folder, "schema.json"), Path(folder, "result.json")
         spec.write_text(json.dumps(response_schema or schema(phase)), encoding="utf-8")
-        args = [cli(cfg), "exec", "--ephemeral", "--ignore-user-config", "-c", "approval_policy=never",
+        exe, env = cli(cfg), environment(cfg, phase)
+        require_chatgpt(exe, cfg["repo"], env)
+        args = [exe, "exec", "--ephemeral", "--ignore-user-config", "-c", "approval_policy=never",
+                "-c", "features.apps=false", "-c", "features.plugins=false",
+                "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"',
                 "--sandbox", "read-only" if reviewing else "workspace-write", "--cd", cfg["repo"],
                 "--json", "--color", "never", "--output-schema", str(spec), "--output-last-message", str(result)]
         if os.name == "nt":
@@ -195,7 +214,7 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
         reason = "error"
         try:
             with monitor.capture() as events, subprocess.Popen(
-                    [*args, "-"], cwd=cfg["repo"], env=environment(cfg, phase),
+                    [*args, "-"], cwd=cfg["repo"], env=env,
                     stdin=subprocess.PIPE, stdout=events, stderr=subprocess.DEVNULL,
                     start_new_session=os.name != "nt") as proc:
                 try:
@@ -222,9 +241,10 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
                 report = json.loads(result.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 raise ship.Stop("Codex returned an unreadable report.") from None
-            return report, {**_validated(monitor), "requested": requested}
+            return report, {**_validated(monitor), "requested": requested, "auth_mode": "chatgpt", "launched": True}
         except ship.Stop as error:
-            error.usage = {**monitor.metrics(), "requested": requested, "partial_usage": True, "stop_reason": reason}
+            error.usage = {**monitor.metrics(), "requested": requested, "auth_mode": "chatgpt",
+                           "launched": True, "partial_usage": True, "stop_reason": reason}
             error.timed_out = reason in ("timeout", "idle")
             raise
 
@@ -240,6 +260,9 @@ def commit(cfg, branch, head, report, rules):
     paths = sorted(set((changed + new).split("\0")) - {""})
     if not isinstance(report.get("changed_files"), list) or sorted(report["changed_files"]) != paths:
         raise ship.Stop("Changed files differ from the builder report. Inspect the checkout.")
+    if "_allowed_paths" in cfg and (not paths or any(
+            not any(p == root or p.startswith(root + "/") for root in cfg["_allowed_paths"]) for p in paths)):
+        raise ship.Stop("A claimed ticket requires changes within the approved paths only.")
     if not paths:
         return head
     if any(p.startswith(".engine/") and p != ".engine/plan.md" for p in paths):
@@ -346,6 +369,14 @@ excluding live .engine reports. Python commits that exact list. Return the start
 copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
 updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
+        if cfg["codex"].get("focused_repairs"):
+            task += """
+Before editing, identify the state and identity that must survive each asynchronous change.
+Exercise a small matrix across the same target, a different target and a removed target,
+including slow success, failure, retry and overlapping actions when applicable. Check real
+effects, accessible names, keyboard focus, visible feedback and layout at supported widths.
+Use one batched local probe and concise failures. Reuse existing tests where they already
+cover these combinations. Keep previous regressions intact. The host verifies the full suite."""
         if "_repair_targets" in cfg:
             task += """
 During repair, identify the rule behind the failure. Fix the mechanism across related paths.
@@ -415,7 +446,7 @@ Keep summary below 1000 characters. No transcript. Do not write .engine/report.j
 
 def session(cfg, phase, text="", branch="", head=""):
     started = time.monotonic()
-    usage = {"turns": 0}
+    usage = {"turns": 0, "launched": False}
     telemetry = {}
     try:
         if phase == "spec":
@@ -431,6 +462,8 @@ def session(cfg, phase, text="", branch="", head=""):
         if not head:
             branch, head = ship.feature(cfg)
         ship.pin(cfg, branch, head)
+        if "_claimed_revision" in cfg and (branch, head) != cfg["_claimed_revision"]:
+            raise ship.Stop("The assigned revision changed before dispatch.")
         rules = gwstack_review.review_config(cfg["repo"])
         if phase == "sweep" and os.name == "nt":
             # Let the runner create the report root so Windows cleanup can traverse it.

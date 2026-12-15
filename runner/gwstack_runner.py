@@ -75,7 +75,7 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 # ---------------------------------------------------------------- config
 
 DEFAULTS: dict[str, Any] = {
-    "provider": "claude",
+    "provider": None,
     "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800, "parallel_builders": 1,
               "idle_seconds": 0, "recover_timeout": False,
               "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": "",
@@ -249,6 +249,8 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
     """Run one spell to its end. Returns the metrics and the spell's own report."""
     if cfg.get("provider") == "codex":
         return await codex.run_spell(cfg, spell, text)
+    if cfg.get("provider") != "claude":
+        raise ship.Stop("Choose an explicit provider. Use provider: codex for ChatGPT sign-in.")
     from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
 
     repo, protected = cfg["repo"], list(cfg["protected_branches"]) + [cfg["base_branch"]]
@@ -462,6 +464,21 @@ def completed(steps: list[dict]) -> bool:
                                                    for row in evidence["checks"]))
 
 
+def capacity_problem(cfg, sessions):
+    """A focused local plan reserves one session per queue batch plus both QA phases."""
+    if (cfg.get("provider") != "codex" or not cfg["codex"].get("focused_repairs")
+            or cfg["codex"]["parallel_builders"] != 1):
+        return ""
+    forecast = ship.gwstack_queue.decide(cfg["repo"], local_plan=True, forecast=True)
+    if "batches" not in forecast or forecast.get("forecast_stop"):
+        return "Cannot finish the current queue. " + (forecast.get("forecast_stop") or forecast["reason"])
+    builds = forecast["batches"]
+    if builds > cfg["loop"]["max_cycles"] or builds + 2 > sessions:
+        return (f"Plan needs {builds} build cycles and at least {builds + 2} sessions including sweep "
+                "and fresh review. Reconcile the plan or explicitly adjust the limits.")
+    return ""
+
+
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
@@ -612,6 +629,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                                        cfg["repo"], branch, current)
                     if instruction:
                         rejected = current
+                if local and not builds and not rejected:
+                    problem = capacity_problem(cfg, min(remaining, budget_left(cfg)))
+                    if problem:
+                        raise ship.Stop(problem)
                 if not builds and not instruction and not prevention and (Path(cfg["repo"]) / ".engine/plan.md").is_file():
                     # A local plan needs no model call to relay the next batch. For a new
                     # request or a remote project the builder first reconciles current intent.
@@ -623,6 +644,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             continue
                 if builds >= int(cfg["loop"]["max_cycles"]):
                     raise ship.Stop("Build cycle limit reached. Check outstanding work and resume /ship.")
+                if focused and not rejected and min(remaining, budget_left(cfg)) < 3:
+                    raise ship.Stop("A builder needs at least 3 sessions including sweep and fresh review.")
                 if local and rejected and min(remaining, budget_left(cfg)) < 3:
                     raise ship.Stop("Repair paused. Resume /ship with at least 3 available Codex sessions "
                                     "for a fix, full sweep and fresh review.")
@@ -1206,19 +1229,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "check":
         problems = check_config(cfg)
-        print("\n".join(problems) or f"ok: {cfg['repo']} with the spells from {cfg['engine']}")
-        if local:
-            if (Path(cfg["repo"]) / ".engine").is_dir():
-                for label, validate in (("Local queue", lambda: ship.work_left(cfg)),
-                                        ("Acceptance", lambda: proof.plan(cfg["repo"]))):
-                    try:
-                        validate()
-                    except ship.Stop as exc:
-                        print(f"{label} before /ship: {exc}")
+        if local and not problems:
+            print("Authentication: ChatGPT sign-in (no API-key fallback)")
+            print(f"Codex sessions today: {int(spent_today(cfg))} of {allowance(cfg, 'daily')}")
+            for label, validate in (("Local queue", lambda: codex.preflight(cfg, "ship")),
+                                    ("Acceptance", lambda: proof.plan(cfg["repo"]))):
+                try:
+                    validate()
+                except ship.Stop as exc:
+                    problems.append(f"{label} before /ship: {exc}")
+            if paused(cfg) or budget_left(cfg) < 1:
+                problems.append("Paused or daily session cap reached.")
             if not problems:
-                print(f"Codex sessions today: {int(spent_today(cfg))} of {allowance(cfg, 'daily')}")
-        else:
+                initial = cfg["codex"].get("initial_sessions", allowance(cfg, "run"))
+                problem = capacity_problem(cfg, min(initial, budget_left(cfg)))
+                if problem:
+                    problems.append(problem)
+        elif cfg.get("provider") == "claude":
             print(f"spent today: ${spent_today(cfg):.2f} of ${cfg['budget']['daily_usd']}")
+        print("\n".join(problems) or f"ok: {cfg['repo']} with the spells from {cfg['engine']}")
         return 1 if problems else 0
     problems = check_config(cfg, discovery_only=args.cmd == "spell" and args.spell.strip() == "spec")
     if problems:

@@ -10,6 +10,16 @@ A headless session can prepare a draft. With a configured local Codex checkout, 
 
 ## Codex on Windows
 
+Choose a provider explicitly in the external runner file. Use `provider: codex` with [codex.example.yaml](codex.example.yaml) for ChatGPT sign-in. An omitted provider stops the runner. The separate `provider: claude` example uses API billing.
+
+The runner checks the native CLI's ChatGPT login under the actual worker account before each model session, removes API-key environment overrides and pins ChatGPT login with the OpenAI provider. A key login, missing sign-in or unrecognized status stops work. Never copy a developer login to another host. Run `check` there under the intended account. A remote test pass establishes only the tested revision. See [Codex authentication](https://developers.openai.com/codex/auth/) and [plan usage and credits](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan).
+
+In `runs.jsonl`, `sessions` counts reserved attempts including failures. `launched` records observed CLI launches and `auth_mode` records the login route. Absent fields are unknown. Token counts measure usage, with cached input included in input. They cannot show whether the account used included quota or additional credits. Session and time limits bound attempts, not the number of billed credits. The runner cannot constrain separate services invoked by product tests. Use offline checks on trusted checkouts.
+
+With one builder and `focused_repairs: true`, check and startup simulate the local queue before reserving a session. Each sequential batch needs a build cycle. Add two sessions for sweep and independent review, plus headroom for repairs. Resolve dependency cycles before launch. Group closely related implementation and regression work under one approved outcome at planning time. Keep genuine prerequisites and human decisions explicit. Preinstall the pinned toolchain before a sandboxed run.
+
+See [approved pickup](../docs/approved-run.md#runner-desk) for a single assigned issue. Reserve the full loop for a separately authorized feature checkout.
+
 Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The SDK provider runs checks on the host and needs explicit opt-in in its external runner configuration.
 
 See [timeout recovery and regression settings](../docs/factory.md#using-recovery-in-a-real-project) for the optional retry, inactivity limit and first-case prevention.
@@ -23,7 +33,7 @@ The local runner passes explicit CLI model and effort settings for every session
 For a read-only delivery preview, run `python -B runner/gwstack_runner.py shadow --config <config> --github` from the bundle. [Shadow mode](../docs/shadow.md) explains optional tracker data, offline rehearsals and holds. This command runs independently of the ship loop and uses no model sessions.
 
 1. Install Git, Python 3.10+, a current native Codex CLI and the product's toolchain. In PowerShell run `codex login status` and use `codex login` if needed. The [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) reuses your saved login. No Claude packages, API keys or plugin installation are needed for a signed-in ChatGPT user.
-2. Use a trusted, clean checkout on the configured **feature** branch. Fetch the latest refs. Keep the base available as `origin/<base>` or a local branch. Finish any other writers first. Keep `.engine/config.yaml`, departments, run state, approved plan and golden expectations current. Git needs a local commit identity. Start the product's local test dependencies separately.
+2. Use a trusted, clean checkout on the configured **feature** branch. Fetch the latest refs. Keep the base available as `origin/<base>` or a local branch. Finish any other writers first. Keep `.engine/config.yaml`, run state, approved plan and golden expectations current. Git needs a local commit identity. Start the product's local test dependencies separately.
 3. From the bundle root run `Copy-Item .\runner\codex.example.yaml "$HOME\notes-search.yaml"` once. Edit the copy for your checkout, state directory and base. Use forward slashes in YAML. If PATH only offers a script shim, point `codex.cli` at the actual native executable.
 4. Run the commands below individually. The check validates the CLI login, [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox), current branch, known upstream and checkout. It cannot discover unpushed edits in another checkout or prove that the app works.
 

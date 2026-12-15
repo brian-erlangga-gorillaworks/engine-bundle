@@ -183,7 +183,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
     return dict(result, action="blocked", reason=reason or "Resolve milestone 0")
 
 
-def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) -> dict:
+def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, forecast: bool = False) -> dict:
     """Read the plan or explicit repo-relative Linear snapshot and choose a single safe batch."""
     eng = Path(repo) / ".engine"
     stopped = {"action": "blocked", "dispatch": [], "active": [], "parked": []}
@@ -210,7 +210,19 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) 
         else:
             rows = gwstack.plan_tickets((eng / "plan.md").read_text(encoding="utf-8-sig"), strict=True)
         departments = {d["name"]: d for d in deps}
-        return _select(_tickets(rows, status, departments, snapshot is not None), status, departments, cap)
+        tickets = _tickets(rows, status, departments, snapshot is not None)
+        result = _select(tickets, status, departments, cap)
+        if forecast and local_plan and snapshot is None:
+            # Replay only in memory. Forecasted batches are never authorization to start later work.
+            step = result
+            batches = 0
+            while step["action"] == "dispatch":
+                batches += 1
+                for item in step["dispatch"]:
+                    tickets[item["id"]]["state"] = "done"
+                step = _select(tickets, status, departments, cap)
+            result.update(batches=batches, forecast_stop="" if step["action"] == "done" else step["reason"])
+        return result
     except (OSError, ValueError) as exc:
         return dict(stopped, reason=str(exc)[:200], error=True)
     except (AttributeError, TypeError, KeyError, getattr(gwstack.yaml, "YAMLError", ValueError)):

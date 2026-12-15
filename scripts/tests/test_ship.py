@@ -28,9 +28,12 @@ class ShipTest(unittest.TestCase):
         self.state = self.root / "state"
         self.repo.mkdir()
         self.cfg = r.load_config(os.devnull)
-        self.cfg.update(repo=str(self.repo), state_dir=str(self.state), trusted_verification=True)
+        self.cfg.update(provider="claude", repo=str(self.repo), state_dir=str(self.state), trusted_verification=True)
         self.cfg["budget"].update(run_usd=30, daily_usd=100)
         self.git("init", "-q", "-b", "main")
+        # The runner also creates commits outside this fixture's git() helper.
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture")
         self.git("commit", "--allow-empty", "-qm", "base")
         self.git("checkout", "-qb", "feature/search")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -106,10 +109,22 @@ class ShipTest(unittest.TestCase):
                 report.update(**CLEAN, pipeline_eval=None)
         return report, {"turns": 1, "tokens_in": 35, "tokens_cache_read": 10}
 
+    def test_no_spend_when_focused_plan_cannot_fit(self):
+        self.cfg["codex"].update(focused_repairs=True)
+        self.cfg["loop"]["max_cycles"] = 1
+        self.plan("todo")
+        with (self.eng / "plan.md").open("a") as f:
+            f.write("| T2 | Test | backend | T1 | todo | |\n")
+        self.git("commit", "-qam", "sequenced plan")
+        steps = self.codex_loop()
+        self.assertFalse(self.calls)
+        self.assertIn("2 build cycles and at least 4 sessions", steps[-1]["report"]["summary"])
+        self.assertEqual(r.spent_today(self.cfg), 0)
+        self.assertFalse(r.capacity_problem(dict(self.cfg, loop=dict(max_cycles=2)), 4))
+        self.assertTrue(r.capacity_problem(dict(self.cfg, loop=dict(max_cycles=2)), 3))
+
     def codex_loop(self, respond=None):
         self.cfg["provider"] = "codex"
-        self.git("config", "user.name", "Test")
-        self.git("config", "user.email", "test")
         with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response), \
                 patch.object(r.codex, "verification_prefix", return_value=[]):
             return asyncio.run(r.loop(self.cfg, "private request", notify=self.pings.append))
@@ -696,6 +711,30 @@ class ShipTest(unittest.TestCase):
                 self.assertFalse(self.calls)
                 self.assertEqual(r.main(["resume", "--config", str(self.config)]), 0)
         self.assertFalse(r.paused(self.cfg))
+
+    def test_completed_queue_still_reserves_qa_for_explicit_and_prevention_work(self):
+        self.cfg["provider"] = "codex"
+        self.cfg["codex"].update(focused_repairs=True, run_sessions=2)
+        for text, prevention in [("extra request", ""), ("", "regression needed")]:
+            with self.subTest(text=text), patch.object(r.correct, "instruction", return_value=prevention), \
+                    patch.object(r.codex, "invoke") as invoke:
+                steps = asyncio.run(r.loop(self.cfg, text, notify=self.pings.append))
+                invoke.assert_not_called()
+                self.assertIn("at least 3 sessions", steps[-1]["report"]["summary"])
+        self.assertEqual(r.spent_today(self.cfg), 0)
+
+    def test_check_refuses_invalid_acceptance_and_pause(self):
+        with self.config.open("a") as f:
+            f.write("provider: codex\n")
+        with patch.object(r, "check_config", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as out:
+            cmd = ["check", "--config", str(self.config)]
+            self.assertEqual(r.main(cmd), 0)
+            with patch.object(r.proof, "plan", side_effect=r.ship.Stop("missing test")):
+                self.assertEqual(r.main(cmd), 1)
+                self.assertIn("missing test", out.getvalue())
+            r.main(["pause", "--config", str(self.config)])
+            self.assertEqual(r.main(cmd), 1)
+        self.assertFalse((self.state / "runs.jsonl").exists())
 
     def test_bare_ship_cli_and_loop_share_gate(self):
         with patch.object(r, "check_config", return_value=[]), patch.object(r, "loop", new_callable=AsyncMock) as run:

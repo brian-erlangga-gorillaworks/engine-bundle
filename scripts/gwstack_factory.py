@@ -431,7 +431,8 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
             result["tokens"] = {k: usage_total[k] for k in ("tokens_in", "tokens_out", "tokens_cache_read")} if any(
                 usage_total[k] is not None for k in ("tokens_in", "tokens_out", "tokens_cache_read")) else None
             result["usage"] = [{k: s[k] for k in ("spell", "subtype", "seconds", "tokens_in", "tokens_out", "partial_usage",
-                                "tokens_cache_read", "requested", "activity", "stop_reason", "escalated") if k in s} for s in steps if s.get("sessions")]
+                                "tokens_cache_read", "requested", "activity", "stop_reason", "escalated",
+                                "auth_mode", "launched") if k in s} for s in steps if s.get("sessions")]
         return result
 
 

@@ -1,5 +1,6 @@
 # runner.yaml: one Mac mini, one project. Copy beside the runner (outside any repo) and fill in.
 #   python3 runner/gwstack_runner.py check --config ~/gwstack/runner.yaml
+provider: claude  # API billing. For ChatGPT plan usage use codex.example.yaml instead.
 repo: ~/code/my-product            # the product repo checkout this machine builds (on its feature branch)
 engine: ~/code/engine-bundle       # this repo; the spells load from here as a plugin
 model: ""                          # the lead's model. Empty: .engine/config.yaml models.<mode>.coordinator.

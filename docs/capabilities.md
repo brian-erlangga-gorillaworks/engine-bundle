@@ -82,3 +82,9 @@ When replacing an implementation, keep the behavior and update the test referenc
 | human_merge | Require a verified human merge on the current revision | `test_ready.ReadyTest.test_critical_merge_and_changed_pr` |
 | critical | Block payment merges after a green human vote | `test_shadow.Decisions.test_payments_require_actual_human_merge` |
 | trigger | Preserve distinct prevention controls when a display ID repeats | `test_focused.FocusedTest.test_display_id_reuse_preserves_distinct_controls` |
+| chatgpt | Require ChatGPT login for each Codex session | `test_codex.CodexTest.test_login_is_checked_before_each_call` |
+| desk_pickup | Dispatch one assigned candidate and require verification | `test_desk_bridge.Bridge.test_single_candidate_not_a_loop` |
+| desk_hold | Keep uncertain claims reserved | `test_desk_bridge.Bridge.test_ambiguous_or_blocked_claim_retained` |
+| desk_scope | Prevent out-of-scope ticket commits | `test_desk_bridge.Bridge.test_scope_violation_never_commits` |
+| capacity | Check the plan fits the budget before launching | `test_ship.ShipTest.test_no_spend_when_focused_plan_cannot_fit` |
+| preflight | Hold a paused worker or missing acceptance checks | `test_ship.ShipTest.test_check_refuses_invalid_acceptance_and_pause` |

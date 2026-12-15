@@ -28,7 +28,7 @@ class MonitorTest(unittest.TestCase):
                 args = [sys.executable, "-B", "-u", "-c", code, *args[1:]]
             return native(args, **kwargs)
 
-        with patch.object(codex, "cli", return_value="fake"), patch.object(subprocess, "Popen", side_effect=launch):
+        with patch.object(codex, "cli", return_value="fake"), patch.object(codex, "require_chatgpt"), patch.object(subprocess, "Popen", side_effect=launch):
             return codex.invoke(self.cfg, "ship", "test")
 
     def test_heartbeats_do_not_prevent_idle_timeout(self):

@@ -82,6 +82,8 @@ Use a new chat. If the skill does not appear, restart Codex or point the chat di
 
 ## Headless Codex on Windows
 
+Use `provider: codex` for ChatGPT sign-in. Run `check` under the same user on each builder. Missing or API-key login stops execution. [Usage and credits](../runner/README.md#codex-on-windows) depend on your account. A machine registered to run tests can remain verification-only.
+
 Use [these setup steps](../runner/README.md#codex-on-windows) once. From the bundle folder in PowerShell, with the saved config outside the product checkout, run one command at a time.
 
 ```powershell

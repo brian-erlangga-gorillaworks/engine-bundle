@@ -184,3 +184,29 @@ class Checkout(unittest.TestCase):
             results.append(json.loads(out.getvalue()))
         self.assertEqual(results[0], results[1])
         self.assertEqual(before, capture())
+
+    def test_agent_ready_is_not_proof_for_either_provider(self):
+        """Run the CLI with real Git history and synthetic, local tracker snapshots."""
+        config = self.state / "runner.yaml"
+        snapshot = self.state / "github.json"
+        tracker = self.state / "linear.json"
+        snapshot.write_text(json.dumps(self.snap))
+        for provider in ("claude", "codex"):
+            config.write_text(f"provider: {provider}\nrepo: {self.repo.as_posix()}\n"
+                              f"state_dir: {self.state.as_posix()}\n")
+            for labels in (["agent-ready"], ["agent-blocked"]):
+                with self.subTest(provider=provider, labels=labels):
+                    self.linear["issues"][0]["labels"] = labels
+                    tracker.write_text(json.dumps(self.linear))
+                    result = subprocess.run([
+                        sys.executable, "-B", str(ROOT / "runner/gwstack_runner.py"), "shadow",
+                        "--config", str(config), "--snapshot", str(snapshot), "--linear", str(tracker),
+                    ], check=True, capture_output=True, text=True, timeout=20)
+                    report = json.loads(result.stdout)
+                    self.assertEqual(report["source"], "offline rehearsal")
+                    self.assertEqual(report["tracker_count"], 1)
+                    self.assertEqual(report["local"]["action"], "hold")
+                    blocks = report["local"]["blocks"]
+                    self.assertIn("missing or stale QA receipt for this checkout and commit", blocks)
+                    self.assertIn("confirm active tracker scope", blocks)
+                    self.assertFalse(report["linear"])

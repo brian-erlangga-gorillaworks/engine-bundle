@@ -18,8 +18,31 @@ class CodexTest(unittest.TestCase):
         self.cfg = runner.load_config(os.devnull)
         self.cfg.update(provider="codex", repo=str(Path.cwd()))
 
-    def test_timeout_remains_blocked_with_partial_usage(self):
+    def test_login_is_checked_before_each_call(self):
+        env = {"CODEX_API_KEY": "test", "OPENAI_API_KEY": "test", "OPENAI_BASE_URL": "test",
+               "ANTHROPIC_API_KEY": "test", "AZURE_OPENAI_API_KEY": "test", "CODEX_HOME": "profile"}
+        with patch.dict(os.environ, env):
+            safe = codex.environment(self.cfg, "ship")
+        self.assertEqual(set(safe).intersection(env), {"CODEX_HOME"})
         with patch.object(codex, "cli", return_value="codex"), patch.object(
+                codex.subprocess, "run") as run, patch.object(codex.subprocess, "Popen") as popen:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b""
+            run.return_value.stderr = b"Logged in using ChatGPT\n"
+            codex.require_chatgpt("codex", self.cfg["repo"], safe)
+            for phase, message in zip(("ship", "sweep", "review", "spec"),
+                                      (b"Logged in using an API key", b"", b"other", b"Not logged in")):
+                run.return_value.stderr = message
+                with self.assertRaisesRegex(runner.ship.Stop, "ChatGPT"):
+                    codex.invoke(self.cfg, phase, "test")
+            popen.assert_not_called()
+            self.assertEqual(run.call_count, 5)
+        cfg = runner.load_config(os.devnull)
+        self.assertIsNone(cfg["provider"])
+        self.assertIn("provider must be claude or codex", runner.check_config(cfg))
+
+    def test_timeout_remains_blocked_with_partial_usage(self):
+        with patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
                 codex.subprocess, "Popen") as popen, patch.object(codex.subprocess, "run"), patch.object(
                 codex.os, "killpg", create=True):
             proc = popen.return_value.__enter__.return_value
@@ -36,6 +59,8 @@ class CodexTest(unittest.TestCase):
                 codex.invoke(self.cfg, "sweep", "synthetic")
             self.assertEqual(caught.exception.usage["tokens_in"], 30)
             self.assertTrue(caught.exception.usage["partial_usage"])
+            self.assertTrue(caught.exception.usage["launched"])
+            self.assertEqual(caught.exception.usage["auth_mode"], "chatgpt")
             proc.kill.assert_not_called()
 
     def test_cli_contract_and_session_isolation(self):
@@ -50,6 +75,8 @@ assert arg('--sandbox') == ('read-only' if phase in ('review', 'spec') else 'wor
 assert arg('--model') == ('gpt-6.3-astra' if phase in ('review', 'spec') or os.environ.get('TEST_FRESH') else 'gpt-6.2-sol')
 assert 'model_reasoning_effort=high' in args
 assert '--ephemeral' in args and 'approval_policy=never' in args
+assert "features.apps=false" in args and "features.plugins=false" in args
+assert 'forced_login_method="chatgpt"' in args and 'model_provider="openai"' in args
 assert '--ignore-user-config' in args and '--dangerously-bypass-approvals-and-sandbox' not in args
 assert 'ANTHROPIC_API_KEY' not in os.environ and 'CODEX_THREAD_ID' not in os.environ
 assert os.environ['GWSTACK_LINEAR'] == 'off'
@@ -66,7 +93,7 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
                 self.assertEqual(argv[1], "exec")
                 return popen([sys.executable, str(script), *argv[1:]], **kwargs)
 
-            with patch.object(codex, "cli", return_value="codex"), patch.object(
+            with patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
                     codex.subprocess, "Popen", side_effect=launch), patch.object(
                     os, "environ", {**os.environ, "ANTHROPIC_API_KEY": "dummy", "CODEX_THREAD_ID": "parent"}):
                 for phase in ("ship", "sweep", "review", "spec"):
