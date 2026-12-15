@@ -66,7 +66,7 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 DEFAULTS: dict[str, Any] = {
     "provider": "claude",
     "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800,
-              "cli": "", "model": "", "reviewer_model": ""},
+              "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": ""},
     "repo": "",
     "engine": ENGINE,
     "model": "",                   # empty: the lead runs on .engine/config.yaml models.<mode>.coordinator

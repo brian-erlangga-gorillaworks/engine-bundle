@@ -20,7 +20,7 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 `skills/gwstack-plan` section 0: drive every golden input through the real app (whatever exists today) with screenshots, and log what fails. On a new product there is nothing to drive yet: say so and skip.
 
 ## 3. Plan
-`skills/gwstack-plan` sections 1 to 4, from the PRD and the mockups:
+Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
 - Milestone 0 is the walking skeleton with its e2e test over the golden inputs.
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
 - One feature issue per user-visible outcome, with the mockup screens linked; one sub-issue per department part, blocked-by relations contract side first.

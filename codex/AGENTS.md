@@ -41,12 +41,12 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 
 | Role | Runs | Default model (lite / full) |
 |---|---|---|
-| planner | Once at the start, and again only when the owner changes the spec | Fable 5.2 or `gpt-6.2-astra` (both modes) |
+| planner | Spec, interaction design and ticket planning | Fable 5.2 or `gpt-6.3-astra` (both modes) |
 | coordinator | Scope, conflicts and escalation when a work session needs a decision | Sonnet 5.5 / Opus 5.5 |
 | department owner | Build and test each assigned slice together | Sonnet 5.5 / Opus 5.5 |
-| QA | Independent checks during development and a fresh final review | a different model from the builders: Opus 5.5 / `gpt-6.2-sol`, or Fable 5.2 when Codex is not connected |
+| QA | Independent checks during development and a fresh final review | Opus 5.5 / Fable 5.2 or `gpt-6.3-astra` for Codex |
 
-`.engine/config.yaml` `models:` changes any of these. `python3 scripts/gwstack.py dispatch <role>` prints the model and effort for a role.
+Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py dispatch <role>`. The Codex chat skill and local runner share bundle action defaults from `templates/engine/config.yaml`, including on older projects. Planning, mock design, ticketing and independent review request Astra High. Ship and sweep request Sol High. Focused fixes use Sol Medium. Preserve explicit owner choices. A requested tier does not change the selected desktop model.
 
 ### 3. The run
 
@@ -156,29 +156,34 @@ Real customer data never goes into a spec: describe golden files by name and sha
 
 ## /mock: PRD to mockups you approve
 
-Second spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). Reads the PRD from `/spec` (or the spec the owner points at). **Done means** the owner approved a version of the mockups and they are committed on the feature branch; `/ship` builds to them and `/sweep` compares against them.
+Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
 
-### 1. Before drawing
-- The PRD's users, jobs and **User flows**. One mockup set per flow, not per ticket.
-- The repo's look: its design system, tokens and existing screens (a brownfield app keeps its style; never restyle existing screens). A new product with no styles: a small, plain palette, stated in the design note for approval.
-- Mockups the owner already has (Figma links, screenshots, a prototype in the repo) are the approved version: link them in `.engine/mocks/<flow>/README.md` and do not redraw them.
-- The quality floor: `skills/design-step/craft.md` (states, accessibility, worst case).
+### 1. Design the experience
 
-### 2. Make
-Under `.engine/mocks/<flow>/`:
-1. **Full end to end, not a few hero screens**: every user flow in the PRD clickable from its first screen to its final result, including every error and edge path the PRD or the done contract names (for the PDF import: each kind of misread, and the screen that lets the user fix it). One self-contained HTML file per screen (inline CSS, no external calls, obviously fake data), plus `index.html`, a flow map that links every screen and state.
-2. Every state each screen can be in: `default`, `empty`, `loading`, `error`, `worst` (long names, many rows), plus any the PRD names, each reachable as `screen.html?state=<name>` (and `&lang=<code>` for every language the app ships).
-3. Run `node <engine>/templates/engine/verify/ui-check.mjs <file>` on each screen and state at the repo's viewports (else 1440 and 390). No red at hand-back.
-4. `README.md`: the flow step by step (it becomes the e2e test), the screens and states, decisions and what was left out, the keyboard path.
+- Read the user flows, acceptance cases, existing product patterns and `skills/design-step/craft.md`. Identify the user's goal, primary action, hierarchy, navigation, copy and feedback for each flow. Resolve meaningful tradeoffs with a recommendation. Preserve the host design system.
+- Inspect supplied artifacts, screenshots and Figma links. Record which behaviors the owner actually approved. Reuse approved work and design the gaps. An image establishes appearance at most. A link alone establishes neither coverage nor approval. If a private artifact cannot be opened, describe what is missing and work from accessible evidence.
+- Map each in-scope outcome to its entry point, transitions, possible failures, recovery and final visible result. Flag unresolved business decisions rather than inventing outcomes.
 
-Games and non-web products: a storyboard of the core loop and the first 60 seconds instead of HTML.
+### 2. Deliver a clickable artifact
 
-### 3. Publish as an artifact, then gate
-Publish the mockups as one artifact the owner can click through: where the platform has an artifact tool (claude.ai Artifacts), publish `index.html` with the screens as its files, private to the owner, titled `<feature> mockups v<n>`; otherwise give the folder and a local preview link. Then one message: the artifact link, a screenshot per screen (default state, widest and narrowest viewport), at most 3 questions with your recommendation. The owner's corrections are a new version (`v2`, `v3`), never an edit in place after approval. On their yes, commit `.engine/mocks/` (`docs: mockups <feature> v<n>`).
+For web UI, create a versioned local prototype under `.engine/mocks/<feature>/v<n>/`. Make `index.html` the working product entry point, self-contained where possible. Keep supporting assets local. Include a separate flow map in `README.md`. Give the owner a direct preview link or file they can open without installing dependencies, API keys, credentials or a running backend.
 
-Headless: commit the mockups to the feature branch, put the screenshots and the folder link in the run report, mark them `awaiting approval`, and stop. `/ship` will not build UI from unapproved mockups unless the owner says so.
+- Users must be able to complete every agreed flow through the actual controls. Implement navigation, forms, validation, menus, dialogs, back, cancel, retry and confirmations wherever applicable. Changes must carry through subsequent screens. Provide a reset and deterministic ways to exercise failures. No dead primary actions or screenshot-only paths.
+- Include the default, empty, loading, error, recovery, success and worst-case layouts plus relevant permissions and business states. Make each meaningful state reachable via controls or a documented fixture URL such as `index.html?flow=upload&state=error&lang=fr`. Keep scenario controls separate from the product UI.
+- For example, let the owner upload a synthetic example, see a missing match, choose a work order, correct the entries, accept and reopen the simulated result. Exercise an invalid choice and a recovery as well.
+- Use synthetic data only, local interactions and simulated persistence. No production mutations, real service integrations or external publishing. For non-web products, provide the closest runnable interactive prototype available and identify any untested parts.
 
-After approval `/ship` builds to these mockups (`.engine/mocks/<flow>/`, the approved version), and QA and `/sweep` compare the built screens against them.
+### 3. Prove the interactions
+
+Use Playwright to drive each flow from its entry point through the visible result, including failures and recovery. Assert the saved or changed state, reset between scenarios and check for console errors. Direct state URLs help inspect layouts but cannot prove transitions. Save a rerunnable test beside the prototype. Run `node <engine>/templates/engine/verify/ui-check.mjs <target>` for each screen and state at project widths and languages (default widths 390 and 1440). Inspect keyboard access, clipping and text alignment visually.
+
+Keep the flow map small. Link each acceptance case to its interaction steps, expected outcome, fixture, proof and remaining gaps. Separate design decisions from assumptions. Record any unavailable checks as pending. A broken or incomplete flow prevents a complete verdict.
+
+### 4. Review and approval
+
+Return the clickable entry point first, representative mobile and desktop previews, proof and up to three decisions requiring the owner's input. An interactive artifact viewer is optional. In Codex, use a local file link or local preview. Mark the version awaiting approval until the owner accepts it. Preserve approved versions and record the exact approval and scope. Commit only when authorized.
+
+In unattended mode, report the preview and stop at the approval gate. After approval, `/ticket` links the version and scenarios. `/ship` implements them against real services and `/sweep` compares the running product to the approved behavior.
 
 Next: `/ticket`.
 
@@ -200,7 +205,7 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 `skills/gwstack-plan` section 0: drive every golden input through the real app (whatever exists today) with screenshots, and log what fails. On a new product there is nothing to drive yet: say so and skip.
 
 ### 3. Plan
-`skills/gwstack-plan` sections 1 to 4, from the PRD and the mockups:
+Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
 - Milestone 0 is the walking skeleton with its e2e test over the golden inputs.
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
 - One feature issue per user-visible outcome, with the mockup screens linked; one sub-issue per department part, blocked-by relations contract side first.
@@ -238,9 +243,11 @@ You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins o
 - **Already under way** (a feature branch with work on it, a Linear project with issues, golden files in `.engine/golden/`, maybe a run in `status.json`): adopt it, do not start over. Keep the branch, the golden files and the departments; resume the run from `status.json`; read Linear as it stands (`skills/gwstack-plan` section Adopt, steps 1 to 4, without cancelling anything). The first thing you do is the reality check on the branch, so the loop starts from what actually works today, not from ticket states.
 - **No `.engine/`**: attach with `skills/gwstack-setup`, taking every answer the branch, Linear and the spec already give, and asking only what is missing.
 - **No plan and nothing in Linear**: run `/ticket` first and come back. A plan the owner has not approved: show it and wait for the yes (headless: build it, and say so in the report).
-- UI in the plan with no approved mockups: build from the PRD and say so in the first message.
+- For new UI or changed interaction flows, check the approved prototype version and coverage. If either is missing, flag the gap and use `/mock` before implementing that UI unless the owner explicitly permits building from the spec. A defect fix that restores agreed behavior can use an existing acceptance case. Unaffected backend work can proceed.
 
 ### 1. Build
+Deliver each approved outcome across all necessary layers. Implement the real frontend, backend, persistence, validation, permissions, error recovery and integrations that the scope requires. Replace simulated prototype behavior with the real product paths. Port the prototype scenarios to end-to-end tests against the running app using safe test data. Prove that writes survive a reload and failed actions leave the correct state. Prototype screenshots and stubbed service tests cannot establish end-to-end readiness.
+
 `skills/gwstack-run` in the flow from `.engine/config.yaml` (sprint by default, `skills/gwstack-sprint`): milestone 0 alone first, then each selected department in its own reused worktree (`scripts/gwstack.py worktree ensure <department>`), small proven commits, QA guarding the branch and reverting what breaks. Departments build UI to the mockups in `.engine/mocks/`.
 
 ### 2. Verification loops (built in, never optional)

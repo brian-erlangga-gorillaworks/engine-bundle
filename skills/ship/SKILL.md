@@ -30,9 +30,11 @@ You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins o
 - **Already under way** (a feature branch with work on it, a Linear project with issues, golden files in `.engine/golden/`, maybe a run in `status.json`): adopt it, do not start over. Keep the branch, the golden files and the departments; resume the run from `status.json`; read Linear as it stands (`skills/gwstack-plan` section Adopt, steps 1 to 4, without cancelling anything). The first thing you do is the reality check on the branch, so the loop starts from what actually works today, not from ticket states.
 - **No `.engine/`**: attach with `skills/gwstack-setup`, taking every answer the branch, Linear and the spec already give, and asking only what is missing.
 - **No plan and nothing in Linear**: run `/ticket` first and come back. A plan the owner has not approved: show it and wait for the yes (headless: build it, and say so in the report).
-- UI in the plan with no approved mockups: build from the PRD and say so in the first message.
+- For new UI or changed interaction flows, check the approved prototype version and coverage. If either is missing, flag the gap and use `/mock` before implementing that UI unless the owner explicitly permits building from the spec. A defect fix that restores agreed behavior can use an existing acceptance case. Unaffected backend work can proceed.
 
 ## 1. Build
+Deliver each approved outcome across all necessary layers. Implement the real frontend, backend, persistence, validation, permissions, error recovery and integrations that the scope requires. Replace simulated prototype behavior with the real product paths. Port the prototype scenarios to end-to-end tests against the running app using safe test data. Prove that writes survive a reload and failed actions leave the correct state. Prototype screenshots and stubbed service tests cannot establish end-to-end readiness.
+
 `skills/gwstack-run` in the flow from `.engine/config.yaml` (sprint by default, `skills/gwstack-sprint`): milestone 0 alone first, then each selected department in its own reused worktree (`scripts/gwstack.py worktree ensure <department>`), small proven commits, QA guarding the branch and reverting what breaks. Departments build UI to the mockups in `.engine/mocks/`.
 
 ## 2. Verification loops (built in, never optional)

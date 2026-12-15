@@ -29,6 +29,7 @@ import os
 import re
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -463,6 +464,17 @@ def run_check(repo: str) -> list[str]:
 
 # ---------------------------------------------------------------- dispatch
 
+CODEX_ACTIONS = {"spec": "planner", "mock": "planner", "ticket": "planner",
+                 "fix": "owner", "ship": "owner", "sweep": "sweeper", "review": "qa"}
+
+
+def codex_target(action: str, engine=ROOT) -> dict:
+    """Shared action defaults for chat requests and local CLI sessions, even on older projects."""
+    tiers = read_yaml(Path(engine) / "templates/engine/config.yaml")["models"]
+    tier = tiers["lite" if action == "fix" else "full"][CODEX_ACTIONS[action]]
+    return {"model": tier["codex"], "effort": tier.get("codex_effort", tier["effort"])}
+
+
 def dispatch(cfg: dict, deps: list[dict], role: str, department: str | None,
              platform: str | None, escalate: bool) -> str:
     mode = cfg.get("mode", "lite")
@@ -483,7 +495,7 @@ def dispatch(cfg: dict, deps: list[dict], role: str, department: str | None,
     if tier_role == "sweeper" and not tiers.get("sweeper"):
         tier_role, because = "qa", because + " (no sweeper tier set: using qa)"
     entry = tiers.get(tier_role) or {}
-    effort = entry.get("effort", "medium")
+    effort = entry.get(platform + "_effort", entry.get("effort", "medium"))
     if escalate:
         entry = tiers.get("planner") or entry
         effort = "high"

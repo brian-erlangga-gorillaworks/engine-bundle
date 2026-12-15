@@ -32,12 +32,12 @@ With Linear, Linear is the plan and the agents' context: a tree of milestones, f
 
 | Role | Runs | Default model (lite / full) |
 |---|---|---|
-| planner | Once at the start, and again only when the owner changes the spec | Fable 5.2 or `gpt-6.2-astra` (both modes) |
+| planner | Spec, interaction design and ticket planning | Fable 5.2 or `gpt-6.3-astra` (both modes) |
 | coordinator | Scope, conflicts and escalation when a work session needs a decision | Sonnet 5.5 / Opus 5.5 |
 | department owner | Build and test each assigned slice together | Sonnet 5.5 / Opus 5.5 |
-| QA | Independent checks during development and a fresh final review | a different model from the builders: Opus 5.5 / `gpt-6.2-sol`, or Fable 5.2 when Codex is not connected |
+| QA | Independent checks during development and a fresh final review | Opus 5.5 / Fable 5.2 or `gpt-6.3-astra` for Codex |
 
-`.engine/config.yaml` `models:` changes any of these. `python3 scripts/gwstack.py dispatch <role>` prints the model and effort for a role.
+Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py dispatch <role>`. The Codex chat skill and local runner share bundle action defaults from `templates/engine/config.yaml`, including on older projects. Planning, mock design, ticketing and independent review request Astra High. Ship and sweep request Sol High. Focused fixes use Sol Medium. Preserve explicit owner choices. A requested tier does not change the selected desktop model.
 
 ## 3. The run
 

@@ -5,7 +5,7 @@
 | Spell | What it does | You get |
 |---|---|---|
 | `/spec <idea>` | idea to ADR + PRD, every open question asked up front in one message | `docs/prd/<feature>.md`, an ADR per real decision, the golden inputs |
-| `/mock` | PRD to clickable HTML mockups, one per screen, every state | `.engine/mocks/<flow>/`, screenshots to approve |
+| `/mock` | Design a working end-to-end prototype with simulated data | `.engine/mocks/<feature>/v<n>/index.html`, interaction tests and screenshots for approval |
 | `/ticket` | spec + mocks to a Linear project: milestones, features, one sub-issue per department | the plan, for one yes. Linear is context, not a script |
 | `/ship` | build and test on the feature branch, sweep, repair and get a fresh review on the final commit | "Ready for your QA pass" |
 | `/sweep` | a QA swarm walks every page and flow end to end and files each bug in Linear with screenshots | the bug list, filed |

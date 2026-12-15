@@ -14,7 +14,7 @@ import gwstack_evals as ev  # noqa: E402
 class EvalsTest(unittest.TestCase):
     def test_tasks_load_and_fixtures_exist(self) -> None:
         tasks = ev.load_tasks()
-        self.assertEqual({t["spell"].split()[0] for t in tasks}, {"spec", "ticket", "ship", "sweep"})
+        self.assertEqual({t["spell"].split()[0] for t in tasks}, {"spec", "mock", "ticket", "ship", "sweep"})
         for t in tasks:
             self.assertTrue(os.path.isdir(os.path.join(ev.EVALS, "fixtures", t["fixture"])), t["id"])
             self.assertTrue(t.get("checks"), t["id"])

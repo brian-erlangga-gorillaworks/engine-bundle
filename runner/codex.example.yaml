@@ -6,8 +6,11 @@ protected_branches: [main, master, production, release/*]
 state_dir: ~/.gwstack-runner/notes-search
 codex:
   # cli: C:/Tools/codex.exe
-  # model: ""
-  # reviewer_model: ""
+  # Defaults come from the bundle. Override these only for a different split.
+  # model: gpt-6.2-sol
+  # effort: high
+  # reviewer_model: gpt-6.3-astra
+  # reviewer_effort: high
   run_sessions: 5
   daily_sessions: 8
   timeout_seconds: 1800

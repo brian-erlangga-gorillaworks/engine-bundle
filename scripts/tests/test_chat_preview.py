@@ -62,6 +62,15 @@ class PreviewTest(unittest.TestCase):
         self.assertFalse((self.repo / ".engine").exists())
         self.assertEqual(self.git("status", "--short"), before)
 
+    def test_action_models_are_available_before_project_setup(self):
+        self.assertNotIn("target", self.preview())
+        for action in ("spec", "mock", "ticket", "ship", "sweep", "fix"):
+            result = self.preview("--action", action)
+            model = "gpt-6.3-astra" if action in ("spec", "mock", "ticket") else "gpt-6.2-sol"
+            self.assertEqual(result["target"], {"model": model, "effort": "medium" if action == "fix" else "high"})
+            if action == "ship":
+                self.assertEqual(result["reviewer"], {"model": "gpt-6.3-astra", "effort": "high"})
+
     def test_preview_reports_known_drift_and_contract_without_dispatch(self):
         subprocess.check_output([sys.executable, str(ROOT / "scripts/gwstack.py"),
                                  "--repo", str(self.repo), "init"], cwd=ROOT)

@@ -151,7 +151,7 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("model=claude-fable-5-2 effort=high", run("--repo", self.repo, "dispatch", "owner", "--escalate")[1])
         self.edit("config.yaml", "platforms: [claude]", "platforms: [claude, codex]")
         out = run("--repo", self.repo, "dispatch", "qa")[1]
-        self.assertIn("platform=codex model=gpt-6.2-sol", out)
+        self.assertIn("platform=codex model=gpt-6.3-astra effort=high", out)
         self.assertIn("other platform", out)
 
     def test_status_agent_ticket_run(self) -> None:

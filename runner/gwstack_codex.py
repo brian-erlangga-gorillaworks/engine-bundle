@@ -33,6 +33,9 @@ def environment(cfg, phase):
 def check(cfg):
     errors = []
     opts = cfg["codex"]
+    for key in ("effort", "reviewer_effort"):
+        if opts.get(key) and opts[key] not in ("low", "medium", "high", "xhigh", "max"):
+            errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
         errors.append("Use codex.model, codex.reviewer_model and session limits. SDK settings do not apply.")
     limits = [opts.get(k) for k in ("run_sessions", "daily_sessions", "timeout_seconds")]
@@ -133,6 +136,13 @@ def metrics(stream):
     return result
 
 
+def target(cfg, phase):
+    preset = gwstack.codex_target(phase, cfg["engine"])
+    opts = cfg["codex"]
+    prefix = "reviewer_" if phase == "review" else ""
+    return {key: opts.get(prefix + key) or preset[key] for key in ("model", "effort")}
+
+
 def invoke(cfg, phase, prompt):
     opts = cfg["codex"]
     reviewing = phase == "review"
@@ -146,9 +156,8 @@ def invoke(cfg, phase, prompt):
             args.extend(["-c", "windows.sandbox=elevated"])
         if reviewing:
             args.extend(["-c", "project_doc_max_bytes=0"])
-        model = opts.get("reviewer_model" if reviewing else "model")
-        if model:
-            args.extend(["--model", model])
+        requested = target(cfg, phase)
+        args.extend(["--model", requested["model"], "-c", "model_reasoning_effort=" + requested["effort"]])
         # CLI events can include private file contents. Retain aggregates only.
         with tempfile.TemporaryFile() as events:
             with subprocess.Popen([*args, "-"], cwd=cfg["repo"], env=environment(cfg, phase),
@@ -167,7 +176,7 @@ def invoke(cfg, phase, prompt):
             if proc.returncode or not result.is_file() or result.stat().st_size > 32768:
                 raise ship.Stop(f"Codex exited {proc.returncode} without a usable report. Check CLI login and limits.")
             events.seek(0)
-            return json.loads(result.read_text(encoding="utf-8")), metrics(events)
+            return json.loads(result.read_text(encoding="utf-8")), {**metrics(events), "requested": requested}
 
 
 def commit(cfg, branch, head, report, rules):

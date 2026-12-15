@@ -6,6 +6,8 @@
 
 Use a dedicated local sprint checkout and one state directory per feature. Python runs the queue, retry limits and completion checks. Each Codex process does substantive work. A builder implements and tests, a sweep checks the feature, and an independent read-only reviewer inspects the final Git diff and acceptance contract. The runner sends findings back for a bounded repair. You can set `codex.reviewer_model` for a different model. The reviewer always gets a new session.
 
+The local runner passes explicit CLI model and effort settings for every session. Build and sweep use Sol 6.2 High. Independent review uses Astra 6.3 High. These defaults come from the bundle template, including on older projects. Override with `codex.model` and `codex.effort` for build and sweep, or `codex.reviewer_model` and `codex.reviewer_effort` for review. The log records requested settings. Availability depends on your account. Discovery and interactive prototype approval stay in chat.
+
 ### First run
 
 1. Install Git, Python 3.10+, a current native Codex CLI and the product's toolchain. In PowerShell run `codex login status` and use `codex login` if needed. The [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) reuses your saved login. No Claude packages, API keys or plugin installation are needed for a signed-in ChatGPT user.

@@ -82,9 +82,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--handoff", help="Read a named local handoff brief for this checkout only")
+    parser.add_argument("--action", choices=gwstack.CODEX_ACTIONS, help="Show the requested Codex tier")
     args = parser.parse_args()
     try:
         result = preview(args.repo.resolve())
+        if args.action:
+            result["target"] = gwstack.codex_target(args.action)
+            if args.action == "ship":
+                result["reviewer"] = gwstack.codex_target("review")
         if args.handoff:
             try:
                 result["handoff"] = handoff(args.handoff, result)

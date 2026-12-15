@@ -27,6 +27,8 @@ args = sys.argv
 arg = lambda name: args[args.index(name) + 1]
 phase = os.environ['GWSTACK_PHASE']
 assert arg('--sandbox') == ('read-only' if phase == 'review' else 'workspace-write')
+assert arg('--model') == ('gpt-6.3-astra' if phase == 'review' else 'gpt-6.2-sol')
+assert 'model_reasoning_effort=high' in args
 assert '--ephemeral' in args and 'approval_policy=never' in args
 assert '--ignore-user-config' in args and '--dangerously-bypass-approvals-and-sandbox' not in args
 assert 'ANTHROPIC_API_KEY' not in os.environ and 'CODEX_THREAD_ID' not in os.environ
@@ -50,9 +52,18 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
                 for phase in ("ship", "sweep", "review"):
                     result, usage = codex.invoke(self.cfg, phase, "Hello & %TEST%")
                     self.assertEqual(result, {"phase": phase})
+                    self.assertEqual(usage["requested"], codex.target(self.cfg, phase))
                     self.assertEqual(usage["tokens_in"], 53)
                     self.assertEqual(usage["tokens_cache_read"], 18)
                     self.assertEqual(usage["tokens_out"], 3)
+
+    def test_overrides_keep_review_independent(self):
+        self.cfg["codex"].update(model="custom", effort="medium")
+        for phase in ("ship", "sweep"):
+            self.assertEqual(codex.target(self.cfg, phase), {"model": "custom", "effort": "medium"})
+        self.assertEqual(codex.target(self.cfg, "review"), {"model": "gpt-6.3-astra", "effort": "high"})
+        self.cfg["codex"].update(reviewer_model="checker", reviewer_effort="xhigh")
+        self.assertEqual(codex.target(self.cfg, "review"), {"model": "checker", "effort": "xhigh"})
 
     def test_no_usable_shell_fails_even_if_turn_completed(self):
         with self.assertRaisesRegex(runner.ship.Stop, "working shell"):

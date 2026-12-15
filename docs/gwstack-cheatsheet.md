@@ -22,12 +22,14 @@ Use the existing checkout for your feature. Select the model and effort below th
 |---|---|
 | `$gwstack-chat preview` | Local branch, commit, known upstream lag, queue and acceptance blockers. No network, edits or additional sessions. |
 | `$gwstack-chat handoff notes` | Resume context from a named local brief in read-only mode. |
+| `$gwstack-chat auto mock` | Design and test a clickable prototype. Use the current chat if it matches Astra High or request one worker at that tier. |
+| `$gwstack-chat auto ship` | Request Sol High for implementation and a fresh Astra High review at the final commit. |
 | `$gwstack-chat check why the Save label sits high on mobile` | Focused read-only investigation and one proposed regression check. |
 | `$gwstack-chat fix the Save label and test it at 390px` | Reproduce, implement and test that issue in this chat. |
 | `$gwstack-chat sweep --report-only` | Full diagnostic when the local app and fixtures are ready. |
 | `$gwstack-chat ship` | Use the full playbook in chat. Completion requires all checks and fresh review. |
 
-The first three actions work without an unattended runner. Preview reads only locally known references and the local plan. It does not fetch, query Linear, launch models or verify the app. A preview with no blockers is not a release verdict. Keep existing project rules in mind, especially if another checkout still uses a coordinator-only workflow.
+Chat actions work without an unattended runner. Plain actions use your selected model. The optional `auto` prefix requests a worker only when needed and supported. Every full ship requires independent review. Model requests never move the desktop selector. Preview reads only locally known references and the local plan. It does not fetch, query Linear, launch models or verify the app. A preview with no blockers is not a release verdict. Keep existing project rules in mind, especially if another checkout still uses a coordinator-only workflow.
 
 ### Reuse evidence across chats
 

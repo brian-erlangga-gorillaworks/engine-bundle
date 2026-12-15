@@ -227,7 +227,7 @@ class ShipTest(unittest.TestCase):
                 self.calls.clear()
                 self.overrides = {2: override}
                 self.assertFalse(r.completed(self.drive()))
-                self.assertEqual(len(self.calls), 2)
+                self.assertEqual(len(self.calls), 2, self.pings[-1:])
 
     def test_pipeline_required_and_failure_needs_fix(self):
         (self.eng / "evals").mkdir(exist_ok=True)
