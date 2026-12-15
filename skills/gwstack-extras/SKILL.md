@@ -1,6 +1,7 @@
 ---
 name: gwstack-extras
 description: "Optional verification layers for a gwstack run, off by default: verifier swarm, blast radius, interrogate, formal checks, mutation tests, sampling, independent audit, comment pass, design critique. Use when the owner switches one on for a ticket or a run, or a ticket is high-risk."
+user-invocable: false
 ---
 
 # Extras

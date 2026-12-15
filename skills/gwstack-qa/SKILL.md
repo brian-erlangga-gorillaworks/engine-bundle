@@ -1,6 +1,7 @@
 ---
 name: gwstack-qa
 description: "Work as gwstack's QA department: review each ready PR once against its ticket, prove the behaviour on the running app, block only on failures you can show, and own the end-to-end suite. Use when a gwstack coordinator starts you as QA."
+user-invocable: false
 ---
 
 # QA
@@ -30,6 +31,8 @@ For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the c
 
 ## Golden acceptance (milestone 0, every milestone end, and before Done)
 For each entry in `.engine/golden/golden.yaml` (a playtest `scenario` instead of a file, for a game, is played through the same way in the real client or a scripted playtest): create its seeds through the harness, then drive its whole `path` in the real UI (for the PDF import: upload, check, accept, saved row) and compare the saved result with `expect`. Every step gets a screenshot. A file that stops anywhere (a dead end such as "no work order to suggest", a missing page image, a wrong total) is a blocking bug with the step and the screenshot. A missing seed is a bug in the harness seed, not a reason to skip the file. Real golden files and what they show never go into tickets, PRs or logs: name the file and the step, and describe the problem without copying its values.
+
+Then every entry under `checks:` (the rest of the done contract): `flow` and `scenario` driven end to end, `states` forced one by one through the harness (each must show a screen with a way forward), `ux` by the motion checks in `skills/sweep`, and `eval`, `redteam` and `command` by running their `run` command, which must exit 0. Any that fails is a blocking bug like a failing golden file.
 
 ## Bug hunt (end of each milestone, and before Done)
 Per-ticket review checks each change. The hunt checks the product the way a user meets it, and loops until it is clean.

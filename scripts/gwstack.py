@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """gwstack helper: set up .engine/, check it, print dispatch lines, and keep status.json current.
 
-  gwstack.py help                                         the run modes and what done means for each
+  gwstack.py help                                         the spells and commands, and what done means for each
   gwstack.py init     [--repo PATH]                       copy the templates into PATH/.engine/ (never overwrites)
   gwstack.py check    [--repo PATH]                       validate config, departments, plan and status
-  gwstack.py dispatch ROLE [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
+  gwstack.py dispatch ROLE|sweeper [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
   gwstack.py status   agent ID --role R [--department D] [--ticket T] [--model M] [--state S] [--note N]
   gwstack.py status   ticket ID [--title T] [--department D] [--state S] [--round N] [--pr URL]
   gwstack.py status   run --state S [--stop-reason TEXT]
@@ -60,6 +60,7 @@ V1_PATHS = [
     (".github/workflows/engine-checks.yml", "ask", "v1 CI checks added on the owner's yes; changing CI needs the owner's yes"),
 ]
 MAX_PARALLEL = 3
+CHECK_KINDS = ("flow", "states", "scenario", "eval", "redteam", "command", "ux")
 
 try:  # pragma: no cover - depends on the environment
     import yaml  # type: ignore
@@ -372,10 +373,19 @@ def check_golden(repo: str) -> list[str]:
     path = os.path.join(engine_dir(repo), "golden", "golden.yaml")
     if not os.path.exists(path):
         return ["golden: no .engine/golden/golden.yaml (the owner's sample files are the acceptance set)"]
-    files = (read_yaml(path) or {}).get("files") or []
-    if not files:
-        return ["golden: golden.yaml lists no files"]
+    data = read_yaml(path) or {}
+    files, checks = data.get("files") or [], data.get("checks") or []
+    if not files and not checks:
+        return ["golden: golden.yaml lists no files and no checks (the done contract is empty)"]
     out = []
+    for c in checks:
+        name = c.get("check") or "?"
+        if c.get("kind") not in CHECK_KINDS:
+            out.append(f"golden: check {name!r} kind must be one of {', '.join(CHECK_KINDS)}")
+        elif c["kind"] in ("flow", "states", "scenario") and not c.get("path") and not c.get("run"):
+            out.append(f"golden: check {name!r} has no path to drive")
+        elif c["kind"] in ("eval", "redteam", "command") and not c.get("run"):
+            out.append(f"golden: check {name!r} has no run command")
     ignore = os.path.join(engine_dir(repo), "golden", ".gitignore")
     ignored = []
     if os.path.exists(ignore):
@@ -435,6 +445,8 @@ def dispatch(cfg: dict, deps: list[dict], role: str, department: str | None,
         if tier_role == "qa" and len(platforms) > 1:
             platform = platforms[1]
             because += ", QA on the other platform"
+    if tier_role == "sweeper" and not tiers.get("sweeper"):
+        tier_role, because = "qa", because + " (no sweeper tier set: using qa)"
     entry = tiers.get(tier_role) or {}
     effort = entry.get("effort", "medium")
     if escalate:
@@ -588,7 +600,7 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--slot", type=int, default=1)
     w.add_argument("--apply", action="store_true")
     d = sub.add_parser("dispatch")
-    d.add_argument("role", choices=ROLES)
+    d.add_argument("role", choices=ROLES + ("sweeper",))
     d.add_argument("--department")
     d.add_argument("--platform", choices=("claude", "codex"))
     d.add_argument("--escalate", action="store_true")
@@ -719,7 +731,7 @@ def modes_text() -> str:
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
         text = fh.read()
     start, end = text.index("<!-- modes:start -->"), text.index("<!-- modes:end -->")
-    return "gwstack run modes\n" + text[start + len("<!-- modes:start -->"):end].strip()
+    return "gwstack commands\n" + text[start + len("<!-- modes:start -->"):end].strip()
 
 
 def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str) -> int:

@@ -1,6 +1,7 @@
 ---
 name: gwstack-sprint
 description: "The default gwstack build flow: the owner tests and sends feedback, the lead fans it out to the departments at once, departments commit small changes straight to the feature branch, QA keeps the branch green and reverts what breaks, Linear is synced in batches, and QA reviews each milestone's whole diff once. Everything stays on the feature branch. Use when config flow is sprint (the default)."
+user-invocable: false
 ---
 
 # Sprint (the default flow)

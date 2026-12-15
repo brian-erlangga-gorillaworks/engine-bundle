@@ -1,6 +1,7 @@
 ---
 name: gwstack-run
 description: "Coordinate a gwstack run after the plan is approved: start one owner agent per department and one QA agent, route tickets by department label, merge into the feature branch, run the end-to-end suite, keep status.json current, and stop when done or stuck."
+user-invocable: false
 ---
 
 # Run (the coordinator)

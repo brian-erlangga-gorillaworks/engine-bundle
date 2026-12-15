@@ -1,6 +1,7 @@
 ---
 name: "comment-pass"
 description: "Before each review round the builder removes comments that only narrate the code and keeps the ones on the keep-list, so the comments that remain are ones a future reader needs."
+user-invocable: false
 ---
 
 > Optional extra in gwstack v2 (`skills/gwstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.
