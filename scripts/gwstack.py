@@ -207,7 +207,8 @@ def read_yaml(path: str) -> Any:
 
 def eval_command(cmd: str, **paths: str) -> tuple[str, dict[str, str]]:
     """Expand path placeholders as quoted shell arguments, including paths with spaces or &."""
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+        ("OPENAI_", "CODEX_", "CLAUDE_", "ANTHROPIC_", "AZURE_OPENAI_"))}
     if os.name == "nt":
         # python3 can be the Microsoft Store alias even when Python is installed.
         cmd = re.sub(r"^\s*python3(?=\s|$)", "{python}", cmd)

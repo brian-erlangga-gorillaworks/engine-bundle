@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""gwstack headless runner for local Codex CLI or Claude Agent SDK sessions.
+"""gwstack headless runner for local Codex CLI or Claude Code CLI sessions.
 
   gwstack_runner.py spell SPELL [INPUT] --config runner.yaml [--post github:OWNER/REPO#N | linear:ISSUE]
   gwstack_runner.py loop  --config runner.yaml          /ship until ready for manual QA (resumed in fresh sessions), then ping
   gwstack_runner.py watch --config runner.yaml          run forever: pick up Linear issues labelled gw:<spell>
-  gwstack_runner.py status|pause|resume --config runner.yaml   local controls without an SDK call
+  gwstack_runner.py status|pause|resume --config runner.yaml   local controls without an CLI call
   gwstack_runner.py check --config runner.yaml          validate the config and print what would run
 
 Use provider: codex for local feature work with saved Codex login. See runner/README.md.
@@ -39,6 +39,7 @@ import gwstack_proof as proof  # noqa: E402
 import gwstack_shadow as shadow  # noqa: E402
 import gwstack_correct as correct  # noqa: E402
 import gwstack_gallery as gallery  # noqa: E402
+import gwstack_claude as claude
 import gwstack_codex as codex  # noqa: E402
 import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
@@ -46,7 +47,7 @@ import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
 import gwstack_ticket as ticket_gate  # noqa: E402
 import gwstack_spec as discovery  # noqa: E402
-from gwstack_reviewer import review, sdk_metrics  # noqa: E402
+from gwstack_reviewer import review, cli_metrics, _Unavailable as reviewer_unavailable  # noqa: E402
 
 PLUGIN = "gwstack"
 SPELLS = ("spec", "mock", "ticket", "ship", "sweep")
@@ -124,8 +125,13 @@ def check_config(cfg: dict, *, discovery_only=False) -> list[str]:
         return out + codex.check(cfg, discovery_only=discovery_only)
     if cfg.get("provider") != "claude":
         return out + ["provider must be claude or codex"]
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        out.append("ANTHROPIC_API_KEY is not set (the Agent SDK uses API keys, not a claude.ai login)")
+    try:
+        claude.status(cfg, *lead_model(cfg))
+        if not discovery_only:
+            import gwstack_reviewer as reviewer
+            claude.status(cfg, *reviewer._qa_model(cfg))
+    except (ship.Stop, reviewer_unavailable) as exc:
+        out.append(str(exc))
     if cfg["linear"].get("team") and not os.environ.get(cfg["linear"]["api_key_env"]):
         out.append(f"linear.team is set but {cfg['linear']['api_key_env']} is not")
     b = cfg["budget"]
@@ -155,6 +161,8 @@ def _branch_matches(name: str, patterns: list[str]) -> bool:
 def guard_bash(command: str, protected: list[str]) -> str | None:
     """A reason to deny this shell command, or None. Covers ENGINE.md section 5 for headless runs."""
     cmd = " ".join(command.split())
+    if re.search(r"(?i)\b(?:claude|codex|anthropic|openai)(?:\.exe)?(?=\s|$)", cmd):
+        return "nested model invocations require separate subscription checks"
     for m in _PUSH.finditer(cmd):
         rest = m.group("rest")
         if re.search(r"(^|\s)(--force|-f|--force-with-lease\S*|--mirror|--delete|-d)(\s|$)", rest) or re.search(r"\s:\S", rest):
@@ -177,20 +185,6 @@ def guard_bash(command: str, protected: list[str]) -> str | None:
     return None
 
 
-def make_hooks(protected: list[str]) -> dict:
-    from claude_agent_sdk import HookMatcher  # type: ignore
-
-    async def pre_bash(input_data, tool_use_id, context):
-        reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected)
-        if reason:
-            return {"hookSpecificOutput": {"hookEventName": input_data["hook_event_name"],
-                                           "permissionDecision": "deny",
-                                           "permissionDecisionReason": f"gwstack runner: {reason}"}}
-        return {}
-
-    return {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[pre_bash])]}
-
-
 # ---------------------------------------------------------------- one spell
 
 def build_prompt(spell: str, text: str = "") -> str:
@@ -202,14 +196,20 @@ def build_prompt(spell: str, text: str = "") -> str:
 def lead_model(cfg: dict) -> tuple[str, str]:
     """The lead's model and effort: runner.yaml `model` wins, else the product repo's
     .engine/config.yaml models.<mode>.coordinator (claude id and effort)."""
-    if cfg.get("model"):
-        return str(cfg["model"]), str(cfg.get("effort") or "")
+    opts = cfg.get("claude", {})
+    for field in ("model", "effort"):
+        if opts.get(field) and cfg.get(field) and opts[field] != cfg[field]:
+            raise ship.Stop("Conflicting Claude machine choices.")
+    model = opts.get("model") or cfg.get("model")
+    effort = opts.get("effort") or cfg.get("effort")
+    if model:
+        return str(model), str(effort or "")
     path = os.path.join(cfg["repo"], ".engine", "config.yaml")
     if not os.path.exists(path):
         return "", ""
     eng = gwstack.read_yaml(path) or {}
     entry = ((eng.get("models") or {}).get(eng.get("mode", "lite")) or {}).get("coordinator") or {}
-    return str(entry.get("claude") or ""), str(entry.get("effort") or "")
+    return str(entry.get("claude") or ""), str(effort or entry.get("effort") or "")
 
 
 def read_report(repo: str) -> dict:
@@ -251,63 +251,44 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         return await codex.run_spell(cfg, spell, text)
     if cfg.get("provider") != "claude":
         raise ship.Stop("Choose an explicit provider. Use provider: codex for ChatGPT sign-in.")
-    from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
-
-    repo, protected = cfg["repo"], list(cfg["protected_branches"]) + [cfg["base_branch"]]
-    phase = "spec" if spell.split()[0] == "spec" else cfg.get("_phase", "")
-    try:
-        os.remove(os.path.join(repo, ".engine", "report.json"))
-    except FileNotFoundError:
-        pass
-    linear_key = "" if phase == "spec" else os.environ.get(cfg["linear"]["api_key_env"], "")
-    mcp = {"linear": {"type": "http", "url": "https://mcp.linear.app/mcp",
-                      "headers": {"Authorization": f"Bearer {linear_key}"}}} if linear_key else {}
+    repo = cfg["repo"]
+    action = spell.split()[0]
+    if action not in SPELLS:
+        raise ship.Stop("Unsupported Claude action.")
+    phase = cfg.get("_phase") or action
     model, effort = lead_model(cfg)
+    protected = list(cfg["protected_branches"]) + [cfg["base_branch"]]
     system = HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
     system += "\n" + PHASES.get(phase, "")
-    if phase == "spec":
+    tools = ["Read", "Glob", "Grep"]
+    if action == "spec":
         system = (discovery.HEADLESS + "\nRead-only session. Return just a JSON object with keys "
                   "draft, confirmed, defaults, examples and open_decisions. The host writes the report.")
-    allowed = (["Read", "Glob", "Grep", "Skill"] if phase == "spec" else
-               ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
-                "WebFetch", "WebSearch", "mcp__linear__*"])
-    options = ClaudeAgentOptions(
-        cwd=repo,
-        plugins=[{"type": "local", "path": cfg["engine"]}],
-        setting_sources=["project"],          # the product repo's CLAUDE.md and .claude/ settings
-        system_prompt={"type": "preset", "preset": "claude_code",
-                       "append": system},
-        permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
-        allowed_tools=allowed,
-        hooks=make_hooks(protected),
-        mcp_servers=mcp,
-        max_turns=int(cfg["budget"]["max_turns"]),
-        max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),
-        env={"GWSTACK_HEADLESS": "1", "GWSTACK_PHASE": phase,
-             **({} if linear_key else {"GWSTACK_LINEAR": "off"})},
-        **({"model": model} if model else {}),
-        **({"effort": effort} if effort else {}),
-    )
-    started, result = time.monotonic(), None
-    async for message in query(prompt=build_prompt(spell, text), options=options):
-        if isinstance(message, ResultMessage):
-            result = message
+    else:
+        tools += ["Write", "Edit", "Bash"]
+    skill = Path(cfg["engine"], "skills", action, "SKILL.md")
+    prompt = (f"Engine directory {cfg['engine']}. Work locally. No nested model calls, "
+              "external writes or credential changes. Hold missing approvals.\n"
+              + build_prompt(spell, text) + "\nBundled playbook follows. Headless restrictions apply.\n"
+              + skill.read_text(encoding="utf-8"))
+    started = time.monotonic()
+    report_path = Path(repo, ".engine", "report.json")
+    if action != "spec":
+        report_path.unlink(missing_ok=True)
+    result = await asyncio.to_thread(claude.invoke, cfg, prompt, model=model, effort=effort, phase=phase,
+                                     system_prompt=system, tools=tools, max_turns=int(cfg["budget"]["max_turns"]),
+                                     max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]))
     report = read_report(repo)
-    if phase == "spec" and result and not result.is_error and result.subtype == "success":
+    if action == "spec" and result.is_error is False and result.subtype == "success":
         try:
             report = discovery.draft_report(json.loads(result.result))
         except (ship.Stop, TypeError, ValueError, RecursionError):
             report = dict(spell="spec", outcome="blocked", summary="Incomplete discovery evidence.")
-        atomic_json(Path(repo) / ".engine/report.json", report)
-    return {
-        "spell": spell,
-        "input": text,
-        "ok": bool(result) and not result.is_error and result.subtype == "success",
-        "subtype": getattr(result, "subtype", "no_result"),
-        **sdk_metrics(result, started),
-        "summary": (getattr(result, "result", "") or "")[-2000:],
-        "report": report,
-    }
+        atomic_json(report_path, report)
+    return dict(spell=spell, input=text, ok=result.is_error is False and result.subtype == "success",
+                subtype=result.subtype, report=report, summary=report.get("summary", ""),
+                auth_mode="claude.ai", launched=True, requested=dict(model=model, effort=effort),
+                **cli_metrics(result, started))
 
 
 # ---------------------------------------------------------------- spend
@@ -398,7 +379,7 @@ def stopped(reason: str) -> dict:
 
 
 async def paid(cfg, budget, job):
-    """Reserve before launching. A crash or unknown SDK bill cannot replenish the allowance."""
+    """Reserve before launching. A crash or unknown CLI bill cannot replenish the allowance."""
     day = dt.datetime.now(dt.timezone.utc).date().isoformat()
     before = spent_today(cfg, day)
     if cfg.get("provider") == "codex":
@@ -417,10 +398,10 @@ async def paid(cfg, budget, job):
     try:
         step = await job()
     except Exception as exc:
-        step = {**stopped(f"SDK call failed ({type(exc).__name__})."), "cost_unknown": True}
+        step = {**stopped(f"CLI call failed ({type(exc).__name__})."), "cost_unknown": True}
     if step.get("cost_unknown"):
         step.update(ok=False, cost_usd=budget, subtype="cost_unknown")
-        step["report"] = {"outcome": "blocked", "summary": "Unknown SDK cost. Reserved the remaining budget."}
+        step["report"] = {"outcome": "blocked", "summary": "Unknown CLI cost. Reserved the remaining budget."}
     else:
         atomic_json(spend_file(cfg, day), {"usd": before + step["cost_usd"]})
     log_step(cfg, step)
@@ -562,7 +543,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         if local:
             repairs.failure(phase, report, checkpoint, head, evidence=evidence, cases=pending_cases())
         else:
-            # Retain the SDK's existing stop on a repeated set without progress.
+            # Retain the CLI's existing stop on a repeated set without progress.
             golden = report.get("golden") or {}
             key = (frozenset(repair.keys(phase, report, checkpoint, head)), report.get("open_bugs"),
                    golden.get("pass"), golden.get("total"), report.get("e2e_passed"),
@@ -662,7 +643,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if phase == "sweep":
                 if not local and cfg.get("trusted_verification") is not True:
                     raise ship.Stop("Review the project checks on an isolated test host before setting "
-                                    "trusted_verification: true in the SDK runner config.")
+                                    "trusted_verification: true in the CLI runner config.")
                 fingerprint = proof.plan(cfg["repo"])[2]
                 evidence = None
                 if compact or (reserve and reserve.previous):
@@ -725,7 +706,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
             if remaining < -0.000001 or step.get("cost_unknown"):
-                raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
+                raise ship.Stop("Run budget exceeded or CLI cost unavailable. Check the spend ledger.")
             if phase == "ship":
                 if (snapshot is not None and step.get("subtype") == "timeout"
                         and not paused(cfg) and builds < int(cfg["loop"]["max_cycles"])
@@ -1023,7 +1004,7 @@ def _linear_work(linear: dict) -> tuple[dict | None, dict, dict]:
 
 
 def _publish_result(path: str, state: dict, key_env: str) -> None:
-    """Checkpoint each successful write so retries never dispatch another SDK session."""
+    """Checkpoint each successful write so retries never dispatch another CLI session."""
     pending = state["pending"]
     if "body" in pending:
         post_linear(pending["id"], pending["body"], key_env)

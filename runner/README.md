@@ -2,15 +2,39 @@
 
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md)
 
+## Subscription controls
+
+Use a separate OS account for each native CLI login. The runner rejects alternative authentication and checks the exact model and effort before every launch. Login status cannot prove what happens at a usage limit. The operator must confirm a hard stop at the included allowance in [ChatGPT](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan) or [Claude](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans). Rule out existing credits, pooled workspace credits and automatic overages. Disabling auto-recharge alone is insufficient. If the provider cannot enforce this limit or the operator cannot confirm it, leave the worker disabled.
+
+The runner reads an operator attestation outside the checkout at `~/.gwstack-runner/subscriptions/codex.json` or `claude.json`. Protect it from product code and unauthorized writers. Use the exact host name, the absolute CLI profile path (Codex home or the default `~/.claude`) and the UTC time you checked the account. Include only the model and effort pairs available under that plan. The example is disabled.
+
+```json
+{
+  "provider": "codex",
+  "host": "replace-with-worker-hostname",
+  "profile": "/absolute/path/to/.codex",
+  "verified_at": "",
+  "dedicated_login": false,
+  "included_only": false,
+  "paid_overage_disabled": false,
+  "credit_spending_disabled": false,
+  "stop_at_limit": false,
+  "isolated_worker": false,
+  "models": {"gpt-6.2-sol": ["high"], "gpt-6.3-astra": ["high"]}
+}
+```
+
+Set facts to true only after confirmation. Claude additionally requires an isolated worker. Use an ISO 8601 timestamp with time zone. The record expires after 24 hours. Revoke it before any account, login, policy or profile change. Never infer a positive record from a login, ticket or test pass. A profile change in place or a billing change can go undetected. The host cannot enforce provider-side limits during an active session. Use offline product checks on trusted isolated checkouts. Separate applications and services can have their own billing.
+
 ## Discovery
 
 Use `$gwstack-chat spec <idea>` for the interactive product interview. Bring an example of a real job and any existing constraints. The interview follows the gaps in the brief. You approve the resulting behavior, defaults and checks before the spec becomes the baseline.
 
-A headless session can prepare a draft. With a configured local Codex checkout, run `python -B runner/gwstack_runner.py spell spec "Describe the goal" --config runner.yaml`. This uses a read-only Codex session. Review `last-spec.json` under the runner state directory. The SDK provider writes `.engine/report.json`. Both return `needs_owner` with a question or request to approve the draft. Exit 1 indicates the approval gate is still open. Inspect the report to distinguish this from a blocked or failed session. Do not retry the same brief or proceed to implementation automatically.
+A headless session can prepare a draft. With a configured local Codex checkout, run `python -B runner/gwstack_runner.py spell spec "Describe the goal" --config runner.yaml`. This uses a read-only Codex session. Review `last-spec.json` under the runner state directory. The Claude Code provider writes `.engine/report.json`. Both return `needs_owner` with a question or request to approve the draft. Exit 1 indicates the approval gate is still open. Inspect the report to distinguish this from a blocked or failed session. Do not retry the same brief or proceed to implementation automatically.
 
 ## Codex on Windows
 
-Choose a provider explicitly in the external runner file. Use `provider: codex` with [codex.example.yaml](codex.example.yaml) for ChatGPT sign-in. An omitted provider stops the runner. The separate `provider: claude` example uses API billing.
+Choose a provider explicitly in the external runner file. Use `provider: codex` with [codex.example.yaml](codex.example.yaml) for ChatGPT sign-in. An omitted provider stops the runner. The separate `provider: claude` route uses Claude Code plan login. Both require [subscription controls](#subscription-controls).
 
 The runner checks the native CLI's ChatGPT login under the actual worker account before each model session, removes API-key environment overrides and pins ChatGPT login with the OpenAI provider. A key login, missing sign-in or unrecognized status stops work. Never copy a developer login to another host. Run `check` there under the intended account. A remote test pass establishes only the tested revision. See [Codex authentication](https://developers.openai.com/codex/auth/) and [plan usage and credits](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan).
 
@@ -20,7 +44,7 @@ With one builder and `focused_repairs: true`, check and startup simulate the loc
 
 See [approved pickup](../docs/approved-run.md#runner-desk) for a single assigned issue. Reserve the full loop for a separately authorized feature checkout.
 
-Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The SDK provider runs checks on the host and needs explicit opt-in in its external runner configuration.
+Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The Claude Code provider runs checks on the host and needs explicit opt-in in its external runner configuration.
 
 See [timeout recovery and regression settings](../docs/factory.md#using-recovery-in-a-real-project) for the optional retry, inactivity limit and first-case prevention.
 
@@ -58,28 +82,15 @@ Read [Parallel builds and evaluation](../docs/factory.md) for builder limits and
 - [PR verification and controlled delivery](../docs/delivery.md) run separately. Only an explicitly enabled, allowlisted `deliver --apply` or separately delegated `autodeliver --apply` can publish through this Codex runner. Leave these disabled during discovery.
 - For interactive discovery, mock review and ticket decisions, use the matching playbook in chat. The Codex runner supports `ship`, `ship once` (build only), and a report-only `sweep`. Use `ship` for the complete verification loop. A raw slash command in PowerShell has no meaning.
 
-## Claude Agent SDK on a Mac mini
+## Claude Code on a dedicated worker
 
-One machine, one project, building on its own. The runner is a small [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) program that loads this repo as a plugin and sends the same spells you type in Claude Code (`/gwstack:ship`, `/gwstack:sweep`, ...). Both modes share the same playbooks.
+Use a native installation of [Claude Code](https://code.claude.com/docs/en/cli-reference) and a dedicated, isolated account. Sign in interactively on that worker with the subscription account. Run `claude auth status` locally. The runner requires JSON with `loggedIn` true, `authMethod` equal to `claude.ai`, `apiProvider` equal to `firstParty`, an identified plan and no key source. Install a CLI supporting print mode, structured output, effort, turn limits and estimated usage caps. Unknown status, missing capabilities and Console, token, API or third-party routes hold the run. Never transfer login material between workers.
 
-```
-Linear label gw:ship ─┐                       ┌─> comment on the issue / PR
-GitHub "/gw ship"   ──┼─> gwstack_runner.py ──┤   (outcome, golden, pipeline eval, bugs, cost)
-cron / launchd      ──┘   (Agent SDK, one     └─> "Ready for your QA pass" when /ship is done
-                           project per mini)
-```
-
-## Set up a mini (about 15 minutes)
-1. A macOS user just for the runner. Install Python 3.10+, Node 18+, `gh`, and the product repo's own toolchain.
-2. `git clone` this repo and the product repo. Check out the product repo's feature branch. Give the user git credentials that can push to it (a deploy key or a fine-grained token). Branch protection on `main` is your second lock; the runner's own guard is the first.
-3. `pip install -r runner/requirements.txt` (the `claude-agent-sdk` package).
-4. Put the keys in `~/gwstack/keys.env` (`chmod 600`): `export ANTHROPIC_API_KEY=...` and, for Linear, `export LINEAR_API_KEY=...`. The Agent SDK uses API keys, not a claude.ai login.
-5. Copy `runner/runner.example.yaml` to `~/gwstack/runner.yaml` and fill in the repo, Linear team, budgets and where to ping you.
-6. `python3 runner/gwstack_runner.py check --config ~/gwstack/runner.yaml`.
+Copy [runner.example.yaml](runner.example.yaml) outside the repo. Set the checkout, model and effort, separate reviewer model and limits. Review the [subscription controls](#subscription-controls) before running `python3 runner/gwstack_runner.py check --config ~/gwstack/runner.yaml`. Use trusted isolated workers only. Claude's shell and the host's verification commands require OS isolation. Keep `trusted_verification` false until the owner has inspected the checks. Claude receives the selected playbook, the task and local checkout. Its tool list excludes nested agents. The host handles tracker and GitHub requests separately.
 
 ## Start once, then use Linear
 
-From the engine checkout, with the configured keys in the runner environment, run
+From the engine checkout, with separate host credentials for authorized Linear and Git operations, run
 
 ```sh
 cfg="$HOME/gwstack/runner.yaml"
@@ -103,7 +114,7 @@ Run `python3 runner/gwstack_runner.py <command> --config "$cfg"` with one of the
 | `spell 'ship once'` | Build only. This cannot certify manual QA readiness. |
 | `spell sweep` | One inspection. Add `--post github:OWNER/REPO#12` or `--post linear:DEMO-123` to post a result. |
 | `status` | Last phase, revision, passes, estimated spend, pause and stop reason. No API key needed. |
-| `pause` | Stop new dispatches at the next phase boundary. An active SDK session finishes first. |
+| `pause` | Stop new dispatches at the next phase boundary. An active CLI session finishes first. |
 | `resume` | Clear the runner pause. For a stopped run submit `gw:ship` again or use `loop`. A separate project hold in `.engine/status.json` must also be resolved. |
 
 For GitHub, copy [the workflow](../templates/ci/gwstack-spell.yml) into the product repo and register the mini as a self-hosted runner labeled `gwstack`. Use Run workflow or comment `/gw ship`. All entry points for one machine must share one `state_dir`. The process lock permits one active run at a time.
@@ -112,7 +123,7 @@ For GitHub, copy [the workflow](../templates/ci/gwstack-spell.yml) into the prod
 
 1. A builder uses the [queue playbook](../skills/gwstack-run/SKILL.md) to pick independent work. The builder tests the change and updates Git and the local plan or Linear snapshot. A progress report or turn limit can resume in another session, bounded by `loop.max_cycles`. See [feature context](../docs/context.md) for Codex selection, traceability, usage and repair limits.
 2. Python checks the queue and local feature checkout. A separate sweep runs the app, golden checks, end-to-end suites, polish checks and applicable pipeline eval. Python validates the reported counts against the done contract. Failed checks route to a builder within `limits.hunt_passes`.
-3. A new read-only Claude SDK session reviews the merge-base diff against the done contract. It uses the project's Claude QA tier, with no builder conversation, shell, project hooks or write tools. Keep the base ref available locally. A concrete finding requires another commit, sweep and fresh review, within `limits.review_rounds`. The runner checks the branch and full SHA again before inviting you to test.
+3. A new read-only Claude CLI session reviews the merge-base diff against the done contract. It uses the project's Claude QA tier, with no builder conversation, shell, project hooks or write tools. Keep the base ref available locally. A concrete finding requires another commit, sweep and fresh review, within `limits.review_rounds`. The runner checks the branch and full SHA again before inviting you to test.
 
 Keep `.engine/queue.json`, `.engine/report.json`, `.engine/sweep/` and eval runs local. State in `ship.json` records the last phase. A new run reconciles Git and current tickets and requires fresh evidence. It never reuses a prior clean review.
 
@@ -122,7 +133,7 @@ The design follows [OpenAI’s Symphony orchestration pattern](https://openai.co
 - `permission_mode="dontAsk"` with an allow list: anything else is denied, never prompted.
 - A `PreToolUse` hook (`guard_bash`) denies pushes to `base_branch` and `protected_branches`, force pushes, branch deletes, raw merges (`gh pr merge`, the merge API) and deploy or infrastructure commands. A hook's deny holds in every permission mode.
 - Leave PR merges to the [external Codex delivery gate](../docs/delivery.md). With no Codex delivery configuration, hold for the owner. A Claude QA report alone cannot authorize a merge.
-- One `budget.run_usd` allowance covers all sessions in the invocation. Each SDK call gets the smaller of the remaining run and UTC day allowances. The runner reserves that amount before starting, then records the SDK estimate. A crash or unknown cost leaves the reservation in place. Check the ledger before retrying.
+- One `budget.run_usd` allowance covers all sessions in the invocation. Each CLI call gets the smaller of the remaining run and UTC day allowances. The runner reserves that amount before starting, then records the CLI estimate. A crash or unknown cost leaves the reservation in place. Check the ledger before retrying.
 - The spells' own safety floor (`ENGINE.md` section 5) and real-data rules apply unchanged.
 - Every run is appended to `~/.gwstack-runner/runs.jsonl` with its time, cost, tokens and outcome.
 
@@ -130,8 +141,7 @@ The design follows [OpenAI’s Symphony orchestration pattern](https://openai.co
 One mini per project, each with its own `runner.yaml`, its own Linear team or project, and its own feature branch. You steer each project's lead from its Linear issues and its pings, the same way you would steer a coordinator session.
 
 ## Models
-Two places, nothing else:
-- **Per project, per role**: `models:` in the product repo's `.engine/config.yaml`, for `lite` and `full` mode: `planner`, `coordinator` (the lead), `owner` (builders), `qa` (review and the done contract) and `sweeper` (walking screens and reading logs in `/sweep`), each with a model id and an effort. Every agent the spells start uses `gwstack.py dispatch <role>`, so this is the one switch. Defaults: lite runs builders and the lead on Sonnet 5.5, QA on Opus 5.5, sweepers on Haiku 5.5; full moves builders and the lead to Opus 5.5 and QA to Fable 5.2. The planner, which runs `/spec`, `/mock` and `/ticket`, is Fable 5.2 in both.
-- **Per machine**: `model` and `effort` in `runner.yaml` override the lead only. Leave them empty to use the project's `coordinator`.
 
-Compare runs using `runs.jsonl`. Sum each phase once. `tokens_in` already includes `tokens_cache_read` and `tokens_cache_creation`. Track elapsed time, spend and defects per accepted change together. SDK estimates can differ from the provider invoice.
+For Claude configure the lead with top-level `model` and `effort`, and the independent reviewer with `claude.reviewer_model` and `claude.reviewer_effort`. Project tiers supply missing choices. For Codex use the `codex` settings described above. A worker must allow the exact model and effort for every phase it runs. The Desk catalog currently supports low through high for Sol 6.2, Astra 6.3, Terra 6.1 and Sonnet 5.5, low through xhigh for Opus 5.5, and low or medium for Haiku 5.5. Older aliases, unsupported tiers and unconfirmed assignments hold. A Desk selection is a draft until a trusted operator binds the same settings on the worker.
+
+Compare runs using `runs.jsonl`. Sum each phase once. `tokens_in` already includes `tokens_cache_read` and `tokens_cache_creation`. Track elapsed time, spend and defects per accepted change together. Claude dollar amounts are estimates used for local limits, not proof of charges.

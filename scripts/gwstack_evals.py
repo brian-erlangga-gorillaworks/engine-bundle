@@ -8,10 +8,10 @@
   gwstack_evals.py outcomes --repo PATH [--days N]  real-run outcomes of the review gate in a product repo
 
 Each task (evals/tasks/*.yaml) copies a fixture repo into a fresh git checkout, runs one spell headless
-through runner/gwstack_runner.py (the Claude Agent SDK), then runs hidden checks the agent never sees.
+through runner/gwstack_runner.py (native Claude Code with subscription approval), then runs hidden checks the agent never sees.
 Scores per task: pass, bugs (failed checks, or the `bugs=N` a check prints), minutes, tokens and cost.
 `compare` exits 1 when the result is worse than the baseline: a task that passed now fails, more bugs,
-or time, tokens or cost up by more than the thresholds. `--dry-run` skips the SDK (for testing this script).
+or time, tokens or cost up by more than the thresholds. `--dry-run` skips the CLI (for testing this script).
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ async def run_task(task: dict, spell_runner: Callable, keep: bool = False) -> di
     # TemporaryDirectory retries removal of read-only Git objects on Windows.
     with contextlib.nullcontext(tempfile.mkdtemp(prefix=prefix)) if keep else tempfile.TemporaryDirectory(prefix=prefix) as repo:
         make_repo(task, repo)
-        cfg = {"repo": repo, "engine": ROOT, "model": "", "base_branch": "main",
+        cfg = {"provider": "claude", "repo": repo, "engine": ROOT, "model": "claude-sonnet-5-5", "effort": "high", "base_branch": "main",
                "protected_branches": ["main"], "budget": {"run_usd": float(task.get("budget_usd", 10)),
                                                           "daily_usd": 1e9, "max_turns": 400},
                "linear": {"api_key_env": "GWSTACK_EVAL_NO_LINEAR"}}

@@ -22,7 +22,7 @@ For this engine repo, not the product. A product feature's own evals (golden flo
 `python3 scripts/gwstack_evals.py list` shows them. A new task is a fixture, a task file and a check that prints `bugs=N`; keep the set small enough to run in under an hour.
 
 ## Run
-1. `python3 scripts/gwstack_evals.py run` (needs `ANTHROPIC_API_KEY` and `pip install -r runner/requirements.txt`; costs real money, about the sum of the tasks' `budget_usd` at most). `--task <id>` for one, `--repeat 3` to take the median when results are noisy.
+1. `python3 scripts/gwstack_evals.py run` (requires native Claude Code plan login and the external subscription controls in runner/README.md. Each budget_usd limits the CLI estimate). `--task <id>` for one, `--repeat 3` to take the median when results are noisy.
 2. `python3 scripts/gwstack_evals.py compare evals/results/<file>.json`: exit 1 when it is worse than `evals/baseline.json` (a task that passed fails, more bugs, or minutes, tokens or cost up by more than 25%, 20%, 20%).
 3. Tell the owner in three lines: passed/total and bugs, the deltas that matter, and the verdict.
 4. A change that is better, or equal and cheaper, can become the new baseline: `gwstack_evals.py baseline <file>` and commit `evals/baseline.json` with the change, on the owner's yes.

@@ -42,7 +42,7 @@ class CodexTest(unittest.TestCase):
         self.assertIn("provider must be claude or codex", runner.check_config(cfg))
 
     def test_timeout_remains_blocked_with_partial_usage(self):
-        with patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
+        with patch.object(codex.subscription, "authorize"), patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
                 codex.subprocess, "Popen") as popen, patch.object(codex.subprocess, "run"), patch.object(
                 codex.os, "killpg", create=True):
             proc = popen.return_value.__enter__.return_value
@@ -93,7 +93,7 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
                 self.assertEqual(argv[1], "exec")
                 return popen([sys.executable, str(script), *argv[1:]], **kwargs)
 
-            with patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
+            with patch.object(codex.subscription, "authorize"), patch.object(codex, "require_chatgpt"), patch.object(codex, "cli", return_value="codex"), patch.object(
                     codex.subprocess, "Popen", side_effect=launch), patch.object(
                     os, "environ", {**os.environ, "ANTHROPIC_API_KEY": "dummy", "CODEX_THREAD_ID": "parent"}):
                 for phase in ("ship", "sweep", "review", "spec"):

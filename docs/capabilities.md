@@ -88,3 +88,6 @@ When replacing an implementation, keep the behavior and update the test referenc
 | desk_scope | Prevent out-of-scope ticket commits | `test_desk_bridge.Bridge.test_scope_violation_never_commits` |
 | capacity | Check the plan fits the budget before launching | `test_ship.ShipTest.test_no_spend_when_focused_plan_cannot_fit` |
 | preflight | Hold a paused worker or missing acceptance checks | `test_ship.ShipTest.test_check_refuses_invalid_acceptance_and_pause` |
+| login_policy | Require fresh operator verification of account hard stops | `test_subscription.Subscription.test_plan_receipt_required_on_each_worker` |
+| worker_models | Pass exact model and effort with CLI limits | `test_subscription.Subscription.test_native_model_and_limits_no_fallback` |
+| no_fallback | Refuse alternate auth routes before launch | `test_subscription.Subscription.test_no_credential_or_backend_switch` |

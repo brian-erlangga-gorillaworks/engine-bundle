@@ -45,7 +45,7 @@ Keep golden inputs in `.engine/golden/`. Every file and scenario needs a confirm
 
 The interactive skill calls `python -B <engine>/scripts/gwstack_proof.py --repo <checkout> --branch <feature> --head <full-sha>`. Without `--run` it only describes the plan. Preserve the returned fingerprint as `--expect <inputs>` for the run and the final read-only recheck. A fingerprint identifies inputs. It cannot certify execution by itself.
 
-Use only trusted test commands and isolated test data. Chat runs commands within the current tool permissions. Headless Codex runs commands in the Codex workspace sandbox, with no unsandboxed fallback. On Windows start the runner with a Python interpreter accessible inside the sandbox. The Claude SDK runner requires `trusted_verification: true` in its external config because its test processes execute directly on the host. The per-command timeout defaults to 900 seconds. The checkout must be free of competing writers.
+Use only trusted test commands and isolated test data. Chat runs commands within the current tool permissions. Headless Codex runs commands in the Codex workspace sandbox, with no unsandboxed fallback. On Windows start the runner with a Python interpreter accessible inside the sandbox. The Claude Code runner requires `trusted_verification: true` in its external config because its test processes execute directly on the host. The per-command timeout defaults to 900 seconds. The checkout must be free of competing writers.
 
 ## Phase 2 corrections and galleries
 

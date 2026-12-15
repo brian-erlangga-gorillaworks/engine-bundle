@@ -2,7 +2,7 @@
 <!-- launchd agent: keep `gwstack_runner.py watch` running on a Mac mini, restarted if it exits.
      Fill in the paths, save as ~/Library/LaunchAgents/com.gwstack.runner.plist, then:
        launchctl load ~/Library/LaunchAgents/com.gwstack.runner.plist
-     Keep the API keys in a file only this user can read (chmod 600) and source it in the command. -->
+     Use only an authorized tracker credential in the owner-only linear.env file. No model keys. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -10,7 +10,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/bin/zsh</string><string>-lc</string>
-    <string>source "$HOME/gwstack/keys.env" &amp;&amp; exec python3 "$HOME/code/engine-bundle/runner/gwstack_runner.py" watch --config "$HOME/gwstack/runner.yaml"</string>
+    <string>source "$HOME/gwstack/linear.env" &amp;&amp; exec python3 "$HOME/code/engine-bundle/runner/gwstack_runner.py" watch --config "$HOME/gwstack/runner.yaml"</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

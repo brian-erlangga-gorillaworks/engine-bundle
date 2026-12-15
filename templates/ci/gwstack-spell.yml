@@ -2,8 +2,8 @@
 #   - Actions tab > gwstack spell > Run workflow, with the spell and its input, or
 #   - comment "/gw ship", "/gw sweep" (any spell) on an issue or PR. Only the repo's owners, members and
 #     collaborators can trigger it; anyone else's comment is ignored.
-# The runner machine needs: the label gwstack, Python 3.10+, `pip install claude-agent-sdk`, this repo's
-# engine-bundle checkout, and the secrets ANTHROPIC_API_KEY and (optional) LINEAR_API_KEY.
+# Use a dedicated worker with the gwstack label, Python 3.10+, the bundle and native
+# plan login with spending controls verified. Only Linear and Git integrations use secrets.
 name: gwstack spell
 
 on:
@@ -50,7 +50,6 @@ jobs:
           { echo "spell=$spell"; echo "input<<EOF"; printf '%s\n' "$input"; echo "EOF"; } >> "$GITHUB_OUTPUT"
       - name: Run it
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           GH_TOKEN: ${{ github.token }}
           SPELL: ${{ steps.parse.outputs.spell }}

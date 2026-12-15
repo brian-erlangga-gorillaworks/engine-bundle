@@ -13,7 +13,7 @@ Set `codex.parallel_builders: 2` under the existing `codex` block in the **exter
 
 ## Repeatable trial
 
-In Codex chat use `$gwstack-chat factory` for the scripted trial. Use the bundle root with Python 3.10+, Git, Node, local Playwright and the matching Chromium. Set NODE_PATH to the installed node_modules folder if it is outside Node's search path. Use a sandbox-accessible Python for live Windows runs. The demo uses ephemeral loopback ports and synthetic data. No GitHub, Linear, production writes or API keys are needed. Live evaluation uses the logged-in Codex CLI and consumes plan usage.
+In Codex chat use `$gwstack-chat factory` for the scripted trial. Use the bundle root with Python 3.10+, Git, Node, local Playwright and the matching Chromium. Set NODE_PATH to the installed node_modules folder if it is outside Node's search path. Use a sandbox-accessible Python for live Windows runs. The demo uses ephemeral loopback ports and synthetic data. No GitHub, Linear, production writes or API keys are needed. Live evaluation requires native Codex sign-in and the [subscription controls](../runner/README.md#subscription-controls). It consumes plan usage.
 
 ```powershell
 python -B scripts/gwstack_factory.py --builders 1 --out "$HOME/factory-serial.json"

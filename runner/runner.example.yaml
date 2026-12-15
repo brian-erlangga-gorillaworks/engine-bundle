@@ -1,16 +1,21 @@
 # runner.yaml: one Mac mini, one project. Copy beside the runner (outside any repo) and fill in.
 #   python3 runner/gwstack_runner.py check --config ~/gwstack/runner.yaml
-provider: claude  # API billing. For ChatGPT plan usage use codex.example.yaml instead.
+provider: claude  # Native Claude plan login and external subscription approval required.
+claude:
+  cli: ""
+  reviewer_model: claude-opus-5-5
+  reviewer_effort: medium
+  timeout_seconds: 1800
 repo: ~/code/my-product            # the product repo checkout this machine builds (on its feature branch)
 engine: ~/code/engine-bundle       # this repo; the spells load from here as a plugin
-model: ""                          # the lead's model. Empty: .engine/config.yaml models.<mode>.coordinator.
-effort: ""                         # the lead's effort (low | medium | high | xhigh | max). Agents per role: models: in .engine/config.yaml
+model: claude-sonnet-5-5
+effort: high
 base_branch: main                  # never pushed to; nothing is merged into it
-trusted_verification: false        # SDK only. Opt in after inspecting commands on an isolated test host.
+trusted_verification: false        # Claude Code only. Opt in after inspecting commands on an isolated test host.
 verification_timeout_seconds: 900  # per command
 protected_branches: [main, master, production, "release/*"]
 
-budget:
+budget:  # CLI estimate caps only. Paid usage must be disabled separately.
   run_usd: 50                      # shared by all build, sweep and fresh review sessions in one run
   daily_usd: 200                   # the runner pauses and pings you here (UTC day)
   max_turns: 400

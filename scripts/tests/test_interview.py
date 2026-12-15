@@ -2,7 +2,6 @@
 import asyncio
 import json
 from pathlib import Path
-from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -71,7 +70,7 @@ class InterviewTest(unittest.TestCase):
             self.assertEqual(ledger["report"]["decision_count"], 1)
             self.assertFalse((Path(cfg["state_dir"]) / "qa-delivery.json").exists())
 
-    def test_sdk_spec_requires_decision_and_keeps_draft_out_of_product(self):
+    def test_cli_spec_requires_decision_and_keeps_draft_out_of_product(self):
         with tempfile.TemporaryDirectory() as temp:
             cfg = factory.setup(Path(temp), 1, False)
             cfg["provider"] = "claude"
@@ -80,15 +79,14 @@ class InterviewTest(unittest.TestCase):
                 result = json.dumps(dict(DRAFT, approved=True, outcome="done"))
                 subtype, is_error, total_cost_usd = "success", False, 1
 
-            async def query(prompt, options):
-                self.assertEqual(prompt, "/gwstack:spec Tag notes")
-                self.assertFalse(options.allowed_tools and set(options.allowed_tools) & {"Bash", "Write", "Edit"})
-                self.assertEqual(options.mcp_servers, {})
-                self.assertIn("unapproved draft", options.system_prompt["append"])
-                yield Result()
+            def invoke(cfg, prompt, **options):
+                self.assertIn("/gwstack:spec Tag notes", prompt)
+                self.assertIn("Bundled playbook", prompt)
+                self.assertFalse(set(options["tools"]) & {"Bash", "Write", "Edit"})
+                self.assertIn("unapproved draft", options["system_prompt"])
+                return Result()
 
-            sdk = SimpleNamespace(ResultMessage=Result, query=query, ClaudeAgentOptions=SimpleNamespace)
-            with patch.dict(sys.modules, claude_agent_sdk=sdk), patch.object(r, "make_hooks", return_value={}):
+            with patch.object(r.claude, "invoke", side_effect=invoke):
                 step = asyncio.run(r.run_once(cfg, "spec", "Tag notes"))
             self.assertFalse(step["ok"])
             self.assertEqual(r.read_report(repo)["outcome"], "needs_owner")

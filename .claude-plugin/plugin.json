@@ -1,6 +1,6 @@
 {
   "name": "gwstack",
   "version": "2.1.0",
-  "description": "Five spells (/spec, /mock, /ticket, /ship, /sweep): a swarm of agents takes a feature from idea to ready-for-QA in any repo, interactively or headless on the Agent SDK.",
+  "description": "Five spells (/spec, /mock, /ticket, /ship, /sweep): use playbooks, executable checks and independent review, interactively or with native subscription CLIs.",
   "license": "MIT"
 }

@@ -1,4 +1,4 @@
-"""Offline review adapter checks with real local Git objects and a fake Agent SDK."""
+"""Offline review adapter checks with real local Git objects and a fake Claude CLI."""
 import asyncio
 import subprocess
 import sys
@@ -67,24 +67,21 @@ class FreshReviewerTest(unittest.TestCase):
             usage={"input_tokens": 4, "cache_read_input_tokens": 3,
                    "cache_creation_input_tokens": 2, "output_tokens": 1},
             num_turns=2, session_id="new-session", total_cost_usd=0.25,
-            result="Raw SDK text must not enter the report",
+            result="Raw CLI text must not enter the report",
         )
         self.calls = []
         self.files = {}
 
-        async def query(*, prompt, options):
+        def query(cfg, prompt, **options):
             self.calls.append((prompt, options))
             for directory in options["add_dirs"]:
                 for path in Path(directory).iterdir():
                     self.files[path] = path.read_bytes()
-            yield SimpleNamespace(structured_output=self.verdict)
             if isinstance(self.result, Exception):
                 raise self.result
-            if self.result is not None:
-                yield self.result
+            return self.result
 
-        sdk = SimpleNamespace(ClaudeAgentOptions=dict, ResultMessage=ResultMessage, query=query)
-        modules = patch.dict(sys.modules, claude_agent_sdk=sdk)
+        modules = patch.object(reviewer.claude, "invoke", side_effect=query)
         modules.start()
         self.addCleanup(modules.stop)
 
@@ -114,16 +111,13 @@ class FreshReviewerTest(unittest.TestCase):
             self.assertIn(".engine/golden/golden.yaml", opts["system_prompt"])
             self.assertEqual((opts["model"], opts["effort"]), ("custom-qa", "high"))
             self.assertEqual((opts["max_budget_usd"], opts["max_turns"]), (2.5, 11))
-            self.assertEqual(opts["setting_sources"], [])
-            self.assertTrue(opts["strict_mcp_config"])
-            self.assertEqual(opts["permission_mode"], "dontAsk")
+            self.assertEqual(opts["phase"], "review")
             self.assertEqual(set(opts["tools"]), {"Read", "Grep", "Glob"})
             self.assertIn("Read(./.engine/report.json)", opts["disallowed_tools"])
             self.assertIn("Read(./.engine/golden/files/**)", opts["disallowed_tools"])
-            self.assertEqual(set(opts["extra_args"]), {"bare", "no-session-persistence"})
             for key in ("resume", "continue_conversation", "plugins", "agents", "hooks", "mcp_servers"):
                 self.assertFalse(opts.get(key))
-            self.assertEqual(opts["output_format"]["type"], "json_schema")
+            self.assertEqual(opts["schema"], reviewer.SCHEMA)
 
     def test_origin_only_base_and_default_qa(self):
         self.cfg["base_branch"] = "release"
@@ -146,7 +140,7 @@ class FreshReviewerTest(unittest.TestCase):
         self.verdict.update(branch=self.branch, head=self.large)
         for success in (True, False):
             if not success:
-                self.result = RuntimeError("SDK stopped mid-review")
+                self.result = RuntimeError("CLI stopped mid-review")
             step = self.review(head=self.large)
             self.assertEqual(step["ok"], success, step)
             prompt, opts = self.calls[-1]

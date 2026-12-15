@@ -33,7 +33,7 @@ def environment(extra=()):
                 "GH_TOKEN", "CODEX_API_KEY", *extra}
     excluded = {k.upper() for k in excluded}
     return {k: v for k, v in os.environ.items() if k.upper() not in excluded and
-            not k.upper().startswith(("CODEX_", "OPENAI_", "ANTHROPIC_", "AZURE_OPENAI_"))}
+            not k.upper().startswith(("CODEX_", "OPENAI_", "ANTHROPIC_", "CLAUDE_", "AZURE_OPENAI_"))}
 
 
 def _command(value, label):

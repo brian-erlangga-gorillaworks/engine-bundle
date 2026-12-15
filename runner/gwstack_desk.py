@@ -45,6 +45,11 @@ def local_builder(cfg, grant, head, paths, issue):
     if data:
         require(data.get("links") is not None and any(issue in entry["tickets"]
                 for entry in data["links"].values()), "missing approved ticket mapping")
+    requested = runner.codex.target(cfg, "ship")
+    require(grant["worker"].get("provider") == "codex" and all(
+            grant["worker"].get(key) == value for key, value in requested.items()),
+            "worker model or effort differs from approved assignment")
+    runner.codex.subscription.authorize(cfg, "codex", requested)
     runner.codex.require_chatgpt(runner.codex.cli(cfg), cfg["repo"], runner.codex.environment(cfg, "ship"))
     return dict(cfg, _ticket=issue, _allowed_paths=paths, _claimed_revision=(grant["feature"], head))
 
@@ -71,7 +76,7 @@ async def run_one(cfg, desk, claims, issue, read, apply, probe, *, now=time.time
                     and obs["mode"] == "builder" and obs["auth_mode"] == "chatgpt"
                     and obs["repository"] == grant["repository"] and obs["head"] == head
                     and 0 <= now() - obs["read_at"] <= 60
-                    and all(obs[key] == assignment[key] for key in ("host", "repo", "engine")),
+                    and all(obs[key] == assignment[key] for key in ("host", "repo", "engine", "provider", "model", "effort")),
                     "worker assignment, budget or capability changed")
 
         check_worker()

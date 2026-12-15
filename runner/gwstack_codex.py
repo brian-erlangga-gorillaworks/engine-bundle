@@ -18,6 +18,7 @@ import gwstack_correct as correct
 from gwstack_monitor import Monitor
 import gwstack_review
 import gwstack_reviewer as qa
+import gwstack_subscription as subscription
 import gwstack_ship as ship
 import gwstack_spec as discovery
 
@@ -42,7 +43,7 @@ def environment(cfg, phase):
     exclude = {k.upper() for k in exclude}
     env = {k: v for k, v in os.environ.items() if k.upper() not in exclude
            and (not k.upper().startswith(("CODEX_", "OPENAI_", "ANTHROPIC_", "AZURE_OPENAI_"))
-                or k.upper() == "CODEX_HOME")}
+                or k.upper() == "CODEX_HOME") and not k.upper().startswith("CLAUDE_")}
     return dict(env, GWSTACK_LINEAR="off", GWSTACK_HEADLESS="1", GWSTACK_PHASE=phase)
 
 
@@ -80,7 +81,7 @@ def check(cfg, *, discovery_only=False):
         if opts.get(key) and opts[key] not in ("low", "medium", "high", "xhigh", "max"):
             errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
-        errors.append("Use codex.model, codex.reviewer_model and session limits. SDK settings do not apply.")
+        errors.append("Use codex.model, codex.reviewer_model and session limits. Claude settings do not apply.")
     limits = [opts.get(k) for k in ("run_sessions", "daily_sessions", "timeout_seconds")]
     if type(opts.get("idle_seconds", 0)) is not int or opts.get("idle_seconds", 0) < 0:
         errors.append("Set codex.idle_seconds to a nonnegative integer (0 disables idle timeout).")
@@ -99,6 +100,8 @@ def check(cfg, *, discovery_only=False):
         kwargs = dict(cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
                       stdin=subprocess.DEVNULL, timeout=30)
         require_chatgpt(exe, cfg["repo"], kwargs["env"])
+        for phase in (("spec",) if discovery_only else ("ship", "review")):
+            subscription.authorize(cfg, "codex", target(cfg, phase))
         if os.name == "nt":
             probe = subprocess.run([exe, "sandbox", "-c", "windows.sandbox=elevated",
                                     "-c", "sandbox_mode=read-only", "--", "git", "rev-parse", "HEAD"], **kwargs)
@@ -209,6 +212,7 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
         if reviewing:
             args.extend(["-c", "project_doc_max_bytes=0"])
         requested = target(cfg, phase)
+        subscription.authorize(cfg, "codex", requested)
         args.extend(["--model", requested["model"], "-c", "model_reasoning_effort=" + requested["effort"]])
         monitor = Monitor()
         reason = "error"

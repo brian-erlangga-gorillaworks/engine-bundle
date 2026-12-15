@@ -25,7 +25,7 @@ Claude Code (CLI or desktop):
 /plugin install gwstack@engine-bundle
 ```
 
-For **headless Codex on Windows**, use the [PowerShell quick start](runner/README.md#codex-on-windows). It uses the signed-in Codex CLI, local plan and a fresh read-only review. No Claude SDK or API key is required for this mode.
+For **headless Codex on Windows**, use the [PowerShell quick start](runner/README.md#codex-on-windows). It uses the signed-in Codex CLI, local plan and a fresh read-only review. Verify the account’s hard spending limit before launch.
 
 For **interactive Codex**, link the [chat skill](docs/gwstack-cheatsheet.md#in-a-codex-project-chat) and type `$`, select **gwstack Chat**, then enter `preview`. Keep the project's own instructions. The combined `codex/AGENTS.md` is a reference and can exceed Codex's [default project instruction limit](https://learn.chatgpt.com/docs/agent-configuration/agents-md).
 
@@ -54,7 +54,7 @@ Every change gets an AI review (real bugs only, the second round looks only at t
 
 Label a Linear issue `gw:ship` once. The watcher checks for new work without waking a model. A build, full sweep and fresh review share one run budget. Feedback triggers require explicit project opt-in. [Runner controls and limits](runner/README.md).
 
-`runner/gwstack_runner.py` runs the same spells with the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview): one mini per project, picking up work from Linear labels (`gw:ship`, `gw:sweep`, `gw:loop` ...), a GitHub comment (`/gw ship`) or a schedule, and posting results back. A code-level guard denies pushes to main and protected branches, merges, branch deletes and deploys; spend is capped per run and per day. Setup and commands: [runner/README.md](runner/README.md).
+Run the native Codex or Claude Code CLI on a dedicated worker with [subscription controls](runner/README.md#subscription-controls). The runner holds when login or overage controls are uncertain. See [headless setup](runner/README.md) for approvals, verification and separate Git and Linear connections.
 
 ## /evals: is gwstack getting better or worse?
 
@@ -150,7 +150,7 @@ skills/make-dashboard/    "make dashboard": Feature Studio HQ, the live departme
 templates/engine/         the .engine/ files setup copies into a repo
 scripts/gwstack.py         init, check, dispatch, status and hours
 scripts/gwstack_pipeline_eval.py   score a feature's pipeline eval (.engine/evals/pipeline.yaml)
-runner/                   the headless runner on the Agent SDK, for Mac minis (runner/README.md)
+runner/                   the headless runner with native subscription CLIs (runner/README.md)
 templates/ci/             the GitHub workflow and launchd agent for a runner machine
 codex/AGENTS.md           generated for Codex and ChatGPT
 ```

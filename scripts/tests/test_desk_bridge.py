@@ -72,7 +72,8 @@ class Bridge(unittest.TestCase):
         grant["scope"] = live["scope"] = test_ready.ready.ticket.digest(grant["criteria"])
         for row in live["issues"]:
             row["scope"] = grant["scope"]
-        grant["worker"] = dict(host="worker", repo="reader", engine=bridge.engine_digest())
+        grant["worker"] = dict(host="worker", repo="reader", engine=bridge.engine_digest(),
+                               provider="codex", model="gpt-6.2-sol", effort="high")
         self.obs = dict(grant["worker"], active=True, budget_available=True, mode="builder",
                         repository=grant["repository"], head=checkout.head, read_at=100, auth_mode="chatgpt")
         self.desk = desk or SimpleNamespace(Work=lambda *args: args)
@@ -89,7 +90,7 @@ class Bridge(unittest.TestCase):
         def reply(*args):
             report, usage = self.checkout.codex_response(*args)
             return report, dict(usage, auth_mode="chatgpt", launched=True)
-        with patch.object(bridge.runner.codex, "require_chatgpt"), patch.object(
+        with patch.object(bridge.runner.codex.subscription, "authorize"), patch.object(bridge.runner.codex, "require_chatgpt"), patch.object(
                 bridge.runner.codex, "invoke", side_effect=reply):
             return asyncio.run(bridge.run_one(self.checkout.cfg, self.desk, self.claims, "T1",
                 lambda: (self.grant, self.live), apply or self.apply, probe or (lambda: self.obs),
@@ -111,7 +112,7 @@ class Bridge(unittest.TestCase):
 
     def test_draft_verify_only_lost_login_or_drift(self):
         for fields in (dict(active=False), dict(mode="verify"), dict(auth_mode="api"),
-                       dict(host="other"), dict(engine="old"), dict(head="old"), dict(read_at=0),
+                       dict(model="other"), dict(effort="low"), dict(host="other"), dict(engine="old"), dict(head="old"), dict(read_at=0),
                        dict(budget_available=False)):
             with self.subTest(fields=fields), patch.dict(self.obs, fields), self.assertRaises(ValueError):
                 self.run_job()

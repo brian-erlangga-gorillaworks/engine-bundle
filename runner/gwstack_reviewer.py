@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import gwstack
+import gwstack_claude as claude
 import gwstack_correct as correct
 
 INLINE_DIFF_BYTES = 160 * 1024
@@ -59,8 +60,8 @@ def evidence(cfg):
             "Numbers are exit codes. A .broken control must exit 42 only on the intended regression.")
 
 
-def sdk_metrics(result, started: float, *, launched: bool = True) -> dict:
-    """Keep aggregate usage, including cache traffic, even for unsuccessful SDK turns."""
+def cli_metrics(result, started: float, *, launched: bool = True) -> dict:
+    """Keep aggregate usage, including cache traffic, even for unsuccessful CLI turns."""
     usage = getattr(result, "usage", None) or {}
     read = int(usage.get("cache_read_input_tokens") or 0)
     created = int(usage.get("cache_creation_input_tokens") or 0)
@@ -78,7 +79,7 @@ def sdk_metrics(result, started: float, *, launched: bool = True) -> dict:
 
 
 class _Unavailable(Exception):
-    """A safe, actionable reason to return without launching the SDK."""
+    """A safe, actionable reason to return without launching the CLI."""
 
 
 def _qa_model(cfg: dict) -> tuple[str, str]:
@@ -92,8 +93,10 @@ def _qa_model(cfg: dict) -> tuple[str, str]:
     def setting(role: str, field: str = "claude") -> str:
         return ((tiers.get(role) or {}).get(field) or (defaults.get(role) or {}).get(field) or "").strip()
 
-    qa, effort = setting("qa"), setting("qa", "effort")
-    lead = (cfg.get("model") or setting("coordinator")).strip()
+    opts = cfg.get("claude", {})
+    qa = opts.get("reviewer_model") or setting("qa")
+    effort = opts.get("reviewer_effort") or setting("qa", "effort")
+    lead = (opts.get("model") or cfg.get("model") or setting("coordinator")).strip()
     if not qa or not effort:
         raise _Unavailable(f"Set models.{mode}.qa.claude and effort in .engine/config.yaml.")
     if qa.casefold() in (lead.casefold(), setting("owner").casefold()):
@@ -145,7 +148,9 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
         report = ({"branch": branch, "head": head, "verdict": "blocked", "summary": reason}
                   if reason else result.structured_output)
         return {"spell": "review", "input": head, "ok": not reason, "subtype": subtype,
-                **sdk_metrics(result, started, launched=launched), "summary": report["summary"], "report": report}
+                **({"auth_mode": "claude.ai", "launched": True, "requested": dict(model=model, effort=effort)}
+                   if result is not None else {}),
+                **cli_metrics(result, started, launched=launched), "summary": report["summary"], "report": report}
 
     try:
         if not branch or branch == cfg["base_branch"] or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
@@ -167,31 +172,21 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
                          "and limit through the end of the file. Return blocked if any part is unreadable, "
                          "truncated or unreviewed.")
 
-            from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
-
-            options = ClaudeAgentOptions(
-                cwd=cfg["repo"], model=model, effort=effort, system_prompt=PROMPT, add_dirs=added,
-                # allowed_tools alone only preapproves tools. Restrict the actual tool set.
-                tools=["Read", "Glob", "Grep"], permission_mode="dontAsk",
-                disallowed_tools=[f"Read(./.engine/{path})" for path in EXCLUDED],
-                setting_sources=[], strict_mcp_config=True,
-                extra_args={"bare": None, "no-session-persistence": None},
-                max_turns=turns, max_budget_usd=budget_usd,
-                output_format={"type": "json_schema", "schema": SCHEMA},
-            )
             prompt = f"Branch: {branch}\nHead: {head}\n{evidence(cfg)}\nDiff since the merge base with {cfg['base_branch']}:\n{patch}"
             launched = True
-            async for message in query(prompt=prompt, options=options):
-                if isinstance(message, ResultMessage):
-                    result = message
+            result = await asyncio.to_thread(
+                claude.invoke, cfg, prompt, model=model, effort=effort, system_prompt=PROMPT, add_dirs=added,
+                tools=["Read", "Glob", "Grep"], phase="review",
+                disallowed_tools=[f"Read(./.engine/{path})" for path in EXCLUDED],
+                max_turns=turns, max_budget_usd=budget_usd, schema=SCHEMA)
     except _Unavailable as exc:
         return step("review_unavailable", str(exc))
     except Exception as exc:
         if not launched:
             return step("review_unavailable", f"Could not prepare the review ({type(exc).__name__}).")
-        return step("review_error", f"Review SDK failed ({type(exc).__name__}).")
+        return step("review_error", f"Review CLI failed ({type(exc).__name__}).")
     if result is None:
-        return step("no_result", "Review returned no SDK result.")
+        return step("no_result", "Review returned no CLI result.")
     if result.is_error is not False or result.subtype != "success":
         subtype = "review_error" if result.subtype == "success" else result.subtype
         return step(subtype, f"Review did not complete ({subtype}).")
