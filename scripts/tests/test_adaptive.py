@@ -43,21 +43,53 @@ class AdaptiveTest(unittest.TestCase):
             line = b"[1215/130655.477:ERROR:gpu\\ipc\\client\\foo.cc:122] Context failed.\r\n"
             for rejected in (b"other application log", line + b"unexpected text\n", line * 1300):
                 log.write_bytes(rejected)
-                factory.archive_gpu_log(repo, leaf)
+                factory.archive_trial_log(repo, leaf)
                 self.assertEqual(log.read_bytes(), rejected)
                 self.assertFalse(target.exists())
             log.write_bytes(line)
-            factory.archive_gpu_log(repo, "../outside")
+            factory.archive_trial_log(repo, "../outside")
             self.assertTrue(log.exists())
-            factory.archive_gpu_log(repo, leaf)
+            factory.archive_trial_log(repo, leaf)
             self.assertEqual(target.read_bytes(), line)
             r.ship.pin(cfg, branch, head)
             log.write_bytes(line * 2)
-            factory.archive_gpu_log(repo, leaf)
+            factory.archive_trial_log(repo, leaf)
             self.assertEqual(target.read_bytes(), line)
             self.assertEqual(log.read_bytes(), line * 2)
             with self.assertRaises(r.ship.Stop):
                 r.ship.pin(cfg, branch, head)
+
+    def test_trial_preserves_only_new_chromium_shutdown_logs_during_verification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cfg = factory.setup(Path(temp), 1, False)
+            repo = Path(cfg["repo"])
+            log = repo / "debug.log"
+            warning = (br"[1215/135424.144:WARNING:net\extras\sqlite\sqlite_persistent_store_backend_base.cc:176] "
+                       br"Failed to post task from operator()@net\extras\sqlite\sqlite_persistent_shared_dictionary_store.cc:259 "
+                       b"to client_task_runner_.\r\n")
+            branch, head = r.ship.feature(cfg)
+            key = r.proof.plan(repo)[2]
+            cfg["_trial_diagnostics"] = factory.archive_trial_log
+
+            def emit(*args):
+                log.write_bytes(warning)
+                return 0, None
+
+            with patch.object(r.proof, "_job", side_effect=emit):
+                proof = r.proof.run(cfg, branch, head, key)
+            saved = list((repo / ".engine/evals/runs").glob("chromium-*.log"))
+            self.assertEqual(len(saved), len(proof["checks"]))
+            self.assertTrue(all(path.read_bytes() == warning for path in saved))
+            for payload in (warning, warning + b"application error", warning.replace(b"sqlite", b"other")):
+                log.write_bytes(payload)
+                with self.assertRaises(r.ship.Stop):
+                    r.proof.run(cfg, branch, head, key)
+                self.assertEqual(log.read_bytes(), payload)
+            log.unlink()
+            cfg.pop("_trial_diagnostics")
+            with patch.object(r.proof, "_job", side_effect=emit), self.assertRaises(r.ship.Stop):
+                r.proof.run(cfg, branch, head, key)
+            self.assertEqual(log.read_bytes(), warning)
 
     def test_budget_rejects_invalid_thresholds(self):
         for threshold in (-1, 0, True, 1.5, "2", 12):

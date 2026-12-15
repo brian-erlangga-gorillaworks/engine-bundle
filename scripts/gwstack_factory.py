@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -148,6 +149,8 @@ def setup(folder, width, live, *, resilience=False, adaptive=False, qualificatio
         cfg["codex"].update(run_sessions=7, daily_sessions=7, timeout_seconds=900, idle_seconds=210,
                             recover_timeout=True)
         cfg["_trial"] = True
+        if os.name == "nt":
+            cfg["_trial_diagnostics"] = archive_trial_log
         if adaptive:
             cfg["codex"].update(initial_sessions=7, run_sessions=11, daily_sessions=11, compact_sweep=True)
             if qualification:
@@ -230,20 +233,29 @@ def scripted(cfg, phase, prompt):
     return report, {"turns": 0}
 
 
-def archive_gpu_log(repo, folder):
-    """Only for a disposable trial where the root log did not exist before the sweep."""
+def archive_trial_log(repo, folder=None):
+    """Keep newly created, recognized Chromium output in disposable Windows trials only."""
     root = Path(repo).resolve()
     src = root / "debug.log"
-    destination = root / folder / "chromium-gpu.log"
+    if folder:
+        destination = root / folder / "chromium-gpu.log"
+        if destination.parent.parent != root / ".engine/sweep":
+            return
+    else:
+        destination = root / ".engine/evals/runs" / f"chromium-{uuid.uuid4().hex}.log"
     try:
         if (not src.is_file() or src.resolve() != src or src.stat().st_size > 65536
-                or destination.parent.parent != root / ".engine/sweep"
                 or destination.resolve() != destination or destination.exists()):
             return
         lines = src.read_bytes().splitlines()
         signature = rb"\[\d{4}/\d{6}\.\d+:ERROR:gpu[\\/][\w\\/]+\.cc:\d+\] [ -~]+"
-        if not lines or not all(re.fullmatch(signature, line) for line in lines):
+        sqlite = (rb"\[\d{4}/\d{6}\.\d+:WARNING:net[\\/]extras[\\/]sqlite[\\/]"
+                  rb"sqlite_persistent_store_backend_base\.cc:\d+\] Failed to post task from "
+                  rb"operator\(\)@net[\\/]extras[\\/]sqlite[\\/]sqlite_persistent_shared_dictionary_store"
+                  rb"\.cc:\d+ to client_task_runner_\.")
+        if not lines or not all(re.fullmatch(signature, line) or re.fullmatch(sqlite, line) for line in lines):
             return
+        destination.parent.mkdir(parents=True, exist_ok=True)
         src.rename(destination)
     except (OSError, RuntimeError):
         # Leave ambiguous, locked or pre-existing files to the ordinary clean-tree gate.
@@ -266,7 +278,10 @@ def prepare_walk(cfg, folder):
     for name in outputs:
         (path / name).touch(exist_ok=False)
     cmd = r.codex.verification_prefix(cfg) + [sys.executable, "-B", str(path / "walk.py")]
+    archive = cfg.get("_trial_diagnostics") if not os.path.lexists(Path(cfg["repo"]) / "debug.log") else None
     result = subprocess.run(cmd, cwd=cfg["repo"], env=r.proof.environment(), timeout=120, capture_output=True)
+    if callable(archive):
+        archive(cfg["repo"])
     r.ship.pin(cfg, branch, head)
     if result.returncode or any(not (path / name).stat().st_size for name in outputs):
         raise r.ship.Stop(f"Trial browser evidence incomplete at {head[:12]}. "
@@ -280,9 +295,6 @@ and prior fixes into one concise pass where possible. Avoid duplicate captures a
 
 
 async def trial_session(cfg, phase, text, budget):
-    if cfg.get("_trial") and phase == "sweep" and os.name == "nt":
-        if not os.path.lexists(Path(cfg["repo"]) / "debug.log"):
-            cfg = dict(cfg, _archive_trial_gpu_log=archive_gpu_log)
     if cfg.get("_qualification") and phase == "ship":
         text += """ Local single-screen demo. Read README.md for full approved scope and Python.
 Keep the plan scope, README, drivers and contracts unchanged. No external integrations.

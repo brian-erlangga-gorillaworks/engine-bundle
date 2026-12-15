@@ -59,7 +59,7 @@ The builder sees all 20 historical cases. This measures repair against known reg
 
 Use the same command with `--adaptive` in place of `--resilience` and a new output path. The trial starts at seven sessions with eleven as the absolute maximum. Each extension releases only enough to fund a builder, a sweep and fresh review. The JSON budget shows the revision, number of covered cases and slots released. A pass still requires the same checks and local delivery preview. Inspect the final sweep evidence even when all commands pass.
 
-During an extended Windows demo sweep only, a newly created root `debug.log` containing exclusively Chromium GPU diagnostics can move into the unique sweep folder as `chromium-gpu.log`. Existing or unrecognized files continue to block a dirty checkout. Normal project runs do not use this behavior.
+In disposable extended Windows trials only, the runner archives newly created `debug.log` files that contain exclusively recognized Chromium GPU diagnostics or the SQLite shared dictionary shutdown warning. Sweep diagnostics stay with the sweep. Other trial phases preserve them in `.engine/evals/runs/`. Existing, mixed or unrecognized files still block a dirty checkout. Normal projects do not use this behavior.
 
 ### Qualification trial
 

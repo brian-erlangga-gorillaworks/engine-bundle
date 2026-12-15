@@ -269,12 +269,19 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
         for label, argv, _ in batch:
             if guard and guard(" ".join(argv)):
                 raise ship.Stop(f"Verification {label} is outside the runner's allowed operations.")
-        if width == 1:
-            results.append(check(batch[0]))
-        else:
-            # map reports results and failures in plan order. Join before checking the shared checkout.
-            with ThreadPoolExecutor(max_workers=width) as pool:
-                results.extend(pool.map(check, batch))
+        archive = cfg.get("_trial_diagnostics")
+        if callable(archive) and os.path.lexists(Path(repo) / "debug.log"):
+            archive = None
+        try:
+            if width == 1:
+                results.append(check(batch[0]))
+            else:
+                # map reports results and failures in plan order. Join before checking the shared checkout.
+                with ThreadPoolExecutor(max_workers=width) as pool:
+                    results.extend(pool.map(check, batch))
+        finally:
+            if callable(archive):
+                archive(repo)
         ship.pin(cfg, branch, head)
         index += width
     confirm(cfg, branch, head, actual)

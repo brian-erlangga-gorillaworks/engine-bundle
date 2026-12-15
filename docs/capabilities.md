@@ -64,4 +64,5 @@ When replacing an implementation, keep the behavior and update the test referenc
 | focused | Stop a failed repair before paid exploration and run all checks after the next fix | `test_focused.FocusedTest.test_red_repair_skips_exploration_then_verifies_everything` |
 | triage | Hold contradictory requirements even after passing checks | `test_focused.FocusedTest.test_conflict_stops_even_on_green` |
 | scope | Require independent review of out-of-scope suggestions | `test_focused.FocusedTest.test_suggestion_receives_independent_review` |
+| trial_log | Preserve recognized Windows browser shutdown logs without accepting dirty inputs | `test_adaptive.AdaptiveTest.test_trial_preserves_only_new_chromium_shutdown_logs_during_verification` |
 | gpu_log | Preserve isolated Windows trial diagnostics without ignoring unrelated changes | `test_adaptive.AdaptiveTest.test_trial_gpu_diagnostics_preserved_and_other_edits_still_block` |

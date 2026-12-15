@@ -11,7 +11,7 @@ handoff routing discovery traceability drift budget queue worktree parallel patc
 tree pause isolation repair escalation resume review proof controls skips prevention
 pipeline risk human shadow workflow ready merge parent legacy automatic selection
 tracker linear outcomes gallery studio dashboard usage
-evals idle accounting checkpoint recovery retry prevention_first pending_repair sweep_prevention trial adaptive reserve hours precheck gpu_log qualification focused triage scope
+evals idle accounting checkpoint recovery retry prevention_first pending_repair sweep_prevention trial adaptive reserve hours precheck trial_log gpu_log qualification focused triage scope
 """.split())
 
 
