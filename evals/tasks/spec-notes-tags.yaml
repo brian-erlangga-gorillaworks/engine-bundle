@@ -3,6 +3,6 @@ spell: spec
 fixture: notes-app
 input: "Let users tag notes and filter the list by tag."
 checks:
-  - name: PRD has the sections the other spells read
+  - name: Draft names the unresolved tagging choices and awaits approval
     cmd: "python3 {evals}/checks/spec_check.py {repo}"
 budget_usd: 5

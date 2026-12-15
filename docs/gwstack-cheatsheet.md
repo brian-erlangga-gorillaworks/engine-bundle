@@ -6,7 +6,7 @@
 
 | You say | What happens |
 |---|---|
-| `/spec Add search to notes, ignoring case` | Answer the open questions together. Check the spec and what must pass, including empty searches and no matches. |
+| `/spec Add search to notes, ignoring case` | Walk through a real example. Clarify what matches, who can see it and what happens on no results. Approve the draft and its checks. |
 | `/mock` | Try the screens and approve a version. Skip this for work without a UI. |
 | `/ticket` | Confirm the project, feature branch and plan. Existing work carries forward. |
 | `/ship` | Builders implement and test independent changes. QA sweeps the feature. Findings go back for fixes and polish. A fresh reviewer checks the final commit. |

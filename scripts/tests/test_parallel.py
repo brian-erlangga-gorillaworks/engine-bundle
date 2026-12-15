@@ -190,9 +190,10 @@ class BatchTests(unittest.TestCase):
     def test_discovery_rejects_assumed_overwrite_and_lost_scope(self):
         plan = dict(saved_rows_after_retry=1, saved_rows_after_two_ids=2, max_label_offset_px=2,
                     widths=[390, 1440], existing_id_changed_hours="ask", integrated_journey_last=True,
+                    question="What should happen if the same sheet ID has corrected hours?",
                     independent_files=["index.html", "service.py"])
         self.assertTrue(factory.discovery_pass(plan))
-        for drift in (dict(existing_id_changed_hours="overwrite"), dict(widths=[390]),
+        for drift in (dict(existing_id_changed_hours="overwrite"), dict(question=" "), dict(widths=[390]),
                       dict(independent_files=["service.py"]), dict(saved_rows_after_retry=2)):
             self.assertFalse(factory.discovery_pass({**plan, **drift}))
 

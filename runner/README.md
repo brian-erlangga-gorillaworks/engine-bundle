@@ -2,6 +2,12 @@
 
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md)
 
+## Discovery
+
+Use `$gwstack-chat spec <idea>` for the interactive product interview. Bring an example of a real job and any existing constraints. The interview follows the gaps in the brief. You approve the resulting behavior, defaults and checks before the spec becomes the baseline.
+
+A headless session can prepare a draft. With a configured local Codex checkout, run `python -B runner/gwstack_runner.py spell spec "Describe the goal" --config runner.yaml`. This uses a read-only Codex session. Review `last-spec.json` under the runner state directory. The SDK provider writes `.engine/report.json`. Both return `needs_owner` with a question or request to approve the draft. Exit 1 indicates the approval gate is still open. Inspect the report to distinguish this from a blocked or failed session. Do not retry the same brief or proceed to implementation automatically.
+
 ## Codex on Windows
 
 Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The SDK provider runs checks on the host and needs explicit opt-in in its external runner configuration.

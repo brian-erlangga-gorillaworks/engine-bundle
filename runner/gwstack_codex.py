@@ -19,6 +19,7 @@ from gwstack_monitor import Monitor
 import gwstack_review
 import gwstack_reviewer as qa
 import gwstack_ship as ship
+import gwstack_spec as discovery
 
 
 def cli(cfg):
@@ -43,7 +44,7 @@ def environment(cfg, phase):
     return dict(env, GWSTACK_LINEAR="off", GWSTACK_HEADLESS="1", GWSTACK_PHASE=phase)
 
 
-def check(cfg):
+def check(cfg, *, discovery_only=False):
     errors = []
     opts = cfg["codex"]
     if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
@@ -78,7 +79,7 @@ def check(cfg):
         return errors
     try:
         _, head = ship.feature(cfg)
-        preflight(cfg, "sweep")
+        preflight(cfg, "spec" if discovery_only else "sweep")
         kwargs = dict(cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
                       stdin=subprocess.DEVNULL, timeout=30)
         if subprocess.run([exe, "login", "status"], **kwargs).returncode:
@@ -98,12 +99,13 @@ def check(cfg):
 def preflight(cfg, spell):
     """Block stale feature branches and unsupported operations before reserving a session."""
     words = spell.split()
-    if words not in (["ship"], ["ship", "once"], ["sweep"], ["sweep", "--report-only"], ["review"]):
-        raise ship.Stop("Local Codex supports ship, ship once and sweep --report-only.")
+    if words not in (["spec"], ["ship"], ["ship", "once"], ["sweep"], ["sweep", "--report-only"], ["review"]):
+        raise ship.Stop("Local Codex supports spec, ship, ship once and sweep --report-only.")
     repo = cfg["repo"]
     branch, head = ship.feature(cfg)
     ship.pin(cfg, branch, head)
-    intent.fingerprint(repo)
+    if words != ["spec"]:
+        intent.fingerprint(repo)
     if gwstack.git(repo, "rev-parse", "--verify", "--quiet", "@{upstream}", check=False).strip():
         behind = int(gwstack.git(repo, "rev-list", "--count", "HEAD..@{upstream}"))
         if behind:
@@ -123,6 +125,8 @@ def preflight(cfg, spell):
 
 
 def schema(phase):
+    if phase == "spec":
+        return discovery.SCHEMA
     if phase == "review":
         return qa.SCHEMA
     string, flag, count = {"type": "string"}, {"type": "boolean"}, {"type": "integer"}
@@ -411,8 +415,16 @@ def session(cfg, phase, text="", branch="", head=""):
     usage = {"turns": 0}
     telemetry = {}
     try:
+        if phase == "spec":
+            branch, head = ship.feature(cfg)
+            ship.pin(cfg, branch, head)
+            data, usage = invoke(cfg, phase, discovery.prompt(cfg["engine"], text))
+            ship.pin(cfg, branch, head)
+            report = dict(discovery.draft_report(data), branch=branch, head=head)
+            return dict(spell=phase, ok=True, subtype="success", report=report,
+                        seconds=round(time.monotonic() - started, 1), **usage)
         if phase not in ("ship", "sweep", "review"):
-            raise ship.Stop("Local Codex supports ship and report-only sweep. Use an interactive chat for discovery.")
+            raise ship.Stop("Use an interactive chat for this action.")
         if not head:
             branch, head = ship.feature(cfg)
         ship.pin(cfg, branch, head)

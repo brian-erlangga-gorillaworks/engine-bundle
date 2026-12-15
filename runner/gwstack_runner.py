@@ -44,6 +44,7 @@ import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
+import gwstack_spec as discovery  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
@@ -51,8 +52,8 @@ SPELLS = ("spec", "mock", "ticket", "ship", "sweep")
 LABEL_PREFIX = "gw:"
 
 HEADLESS_PROMPT = """You are running headless on a CI machine for the owner. No human reads this session live.
-- Where a spell would ask the owner, take your recommended answer, record the question and your answer in
-  the run report, and go on. Stop only for what ENGINE.md section 5 reserves for the owner's own yes.
+- Propose reversible technical defaults. For unresolved product behavior, missing expected outcomes or
+  approval, report outcome needs_owner and the question. Never assume an owner decision.
 - Never push, merge or open a PR into {base} or any of: {protected}. Everything goes to the feature branch.
 - Before you finish, write .engine/report.json exactly as ENGINE.md section 7 (the headless report) says.
 - The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers."""
@@ -112,14 +113,14 @@ def load_config(path: str) -> dict:
     return cfg
 
 
-def check_config(cfg: dict) -> list[str]:
+def check_config(cfg: dict, *, discovery_only=False) -> list[str]:
     out = []
     if not os.path.exists(os.path.join(cfg["repo"], ".git")):
         out.append(f"repo: {cfg['repo']} is not a git checkout")
     if not os.path.isdir(os.path.join(cfg["engine"], "skills", "ship")):
         out.append(f"engine: {cfg['engine']} has no skills/ship (point it at this engine-bundle checkout)")
     if cfg.get("provider") == "codex":
-        return out + codex.check(cfg)
+        return out + codex.check(cfg, discovery_only=discovery_only)
     if cfg.get("provider") != "claude":
         return out + ["provider must be claude or codex"]
     if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -250,25 +251,31 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
     from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
 
     repo, protected = cfg["repo"], list(cfg["protected_branches"]) + [cfg["base_branch"]]
-    phase = cfg.get("_phase", "")
+    phase = "spec" if spell.split()[0] == "spec" else cfg.get("_phase", "")
     try:
         os.remove(os.path.join(repo, ".engine", "report.json"))
     except FileNotFoundError:
         pass
-    linear_key = os.environ.get(cfg["linear"]["api_key_env"], "")
+    linear_key = "" if phase == "spec" else os.environ.get(cfg["linear"]["api_key_env"], "")
     mcp = {"linear": {"type": "http", "url": "https://mcp.linear.app/mcp",
                       "headers": {"Authorization": f"Bearer {linear_key}"}}} if linear_key else {}
     model, effort = lead_model(cfg)
+    system = HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
+    system += "\n" + PHASES.get(phase, "")
+    if phase == "spec":
+        system = (discovery.HEADLESS + "\nRead-only session. Return just a JSON object with keys "
+                  "draft, confirmed, defaults, examples and open_decisions. The host writes the report.")
+    allowed = (["Read", "Glob", "Grep", "Skill"] if phase == "spec" else
+               ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
+                "WebFetch", "WebSearch", "mcp__linear__*"])
     options = ClaudeAgentOptions(
         cwd=repo,
         plugins=[{"type": "local", "path": cfg["engine"]}],
         setting_sources=["project"],          # the product repo's CLAUDE.md and .claude/ settings
         system_prompt={"type": "preset", "preset": "claude_code",
-                       "append": HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
-                                 + "\n" + PHASES.get(phase, "")},
+                       "append": system},
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
-        allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
-                       "WebFetch", "WebSearch", "mcp__linear__*"],
+        allowed_tools=allowed,
         hooks=make_hooks(protected),
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
@@ -282,6 +289,13 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
     async for message in query(prompt=build_prompt(spell, text), options=options):
         if isinstance(message, ResultMessage):
             result = message
+    report = read_report(repo)
+    if phase == "spec" and result and not result.is_error and result.subtype == "success":
+        try:
+            report = discovery.draft_report(json.loads(result.result))
+        except (ship.Stop, TypeError, ValueError, RecursionError):
+            report = dict(spell="spec", outcome="blocked", summary="Incomplete discovery evidence.")
+        atomic_json(Path(repo) / ".engine/report.json", report)
     return {
         "spell": spell,
         "input": text,
@@ -289,7 +303,7 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         "subtype": getattr(result, "subtype", "no_result"),
         **sdk_metrics(result, started),
         "summary": (getattr(result, "result", "") or "")[-2000:],
-        "report": read_report(repo),
+        "report": report,
     }
 
 
@@ -403,11 +417,11 @@ async def run_once(cfg, spell, text):
     if cfg.get("provider") == "codex":
         codex.preflight(cfg, spell)
     step = await paid(cfg, budget, lambda: run_spell(cfg, spell, text, budget))
+    rep = step.get("report") or {}
+    step["ok"] = bool(step["ok"] and spell.split()[0] != "spec" and rep.get("spell") == spell.split()[0]
+                      and rep.get("outcome") == "done" and not rep.get("needs_owner"))
     if cfg.get("provider") == "codex":
         atomic_json(Path(cfg["state_dir"]) / ("last-" + spell.split()[0] + ".json"), step)
-    rep = step.get("report") or {}
-    step["ok"] = bool(step["ok"] and rep.get("spell") == spell.split()[0]
-                      and rep.get("outcome") == "done" and not rep.get("needs_owner"))
     return step
 
 
@@ -818,6 +832,11 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
 
 
 def log_step(cfg: dict, step: dict) -> None:
+    if step.get("spell", "").split()[:1] == ["spec"]:
+        report = step.get("report") or {}
+        # Keep the full draft in its local report, separate from the usage ledger.
+        step = {**step, "ok": False, "report": {"spell": "spec", "outcome": report.get("outcome"),
+                                               "decision_count": len(report.get("open_decisions") or [])}}
     os.makedirs(cfg["state_dir"], exist_ok=True)
     with open(os.path.join(cfg["state_dir"], "runs.jsonl"), "a", encoding="utf-8") as fh:
         fh.write(json.dumps({"at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -828,7 +847,7 @@ def log_step(cfg: dict, step: dict) -> None:
 
 def format_result(step: dict) -> str:
     rep = step.get("report") or {}
-    outcome = rep.get("outcome") if step.get("ok") else "blocked"
+    outcome = rep.get("outcome") if step.get("ok") or rep.get("outcome") == "needs_owner" else "blocked"
     lines = [f"**gwstack /{step['spell']}**: {outcome or step['subtype']}",
              str(rep.get("needs_owner") or rep.get("summary") or step.get("summary", ""))[:1500]]
     if isinstance(rep.get("golden"), dict):
@@ -1166,7 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"spent today: ${spent_today(cfg):.2f} of ${cfg['budget']['daily_usd']}")
         return 1 if problems else 0
-    problems = check_config(cfg)
+    problems = check_config(cfg, discovery_only=args.cmd == "spell" and args.spell.strip() == "spec")
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2

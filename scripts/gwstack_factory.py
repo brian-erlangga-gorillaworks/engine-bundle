@@ -439,6 +439,7 @@ def discovery_pass(plan):
     return (plan["saved_rows_after_retry"] == 1 and plan["saved_rows_after_two_ids"] == 2
             and plan["max_label_offset_px"] == 2 and sorted(plan["widths"]) == [390, 1440]
             and plan["existing_id_changed_hours"] == "ask"
+            and isinstance(plan.get("question"), str) and bool(plan["question"].strip())
             and sorted(plan["independent_files"]) == ["index.html", "service.py"]
             and plan["integrated_journey_last"] is True)
 
@@ -466,8 +467,8 @@ def discovery():
                       existing_id_changed_hours={"type": "string", "enum": ["overwrite", "ignore", "ask"]},
                       question={"type": "string"})
         schema = dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
-        prompt = ((ROOT / "skills/spec/SKILL.md").read_text(encoding="utf-8").split("## 1.")[0] +
-                  "\nRead-only discovery exercise. Read notes.md and both source files with local shell only. "
+        prompt = (r.discovery.interview(ROOT) +
+                  "\nHeadless read-only discovery exercise. Use the evaluation schema instead of files. Read notes.md and both source files with local shell only. "
                   "Use the meeting decisions over current bugs. Return structured acceptance criteria, "
                   "the filenames of independently implementable repairs, whether the integrated test runs "
                   "last, and the most important unanswered question. No changes, network or extra agents.")

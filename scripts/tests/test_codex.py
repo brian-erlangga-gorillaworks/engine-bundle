@@ -46,8 +46,8 @@ import json, os, pathlib, sys
 args = sys.argv
 arg = lambda name: args[args.index(name) + 1]
 phase = os.environ['GWSTACK_PHASE']
-assert arg('--sandbox') == ('read-only' if phase == 'review' else 'workspace-write')
-assert arg('--model') == ('gpt-6.3-astra' if phase == 'review' or os.environ.get('TEST_FRESH') else 'gpt-6.2-sol')
+assert arg('--sandbox') == ('read-only' if phase in ('review', 'spec') else 'workspace-write')
+assert arg('--model') == ('gpt-6.3-astra' if phase in ('review', 'spec') or os.environ.get('TEST_FRESH') else 'gpt-6.2-sol')
 assert 'model_reasoning_effort=high' in args
 assert '--ephemeral' in args and 'approval_policy=never' in args
 assert '--ignore-user-config' in args and '--dangerously-bypass-approvals-and-sandbox' not in args
@@ -69,7 +69,7 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
             with patch.object(codex, "cli", return_value="codex"), patch.object(
                     codex.subprocess, "Popen", side_effect=launch), patch.object(
                     os, "environ", {**os.environ, "ANTHROPIC_API_KEY": "dummy", "CODEX_THREAD_ID": "parent"}):
-                for phase in ("ship", "sweep", "review"):
+                for phase in ("ship", "sweep", "review", "spec"):
                     result, usage = codex.invoke(self.cfg, phase, "Hello & %TEST%")
                     self.assertEqual(result, {"phase": phase})
                     self.assertEqual(usage["requested"], codex.target(self.cfg, phase))

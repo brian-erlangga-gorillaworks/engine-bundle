@@ -6,7 +6,7 @@
 
 | Spell | What it does | You get |
 |---|---|---|
-| `/spec <idea>` | idea to ADR + PRD, every open question asked up front in one message | `docs/prd/<feature>.md`, an ADR per real decision, the golden inputs |
+| `/spec <idea>` | idea to ADR + PRD, a focused interview with examples and follow-ups | `docs/prd/<feature>.md`, an ADR per real decision, the golden inputs |
 | `/mock` | Design a working end-to-end prototype with simulated data | `.engine/mocks/<feature>/v<n>/index.html`, interaction tests and screenshots for approval |
 | `/ticket` | spec + mocks to a Linear project: milestones, features, one sub-issue per department | the plan, for one yes. Linear is context, not a script |
 | `/ship` | build and test on the feature branch, sweep, repair and get a fresh review on the final commit | "Ready for your QA pass" |
@@ -67,7 +67,7 @@ Five spells, and three small words. Every spell knows its own behaviour and when
 
 | Say | What happens | Done when |
 |---|---|---|
-| `/spec <idea>` | ADR + PRD, open questions asked once, golden inputs named | you say yes to both files |
+| `/spec <idea>` | ADR + PRD, workflows tested against examples, open decisions resolved | you approve the spec and acceptance criteria |
 | `/mock` | clickable HTML mockups for every screen and state | you approve a version |
 | `/ticket` | attaches gwstack if needed, reality check, the Linear plan (or adopts the existing project) | you say yes to the plan |
 | `/ticket next` | plans the next milestone or version | you say yes |

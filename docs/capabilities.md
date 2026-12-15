@@ -8,6 +8,8 @@ When replacing an implementation, keep the behavior and update the test referenc
 |---|---|---|
 | handoff | Read only the requested local project brief | `test_chat_preview.PreviewTest.test_handoff_is_explicit_scoped_and_only_reads_brief` |
 | routing | Resolve model and effort before setup | `test_chat_preview.PreviewTest.test_action_models_are_available_before_project_setup` |
+| interview | Preserve proportional product interviews and explicit draft approval | `test_interview.InterviewTest.test_interactive_interview_has_followups_and_explicit_scope_gate` |
+| spec_hold | Return the material decision from headless discovery without changing approved artifacts | `test_interview.InterviewTest.test_codex_spec_preserves_baseline_and_stores_owner_question` |
 | discovery | Hold ambiguous overwrites and missing user journeys | `test_parallel.BatchTests.test_discovery_rejects_assumed_overwrite_and_lost_scope` |
 | traceability | Find existing specs from plain English | `test_context.ContextTests.test_existing_docs_and_plain_english` |
 | drift | Invalidate proof when approved inputs change | `test_context.ContextTests.test_plan_scope_and_all_bound_sources_invalidate_proof` |
