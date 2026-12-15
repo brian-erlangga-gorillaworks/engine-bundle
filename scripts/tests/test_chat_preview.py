@@ -1,5 +1,6 @@
 """The interactive entry point must be useful without model calls, setup or project writes."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -23,11 +24,30 @@ class PreviewTest(unittest.TestCase):
         return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test", *args],
                                        cwd=self.repo, encoding="utf-8").strip()
 
-    def preview(self):
-        output = subprocess.check_output([sys.executable, "-B", str(PREVIEW), "--repo", str(self.repo)],
-                                         cwd=self.repo, encoding="utf-8")
+    def preview(self, *extra):
+        home = str(self.repo.parent)
+        output = subprocess.check_output([sys.executable, "-B", str(PREVIEW), "--repo", str(self.repo), *extra],
+                                         cwd=self.repo, encoding="utf-8",
+                                         env={**os.environ, "HOME": home, "USERPROFILE": home})
         self.assertEqual(Path(json.loads(output)["bundle"]), ROOT)
         return json.loads(output)
+
+    def test_handoff_is_explicit_scoped_and_only_reads_brief(self):
+        folder = self.repo.parent / ".gwstack-runner/handoffs/notes"
+        folder.mkdir(parents=True)
+        (folder / "BRIEF.md").write_text("Compact summary")
+        (folder / "evidence.md").write_text("Larger evidence")
+        self.assertNotIn("handoff", self.preview())
+        for repo, branch in [(self.repo, "feature/other"), (self.repo.parent, "feature/demo"),
+                             (self.repo, "feature/demo")]:
+            (folder / "checkout.json").write_text(json.dumps({"repo": str(repo), "branch": branch}))
+            result = self.preview("--handoff", "notes")["handoff"]
+            if repo == self.repo and branch == "feature/demo":
+                self.assertEqual(result["brief"], "Compact summary")
+                self.assertNotIn("Larger evidence", str(result))
+            else:
+                self.assertIn("error", result)
+                self.assertNotIn("Compact summary", str(result))
 
     def test_no_config_is_read_only_and_does_not_emit_private_data(self):
         (self.repo / "personal notes").write_text("private data")

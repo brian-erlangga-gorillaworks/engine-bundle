@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -62,12 +63,34 @@ def preview(repo):
     return data
 
 
+def handoff(name, snapshot):
+    """Read a small, explicitly named local note only for the matching checkout."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name):
+        raise ValueError("Invalid handoff name")
+    folder = Path.home() / ".gwstack-runner" / "handoffs" / name
+    meta = json.loads((folder / "checkout.json").read_text(encoding="utf-8-sig"))
+    if Path(meta["repo"]).resolve() != Path(snapshot["repo"]) or meta["branch"] != snapshot["branch"]:
+        return {"error": "Handoff belongs to a different checkout or branch. Verify the project first."}
+    with (folder / "BRIEF.md").open(encoding="utf-8-sig") as fh:
+        note = fh.read(2049)
+    if len(note) > 2048:
+        raise ValueError("Brief exceeds 2048 characters")
+    return {"folder": str(folder), "brief": note}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--handoff", help="Read a named local handoff brief for this checkout only")
     args = parser.parse_args()
     try:
-        print(json.dumps(preview(args.repo.resolve()), ensure_ascii=True))
+        result = preview(args.repo.resolve())
+        if args.handoff:
+            try:
+                result["handoff"] = handoff(args.handoff, result)
+            except (ValueError, OSError, KeyError, TypeError):
+                sys.exit("Check the handoff name, checkout.json and BRIEF.md (up to 2048 characters).")
+        print(json.dumps(result, ensure_ascii=True))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError,
             getattr(gwstack.yaml, "YAMLError", ValueError)):
         sys.exit("Preview unavailable. Check the repo root, Git and .engine metadata.")

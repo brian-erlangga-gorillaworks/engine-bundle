@@ -21,6 +21,7 @@ Use the existing checkout for your feature. Select the model and effort below th
 | Type in chat | What to expect |
 |---|---|
 | `$gwstack-chat preview` | Local branch, commit, known upstream lag, queue and acceptance blockers. No network, edits or additional sessions. |
+| `$gwstack-chat handoff notes` | Resume context from a named local brief in read-only mode. |
 | `$gwstack-chat check why the Save label sits high on mobile` | Focused read-only investigation and one proposed regression check. |
 | `$gwstack-chat fix the Save label and test it at 390px` | Reproduce, implement and test that issue in this chat. |
 | `$gwstack-chat sweep --report-only` | Full diagnostic when the local app and fixtures are ready. |
@@ -28,7 +29,13 @@ Use the existing checkout for your feature. Select the model and effort below th
 
 The first three actions work without an unattended runner. Preview reads only locally known references and the local plan. It does not fetch, query Linear, launch models or verify the app. A preview with no blockers is not a release verdict. Keep existing project rules in mind, especially if another checkout still uses a coordinator-only workflow.
 
-### One-time setup
+### Reuse evidence across chats
+
+Ask the current chat to save a named handoff in `~/.gwstack-runner/handoffs/notes/` with `checkout.json` containing the absolute `repo` path and expected `branch`, plus `BRIEF.md` of at most 2,048 characters. Keep screenshots, test helpers and issue lists beside it. In the next chat select **gwstack Chat** and type `handoff notes`. Only the matching checkout receives the brief. Ask for one specific check next.
+
+### One-time setup for machines missing the skill
+
+If **gwstack Chat** appears in the skill picker, skip this entire section. All ordinary actions above run in the chat.
 
 Link the explicit [chat skill](../codex/skills/gwstack-chat/SKILL.md) from a stable bundle checkout into a [Codex skill location](https://learn.chatgpt.com/docs/build-skills). This user link works across local projects. For one repo only, use that repo's `.agents/skills` folder instead. Run from the bundle root and keep it in place.
 
