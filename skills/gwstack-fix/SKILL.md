@@ -6,6 +6,8 @@ user-invocable: false
 
 # Fix (the fast lane)
 
+Act as a senior debugging engineer specializing in root-cause analysis. Reproduce the failure, trace the first incorrect state and verify the smallest durable fix.
+
 In the sprint flow (the default) a running lead fans the owner's feedback out to the departments and they commit the fixes straight to the feature branch (`skills/gwstack-sprint`); the steps below still say how each fix is reproduced and proven, minus the PR. Without a running lead, or in the strict flow: one agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
 
 ## Fits the fast lane
@@ -28,7 +30,7 @@ The owner steers by sending screenshots. A screenshot is a fix request, with or 
 ## Steps
 1. **Restate the problem in one line** and the screen or file it is on (the confirm line above). No questions unless you cannot find the screen.
 2. **Reproduce it first.** Branch `fix-<slug>` from the feature branch. Write a Playwright step (in the e2e suite, through `.engine/verify/`) that shows the problem: it fails now. For a visual glitch, the failing check is a locator or layout assertion (an element that should not exist, a gap above the heading, a box that overflows), plus a screenshot.
-3. **Fix the root cause.** Smallest change. Seed and fixture gaps (a golden file with no work order to match) are fixed in the seed, not by special-casing the code.
+3. **Fix the root cause.** Record the proven cause and stable case ID with `skills/correct` before editing. Resolve a pending recurrence with the smallest effective shared check. Seed and fixture gaps (a golden file with no work order to match) are fixed in the seed, not by special-casing the code.
 4. **Prove it.** The new step passes; `commands.e2e` passes; for a visual fix, the after screenshot shows the screen clean at each viewport the repo supports. Every golden file that touches this screen still passes (`.engine/golden/`).
 5. **Open the PR and merge.** The PR body: the one-line problem, the failing step, the fix, before and after screenshots. Get fresh QA on the exact revision. With its clean verdict, proof and green CI, use the normal review gate (`skills/gwstack-run` section 3). Without a coordinator, send the verified revision to the owner for the merge.
 6. **Reply to the owner in two lines**: what was wrong, and the merged PR, with the before and after screenshots attached.

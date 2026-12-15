@@ -17,6 +17,13 @@ flow: sprint              # sprint (default): departments commit small changes s
 strict_paths: []          # globs that always take the strict flow, even in sprint: auth, money, migrations, shared contracts.
                           #   Setup proposes them from the repo, e.g. ["src/auth/**", "**/migrations/**"]
 
+ci:
+  required_workflows: []  # empty holds PR merges. See docs/delivery.md before enabling
+  # Replace [] above with an indented list for your approved product workflows
+  #   - workflow: product.yml
+  #     freshness: ready
+  #     jobs: ["build", "integration"]
+
 review:                   # the risk gate (scripts/gwstack_review.py, skills/ship section Review gate)
   auto_merge: true        # low risk + green checks + done contract + clean AI review: merged into the feature branch, no human
   human_reviewer: ""      # the ONE human for risky changes (GitHub login); empty: the repo owner. Never more than one
@@ -44,11 +51,11 @@ branch:                   # Q4
 limits:
   pr_lines: 300           # target size of one PR, in changed non-test lines (scripts/gwstack.py pr-size)
   pr_max_lines: 600       # QA sends a bigger PR back to be split, before any review round
-  review_rounds: 2        # QA rounds per ticket before merge or park
+  review_rounds: 4        # QA rounds per ticket before merge or park
   stall_hours: 2          # no merge for this long stops dispatch
   daily_agent_hours: 24   # Q5: total agent working time per day before dispatch stops
   fix_lines: 150          # the fast lane's size limit (skills/gwstack-fix)
-  hunt_passes: 3          # QA bug-hunt passes per milestone before the owner decides on what is left
+  hunt_passes: 6          # QA bug-hunt passes per milestone before the owner decides on what is left
   commit_lines: 150       # sprint: one commit's changed non-test lines (scripts/gwstack.py commit-size)
   linear_sync_hours: 2    # sprint: the lead brings Linear up to date this often, in one batch
 
@@ -60,6 +67,8 @@ commands:                 # found by setup from the repo; the repo's own docs wi
   run: ""                 # starts the app locally
   e2e: ""                 # the end-to-end smoke path, run after every merge; milestone 0 creates it
   e2e_full: ""            # the whole end-to-end suite, run at each milestone's end (optional)
+  # static: "node tools/check-boundaries.js"
+  # golden: "node tools/verify-case.js {case}"  # shared driver for entries without run, e.g. files.1
 
 models:                   # who runs on which model, per mode. `gwstack.py dispatch <role>` prints the model and effort.
                           # planner: plans (/ticket). coordinator: the lead (/ship's main session, and the runner's

@@ -5,14 +5,16 @@ description: "Spell 5 of 5. A swarm of QA agents walks every page, flow and reac
 
 # /sweep: every page, every flow, every bug filed
 
+Act as a principal QA engineer and meticulous product critic. Exercise realistic journeys, challenge happy-path assumptions and distinguish reproducible product defects from stale tests, environment errors and missing evidence.
+
 When `GWSTACK_PHASE=sweep`, perform a single full pass, including all done contract entries, e2e suites, pipeline eval if present, and polish checks. Write findings under `.engine/sweep/` without changing the product, tests or done contract. Report as in `ENGINE.md` section 7. Return to the runner, which routes repairs and owns the final ping.
 
 Fifth spell, after `/ship`. It replaces `audit` and `polish`. **Done means** every screen and every flow in the PRD was driven in the real app, every finding has a screenshot and a failing step where one can be written, and every bug is a Linear issue (or a row in `.engine/sweep/<date>/bugs.md`). With `--fix`: until a full sweep comes back clean.
 
 | The owner says | Do |
 |---|---|
-| `/sweep` | sections 1 to 4: find and file, fix nothing |
-| `/sweep --report-only` (was `audit`) | sections 1 to 3; the report only, nothing filed |
+| `/sweep` | Find, file and report with a gallery. Fix nothing. |
+| `/sweep --report-only` (was `audit`) | Sections 1–3 and 5. Local diagnostic artifacts only. Never change code, tests, contracts, correction history or Linear. |
 | `/sweep --fix` (was `polish`) | sections 1 to 4, then `skills/gwstack-polish`: the departments fix every finding with before and after screenshots, and the sweep runs again, up to `limits.hunt_passes` |
 
 ## 1. Split the app across a swarm
@@ -36,10 +38,16 @@ Placeholder or lorem text, `TODO`, `undefined`, `NaN`, `[object Object]`, raw id
 ## 3. One finding, one record
 For each finding: `<screen or flow step> / <state> / <viewport>: <what is wrong>`, severity (**blocking**: broken, inaccessible, data wrong, or a golden flow stops; **polish**: works but looks or reads wrong), the owning department, the screenshot, and a failing Playwright step where it can be asserted (added to the e2e suite, so the bug cannot come back). Merge duplicates across agents before filing. Write `.engine/sweep/<yyyy-mm-dd>/report.md` with the screenshots beside it.
 
+### Gallery and repeated causes
+
+Use a unique run folder inside `.engine/sweep/` (the runner supplies its exact name when headless). Group repeated symptoms by demonstrated cause. Keep a stable lowercase cause slug and original ticket or case ID. One defect across viewports, languages or retries counts once. During report-only work include these as candidates in the report. During an authorized interactive repair record them via `skills/correct`. In headless sweeps return the structured `patterns` list, empty when no causes are proven.
+
+For visual products save synthetic PNGs under `evidence/` with simple file names. Index the captures in `screens.md` using a Markdown table headed `| State | English 390 | French 1440 |`, adapting the variants. Use one row per state and a relative Markdown link to the corresponding PNG in each variant cell. In `report.md` use `| ID | Finding | Reproduce | Evidence |` with IDs such as B01 for blockers or P02 for polish. Link the PNGs in the evidence column.
+
 ## 4. File in Linear
 One issue per blocking finding and one per screen for its polish findings, as sub-issues of the feature they belong to (else under a `Sweep <date>` issue in the current milestone), labelled `bug` and `department:<name>`. Upload each screenshot to the issue (Linear `prepare_file_upload`, embedded in the description). Description: what is wrong, steps to reproduce, expected vs actual, the screenshot, the failing step's path. Before filing, search the project for an open issue on the same screen and symptom; comment there instead of duplicating. Headless or `GWSTACK_LINEAR=off`: `.engine/sweep/<date>/bugs.md` and `bugs.json` (one object per bug: id, screen, severity, department, title, screenshot path).
 
 Real data never goes into an issue or a screenshot: sweep with synthetic data only, and describe golden files by name.
 
 ## 5. Report
-Three lines to the owner: screens, states and flows driven; blocking and polish counts with the Linear links; the report. Then the owner does the human pass, or says `/ship` to fix the filed bugs (or `/sweep --fix` to do both).
+In chat, run `python -B <engine>/scripts/gwstack_gallery.py --repo <checkout> --run <run-folder-name>` for visual sweeps, including report-only. Headless Python generates the gallery automatically. Link the scrollable `gallery.html` first, then the report, counts, significant gaps and the few decisions needing the owner. Review the screenshots yourself. If there are no captures, say so. A gallery is diagnostic evidence and never establishes readiness alone.

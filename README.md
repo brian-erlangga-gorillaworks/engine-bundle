@@ -1,6 +1,8 @@
 # gwstack (engine-bundle)
 
-[Start with the one-page cheat sheet](docs/gwstack-cheatsheet.md). Use the same five commands interactively or run headless on a Mac mini. Python schedules work and checks the results. Skills guide the builder and a fresh reviewer.
+[Start with the one-page cheat sheet](docs/gwstack-cheatsheet.md). Use the same five commands interactively or run headless with the [runner](runner/README.md). Python schedules work and checks the results. Skills guide the builder and a fresh reviewer.
+
+[Engine regression checklist](docs/capabilities.md) · [Branch audit](docs/regression-audit.md) · [Factory trials](docs/factory.md)
 
 | Spell | What it does | You get |
 |---|---|---|
@@ -46,7 +48,7 @@ Type `/ship` on the feature branch. It adopts what is there (the branch, the Lin
 
 ## Review gate: most changes merge themselves, one human at most
 
-Every change gets an AI review (real bugs only, the second round looks only at the delta) and a risk tier. **Low risk** (green checks, the done contract, a clean AI review, and nothing in `review.risky_paths`) merges into the feature branch with no human. **Risky** (auth, credentials, billing, user data, CI, anything the project adds such as an outside submission, a change over `max_auto_lines`, or a prompt or reader change that moves the pipeline eval) waits for exactly one human: you. Never two. A steward keeps waiting PRs mergeable (conflicts, failing tests) but never merges. `scripts/gwstack_review.py` is the gate: it never merges into the base branch, and it logs every merge, revert and escaped bug so `stats` can tell you whether the risky list is too tight or too loose. The list lives in `.engine/config.yaml` under `review:`.
+Every change gets an AI review (real bugs only, the second round looks only at the delta) and a risk tier. **Low risk** (green checks, the done contract, a clean AI review, and nothing in `review.risky_paths`) merges into the feature branch with no human. **Risky** (auth, credentials, billing, user data, CI, anything the project adds such as an outside submission, a change over `max_auto_lines`, or a prompt or reader change that moves the pipeline eval) waits for exactly one human: you. Never two. A steward keeps waiting PRs mergeable (conflicts, failing tests) but never merges. Use [verified delivery](docs/delivery.md) for delegated feature merges. The old standalone merge command refuses writes. `scripts/gwstack_review.py` classifies risk and tracks outcomes for `stats`. The list lives in `.engine/config.yaml` under `review:`.
 
 ## Headless on Mac minis
 

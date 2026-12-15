@@ -52,8 +52,10 @@ class ClassifyTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, repo)
         subprocess.run([sys.executable, os.path.join(SCRIPTS, "gwstack.py"), "--repo", repo, "init"], capture_output=True, check=True)
         path = os.path.join(repo, ".engine", "config.yaml")
-        text = open(path).read().replace("  auto_merge: true", "  auto_merge: true\n  max_humans: 2")
-        open(path, "w").write(text)
+        with open(path, encoding="utf-8") as stream:
+            text = stream.read().replace("  auto_merge: true", "  auto_merge: true\n  max_humans: 2")
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write(text)
         self.assertEqual(gr.review_config(repo)["max_humans"], 1)
 
 
@@ -103,10 +105,7 @@ class MergeCliTest(unittest.TestCase):
         stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
         stack.enter_context(mock.patch.object(gr, "review_config", return_value=cfg()))
         stack.enter_context(mock.patch.object(gr, "eval_watch_globs", return_value=[]))
-        pr = {**MergeTest.PR, "head_sha": self.HEAD}
-        approvals = [{"state": "APPROVED", "user": "brian", "commit_id": self.HEAD}]
-        stack.enter_context(mock.patch.object(gr, "pr_facts", return_value=(pr, ["web/a.tsx"], 40, True, approvals)))
-        self.gh = stack.enter_context(mock.patch.object(gr, "gh", return_value={"merged": True}))
+        self.gh = stack.enter_context(mock.patch.object(gr.subprocess, "run"))
         self.log = stack.enter_context(mock.patch.object(gr, "log_outcome"))
 
     def test_only_merge_requires_head_and_ai_verdict(self) -> None:
@@ -124,17 +123,12 @@ class MergeCliTest(unittest.TestCase):
         self.gh.assert_not_called()
         self.log.assert_not_called()
 
-    def test_merge_pins_the_reviewed_head(self) -> None:
+    def test_legacy_merge_cannot_bypass_receipts(self) -> None:
         for tier in ("low", "risky"):
-            self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", self.HEAD, "--ai", tier]), 0)
-            self.gh.assert_called_with("-X", "PUT", "repos/brian/pdf/pulls/7/merge",
-                                       "-f", "merge_method=squash", "-f", f"sha={self.HEAD}")
-            self.assertEqual(self.log.call_args.args[3], tier)
-
-    def test_rejected_merge_is_never_logged_as_success(self) -> None:
-        self.gh.side_effect = [subprocess.CalledProcessError(1, "gh", stderr="HTTP 409"), {"merged": False}]
-        for _ in range(2):
-            self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", self.HEAD, "--ai", "low"]), 1)
+            with contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(gr.main(self.ARGS + ["--reviewed-head", self.HEAD, "--ai", tier]), 1)
+            self.assertIn("verify-pr", error.getvalue())
+        self.gh.assert_not_called()
         self.log.assert_not_called()
 
 

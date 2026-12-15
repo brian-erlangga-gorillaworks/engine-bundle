@@ -28,14 +28,20 @@ class ShipTest(unittest.TestCase):
         self.state = self.root / "state"
         self.repo.mkdir()
         self.cfg = r.load_config(os.devnull)
-        self.cfg.update(repo=str(self.repo), state_dir=str(self.state))
+        self.cfg.update(repo=str(self.repo), state_dir=str(self.state), trusted_verification=True)
         self.cfg["budget"].update(run_usd=30, daily_usd=100)
         self.git("init", "-q", "-b", "main")
         self.git("commit", "--allow-empty", "-qm", "base")
         self.git("checkout", "-qb", "feature/search")
         with contextlib.redirect_stdout(io.StringIO()):
             r.gwstack.main(["--repo", str(self.repo), "init"])
-        (self.eng / "golden/golden.yaml").write_text("checks:\n  - check: search works\n    kind: flow\n    path: [search]\n")
+        config = self.eng / "config.yaml"
+        config.write_text(config.read_text(encoding="utf-8").replace('  e2e: ""', '  e2e: "python verify.py smoke"'),
+                          encoding="utf-8")
+        (self.repo / "verify.py").write_text(
+            "import sys\nassert sys.argv[1] in ('smoke', 'search')\nassert 'sea' in 'search'\n")
+        (self.eng / "golden/golden.yaml").write_text(
+            "checks:\n  - check: search works\n    kind: flow\n    path: [search]\n    run: python verify.py search\n")
         self.plan("done")
         self.git("add", ".")
         self.git("commit", "-qm", "feature")
@@ -73,6 +79,14 @@ class ShipTest(unittest.TestCase):
     async def review(self, cfg, branch, head, budget):
         return self.step("review", budget, verdict="clean", summary="Search matches the contract.")
 
+    async def repair(self, cfg, spell, text, budget):
+        if spell == "ship" and self.calls:
+            (self.repo / "search.py").write_text(f"result_limit = {len(self.calls)}\n")
+            self.git("add", "search.py")
+            self.git("commit", "-qm", "repair search")
+            self.head = self.git("rev-parse", "HEAD")
+        return await self.build(cfg, spell, text, budget)
+
     def drive(self, runner=None, reviewer=None):
         return asyncio.run(r.loop(self.cfg, "DEMO-1 search", notify=self.pings.append,
                                   runner=runner or self.build, reviewer=reviewer or self.review))
@@ -81,7 +95,7 @@ class ShipTest(unittest.TestCase):
         self.calls.append((phase, prompt))
         report = dict(branch="feature/search", head=self.git("rev-parse", "HEAD"), summary="Verified search.")
         if phase == "review":
-            report.update(verdict="clean")
+            report.update(verdict="clean", patterns=[], risk="low")
         else:
             report.update(spell=phase, outcome="done", needs_owner="")
             if phase == "ship":
@@ -95,14 +109,155 @@ class ShipTest(unittest.TestCase):
         self.cfg["provider"] = "codex"
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test")
-        with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response):
+        with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response), \
+                patch.object(r.codex, "verification_prefix", return_value=[]):
             return asyncio.run(r.loop(self.cfg, "private request", notify=self.pings.append))
+
+    def test_timed_out_sweep_recovers_only_its_own_findings(self):
+        self.cfg["provider"] = "codex"
+        pending = self.state / "sweep-hold.json"
+
+        def fail(cfg, phase, prompt):
+            self.assertEqual(phase, "sweep")
+            folder = self.repo / cfg["_sweep_folder"]
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "bugs.json").write_text(json.dumps(
+                [{"id": "B01", "title": "Empty result is clipped", "severity": "blocking"}]))
+            error = r.ship.Stop("Codex timed out")
+            error.timed_out = True
+            raise error
+
+        with patch.object(r.codex, "invoke", side_effect=fail), patch.dict(self.cfg["codex"], run_sessions=1):
+            first = asyncio.run(r.loop(self.cfg, notify=self.pings.append))
+        self.assertFalse(r.completed(first))
+        self.assertIn("timed out", self.pings[-1])
+        self.assertFalse((self.state / "qa-delivery.json").exists())
+        saved = json.loads(pending.read_text())
+        self.assertEqual(saved["head"], self.head)
+        self.assertEqual(list(saved["findings"]), ["B01"])
+        self.assertEqual(r.findings.instruction(saved, str(self.repo), "feature/search", "b"*40), "")
+        with patch.object(r.codex, "invoke", side_effect=self.codex_response), \
+                patch.object(r.codex, "verification_prefix", return_value=[]):
+            steps = asyncio.run(r.loop(self.cfg, notify=self.pings.append))
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual([p for p, _ in self.calls], ["ship", "sweep", "review"])
+        self.assertIn("Empty result is clipped", self.calls[0][1])
+        self.assertFalse(pending.exists())
+
+    def test_timeout_with_evidence_routes_to_repair_and_new_full_sweep(self):
+        self.cfg["provider"] = "codex"
+        phases = []
+
+        def answer(cfg, phase, prompt):
+            phases.append(phase)
+            if len(phases) == 1:
+                folder = self.repo / cfg["_sweep_folder"]
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "bugs.json").write_text(json.dumps(
+                    [{"id": "B01", "title": "Empty result is clipped", "severity": "blocking"}]))
+                error = r.ship.Stop("Timeout")
+                error.timed_out = True
+                raise error
+            return self.codex_response(cfg, phase, prompt)
+
+        with patch.object(r.codex, "invoke", side_effect=answer), \
+                patch.object(r.codex, "verification_prefix", return_value=[]):
+            steps = asyncio.run(r.loop(self.cfg, notify=self.pings.append))
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual(phases, ["sweep", "ship", "sweep", "review"])
+        self.assertEqual(steps[0]["subtype"], "timeout")
+        self.assertNotEqual(steps[0]["report"]["head"], steps[-1]["report"]["head"])
+        self.assertEqual(r.spent_today(self.cfg), 4)
+
+    def test_sweep_finding_cannot_be_silently_overridden(self):
+        def disagree(cfg, phase, prompt):
+            if phase == "sweep":
+                folder = self.repo / cfg["_sweep_folder"]
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "bugs.json").write_text(json.dumps(
+                    [{"id": "P01", "title": "Label overflow", "severity": "polish"}]))
+            return self.codex_response(cfg, phase, prompt)
+        self.assertFalse(r.completed(self.codex_loop(disagree)))
+        self.assertIn("counts disagree", self.pings[-1])
+        self.assertEqual([p for p, _ in self.calls], ["ship", "sweep"])
+
+    def test_prior_findings_require_pinned_commit_and_unchanged_file(self):
+        folder = self.eng / "sweep" / "old"
+        folder.mkdir(parents=True)
+        rows = [{"id": "B01", "title": "Failure", "severity": "blocking"}]
+        bugs = folder / "bugs.json"
+        bugs.write_text(json.dumps(rows))
+        report = folder / "report.md"
+        report.write_text("yesterday")
+        args = (str(self.repo), "feature/search", self.head)
+        with self.assertRaises(r.ship.Stop):
+            r.findings.collect(*args, "old", imported=True)
+        report.write_text(self.head)
+        saved = r.findings.collect(*args, "old", imported=True)
+        self.assertIn("Failure", r.findings.instruction(saved, *args))
+        bugs.write_text("[]")
+        with self.assertRaises(r.ship.Stop):
+            r.findings.instruction(saved, *args)
+        for malformed in ("[", json.dumps(rows * 2), '[{}]'):
+            bugs.write_text(malformed)
+            with self.assertRaises(r.ship.Stop):
+                r.findings.collect(*args, "old")
+        with self.assertRaises(r.ship.Stop):
+            r.findings.collect(*args, "../other")
 
     def test_blank_expectations_block_a_clean_sweep(self):
         (self.eng / "golden/golden.yaml").write_text(
             'files:\n  - scenario: sample\n    path: [search]\n    expect: {count: ""}\n')
         with self.assertRaisesRegex(r.ship.Stop, "blank golden"):
             r.ship.sweep_problem(str(self.repo), CLEAN)
+
+    def test_sdk_never_executes_project_commands_without_host_opt_in(self):
+        self.cfg.pop("trusted_verification")
+        with patch.object(r.proof, "run") as commands:
+            self.assertFalse(r.completed(self.drive()))
+            commands.assert_not_called()
+        self.assertIn("trusted_verification", self.pings[-1])
+
+    def test_codex_does_not_spend_review_session_if_real_e2e_fails(self):
+        (self.repo / "verify.py").write_text("raise SystemExit(9)\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "failing e2e")
+        self.assertFalse(r.completed(self.codex_loop()))
+        self.assertEqual([c[0] for c in self.calls], ["ship", "sweep"])
+        self.assertIn("e2e returned exit 9", self.pings[-1])
+
+    def test_ignored_golden_change_in_review_invalidates_pass(self):
+        sample = self.eng / "golden/files/private.txt"
+        sample.write_text("old")
+        (self.eng / "golden/golden.yaml").write_text(
+            "files:\n  - file: files/private.txt\n    path: [search]\n    expect: {count: 1}\n"
+            "    run: python verify.py search\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "sample")
+        self.head = self.git("rev-parse", "HEAD")
+
+        async def replace(*args):
+            sample.write_text("new")
+            return await self.review(*args)
+
+        self.assertFalse(r.completed(self.drive(reviewer=replace)))
+        self.assertIn("inputs changed", self.pings[-1])
+
+    def test_green_claim_cannot_replace_failing_golden_command(self):
+        (self.eng / "golden/golden.yaml").write_text(
+            "checks:\n  - check: search\n    kind: command\n    run: python proof.py\n")
+        (self.repo / "proof.py").write_text(
+            "from pathlib import Path\nPath('.engine/sweep').mkdir(exist_ok=True)\n"
+            "Path('.engine/sweep/ran').touch()\nprint('private test output')\nraise SystemExit(7)\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "reproduce false pass")
+        self.head = self.git("rev-parse", "HEAD")
+        steps = self.drive()
+        self.assertFalse(r.completed(steps), self.pings)
+        self.assertTrue((self.eng / "sweep/ran").is_file())
+        self.assertNotIn("review", [c[0] for c in self.calls])
+        self.assertIn("exit 7", self.pings[-1])
+        self.assertNotIn("private test output", str(self.pings))
 
     def test_codex_stopped_or_strict_build_never_reserves_a_session(self):
         self.cfg.update(provider="codex", _strict=True)
@@ -120,6 +275,10 @@ class ShipTest(unittest.TestCase):
         self.assertEqual([s[0] for s in self.calls], ["ship", "sweep", "review"])
         self.assertNotIn("private request", self.calls[-1][1])
         self.assertIn("search.py", self.calls[-1][1])
+        self.assertIn("Runner observations", self.calls[-1][1])
+        proof = steps[-1]["report"]["verification"]
+        self.assertEqual(proof["head"], self.git("rev-parse", "HEAD"))
+        self.assertEqual([row["id"] for row in proof["checks"]], ["e2e", "checks.1"])
         self.assertNotEqual(self.head, self.git("rev-parse", "HEAD"))
         self.assertEqual(steps[-1]["report"]["head"], self.git("rev-parse", "HEAD"))
         self.assertEqual(self.git("log", "-1", "--format=", "--name-only"), "search.py")
@@ -195,6 +354,9 @@ class ShipTest(unittest.TestCase):
         self.assertIn("Ready for your QA pass", self.pings[0])
         self.assertEqual(r.spent_today(self.cfg), 9)
         self.assertEqual(json.loads((self.state / "ship.json").read_text())["state"], "ready")
+        receipt = json.loads((self.state / "qa-delivery.json").read_text())
+        self.assertTrue(receipt["approved"])
+        self.assertEqual(receipt["head"], self.head)
         self.assertEqual(r.read_report(str(self.repo))["verdict"], "clean")
         log = (self.state / "runs.jsonl").read_text()
         self.assertEqual(len(log.splitlines()), 3)
@@ -215,8 +377,173 @@ class ShipTest(unittest.TestCase):
 
     def test_sweep_routes_polish_to_build_then_sweeps_again(self):
         self.overrides = {2: {"open_bugs": 1, "sweep_clean": False}}
-        self.assertTrue(r.completed(self.drive()), self.pings)
+        self.assertTrue(r.completed(self.drive(runner=self.repair)), self.pings)
         self.assertEqual([p for p, _, _ in self.calls], ["ship", "sweep", "ship", "sweep", "review"])
+
+    def test_repair_extended_progress_and_fourth_review(self):
+        self.cfg["provider"] = "codex"
+        self.cfg["codex"].update(run_sessions=16, daily_sessions=16)
+        self.overrides = {
+            2: {"open_bugs": 2, "sweep_clean": False, "summary": "Search layout"},
+            4: {"open_bugs": 1, "sweep_clean": False, "summary": "Search layout"},
+            7: {"verdict": "changes", "summary": "Empty results"},
+            10: {"verdict": "changes", "summary": "Duplicate matches"},
+            13: {"verdict": "changes", "summary": "Missing shortcut"},
+        }
+        with patch.object(r.codex, "verification_prefix", return_value=[]):
+            steps = self.drive(runner=self.repair)
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual(r.spent_today(self.cfg), 16)
+        self.assertEqual([p for p, _, _ in self.calls], ["ship", "sweep"] * 2 + ["ship", "sweep", "review"] * 4)
+        self.assertEqual(len({s["report"]["head"] for s in steps if s["spell"] == "sweep"}), 6)
+
+    def test_repair_requires_new_commit_after_red_sweep(self):
+        self.overrides = {2: {"open_bugs": 1, "sweep_clean": False}}
+        self.assertFalse(r.completed(self.drive()))
+        self.assertIn("new commit", self.pings[-1])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_repair_stops_when_identical_findings_return(self):
+        red = {"open_bugs": 1, "sweep_clean": False, "summary": "Empty search"}
+        self.overrides = {2: red, 4: dict(red, summary=" EMPTY  SEARCH ")}
+        self.assertFalse(r.completed(self.drive(runner=self.repair)))
+        self.assertIn("same sweep findings", self.pings[-1])
+        self.assertEqual(len(self.calls), 4)
+
+    def test_codex_repeated_finding_gets_one_fresh_builder_then_full_verification(self):
+        self.cfg["codex"].update(run_sessions=7, daily_sessions=7)
+        observed = []
+
+        def invoke(cfg, phase, prompt):
+            target = r.codex.target(cfg, phase)
+            observed.append((phase, target["model"], target["effort"]))
+            report, usage = self.codex_response(cfg, phase, prompt)
+            if phase == "ship":
+                (self.repo / "search.py").write_text(f"revision = {len(observed)}\n")
+                if len(observed) == 5:
+                    self.assertIn("Fresh repair", prompt)
+                    self.assertIn("private request", prompt)
+                    self.assertIn("Empty results", prompt)
+                    self.assertNotIn("previous builder theory", prompt)
+                report["summary"] = "previous builder theory"
+            if phase == "sweep" and len(observed) < 5:
+                report.update(summary="Empty results", open_bugs=1, sweep_clean=False)
+            return report, dict(usage, requested=target)
+
+        steps = self.codex_loop(invoke)
+        self.assertTrue(r.completed(steps), self.pings)
+        sol, astra = "gpt-6.2-sol", "gpt-6.3-astra"
+        self.assertEqual(observed, [(p, m, "high") for p, m in [
+            ("ship", sol), ("sweep", sol), ("ship", sol), ("sweep", sol),
+            ("ship", astra), ("sweep", sol), ("review", astra)]])
+        ledger = [json.loads(line) for line in (self.state / "runs.jsonl").read_text().splitlines()]
+        self.assertEqual([i for i, s in enumerate(ledger) if s.get("escalated")], [4])
+        self.assertEqual(r.spent_today(self.cfg), 7)
+        self.assertFalse((self.state / "repair-attempts.json").exists())
+
+    def test_codex_escalation_survives_budget_pause_then_parks_on_third_failure(self):
+        self.cfg["provider"] = "codex"
+        self.cfg["codex"].update(run_sessions=5, daily_sessions=10)
+        red = {"open_bugs": 1, "sweep_clean": False, "summary": "Empty search"}
+        self.overrides = {2: red, 4: red, 6: red}
+        self.assertFalse(r.completed(self.drive(runner=self.repair)))
+        self.assertIn("3 available Codex sessions", self.pings[-1])
+        self.assertEqual(len(self.calls), 4)
+        steps = asyncio.run(r.loop(self.cfg, notify=self.pings.append, runner=self.repair))
+        self.assertTrue(steps[0]["escalated"])
+        self.assertIn("Empty search", self.calls[4][2])
+        self.assertIn("Parked", self.pings[-1])
+        self.assertFalse(r.completed(self.drive(runner=self.repair)))
+        self.assertIn("parked", self.pings[-1])
+        self.assertEqual(r.spent_today(self.cfg), 6)
+        self.assertFalse((self.state / "qa-delivery.json").exists())
+
+    def test_codex_reviewer_escalation_keeps_head_and_review_limits(self):
+        self.cfg["provider"] = "codex"
+        self.cfg["codex"].update(run_sessions=9, daily_sessions=9)
+        defect = dict(verdict="changes", patterns=[dict(kind="missing-label", ticket="T1")])
+        self.overrides = {3: dict(defect, summary="No name"), 6: dict(defect, summary="Missing name")}
+        with patch.object(r.codex, "verification_prefix", return_value=[]):
+            steps = self.drive(runner=self.repair)
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual([i for i, s in enumerate(steps) if s.get("escalated")], [6])
+        self.assertEqual(steps[-1]["report"]["verification"]["head"], self.git("rev-parse", "HEAD"))
+        self.assertIn("Missing name", self.calls[6][2])
+
+    def test_repair_repeated_review_patterns_override_reworded_summary(self):
+        defect = {"verdict": "changes", "patterns": [{"kind": "missing-label", "ticket": "T1"}]}
+        self.overrides = {3: dict(defect, summary="Missing label"), 6: dict(defect, summary="Unnamed field")}
+        self.assertFalse(r.completed(self.drive(runner=self.repair)))
+        self.assertIn("same review findings", self.pings[-1])
+        self.assertEqual(len(self.calls), 6)
+        self.assertEqual(json.loads((self.state / "review-hold.json").read_text())["head"], self.head)
+
+    def test_repair_checks_remaining_run_and_daily_sessions(self):
+        self.cfg["provider"] = "codex"
+        self.overrides = {2: {"open_bugs": 1, "sweep_clean": False}}
+        for run, daily in ((4, 6), (6, 6)):
+            self.calls.clear()
+            self.cfg["codex"].update(run_sessions=run, daily_sessions=daily)
+            self.assertFalse(r.completed(self.drive()))
+            self.assertIn("3 available Codex sessions", self.pings[-1])
+            self.assertEqual([p for p, _, _ in self.calls], ["ship", "sweep"])
+        self.assertEqual(r.spent_today(self.cfg), 4)
+
+    def test_repair_respects_short_project_review_limit(self):
+        config = self.eng / "config.yaml"
+        config.write_text(config.read_text(encoding="utf-8").replace("review_rounds: 4", "review_rounds: 1"),
+                          encoding="utf-8")
+        self.git("commit", "-qam", "short review")
+        self.head = self.git("rev-parse", "HEAD")
+        self.overrides = {3: {"verdict": "changes", "summary": "Missing label"}}
+        self.assertFalse(r.completed(self.drive()))
+        self.assertIn("Review round limit", self.pings[-1])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_second_distinct_defect_routes_to_builder_and_runs_prevention(self):
+        kind = "missing-search-term"
+        r.correct.record(self.repo, self.head, [{"kind": kind, "ticket": "T1"}])
+        self.overrides = {2: {"open_bugs": 1, "sweep_clean": False,
+                              "patterns": [{"kind": kind, "ticket": "T2"}]}}
+
+        async def repair(cfg, phase, text, budget):
+            if phase == "ship" and "skills/correct" in text:
+                self.assertIn("T1, T2", text)
+                folder = self.repo / "tests/gwstack" / kind
+                folder.mkdir(parents=True)
+                (folder / "rule.json").write_text(json.dumps({
+                    "layer": "test", "reason": "Search must trim whitespace.", "cases": ["T1", "T2"]}))
+                (folder / "check.py").write_text(
+                    "import sys\nfrom pathlib import Path\n"
+                    "key = '   ' if sys.argv[-1] == 'T1' else '\\t'\n"
+                    "if sys.argv[1] == '--broken':\n"
+                    "    if key and not key.strip(): sys.exit(42)\n"
+                    "sys.path.insert(0,str(Path.cwd()))\nfrom search import valid\n"
+                    "assert not valid('   ') and not valid('\\t') and valid('term')\n")
+                (self.repo / "search.py").write_text("def valid(term): return bool(term.strip())\n")
+                self.git("add", "tests", "search.py")
+                self.git("commit", "-qm", "reject blank terms")
+                self.head = self.git("rev-parse", "HEAD")
+            return await self.build(cfg, phase, text, budget)
+
+        steps = self.drive(runner=repair)
+        self.assertTrue(r.completed(steps), self.pings)
+        jobs = steps[-1]["report"]["verification"]["checks"][:3]
+        self.assertEqual([j["exit"] for j in jobs], [42, 42, 0])
+        self.assertEqual(jobs[-1]["id"], "prevent." + kind)
+        self.assertFalse(r.correct.instruction(self.repo))
+        self.assertEqual([x[0] for x in self.calls], ["ship", "sweep", "ship", "sweep", "review"])
+
+    def test_repeat_cannot_be_resolved_by_green_claim_or_another_retry(self):
+        pattern = {"kind": "missing-label", "ticket": "T1"}
+        r.correct.record(self.repo, self.head, [pattern, pattern, dict(pattern, ticket="t1")])
+        self.assertFalse(r.correct.instruction(self.repo))
+        self.overrides = {3: {"verdict": "changes", "summary": "empty search fails",
+                              "patterns": [dict(pattern, ticket="T2")]}}
+        self.assertFalse(r.completed(self.drive()))
+        self.assertIn("missing-label", self.calls[-1][2])
+        self.assertIn("prevention check", self.pings[-1])
+        self.assertEqual([x[0] for x in self.calls], ["ship", "sweep", "review", "ship"])
 
     def test_bad_proof_cannot_be_green(self):
         for override in ({"golden": {"pass": 0, "total": 0}}, {"golden": {"pass": True, "total": 1}},
@@ -231,7 +558,11 @@ class ShipTest(unittest.TestCase):
 
     def test_pipeline_required_and_failure_needs_fix(self):
         (self.eng / "evals").mkdir(exist_ok=True)
-        (self.eng / "evals/pipeline.yaml").write_text("name: reader\n")
+        (self.repo / "reader.py").write_text("print('{\"count\": 1}')\n")
+        (self.eng / "golden/sample.txt").write_text("one")
+        (self.eng / "evals/pipeline.yaml").write_text(
+            'name: reader\nrun: "python3 reader.py {input}"\n'
+            'cases:\n  - input: sample.txt\n    expect: {count: 1}\n')
         self.git("add", ".")
         self.git("commit", "-qm", "reader")
         self.head = self.git("rev-parse", "HEAD")
@@ -239,7 +570,7 @@ class ShipTest(unittest.TestCase):
         self.assertIn("pipeline", self.pings[-1])
         self.calls.clear()
         self.overrides = {2: {"pipeline_eval": {"passed": False}}, 4: {"pipeline_eval": {"passed": True}}}
-        self.assertTrue(r.completed(self.drive()))
+        self.assertTrue(r.completed(self.drive(runner=self.repair)))
         self.assertIn("pipeline", self.calls[2][2])
 
     def test_blocked_or_stale_review_is_never_accepted(self):

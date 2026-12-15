@@ -60,7 +60,7 @@ class FreshReviewerTest(unittest.TestCase):
         self.cfg = {"repo": str(self.repo), "base_branch": "main", "budget": {"max_turns": 11}}
         self.config = self.repo / ".engine/config.yaml"
         self.addCleanup(self.config.unlink, missing_ok=True)
-        self.verdict = {"branch": self.branch, "head": self.head, "verdict": "clean",
+        self.verdict = {"branch": self.branch, "head": self.head, "verdict": "clean", "patterns": [], "risk": "low",
                         "summary": "Upload contract covered by the updated counter in code.py."}
         self.result = ResultMessage(
             subtype="success", is_error=False, structured_output=self.verdict,

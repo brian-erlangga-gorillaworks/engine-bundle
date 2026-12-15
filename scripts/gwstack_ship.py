@@ -24,6 +24,10 @@ def feature(cfg: dict, expected: str = "") -> tuple[str, str]:
     protected = [*cfg["protected_branches"], cfg["base_branch"], project.get("base") or "main"]
     if not branch or any(fnmatch.fnmatchcase(branch, p) for p in protected):
         raise Stop("Check out the feature branch before shipping.")
+    # Only the PR verifier supplies a transient tuple after checking the live PR.
+    topic = cfg.get("_pr_pin")
+    if isinstance(topic, tuple) and topic == (project.get("feature"), branch, head) and expected in ("", branch):
+        return branch, head
     if any(name and name != branch for name in (expected, project.get("feature"))):
         raise Stop("Checkout differs from the feature branch. Check the run before resuming.")
     return branch, head
@@ -56,6 +60,13 @@ def work_left(cfg: dict) -> str:
     raise Stop(result.get("reason") or "Resolve parked or active tickets before QA.")
 
 
+def blank(value):
+    """Zero and False are valid expected outcomes."""
+    if isinstance(value, (dict, list)):
+        return not value or any(blank(v) for v in (value.values() if isinstance(value, dict) else value))
+    return value is None or isinstance(value, str) and not value.strip()
+
+
 def contract_size(repo: str) -> int:
     """Count verifiable cases. Explicit but blank expectations cannot demonstrate success."""
     eng = Path(repo) / ".engine"
@@ -63,9 +74,7 @@ def contract_size(repo: str) -> int:
         raise Stop("The done contract is missing or invalid. Check .engine/golden/golden.yaml.")
     contract = gwstack.read_yaml(eng / "golden" / "golden.yaml")
     for entry in contract.get("files") or []:
-        expected = entry.get("expect")
-        if "expect" in entry and (not expected or isinstance(expected, dict) and
-                                  any(v is None or isinstance(v, str) and not v.strip() for v in expected.values())):
+        if blank(entry.get("expect")):
             raise Stop("Confirm the blank golden expectations before accepting a sweep.")
     return len(contract.get("files") or []) + len(contract.get("checks") or [])
 

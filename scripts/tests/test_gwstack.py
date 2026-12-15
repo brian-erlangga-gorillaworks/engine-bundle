@@ -142,8 +142,8 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("frontend parallel must be 1 to 3", self.check()[1])
 
     def test_review_rounds_capped(self) -> None:
-        self.edit("config.yaml", "review_rounds: 2", "review_rounds: 9")
-        self.assertIn("review_rounds over 3", self.check()[1])
+        self.edit("config.yaml", "review_rounds: 4", "review_rounds: 9")
+        self.assertIn("review_rounds over 6", self.check()[1])
 
     def test_dispatch_lines(self) -> None:
         self.assertIn("model=claude-sonnet-5-5 effort=medium", run("--repo", self.repo, "dispatch", "owner", "--department", "frontend")[1])
@@ -272,6 +272,33 @@ class SprintFlowTest(unittest.TestCase):
             run("--repo", self.repo, "worktree", "ensure", "nobody")
         with self.assertRaises(SystemExit):
             run("--repo", self.repo, "worktree", "ensure", "frontend", "--slot", "2")
+
+    def test_prune_protects_running_and_locked_checkouts(self) -> None:
+        import subprocess
+        from unittest.mock import patch
+        self.git("add", ".engine")
+        self.git("commit", "-qm", "configured")
+        self.git("push", "-q", "origin", "HEAD:feature/demo")
+        active, locked, busy, spare = (os.path.join(self.base, n) for n in ("active", "blocked", "busy", "spare"))
+        for path in (active, locked, busy, spare):
+            self.git("worktree", "add", "-q", "--detach", path, "origin/feature/demo")
+        self.git("worktree", "lock", locked)
+        git = gwstack.git
+        def run_git(repo, *args, **kwargs):
+            if args == ("worktree", "remove", busy):
+                raise subprocess.CalledProcessError(1, args, stderr="busy")
+            return git(repo, *args, **kwargs)
+        with patch.object(gwstack, "git", side_effect=run_git) as calls:
+            self.assertEqual(run("--repo", active, "worktree", "prune")[0], 0)
+            self.assertFalse(any(c.args[1:3] in (("worktree", "prune"), ("worktree", "remove"))
+                                 for c in calls.call_args_list))
+            code, out = run("--repo", active, "worktree", "prune", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("locked worktree", out)
+        self.assertIn("could not remove: busy", out)
+        self.assertFalse(os.path.exists(spare))
+        for path in (active, locked, busy):
+            self.assertTrue(os.path.isdir(path), path)
 
     def test_prune_keeps_work_and_removes_only_on_apply(self) -> None:
         run("--repo", self.repo, "worktree", "ensure", "frontend")

@@ -5,6 +5,8 @@ description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual 
 
 # /ship
 
+Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
+
 Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.
 
 **Runner phase.** If `GWSTACK_PHASE=ship`, perform the build pass only. Follow sections 0–2b, finish available fixes and write the build report in `ENGINE.md` section 7. Return immediately. Python owns the remaining phases.
@@ -21,7 +23,7 @@ Fourth spell. It replaces the old `go` and the lead prompt you used to type. **B
 
 ## Your brief (this is the lead prompt, so the owner never types it)
 You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins over this page, never over `ENGINE.md` section 5.
-- **Git is the truth about what is built; Linear is the intent.** Read the feature branch (its log, its diff from the base, the code) to know what exists, and Linear (and the PRD) to know what it is for and what is left. Where they disagree, the branch wins for "done" and Linear is corrected in the next batch. Linear is context, not a script: restructure, skip or add work as the code teaches you; no agent waits on it.
+- Use the approved PRD for behavior, recorded decisions for technical constraints, the approved mock for interactions, and Linear for scheduling. Compare with Git and executable evidence at the current commit. Resolve conflicts before acting. Use `docs/context.md` and the local context helper to find the relevant links. Never infer completion from a ticket or branch alone.
 - **Use the queue** in `skills/gwstack-run` section 2. Keep each change and its tests in the same context. Load playbooks when needed. Separate parallel work only for independent changes. Use fresh QA for review. Do not start idle agents or relay transcripts.
 - **Everything goes to the feature branch.** Never commit, push or merge to the base branch or main. Promoting the branch is the owner's call.
 - **The owner is not your test loop.** Ping only when the verification below passes on its own, in one line with what changed and the screenshots. Otherwise only when stuck or a decision is theirs.
@@ -68,8 +70,8 @@ Every change gets an AI review and a risk tier; the tier decides how many humans
 2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
 3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
    - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.
-   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
-4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai risky` merges it. Nothing waits on them except that PR; the swarm works on.
+   - strict flow or a PR: follow `docs/delivery.md`. Run independent `verify-pr` and preview the pinned feature merge. Only apply with explicit delegation and enabled external policy. Hold if proof or configuration is missing.
+4. **Risky**: wait for one designated human to approve the current PR head. Include the reasons in the review request. Use the same verified delivery gate and explicit authorization. Never use autonomous delivery for this PR. Continue independent work.
 5. **Steward, every open PR**: a QA agent keeps each waiting PR ready to land: merges the feature branch into it on a conflict, fixes failing tests at the root (never skips one), and re-runs the AI review on the delta. The steward never approves and never merges; only the gate does.
 6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
 
@@ -78,16 +80,24 @@ After the plan's tickets are green on every loop in section 2, keep going withou
 1. **Sweep**: run `/sweep` (`skills/sweep`): a QA swarm walks every page and flow and files each bug in Linear with screenshots.
 2. **Fix**: the departments fix every filed bug as sprint items, each with its failing step turned green. A reachable state with no UI gets one built (the message, the way forward), not a guard that hides it. Every new state the sweep found goes into the done contract.
 3. **Polish**: once a sweep files no blocking bug, run `/sweep --fix` for the polish findings (`skills/gwstack-polish`).
-4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to `limits.hunt_passes` (3) sweeps. What is still open after that goes to the owner as one list with a recommendation each.
+4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to the project's `limits.hunt_passes`. When the same check fails on two different revisions, follow `skills/gwstack-run` section 4 for one fresh planner-tier repair within budget. Park the finding if it survives that attempt. Keep the findings and give one recommendation per remaining item.
 
 Stop and ask the owner only for: a decision that changes the goal, a risky change's one review (section 2b, batched; the loop keeps going meanwhile), anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
 
 ## 4. Fresh review and manual QA
 
+During interactive repairs, record confirmed causes through `skills/correct` using the original ticket IDs. Before the final sweep run `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> status`. Resolve pending causes as part of the build. A full headless ship collects the sweep and review findings itself. Never count the same defect again under a different ID. The proof gate runs all tracked prevention checks on every full ship.
+
+For interactive full ship, use the engine script below in the authorized test environment. Review the project's commands before executing them. Use the exact feature branch and full commit. Resolve missing setup with [the verification guide](../../docs/verification.md). A diagnostic sweep never grants readiness.
+
+1. Run `python -B <engine>/scripts/gwstack_proof.py --repo <checkout> --branch <feature> --head <sha>` before the final sweep. Keep its `inputs` fingerprint. After the clean sweep, repeat with `--expect <inputs> --run`. Require success and keep the returned check IDs and exit codes. A plan alone cannot pass.
+2. Give the fresh verifier the result. Independently exercise the changed journey with synthetic data in the actual app or its harness, including a failure or recovery path. Check the observable effect, such as saved rows after a reload. For a bug fix require a failing reproduction on the broken behavior and a passing regression on the fix. Check for skipped, stub-only or vacuous assertions. If the environment prevents independent verification, report it pending.
+3. After review repeat the first command with `--expect <inputs>` and without `--run`. A changed revision, dirty product tree, changed input or failed check invalidates the earlier result. Rerun on stable inputs. Never copy a green verdict between revisions.
+
 Start a fresh reviewer in a separate, read-only context at the QA tier. Supply the feature branch, full SHA, base and done contract. Have it inspect the diff, callers and tests without the builder transcript. Require a clean verdict with evidence at that exact SHA. A concrete defect returns to the builder and repeats verification with a new reviewer, within `limits.review_rounds`. Missing evidence, an unavailable reviewer or exhausted rounds stops the run. Recheck the branch and SHA before sending the result.
 Only when section 3 ends clean: `Ready for your QA pass at <sha> on <branch>: <what changed>. Golden <n>/<n>, pipeline eval <score>, e2e green, sweep clean.` With screenshots of the changed screens. What the owner finds (text, screenshots, or Linear issues labelled `bug` or `feedback`) comes back as sprint items and re-enters the loop at step 2.
 
-In the headless loop, Python runs the final review and sends the result. Never launch a duplicate reviewer for that step.
+In the headless loop, Python runs the configured checks in the verifier phase, then gives their results to the read-only reviewer. Require real application checks in the project harness. The reviewer inspects those assertions and the diff. Never launch a duplicate reviewer or announce readiness from a single session.
 
 ## 5. Done
 `skills/gwstack-run` section 7, plus the pipeline eval passing and a clean sweep. Never open or merge anything into the base branch; promoting the feature branch is the owner's call.

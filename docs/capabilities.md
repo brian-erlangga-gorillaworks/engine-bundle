@@ -1,0 +1,49 @@
+# Engine regression checklist
+
+Run `python -B scripts/check_capabilities.py --run` from the bundle root. The default command checks discovery only. CI runs the entire Python suite with both YAML loaders and checks that each named regression actually passed. Browser and Studio board tests run in the UI job. See [the branch audit](regression-audit.md) for scope.
+
+When replacing an implementation, keep the behavior and update the test reference if its name changes. Retiring a capability requires an explicit change to the baseline in the checker and a reason in the audit. New protections need a failure case that would have caught the original problem.
+
+| Key | Required behavior | Regression in scripts/tests |
+|---|---|---|
+| handoff | Read only the requested local project brief | `test_chat_preview.PreviewTest.test_handoff_is_explicit_scoped_and_only_reads_brief` |
+| routing | Resolve model and effort before setup | `test_chat_preview.PreviewTest.test_action_models_are_available_before_project_setup` |
+| discovery | Hold ambiguous overwrites and missing user journeys | `test_parallel.BatchTests.test_discovery_rejects_assumed_overwrite_and_lost_scope` |
+| traceability | Find existing specs from plain English | `test_context.ContextTests.test_existing_docs_and_plain_english` |
+| drift | Invalidate proof when approved inputs change | `test_context.ContextTests.test_plan_scope_and_all_bound_sources_invalidate_proof` |
+| budget | Reject paused work before spending sessions | `test_ship.ShipTest.test_codex_stopped_or_strict_build_never_reserves_a_session` |
+| queue | Respect blockers, slots and overlapping paths | `test_queue.QueueTest.test_collisions_unknown_paths_and_unplanned_agent` |
+| worktree | Preserve active, locked and busy checkouts | `test_gwstack.SprintFlowTest.test_prune_protects_running_and_locked_checkouts` |
+| parallel | Combine independent workers before one sweep and review | `test_parallel.BatchTests.test_concurrent_workers_then_one_sweep_and_review` |
+| patch | Bind integrated changes to worker file contents | `test_parallel.BatchTests.test_combined_patch_matches_worker_blobs` |
+| limit | Enforce the project limit on the combined commit | `test_parallel.BatchTests.test_combined_commit_obeys_project_limit` |
+| tree | Check the committed tree and parent | `test_parallel.BatchTests.test_commit_must_preserve_the_checked_tree` |
+| pause | Stop paused integrations after fetch | `test_parallel.BatchTests.test_pause_during_local_fetch_prevents_feature_update` |
+| isolation | Prevent unrelated changes from entering a commit | `test_ship.ShipTest.test_codex_never_commits_unrelated_changes` |
+| repair | Allow progress through a fourth review | `test_ship.ShipTest.test_repair_extended_progress_and_fourth_review` |
+| escalation | Retry recurring evidence once with a fresh builder | `test_ship.ShipTest.test_codex_repeated_finding_gets_one_fresh_builder_then_full_verification` |
+| resume | Keep escalation state through a budget pause and park persistent defects | `test_ship.ShipTest.test_codex_escalation_survives_budget_pause_then_parks_on_third_failure` |
+| review | Keep reviewer input independent of the builder report | `test_fresh_reviewer.FreshReviewerTest.test_fresh_restricted_query_sees_the_diff_and_no_builder_report` |
+| proof | Require executable acceptance even with a green report | `test_ship.ShipTest.test_green_claim_cannot_replace_failing_golden_command` |
+| controls | Require the intended negative control to fail | `test_proof.ProofTest.test_only_intended_failure_is_a_negative_control` |
+| skips | Reject skipped, retried or empty browser evidence | `test_proof.ProofTest.test_playwright_rejects_skips_empty_expected_failures_and_retries` |
+| prevention | Reject vacuous regression checks | `test_correct.CorrectTest.test_rule_runs_on_new_checkout_and_vacuous_driver_fails` |
+| pipeline | Detect a field regression against the saved baseline | `test_pipeline_eval.EvalTest.test_passes_then_baseline_then_catches_regression` |
+| risk | Hold high-risk paths and oversized changes for a human | `test_review.ClassifyTest.test_risky_paths_size_and_ai` |
+| human | Require one current independent approval on risky work | `test_shadow.Decisions.test_risky_needs_one_current_independent_vote` |
+| shadow | Keep offline decisions read-only | `test_shadow.Checkout.test_runner_offline_repeat_no_side_effects` |
+| workflow | Reject stale attempts, changed code and partial jobs | `test_pr_ci.Workflow.test_stale_attempt_moved_code_and_incomplete_or_ambiguous_jobs` |
+| ready | Block ambiguous or moving Ready evidence | `test_pr_ci.Workflow.test_ambiguous_and_moving_ready` |
+| merge | Verify a PR before merging the pinned change | `test_delivery.Verification.test_real_commands_then_fresh_review_then_pinned_merge` |
+| parent | Hold changed CI and refuse to confirm an unexpected squash parent | `test_delivery.Adapters.test_ci_drift_and_wrong_squash_parent_never_confirm` |
+| legacy | Block direct merges from a supplied verdict | `test_review.MergeCliTest.test_legacy_merge_cannot_bypass_receipts` |
+| automatic | Require opt-in and prevent blind retries | `test_autodelivery.AutomaticDelivery.test_explicit_opt_in_and_no_blind_retry` |
+| selection | Stop if Ready changes during selection | `test_autodelivery.AutomaticDelivery.test_ready_transition_during_selection_holds_the_action` |
+| tracker | Require proof for completion labels | `test_watch.WatchTest.test_no_done_label_for_a_clean_verdict_without_fresh_proof` |
+| linear | Move only the intended active issue state | `test_delivery.Adapters.test_move_only_exact_active_state` |
+| outcomes | Track regressions per merge risk tier | `test_review.OutcomeTest.test_stats_and_advice` |
+| gallery | Expose only indexed local captures | `test_gallery.GalleryTest.test_embeds_only_indexed_captures_once_and_escapes_html` |
+| studio | Require review evidence before showing saved loops | `test_studio_loops.StudioLoopsTest.test_sparse_flight_rows_do_not_create_review_loops` |
+| dashboard | Preserve current and recent worktrees in the source view | `test_studio_source.SourceDeskTest.test_active_worktrees_keeps_this_checkout_and_the_newest` |
+| usage | Avoid counting cached tokens twice | `test_usage.UsageTest.test_phases_are_additive_and_cache_is_included_once` |
+| evals | Detect an engine score regression | `test_evals.EvalsTest.test_compare_flags_regressions` |

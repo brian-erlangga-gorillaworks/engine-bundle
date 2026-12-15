@@ -24,7 +24,7 @@ class GuardTest(unittest.TestCase):
         for cmd in ["git push origin HEAD:feature/pdf-import", "git push origin feature/x", "git pull --rebase origin main",
                     "git fetch origin main", "git log main..HEAD", "npm test", "gh api repos/o/r/pulls/3",
                     "git diff main...HEAD", "git checkout -b fix-x",
-                    "python3 ~/code/engine-bundle/scripts/gwstack_review.py merge --pr 12 --ai low"]:
+                    "python3 ~/code/engine-bundle/scripts/gwstack_review.py classify --ai low"]:
             self.assertIsNone(r.guard_bash(cmd, PROTECTED), cmd)
 
 

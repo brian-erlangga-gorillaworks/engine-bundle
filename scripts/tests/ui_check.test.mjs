@@ -146,7 +146,9 @@ test("detector findings are amber, run once per file, and a bad output never sto
   const good = path.join(work, "a & b.html");
   fs.copyFileSync(path.join(FIX, "good.html"), good);
   const env = {
-    PATH: `${path.join(FIX, "fakebin")}${path.delimiter}${process.env.PATH}`,
+    // Replicate an inherited Windows desktop PATH longer than cmd.exe's limit.
+    PATH: [path.join(FIX, "fakebin"), process.env.PATH, ...(process.platform === "win32"
+      ? Array(Math.ceil(8300 / (work.length + 1))).fill(work) : [])].join(path.delimiter),
     npm_config_offline: "true",
     UI_CHECK_EXPECTED_TARGET: good, UI_CHECK_FAKE_COUNT: count, UI_CHECK_FAKE_DETECTOR: output,
   };

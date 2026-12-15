@@ -10,7 +10,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/codex/AGENTS.md"
 version="$(sed -n 's/^## \[\(v[0-9][^]]*\)\].*/\1/p' "$root/CHANGELOG.md" | head -1)"
 version="${version:-unreleased}"
-skills=(spec mock ticket ship sweep gwstack gwstack-setup gwstack-plan gwstack-run gwstack-sprint gwstack-audit gwstack-polish gwstack-next gwstack-build gwstack-qa gwstack-fix verify-harness gwstack-extras)
+skills=(spec mock ticket ship sweep correct gwstack gwstack-setup gwstack-plan gwstack-run gwstack-sprint gwstack-audit gwstack-polish gwstack-next gwstack-build gwstack-qa gwstack-fix verify-harness gwstack-extras)
 
 strip_front() { awk 'NR==1 && /^---$/ {f=1; next} f && /^---$/ {f=0; next} !f'; }
 

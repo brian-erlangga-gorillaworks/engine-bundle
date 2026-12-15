@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import tempfile
 import time
 
 import gwstack
+import gwstack_context as intent
+import gwstack_correct as correct
 import gwstack_review
 import gwstack_reviewer as qa
 import gwstack_ship as ship
@@ -20,6 +23,15 @@ import gwstack_ship as ship
 def cli(cfg):
     name = str(cfg["codex"].get("cli") or ("codex.exe" if os.name == "nt" else "codex"))
     return shutil.which(os.path.expanduser(name))
+
+
+def verification_prefix(cfg):
+    """Keep repository commands inside the Codex sandbox, including on Windows."""
+    exe = cli(cfg)
+    if not exe:
+        raise ship.Stop("Codex sandbox unavailable for verification.")
+    flags = ["-c", "windows.sandbox=elevated"] if os.name == "nt" else []
+    return [exe, "sandbox", *flags, "-c", "sandbox_mode=workspace-write", "--"]
 
 
 def environment(cfg, phase):
@@ -33,7 +45,11 @@ def environment(cfg, phase):
 def check(cfg):
     errors = []
     opts = cfg["codex"]
-    for key in ("effort", "reviewer_effort"):
+    if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
+        errors.append("Set codex.parallel_builders from 1 to 4.")
+    if type(opts.get("escalate", True)) is not bool:
+        errors.append("Set codex.escalate to true or false.")
+    for key in ("effort", "reviewer_effort", "escalation_effort"):
         if opts.get(key) and opts[key] not in ("low", "medium", "high", "xhigh", "max"):
             errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
@@ -75,6 +91,7 @@ def preflight(cfg, spell):
     repo = cfg["repo"]
     branch, head = ship.feature(cfg)
     ship.pin(cfg, branch, head)
+    intent.fingerprint(repo)
     if gwstack.git(repo, "rev-parse", "--verify", "--quiet", "@{upstream}", check=False).strip():
         behind = int(gwstack.git(repo, "rev-list", "--count", "HEAD..@{upstream}"))
         if behind:
@@ -106,7 +123,7 @@ def schema(phase):
     if phase == "ship":
         fields["changed_files"] = {"type": "array", "items": string}
     if phase == "sweep":
-        fields.update(golden=obj(**{"pass": count, "total": count}), e2e_passed=flag,
+        fields.update(patterns=correct.SCHEMA, golden=obj(**{"pass": count, "total": count}), e2e_passed=flag,
                       sweep_clean=flag, open_bugs=count,
                       pipeline_eval={"anyOf": [obj(passed=flag, summary=string), {"type": "null"}]})
     return obj(**fields)
@@ -139,16 +156,28 @@ def metrics(stream):
 def target(cfg, phase):
     preset = gwstack.codex_target(phase, cfg["engine"])
     opts = cfg["codex"]
+    if phase == "ship" and cfg.get("_escalated"):
+        if opts.get("escalate", True) is not True:
+            raise ship.Stop("The same finding repeated and Codex escalation is disabled.")
+        if opts.get("model") and opts["model"] != preset["model"] and not opts.get("escalation_model"):
+            raise ship.Stop("Builder model pinned. Configure codex.escalation_model for a stronger repair.")
+        planner = gwstack.codex_target("ticket", cfg["engine"])
+        stronger = {k: opts.get("escalation_" + k) or v for k, v in planner.items()}
+        efforts = ("low", "medium", "high", "xhigh", "max")
+        if stronger["model"] == (opts.get("model") or preset["model"]) and (
+                efforts.index(stronger["effort"]) <= efforts.index(opts.get("effort") or preset["effort"])):
+            raise ship.Stop("No stronger repair tier configured. Inspect the repeated finding.")
+        return stronger
     prefix = "reviewer_" if phase == "review" else ""
     return {key: opts.get(prefix + key) or preset[key] for key in ("model", "effort")}
 
 
-def invoke(cfg, phase, prompt):
+def invoke(cfg, phase, prompt, *, response_schema=None):
     opts = cfg["codex"]
-    reviewing = phase == "review"
-    with tempfile.TemporaryDirectory(prefix="gwstack-") as folder:
+    reviewing = phase in ("review", "spec")
+    with tempfile.TemporaryDirectory(prefix="gwstack-", ignore_cleanup_errors=True) as folder:
         spec, result = Path(folder, "schema.json"), Path(folder, "result.json")
-        spec.write_text(json.dumps(schema(phase)), encoding="utf-8")
+        spec.write_text(json.dumps(response_schema or schema(phase)), encoding="utf-8")
         args = [cli(cfg), "exec", "--ephemeral", "--ignore-user-config", "-c", "approval_policy=never",
                 "--sandbox", "read-only" if reviewing else "workspace-write", "--cd", cfg["repo"],
                 "--json", "--color", "never", "--output-schema", str(spec), "--output-last-message", str(result)]
@@ -165,14 +194,23 @@ def invoke(cfg, phase, prompt):
                                   start_new_session=os.name != "nt") as proc:
                 try:
                     proc.communicate(prompt.encode("utf-8"), timeout=opts["timeout_seconds"])
-                except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                except (subprocess.TimeoutExpired, KeyboardInterrupt) as cause:
                     if os.name == "nt":
                         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
                     else:
                         os.killpg(proc.pid, signal.SIGKILL)
-                    proc.kill()
+                    if proc.poll() is None:
+                        proc.kill()
                     proc.wait()
-                    raise ship.Stop("Codex timed out or was interrupted. Inspect the checkout before retrying.")
+                    events.seek(0)
+                    try:
+                        partial = {**metrics(events), "requested": requested, "partial_usage": True}
+                    except ship.Stop:
+                        partial = {"requested": requested, "partial_usage": True}
+                    error = ship.Stop("Codex timed out or was interrupted. Inspect the checkout before retrying.")
+                    error.usage = partial
+                    error.timed_out = isinstance(cause, subprocess.TimeoutExpired)
+                    raise error
             if proc.returncode or not result.is_file() or result.stat().st_size > 32768:
                 raise ship.Stop(f"Codex exited {proc.returncode} without a usable report. Check CLI login and limits.")
             events.seek(0)
@@ -182,6 +220,7 @@ def invoke(cfg, phase, prompt):
 def commit(cfg, branch, head, report, rules):
     """The workspace sandbox protects .git. Commit exactly the builder's declared product files."""
     repo = cfg["repo"]
+    intent.fingerprint(repo)
     if ship.feature(cfg, branch)[1] != head:
         raise ship.Stop("The builder's starting commit changed.")
     changed = gwstack.git(repo, "diff", "--no-renames", "--name-only", "-z", "HEAD", "--", *ship.PRODUCT)
@@ -224,8 +263,23 @@ def commit(cfg, branch, head, report, rules):
     return new_head
 
 
-def prompt(cfg, phase, branch, head, text):
+def prompt(cfg, phase, branch, head, text, *, telemetry=None):
     repo = cfg["repo"]
+    data = intent.load(repo)
+    selected = ""
+    if data:
+        ticket = cfg.get("_ticket", "")
+        selected = intent.select(data, text, ticket if ticket in data["tickets"] else "",
+                                 full=phase != "ship")
+
+    def compose(**parts):
+        result = "\n".join(section for section in parts.values() if section)
+        if telemetry is not None:
+            telemetry.update(chars=len(result), sections={
+                name: [hashlib.sha256(section.encode("utf-8")).hexdigest(), len(section)]
+                for name, section in parts.items() if section})
+        return result
+
     common = f"""Local headless {phase} in {repo}. Run git rev-parse HEAD and git branch --show-current.
 Expected {branch} at {head}. Block on mismatch, missing evidence or an unavailable shell.
 Use local shell and files only. No external integrations, MCP, subagents, other model CLI calls,
@@ -233,42 +287,72 @@ git writes, remote operations, deployments or permission changes. Omit personal 
     if phase == "review":
         with tempfile.TemporaryDirectory() as scratch:
             try:
-                diff = qa._diff(repo, cfg["base_branch"], head, Path(scratch))
+                pinned = cfg.get("_pr_base")
+                diff = qa._diff(repo, cfg["base_branch"], head, Path(scratch), pinned=pinned)
             except qa._Unavailable as exc:
                 raise ship.Stop(str(exc)) from exc
             if isinstance(diff, Path):
-                base = cfg["base_branch"]
+                base = pinned or ("origin/" + cfg["base_branch"])
+                fallback = "" if pinned else f" (use local {cfg['base_branch']} if {base} is absent)"
                 diff = (f"Inspect the full diff locally in pages with git diff --no-ext-diff --no-textconv "
-                        f"origin/{base}...{head} (use local {base} only if origin/{base} is absent). "
+                        f"{base}...{head}{fallback}. "
                         f"Exclude from .engine/ these paths: {', '.join(qa.EXCLUDED)}.")
-            return f"{common}\n{qa.PROMPT}\n{diff}"
+            return compose(guidance=common, playbook=qa.PROMPT, requirements=selected,
+                           task=qa.evidence(cfg), review=str(diff))
     engine = Path(cfg["engine"])
-    skill = (engine / "skills" / phase / "SKILL.md").read_text(encoding="utf-8")
+    path = engine / "skills" / phase / "SKILL.md"
+    skill = path.read_text(encoding="utf-8")
     if phase == "ship":
+        # The local runner owns scheduling, remote actions, and QA. Keep the
+        # implementation contract and verification rules, with a path for detail.
+        if "## 1. Build" in skill and "## 2b. Review gate" in skill:
+            skill = skill.split("Handle `/ship status`", 1)[0] + "## 1. Build\n" + (
+                skill.split("## 1. Build", 1)[1].split("## 2b. Review gate", 1)[0])
         task = """Build and test the requested local batch in this checkout yourself. Use .engine/plan.md,
 mark proven tickets done there. No PRs or worktrees. Do not change contracts, protected or strict paths.
 List every edited product file including plan.md in changed_files using repo-relative slash paths,
 excluding live .engine reports. Python commits that exact list. Return the starting SHA, no sweep or review."""
+        if cfg.get("_ticket"):
+            skill = skill.split("## 2. Verification loops", 1)[0]
+            task = f"""Build and test only ticket {cfg['_ticket']} within the supplied paths in this isolated
+copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
+updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
+Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
+        if cfg.get("_escalated"):
+            task += """
+Fresh repair after the same finding failed twice. Reproduce it independently and test the assumption
+behind the previous approach before editing. Give the new evidence and regression check. Stay within
+the original scope. Do not relax acceptance criteria or consult old builder transcripts."""
     else:
         task = """One complete report-only sweep including polish, golden checks, e2e and configured pipeline eval.
 No product changes or fixes. Save reproducible findings under .engine/sweep/ and summarize the top failures.
 Use done for a completed sweep even on red. Use blocked for missing prerequisites, skipped tests or
 unknown expected outcomes. pipeline_eval is null only when no pipeline applies."""
-    return f"""{common}
-Owner request for this phase: {text}
-Use the following playbook. Read relevant sections of {engine}/ENGINE.md and supporting skills as needed.
+        if cfg.get("_sweep_folder"):
+            task += f"""
+Use only {cfg['_sweep_folder']}/ for output. Save confirmed findings incrementally as a JSON array in
+bugs.json, one object per issue with unique id, title, screen, department, severity (blocking or polish)
+and screenshot. Include the full HEAD in report.md. Do not render a gallery or duplicate reports.
+Python assembles the gallery. Prioritize running existing checks and reproducing bugs. Return structured
+results before the {cfg['codex']['timeout_seconds']} second limit. Reserve time to report incomplete work as blocked."""
+        task += "\n" + correct.PROMPT
+    guidance = f"""Read relevant sections of {path} and {engine}/ENGINE.md as needed.
 --- playbook ---
-{skill}
+"""
+    rules = f"""
 --- local execution rules override the playbook ---
 {task}
 The runner owns scheduling, Git and reporting. Use only the local plan. No polling, Linear or owner pings.
 Return structured output only. Leave needs_owner empty unless blocked. Report concise proof and failures.
 Keep summary below 1000 characters. No transcript. Do not write .engine/report.json."""
+    return compose(guidance=f"{common}\nOwner request for this phase: {text}\n{guidance}",
+                   requirements=selected, playbook=skill, task=rules)
 
 
 def session(cfg, phase, text="", branch="", head=""):
     started = time.monotonic()
     usage = {"turns": 0}
+    telemetry = {}
     try:
         if phase not in ("ship", "sweep", "review"):
             raise ship.Stop("Local Codex supports ship and report-only sweep. Use an interactive chat for discovery.")
@@ -276,7 +360,10 @@ def session(cfg, phase, text="", branch="", head=""):
             branch, head = ship.feature(cfg)
         ship.pin(cfg, branch, head)
         rules = gwstack_review.review_config(cfg["repo"])
-        report, usage = invoke(cfg, phase, prompt(cfg, phase, branch, head, text))
+        if phase == "sweep" and os.name == "nt":
+            # Let the runner create the report root so Windows cleanup can traverse it.
+            (Path(cfg["repo"]) / cfg.get("_sweep_folder", ".engine/sweep")).mkdir(parents=True, exist_ok=True)
+        report, usage = invoke(cfg, phase, prompt(cfg, phase, branch, head, text, telemetry=telemetry))
         if phase == "review":
             if not qa._valid(report, branch, head):
                 raise ship.Stop("Missing independent verdict or evidence at this head.")
@@ -294,9 +381,10 @@ def session(cfg, phase, text="", branch="", head=""):
         ship.pin(cfg, branch, head)
         subtype = "success"
     except ship.Stop as exc:
+        usage = getattr(exc, "usage", usage)
         report = dict(spell=phase, outcome="blocked", summary=str(exc), branch=branch, head=head)
-        subtype = "blocked"
-    return dict(spell=phase, ok=subtype == "success", subtype=subtype, report=report,
+        subtype = "timeout" if getattr(exc, "timed_out", False) else "blocked"
+    return dict(spell=phase, ok=subtype == "success", subtype=subtype, report=report, context=telemetry,
                 seconds=round(time.monotonic() - started, 1), **usage)
 
 

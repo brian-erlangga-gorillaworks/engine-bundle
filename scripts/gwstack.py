@@ -44,7 +44,7 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150,
+DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 4, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 6, "fix_lines": 150,
                   "commit_lines": 150, "linear_sync_hours": 2}
 
 # What gwstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
@@ -62,7 +62,7 @@ V1_PATHS = [
     (".github/workflows/engine-checks.yml", "ask", "v1 CI checks added on the owner's yes; changing CI needs the owner's yes"),
 ]
 MAX_PARALLEL = 3
-CHECK_KINDS = ("flow", "states", "scenario", "eval", "redteam", "command", "ux")
+CHECK_KINDS = ("flow", "states", "scenario", "eval", "redteam", "command", "ux", "regression")
 
 try:  # pragma: no cover - depends on the environment
     import yaml  # type: ignore
@@ -268,6 +268,15 @@ def check_config(cfg: dict) -> list[str]:
         out.append(f"config: mode must be one of {', '.join(MODES)}")
     if cfg.get("flow", "sprint") not in FLOWS:
         out.append(f"config: flow must be one of {', '.join(FLOWS)}")
+    if "ci" in cfg:
+        from gwstack_pr_ci import workload
+        if not isinstance(cfg["ci"], dict):
+            out.append("config: ci must be a mapping")
+        else:
+            try:
+                workload(cfg)
+            except ValueError as exc:
+                out.append(f"config: {exc}")
     max_agents = (cfg.get("swarm") or {}).get("max_agents", 6)
     if not isinstance(max_agents, int) or not 1 <= max_agents <= 12:
         out.append("config: swarm.max_agents must be a whole number from 1 to 12")
@@ -277,8 +286,9 @@ def check_config(cfg: dict) -> list[str]:
     for key, value in cfg["limits"].items():
         if not isinstance(value, int) or value < 1:
             out.append(f"config: limits.{key} must be a whole number of 1 or more")
-    if cfg["limits"].get("review_rounds", 2) > 3:
-        out.append("config: limits.review_rounds over 3 turns review into a loop that does not end")
+    rounds = cfg["limits"]["review_rounds"]
+    if type(rounds) is int and rounds > 6:
+        out.append("config: limits.review_rounds over 6 exceeds the review cap")
     models = cfg.get("models") or {}
     for mode in MODES:
         for role in ROLES:
@@ -420,6 +430,8 @@ def check_golden(repo: str) -> list[str]:
             out.append(f"golden: check {name!r} kind must be one of {', '.join(CHECK_KINDS)}")
         elif c["kind"] in ("flow", "states", "scenario") and not c.get("path") and not c.get("run"):
             out.append(f"golden: check {name!r} has no path to drive")
+        elif c["kind"] == "regression" and not (c.get("broken_run") and c.get("run")):
+            out.append(f"golden: regression {name!r} needs broken_run and run")
         elif c["kind"] in ("eval", "redteam", "command") and not c.get("run"):
             out.append(f"golden: check {name!r} has no run command")
     ignore = os.path.join(engine_dir(repo), "golden", ".gitignore")
@@ -821,7 +833,9 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
 
         main = norm(main_checkout(repo))
         wanted = {norm(x) for x in slots.values()}
-        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) != main]
+        protected = {main, norm(repo)}
+        cwd = norm(os.getcwd())
+        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) not in protected]
         removed = kept = 0
         for w in trees:
             path = w["worktree"]
@@ -829,21 +843,32 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
             if norm(path) in wanted:
                 print(f"in use  {path}  [{branch}]")
                 continue
-            why = worktree_verdict(path)
+            if w.get("locked"):
+                why = "locked worktree"
+            elif cwd == norm(path) or cwd.startswith(norm(path) + os.sep):
+                why = "current working directory"
+            else:
+                why = worktree_verdict(path)
             if args.action == "list":
                 print(f"{'keep' if why else 'spare':7} {path}  [{branch}]" + (f"  # {why}" if why else ""))
             elif why:
                 kept += 1
                 print(f"keep    {path}  # {why}")
             elif args.apply:
-                git(repo, "worktree", "remove", path)
+                try:
+                    git(repo, "worktree", "remove", path)
+                except subprocess.CalledProcessError as exc:
+                    kept += 1
+                    print(f"keep    {path}  # could not remove: {(exc.stderr or str(exc)).strip()}")
+                    continue
                 removed += 1
                 print(f"removed {path}")
             else:
                 removed += 1
                 print(f"would remove {path}  [{branch}]")
         if args.action == "prune":
-            git(repo, "worktree", "prune")
+            if args.apply:
+                git(repo, "worktree", "prune")
             done = "removed" if args.apply else "would remove (dry run; --apply after the owner's yes)"
             print(f"worktree prune: {removed} {done}, {kept} kept with work in them; branches are never deleted")
         return 0

@@ -21,6 +21,8 @@ Use the existing checkout for your feature. Select the model and effort below th
 | Type in chat | What to expect |
 |---|---|
 | `$gwstack-chat preview` | Local branch, commit, known upstream lag, queue and acceptance blockers. No network, edits or additional sessions. |
+| `$gwstack-chat context prevent duplicate imports` | Find [requirements, relevant files and tests](context.md) using plain language. Suggested links need review. |
+| `$gwstack-chat usage` | Summarize available headless session costs in tokens by phase, elapsed session time and repeated prompt text. |
 | `$gwstack-chat handoff notes` | Resume context from a named local brief in read-only mode. |
 | `$gwstack-chat auto mock` | Design and test a clickable prototype. Use the current chat if it matches Astra High or request one worker at that tier. |
 | `$gwstack-chat auto ship` | Request Sol High for implementation and a fresh Astra High review at the final commit. |
@@ -28,6 +30,12 @@ Use the existing checkout for your feature. Select the model and effort below th
 | `$gwstack-chat fix the Save label and test it at 390px` | Reproduce, implement and test that issue in this chat. |
 | `$gwstack-chat sweep --report-only` | Full diagnostic when the local app and fixtures are ready. |
 | `$gwstack-chat ship` | Use the full playbook in chat. Completion requires all checks and fresh review. |
+| `$gwstack-chat shadow` | [Preview delivery](shadow.md) against GitHub and a Linear snapshot. No publishing, merges, requests or ticket edits. |
+| `$gwstack-chat ticket reconcile --report-only` | Map approved journeys to existing tickets and propose cleanup. No edits. |
+| `$gwstack-chat verify-pr 12` | [Verify a trusted PR](delivery.md) in a separate checkout with a full sweep, executable checks and a fresh reviewer. |
+| `$gwstack-chat deliver preview merge PR 12` | Check a single proposed operation against live state. |
+| `$gwstack-chat factory` | Run the [disposable factory trial](factory.md) with scripted responses, Git, a test service and Chromium. |
+| `$gwstack-chat autodeliver` | [Preview one eligible low-risk change](autodelivery.md) and list the holds. |
 
 Chat actions work without an unattended runner. Plain actions use your selected model. The optional `auto` prefix requests a worker only when needed and supported. Every full ship requires independent review. Model requests never move the desktop selector. Preview reads only locally known references and the local plan. It does not fetch, query Linear, launch models or verify the app. A preview with no blockers is not a release verdict. Keep existing project rules in mind, especially if another checkout still uses a coordinator-only workflow.
 

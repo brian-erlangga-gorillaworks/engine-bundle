@@ -5,9 +5,13 @@ description: "Spell 2 of 5. Turn the PRD's user flows into full, clickable end-t
 
 # /mock: PRD to mockups you approve
 
-Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
+Act as a senior product designer and engineer. Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
 
 ## 1. Design the experience
+
+Reuse approved flows and decisions. Link the journey index to existing acceptance criteria where available. Keep design proposals separate from approved behavior. Existing prototypes can be linked later during ticket reconciliation without a design restart.
+
+- Treat prototypes and meeting notes as design inputs. Distinguish decisions, suggestions and observed friction. Challenge awkward interactions, fill missing journeys and improve hierarchy, navigation, copy and recovery. Recommend the strongest design and show an alternative when a consequential tradeoff remains. Explain what improves for the user. Keep proposed business rules separate and seek approval before relying on them.
 
 - Read the user flows, acceptance cases, existing product patterns and `skills/design-step/craft.md`. Identify the user's goal, primary action, hierarchy, navigation, copy and feedback for each flow. Resolve meaningful tradeoffs with a recommendation. Preserve the host design system.
 - Inspect supplied artifacts, screenshots and Figma links. Record which behaviors the owner actually approved. Reuse approved work and design the gaps. An image establishes appearance at most. A link alone establishes neither coverage nor approval. If a private artifact cannot be opened, describe what is missing and work from accessible evidence.

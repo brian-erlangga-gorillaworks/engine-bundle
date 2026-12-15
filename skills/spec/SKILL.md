@@ -5,6 +5,8 @@ description: "Spell 1 of 5. Turn an idea into an ADR and a PRD in the product re
 
 # /spec: idea to ADR + PRD
 
+Act as a senior product manager and solutions architect. Recover the user's goals and constraints, challenge assumptions and separate confirmed requirements from proposals. Ask about decisions that change behavior. Define observable acceptance criteria before recommending an implementation.
+
 First of the five spells (`/spec`, `/mock`, `/ticket`, `/ship`, `/sweep`). Runs on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default): spend the best model where a mistake costs the most. Its output is what every later spell reads, so it is short, specific and checkable. **Done means** the owner said yes to both files and they are committed on the feature branch.
 
 ## 1. Read before asking
@@ -26,12 +28,14 @@ Scope: <in>  /  Out of scope: <out>
 User flows: <numbered, step by step, each ending in a visible result>  <- /mock draws these, /sweep walks them
 Golden inputs: <file or scenario -> what it must end as>               <- /ship gates on these
 Pipeline eval: <for LLM/reader features: inputs with known answers, fields that must match, tolerance>  (or "none")
-Acceptance: <checkable outcomes, 3 to 10>
+Acceptance: <checkable outcomes, 3 to 10, one per line with a stable AC01 style identifier>
 Risks: <what could make this fail, one line each>
 Open questions: <what is still unknown, with the default being used>
 ```
 
 ## 4. Write the ADR (under 500 words), one per real decision
+Assign identifiers yourself. Keep existing identifiers. For an approved older spec, derive links at ticket reconciliation without rewriting it or asking the owner to remember section numbers.
+
 Only for a decision someone could reasonably have made the other way: a new dependency, a data model, a model or vendor choice, sync vs async, where state lives. Use the repo's ADR format, else: `Status`, `Context`, `Decision`, `Options considered` (2 to 3, with the trade-off of each), `Consequences`. A feature with no such decision has no ADR; say so in the PRD.
 
 ## 4b. Write the done contract

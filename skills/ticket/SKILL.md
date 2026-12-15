@@ -5,15 +5,30 @@ description: "Spell 3 of 5. Turn the spec and mockups into a Linear project with
 
 # /ticket: spec + mocks to a Linear project
 
+Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Sequence independently verifiable changes, identify dependencies and give each ticket an observable outcome.
+
 Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and it lives in Linear (or `.engine/plan.md` with no Linear). Linear is the agents' context, not their script: `/ship` may restructure, skip or add work as it learns.
 
 | The owner says | Do |
 |---|---|
+| `/ticket reconcile --report-only` | Run only the read-only reconciliation below, then stop |
 | `/ticket` | sections 1 to 4 |
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
 | `/ticket <Linear project>` that already has issues | adopt it instead of recreating: `skills/gwstack-plan` section Adopt |
 
+## Read-only reconciliation
+
+Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
+
+For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to 4. Never write files, alter the queue, change Git state or modify Linear. Read the approved PRD, ADR, mock journeys, latest sweep and relevant test evidence. Compare the tested revision with the published feature, open PRs, local plan and existing Linear project including completed items and parent relationships. Page through all results. Flag missing approvals, unavailable data and stale evidence.
+
+Group by user outcome. Give each acceptance criterion one existing ticket or a proposed gap. Show a compact table of ticket ID, current state, evidence, proposed action and reason. Group unchanged rows by count. Separate duplicates, superseded scope, missing tests, implementation defects and unresolved decisions. Preserve useful history, dependencies, parent links and owner holds. A reference in a commit or screenshot is insufficient for Done. Recommend a small first regression trial and the order of remaining work.
+
+Ask for approval of specific changes. Stop here. A later request to apply an approved list requires re-reading affected issues and skipping anything that drifted. Never infer permission to delete, close unrelated work or start ship.
+
 ## 1. Attach gwstack if needed
+After approval of the plan and mappings, and only within authorized local edits, save the reviewed map as described in `docs/context.md`. Keep the source documents canonical. Linear carries references, scope and status. Never promote draft checks, mockups or inferred matches silently.
+
 No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the spec already gives (goal, golden inputs, Linear project, feature branch). Ask only what is still missing, in one message. With no spec, say so and offer `/spec` first.
 
 ## 2. Reality check

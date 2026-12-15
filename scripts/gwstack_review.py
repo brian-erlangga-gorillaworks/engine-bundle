@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""gwstack review gate: classify each change by risk, auto-merge the low-risk ones, send the risky ones to
-one human, and log outcomes so the classifier can be tuned.
+"""Classify changes and track outcomes. Use the external runner for verified PR delivery.
 
   gwstack_review.py classify [--base REF] [--head REF] [--files F ...] [--ai low|risky --ai-reason TEXT] [--repo PATH]
-  gwstack_review.py [--repo PATH] merge --pr N --reviewed-head SHA --ai low|risky [--owner-repo OWNER/REPO] [--ai-reason TEXT]
   gwstack_review.py outcome merged|reverted|escaped-bug|fixed-forward --ref PR_OR_SHA [--tier low|risky] [--note TEXT] [--repo PATH]
   gwstack_review.py stats [--days N] [--repo PATH]
 
@@ -12,7 +10,7 @@ exactly where it was, and the AI reviewer (QA) also says low. Low risk + green c
 + a clean AI review = auto-merge into the feature branch, no human. Risky = one human, the owner.
 Never more than one human. Nothing is ever auto-merged into the base branch or a protected branch.
 Settings: `review:` in .engine/config.yaml. Outcomes: .engine/review/outcomes.jsonl.
-Exit 0 ok (classify: low; merge: merged), 1 not (classify: risky; merge: refused), 2 usage error.
+Exit 0 ok (classify: low; merge: retired), 1 not (classify: risky; merge: refused), 2 usage error.
 """
 from __future__ import annotations
 
@@ -80,7 +78,8 @@ def eval_moved(repo: str) -> tuple[bool, str]:
     base_path = os.path.join(os.path.dirname(path), str(cfg.get("baseline", "baseline.json")))
     if not os.path.exists(base_path):
         return True, "pipeline eval has no baseline"
-    base = json.load(open(base_path, encoding="utf-8"))
+    with open(base_path, encoding="utf-8") as stream:
+        base = json.load(stream)
     now = pe.baseline_of(pe.evaluate(repo, cfg))
     if now["cases"] != base.get("cases") or now["smoke"] != base.get("smoke"):
         return True, "the pipeline eval result changed from the baseline"
@@ -164,7 +163,8 @@ def log_outcome(repo: str, kind: str, ref: str, tier: str = "", note: str = "", 
 def read_outcomes(repo: str, days: int | None = None) -> list[dict]:
     if not os.path.exists(outcomes_path(repo)):
         return []
-    rows = [json.loads(line) for line in open(outcomes_path(repo), encoding="utf-8") if line.strip()]
+    with open(outcomes_path(repo), encoding="utf-8") as stream:
+        rows = [json.loads(line) for line in stream if line.strip()]
     if days:
         cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
         rows = [r for r in rows if gwstack.parse_time(r["at"]) >= cutoff]
@@ -212,31 +212,6 @@ def git_files(repo: str, base: str, head: str) -> tuple[list[str], int]:
     return files, gwstack.counted_lines(numstat)[0]
 
 
-def gh(*args: str) -> Any:
-    out = subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
-    return json.loads(out) if out.strip() else {}
-
-
-def pr_facts(owner_repo: str, number: int) -> tuple[dict, list[str], int, bool, list[dict]]:
-    p = gh(f"repos/{owner_repo}/pulls/{number}")
-    files = gh(f"repos/{owner_repo}/pulls/{number}/files?per_page=100")
-    names = [f["filename"] for f in files]
-    lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if not gwstack.NOT_COUNTED.search(f["filename"]))
-    runs = gh(f"repos/{owner_repo}/commits/{p['head']['sha']}/check-runs?per_page=100").get("check_runs", [])
-    green = bool(runs) and all(r.get("status") == "completed" and r.get("conclusion") in ("success", "neutral", "skipped") for r in runs)
-    reviews = [{"state": r["state"], "user": r["user"]["login"], "commit_id": r.get("commit_id")}
-               for r in gh(f"repos/{owner_repo}/pulls/{number}/reviews?per_page=100")]
-    pr = {"base": p["base"]["ref"], "head_sha": p["head"]["sha"], "draft": p.get("draft", False),
-          "owner": owner_repo.split("/")[0]}
-    return pr, names, lines, green, reviews
-
-
-def origin_repo(repo: str) -> str:
-    url = subprocess.run(["git", "-C", repo, "remote", "get-url", "origin"], capture_output=True, text=True).stdout.strip()
-    tail = url.split("github.com")[-1].lstrip(":/")
-    return tail.removesuffix(".git")
-
-
 # ---------------------------------------------------------------- CLI
 
 def main(argv: list[str] | None = None) -> int:
@@ -267,42 +242,22 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.path.abspath(args.repo)
     cfg = review_config(repo)
 
-    if args.cmd in ("classify", "merge"):
-        if args.cmd == "classify":
-            if args.files is not None:
-                files, lines = args.files, args.lines
-            else:
-                files, lines = git_files(repo, args.base or cfg["feature"] or cfg["base"], args.head)
+    if args.cmd == "merge":
+        print("Merge held. A caller-supplied verdict cannot authorize delivery. Use verify-pr, then "
+              "runner/gwstack_runner.py deliver --action merge with external config and both commits. "
+              "See docs/delivery.md.", file=sys.stderr)
+        return 1
+    if args.cmd == "classify":
+        if args.files is not None:
+            files, lines = args.files, args.lines
         else:
-            owner_repo = args.owner_repo or origin_repo(repo)
-            pr, files, lines, green, reviews = pr_facts(owner_repo, args.pr)
-            if not args.reviewed_head or args.reviewed_head != pr["head_sha"]:
-                print(f"not merged: review must cover the current PR head {pr['head_sha']}")
-                return 1
+            files, lines = git_files(repo, args.base or cfg["feature"] or cfg["base"], args.head)
         watch = eval_watch_globs(repo)
         touches = any(_match(f, g) for f in files for g in watch)
         result = eval_moved(repo) if touches and not args.skip_eval else None
         verdict = classify(files, lines, cfg, eval_watch=watch, eval_result=result, ai=args.ai, ai_reason=args.ai_reason)
-        if args.cmd == "classify":
-            print(json.dumps(verdict, indent=2))
-            return 0 if verdict["tier"] == "low" else 1
-        ok, why = merge_decision(pr, files, lines, green, reviews, cfg, verdict)
-        if not ok:
-            print(f"not merged: {why}")
-            return 1
-        # GitHub checks the SHA again in case a push landed after pr_facts.
-        try:
-            response = gh("-X", "PUT", f"repos/{owner_repo}/pulls/{args.pr}/merge",
-                          "-f", "merge_method=squash", "-f", f"sha={args.reviewed_head}")
-        except subprocess.CalledProcessError as exc:
-            print(f"merge unconfirmed for #{args.pr}: {exc.stderr or exc}", file=sys.stderr)
-            return 1
-        if response.get("merged") is not True:
-            print(f"merge unconfirmed for #{args.pr}: {response.get('message', 'check the PR')}")
-            return 1
-        log_outcome(repo, "merged", f"#{args.pr}", verdict["tier"], why, verdict["reasons"])
-        print(f"merged #{args.pr}: {why}")
-        return 0
+        print(json.dumps(verdict, indent=2))
+        return 0 if verdict["tier"] == "low" else 1
     if args.cmd == "outcome":
         print(json.dumps(log_outcome(repo, args.kind, args.ref, args.tier, args.note)))
         return 0

@@ -70,6 +70,7 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual(result["target"], {"model": model, "effort": "medium" if action == "fix" else "high"})
             if action == "ship":
                 self.assertEqual(result["reviewer"], {"model": "gpt-6.3-astra", "effort": "high"})
+                self.assertEqual(result["escalation"], {"model": "gpt-6.3-astra", "effort": "high"})
 
     def test_preview_reports_known_drift_and_contract_without_dispatch(self):
         subprocess.check_output([sys.executable, str(ROOT / "scripts/gwstack.py"),

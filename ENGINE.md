@@ -64,6 +64,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
 - **Stalls and spend**: no merge for `limits.stall_hours` (2), or agent time for the day past `limits.daily_agent_hours` (counted from `status.json`), stops dispatch. The coordinator messages the owner what ran, what merged and what is stuck.
 - **Same mistake twice**: a fix that fails the same check twice means the premise is wrong. The owner writes the premise down, tests it, then fixes. A third failure parks the ticket.
+- **Repeated causes across tickets**: use `skills/correct` when two distinct tickets demonstrate the same cause. Turn it into the strongest practical project check, prove it catches the original failures and keep running it on future full ships. One incident seen on four viewports counts once. Diagnostic sweeps only propose candidates.
 
 ## 5. Safety floor (nothing loosens it)
 
@@ -71,7 +72,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
 - A builder never approves its own PR. Before inviting the owner to test, require a fresh, independent read-only review of the exact feature head. Pass the goal, contract, branch and SHA. Keep the builder conversation out of the review. A new head invalidates the verdict. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
-- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Merges go through `scripts/gwstack_review.py merge`, which never merges into the base branch or a protected branch.
+- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Use the external delivery gate in `docs/delivery.md` for feature merges. Hold without independent proof and delegated permission.
 - In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ## 6. How every agent works

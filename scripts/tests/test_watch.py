@@ -12,7 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
 import gwstack_runner as r  # noqa: E402
 
 STEP = {"spell": "ship", "ok": True, "subtype": "success", "cost_usd": 1, "seconds": 1, "turns": 1}
-CLEAN = {**STEP, "spell": "review", "report": {"verdict": "clean", "outcome": "done"}}
+PIN = {"branch": "feature/search", "head": "a" * 40}
+CLEAN = {**STEP, "spell": "review", "report": {
+    **PIN, "verdict": "clean", "outcome": "done", "golden": {"pass": 1, "total": 1},
+    "verification": {**PIN, "inputs": "b" * 64, "cases": 1,
+                     "checks": [{"id": "e2e", "exit": 0}, {"id": "checks.1", "exit": 0}]}}}
 UPDATED = {"issueUpdate": {"success": True}}
 
 
@@ -69,6 +73,13 @@ class WatchTest(unittest.IsolatedAsyncioTestCase):
         self.linear_api.assert_not_called()
         self.loop.assert_not_awaited()
         self.run_once.assert_not_awaited()
+
+    async def test_no_done_label_for_a_clean_verdict_without_fresh_proof(self):
+        for evidence in ({}, {**CLEAN["report"]["verification"], "head": "stale"}):
+            self.loop.return_value = [{**CLEAN, "report": {**CLEAN["report"], "verification": evidence}}]
+            self.linear_api.side_effect = [page("gw:ship"), UPDATED]
+            self.assertTrue(await r.watch_once(self.cfg))
+            self.assertEqual(self.linear_api.call_args.args[1]["input"]["addedLabelIds"], ["id-gw:failed"])
 
     async def test_ship_and_loop_use_review_outcome(self):
         for label, accepted in [("gw:ship", False), ("gw:loop", True)]:

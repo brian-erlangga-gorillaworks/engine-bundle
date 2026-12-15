@@ -31,7 +31,13 @@ files:
       total_hours: ""
     notes: ""
 
-# Everything else the contract needs. kind: flow | states | scenario | eval | redteam | command | ux
+# Full ship requires a run command per entry or commands.golden with a {case} selector.
+# Regression example. The control exits 42 only if it observes the intended broken behavior.
+#   - check: retry creates one saved row
+#     kind: regression
+#     broken_run: "node tests/retry.js --broken-fixture"
+#     run: "node tests/retry.js"
+# Everything else the contract needs. kind: flow | states | scenario | eval | redteam | command | ux | regression
 checks:
   - check: every page reachable from the nav loads and works end to end
     kind: flow

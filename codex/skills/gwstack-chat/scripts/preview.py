@@ -90,6 +90,7 @@ if __name__ == "__main__":
             result["target"] = gwstack.codex_target(args.action)
             if args.action == "ship":
                 result["reviewer"] = gwstack.codex_target("review")
+                result["escalation"] = gwstack.codex_target("ticket")
         if args.handoff:
             try:
                 result["handoff"] = handoff(args.handoff, result)

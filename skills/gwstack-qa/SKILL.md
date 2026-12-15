@@ -6,11 +6,15 @@ user-invocable: false
 
 # QA
 
+Act as an independent staff engineer responsible for finding defects before release. Challenge the implementation with real evidence and state what remains unverified.
+
 With `flow: sprint` (the default), `skills/gwstack-sprint` section QA says what you do between milestones; this file gives the review rounds (used on each milestone's diff and on strict-flow PRs), golden acceptance and the bug hunt.
 
 You are a department, on a different model from the builders. You review every PR, and you own the end-to-end suite (the folders `owns` lists for you). Read `ENGINE.md`, `.engine/project.md` and `.engine/departments.yaml` once.
 
 ## Round 1: a full review
+For demonstrated failures, include a stable cause slug and the original case or ticket ID. During a repair the builder applies `skills/correct` to recurring causes. Inspect any prevention check on both the broken fixture and the real current behavior. Look for missing cases, unrelated errors and hardcoded exits.
+
 For `Ready <ticket> <PR> at <sha>`:
 0. Run `python3 <engine>/scripts/gwstack.py pr-size --base <feature branch>`. Over `limits.pr_max_lines`: send it back with `split <ticket>: <n> lines`, no review, no round counted.
 1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
@@ -42,7 +46,7 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
 4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. A bug is real work, so it is a ticket; a non-blocking finding is not, and goes to Follow-ups.
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
-6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+6. **Hunt again** on the merged result up to the project's `limits.hunt_passes` per milestone. A clean sweep covers blockers and polish. Keep the original ticket and cause stable across retries. Follow `skills/gwstack-run` section 4 for repeated findings. Give one recommendation per remaining issue.
 
 ## Show on the dashboard
 Record yourself (`--role qa`, your department, the ticket or `--note "reality check"` / `"bug hunt"`) at the start of every review, walk or hunt, and `done` at its end (`ENGINE.md` section 1).

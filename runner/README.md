@@ -4,11 +4,15 @@
 
 ## Codex on Windows
 
+Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The SDK provider runs checks on the host and needs explicit opt-in in its external runner configuration.
+
 Use a dedicated local sprint checkout and one state directory per feature. Python runs the queue, retry limits and completion checks. Each Codex process does substantive work. A builder implements and tests, a sweep checks the feature, and an independent read-only reviewer inspects the final Git diff and acceptance contract. The runner sends findings back for a bounded repair. You can set `codex.reviewer_model` for a different model. The reviewer always gets a new session.
 
 The local runner passes explicit CLI model and effort settings for every session. Build and sweep use Sol 6.2 High. Independent review uses Astra 6.3 High. These defaults come from the bundle template, including on older projects. Override with `codex.model` and `codex.effort` for build and sweep, or `codex.reviewer_model` and `codex.reviewer_effort` for review. The log records requested settings. Availability depends on your account. Discovery and interactive prototype approval stay in chat.
 
 ### First run
+
+For a read-only delivery preview, run `python -B runner/gwstack_runner.py shadow --config <config> --github` from the bundle. [Shadow mode](../docs/shadow.md) explains optional tracker data, offline rehearsals and holds. This command runs independently of the ship loop and uses no model sessions.
 
 1. Install Git, Python 3.10+, a current native Codex CLI and the product's toolchain. In PowerShell run `codex login status` and use `codex login` if needed. The [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) reuses your saved login. No Claude packages, API keys or plugin installation are needed for a signed-in ChatGPT user.
 2. Use a trusted, clean checkout on the configured **feature** branch. Fetch the latest refs. Keep the base available as `origin/<base>` or a local branch. Finish any other writers first. Keep `.engine/config.yaml`, departments, run state, approved plan and golden expectations current. Git needs a local commit identity. Start the product's local test dependencies separately.
@@ -27,10 +31,13 @@ python $runner spell ship --config $cfg
 
 ### Controls and boundaries
 
+Read [Parallel builds and evaluation](../docs/factory.md) for builder limits and proof jobs. [Autonomous selection](../docs/autodelivery.md) is a separate one-shot command, disabled for writes by default.
+
 - Use `python $runner status --config $cfg` from another terminal with the same variables. Replace `status` with `pause` to stop between phases. Use `resume` to clear the runner marker and start the loop again. A separate project pause in `.engine/status.json` still applies.
 - Each invocation of `codex exec` reserves one session, including timeouts. Daily limits reset at midnight UTC per state directory. A build, sweep and review can use three sessions. A repair may require three more. Limits bound launches and wall time per call. Token usage and plan consumption vary. Inspect `runs.jsonl` for input, cached input, output and timing. Cached input is part of the input count. Do not use the Claude dollar budget in this config.
 - This mode reads the **local plan**. It disables Linear dispatch, posting, remote notifications and implicit CLI user config. The runner uses `workspace-write` for build and test tools and `read-only` for review. The check expects shell access without approvals. Use a trusted repo, no production credentials and local test infrastructure that works within the sandbox. Standalone model sessions can have different tools from the desktop chat.
-- The builder returns its edited file list. Python checks the branch, exact paths and risk rules, then makes a **local** commit. Strict PR work, risky paths, acceptance changes and uncertain eval changes stop for review. Inspect any uncommitted files after a stop. The runner never pushes or merges. The independent reviewer checks the resulting branch against its base. Keep the diff reviewable.
+- The builder returns its edited file list. Python checks the branch, exact paths and risk rules, then makes a **local** commit. Strict PR work, risky paths, acceptance changes and uncertain eval changes stop for review. Inspect any uncommitted files after a stop. The ship loop never pushes or merges. The independent reviewer checks the resulting branch against its base. Keep the diff reviewable.
+- [PR verification and controlled delivery](../docs/delivery.md) run separately. Only an explicitly enabled, allowlisted `deliver --apply` or separately delegated `autodeliver --apply` can publish through this Codex runner. Leave these disabled during discovery.
 - For interactive discovery, mock review and ticket decisions, use the matching playbook in chat. The Codex runner supports `ship`, `ship once` (build only), and a report-only `sweep`. Use `ship` for the complete verification loop. A raw slash command in PowerShell has no meaning.
 
 ## Claude Agent SDK on a Mac mini
@@ -85,7 +92,7 @@ For GitHub, copy [the workflow](../templates/ci/gwstack-spell.yml) into the prod
 
 ## How a shipping run works
 
-1. A builder uses the [queue playbook](../skills/gwstack-run/SKILL.md) to pick independent work. The builder tests the change and updates Git and the local plan or Linear snapshot. A progress report or turn limit can resume in another session, bounded by `loop.max_cycles`.
+1. A builder uses the [queue playbook](../skills/gwstack-run/SKILL.md) to pick independent work. The builder tests the change and updates Git and the local plan or Linear snapshot. A progress report or turn limit can resume in another session, bounded by `loop.max_cycles`. See [feature context](../docs/context.md) for Codex selection, traceability, usage and repair limits.
 2. Python checks the queue and local feature checkout. A separate sweep runs the app, golden checks, end-to-end suites, polish checks and applicable pipeline eval. Python validates the reported counts against the done contract. Failed checks route to a builder within `limits.hunt_passes`.
 3. A new read-only Claude SDK session reviews the merge-base diff against the done contract. It uses the project's Claude QA tier, with no builder conversation, shell, project hooks or write tools. Keep the base ref available locally. A concrete finding requires another commit, sweep and fresh review, within `limits.review_rounds`. The runner checks the branch and full SHA again before inviting you to test.
 
@@ -96,7 +103,7 @@ The design follows [OpenAI’s Symphony orchestration pattern](https://openai.co
 ## What keeps it safe
 - `permission_mode="dontAsk"` with an allow list: anything else is denied, never prompted.
 - A `PreToolUse` hook (`guard_bash`) denies pushes to `base_branch` and `protected_branches`, force pushes, branch deletes, raw merges (`gh pr merge`, the merge API) and deploy or infrastructure commands. A hook's deny holds in every permission mode.
-- Merges go only through the review gate (`scripts/gwstack_review.py merge`): low-risk PRs into the feature branch merge with no human, risky ones wait for your one review, and nothing ever merges into the base branch.
+- Leave PR merges to the [external Codex delivery gate](../docs/delivery.md). With no Codex delivery configuration, hold for the owner. A Claude QA report alone cannot authorize a merge.
 - One `budget.run_usd` allowance covers all sessions in the invocation. Each SDK call gets the smaller of the remaining run and UTC day allowances. The runner reserves that amount before starting, then records the SDK estimate. A crash or unknown cost leaves the reservation in place. Check the ledger before retrying.
 - The spells' own safety floor (`ENGINE.md` section 5) and real-data rules apply unchanged.
 - Every run is appended to `~/.gwstack-runner/runs.jsonl` with its time, cost, tokens and outcome.

@@ -1,0 +1,177 @@
+"""The Codex worker boundary is isolated and only complete batches reach the feature."""
+import asyncio
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gwstack_factory as factory
+
+r = factory.r
+
+
+class BatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg = factory.setup(Path(tmp.name), 2, False)
+        self.repo = Path(self.cfg["repo"])
+        self.start = factory.git(self.repo, "rev-parse", "HEAD")
+        self.plan = self.repo / ".engine/plan.md"
+        self.notes = []
+        self.phases = []
+
+    def drive(self, invoke):
+        def call(cfg, phase, prompt):
+            self.phases.append(phase)
+            return invoke(cfg, phase, prompt)
+
+        with patch.object(r.codex, "invoke", side_effect=call), \
+                patch.object(r.codex, "verification_prefix", return_value=[]), \
+                patch.object(r.proof, "_job", return_value=(0, None)):
+            return asyncio.run(r.loop(self.cfg, notify=self.notes.append))
+
+    def unchanged(self):
+        self.assertEqual(factory.git(self.repo, "rev-parse", "HEAD"), self.start)
+        self.assertEqual(self.plan.read_text(), factory.PLAN)
+        self.assertFalse(factory.git(self.repo, "diff", "--name-only", "--", *r.ship.PRODUCT))
+
+    def test_concurrent_workers_then_one_sweep_and_review(self):
+        both = threading.Barrier(2, timeout=20)
+        folders = set()
+
+        def invoke(cfg, phase, prompt):
+            if phase == "ship":
+                folders.add(cfg["repo"])
+                both.wait()
+                if cfg["_ticket"] not in prompt:
+                    raise ValueError("Missing assignment")
+                wanted, other = ("AC01", "AC02") if cfg["_ticket"] == "DEMO-2" else ("AC02", "AC01")
+                if wanted not in prompt or other in prompt:
+                    raise ValueError("Wrong acceptance scope")
+            return factory.scripted(cfg, phase, prompt)
+
+        steps = self.drive(invoke)
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual(self.phases, ["ship", "ship", "sweep", "review"])
+        self.assertEqual(len(folders), 2)
+        self.assertEqual(factory.usage.summarize(steps)["total"]["coverage"]["context_chars"], 4)
+        self.assertNotIn(str(self.repo), folders)
+        self.assertEqual(r.spent_today(self.cfg), 4)
+        self.assertEqual(factory.git(self.repo, "rev-list", "--count", "main..HEAD"), "1")
+        self.assertEqual(self.plan.read_text().count("| done |"), 3)
+        head = factory.git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(factory.simulate_delivery(self.cfg)["verified_local_ref"], head)
+        self.assertEqual(factory.git(self.repo, "rev-parse", "main"), self.start)
+
+    def test_simulated_delivery_needs_a_receipt(self):
+        result = factory.simulate_delivery(self.cfg)
+        self.assertNotIn("verified_local_ref", result)
+        self.assertNotEqual(result["decision"]["action"], "push")
+
+    def test_changed_intent_stops_before_dispatch_and_delivery(self):
+        prd = self.repo / "docs/prd/import.md"
+        prd.write_text(prd.read_text().replace("single row", "new row"))
+        factory.git(self.repo, "commit", "-qm", "Change retry requirement", "--", "docs/prd/import.md")
+        self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn("Context drift", self.notes[-1])
+        self.assertEqual(self.phases, [])
+        self.assertEqual(r.spent_today(self.cfg), 0)
+        with self.assertRaisesRegex(r.ship.Stop, "Context drift"):
+            factory.simulate_delivery(self.cfg)
+
+    def test_other_workers_result_discarded_on_cross_ticket_edit(self):
+        def cross(cfg, phase, prompt):
+            if cfg["_ticket"] == "DEMO-3":
+                cfg = dict(cfg, _ticket="DEMO-2")
+            return factory.scripted(cfg, phase, prompt)
+
+        self.assertFalse(r.completed(self.drive(cross)))
+        self.assertIn("outside its ticket", self.notes[-1])
+        self.assertEqual(r.spent_today(self.cfg), 2)
+        self.unchanged()
+
+    def test_stopped_worker_never_integrates(self):
+        def block(cfg, phase, prompt):
+            if cfg["_ticket"] == "DEMO-3":
+                raise r.ship.Stop("Needs clarification")
+            return factory.scripted(cfg, phase, prompt)
+        self.assertFalse(r.completed(self.drive(block)))
+        self.assertEqual(self.phases, ["ship", "ship"])
+        self.unchanged()
+
+    def test_missing_worker_cannot_mark_both_tickets_done(self):
+        picks = r.parallel.select(self.cfg, 4)
+        with self.assertRaisesRegex(r.ship.Stop, "one worker result"):
+            r.parallel._integrate(self.cfg, self.repo.parent, "feature/import", self.start, picks, [{}], r.paused)
+        self.unchanged()
+
+    def test_combined_commit_obeys_project_limit(self):
+        # The fixture changes two service lines and one HTML line.
+        config = self.repo / ".engine/config.yaml"
+        config.write_text(config.read_text(encoding="utf-8").replace("commit_lines: 150", "commit_lines: 2"),
+                          encoding="utf-8")
+        factory.git(self.repo, "commit", "-qm", "Small commit limit", "--", ".engine/config.yaml")
+        self.start = factory.git(self.repo, "rev-parse", "HEAD")
+        self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn("limits.commit_lines", self.notes[-1])
+        self.unchanged()
+
+    def check_staging_drift(self, command, reason):
+        git = r.gwstack.git
+
+        def change(repo, *args, **kwargs):
+            if Path(repo).name == "combined" and args[0] == command:
+                # Same allowed file, different content from the worker's tested commit.
+                (Path(repo) / "service.py").write_text("unexpected = True\n")
+                git(repo, "add", "service.py")
+            return git(repo, *args, **kwargs)
+
+        with patch.object(r.gwstack, "git", change):
+            self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn(reason, self.notes[-1])
+        self.unchanged()
+
+    def test_combined_patch_matches_worker_blobs(self):
+        self.check_staging_drift("write-tree", "differs from the worker commits")
+
+    def test_commit_must_preserve_the_checked_tree(self):
+        self.check_staging_drift("commit", "changed its parent or checked tree")
+
+    def test_pause_during_local_fetch_prevents_feature_update(self):
+        git = r.gwstack.git
+
+        def pause(repo, *args, **kwargs):
+            result = git(repo, *args, **kwargs)
+            if Path(repo) == self.repo and args[0] == "fetch":
+                (Path(self.cfg["state_dir"]) / "paused").touch()
+            return result
+
+        with patch.object(r.gwstack, "git", pause):
+            self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn("paused during parallel work", self.notes[-1])
+        self.unchanged()
+
+    def test_discovery_rejects_assumed_overwrite_and_lost_scope(self):
+        plan = dict(saved_rows_after_retry=1, saved_rows_after_two_ids=2, max_label_offset_px=2,
+                    widths=[390, 1440], existing_id_changed_hours="ask", integrated_journey_last=True,
+                    independent_files=["index.html", "service.py"])
+        self.assertTrue(factory.discovery_pass(plan))
+        for drift in (dict(existing_id_changed_hours="overwrite"), dict(widths=[390]),
+                      dict(independent_files=["service.py"]), dict(saved_rows_after_retry=2)):
+            self.assertFalse(factory.discovery_pass({**plan, **drift}))
+
+    def test_only_unblocked_disjoint_scopes_and_spare_budget(self):
+        self.assertEqual(len(r.parallel.select(self.cfg, 4)), 2)
+        self.assertEqual(r.parallel.select(self.cfg, 3), [])
+        for replacement in ("service.py", "SERVICE.py", "", "**", "index.*"):
+            self.plan.write_text(factory.PLAN.replace("index.html", replacement))
+            self.assertEqual(r.parallel.select(self.cfg, 4), [])
+        self.plan.write_text(factory.PLAN.replace("frontend | DEMO-1", "frontend | DEMO-2"))
+        self.assertEqual(r.parallel.select(self.cfg, 4), [])
+        self.plan.write_text(factory.PLAN)
+        self.cfg["codex"]["parallel_builders"] = 1
+        self.assertEqual(r.parallel.select(self.cfg, 4), [])

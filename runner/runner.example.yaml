@@ -5,6 +5,8 @@ engine: ~/code/engine-bundle       # this repo; the spells load from here as a p
 model: ""                          # the lead's model. Empty: .engine/config.yaml models.<mode>.coordinator.
 effort: ""                         # the lead's effort (low | medium | high | xhigh | max). Agents per role: models: in .engine/config.yaml
 base_branch: main                  # never pushed to; nothing is merged into it
+trusted_verification: false        # SDK only. Opt in after inspecting commands on an isolated test host.
+verification_timeout_seconds: 900  # per command
 protected_branches: [main, master, production, "release/*"]
 
 budget:

@@ -18,6 +18,26 @@ class CodexTest(unittest.TestCase):
         self.cfg = runner.load_config(os.devnull)
         self.cfg.update(provider="codex", repo=str(Path.cwd()))
 
+    def test_timeout_remains_blocked_with_partial_usage(self):
+        with patch.object(codex, "cli", return_value="codex"), patch.object(
+                codex.subprocess, "Popen") as popen, patch.object(codex.subprocess, "run"), patch.object(
+                codex.os, "killpg", create=True):
+            proc = popen.return_value.__enter__.return_value
+            proc.poll.return_value = 1
+
+            def timeout(*args, **kwargs):
+                stream = popen.call_args.kwargs["stdout"]
+                stream.write(b'{"type":"item.completed","item":{"type":"command_execution","exit_code":0}}\n')
+                stream.write(b'{"type":"turn.completed","usage":{"input_tokens":30,"cached_input_tokens":10}}\n')
+                raise codex.subprocess.TimeoutExpired("codex", 1)
+
+            proc.communicate.side_effect = timeout
+            with self.assertRaisesRegex(runner.ship.Stop, "timed out") as caught:
+                codex.invoke(self.cfg, "sweep", "synthetic")
+            self.assertEqual(caught.exception.usage["tokens_in"], 30)
+            self.assertTrue(caught.exception.usage["partial_usage"])
+            proc.kill.assert_not_called()
+
     def test_cli_contract_and_session_isolation(self):
         with tempfile.TemporaryDirectory(prefix="codex example ") as folder:
             script = Path(folder, "fake.py")
@@ -27,7 +47,7 @@ args = sys.argv
 arg = lambda name: args[args.index(name) + 1]
 phase = os.environ['GWSTACK_PHASE']
 assert arg('--sandbox') == ('read-only' if phase == 'review' else 'workspace-write')
-assert arg('--model') == ('gpt-6.3-astra' if phase == 'review' else 'gpt-6.2-sol')
+assert arg('--model') == ('gpt-6.3-astra' if phase == 'review' or os.environ.get('TEST_FRESH') else 'gpt-6.2-sol')
 assert 'model_reasoning_effort=high' in args
 assert '--ephemeral' in args and 'approval_policy=never' in args
 assert '--ignore-user-config' in args and '--dangerously-bypass-approvals-and-sandbox' not in args
@@ -55,6 +75,11 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
                     self.assertEqual(usage["requested"], codex.target(self.cfg, phase))
                     self.assertEqual(usage["tokens_in"], 53)
                     self.assertEqual(usage["tokens_cache_read"], 18)
+                with patch.dict(os.environ, TEST_FRESH="1"):
+                    cfg = dict(self.cfg, _escalated=True)
+                    result, usage = codex.invoke(cfg, "ship", "Hello & %TEST%")
+                    self.assertEqual(result, {"phase": "ship"})
+                    self.assertEqual(usage["requested"]["model"], "gpt-6.3-astra")
                     self.assertEqual(usage["tokens_out"], 3)
 
     def test_overrides_keep_review_independent(self):
@@ -64,6 +89,23 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
         self.assertEqual(codex.target(self.cfg, "review"), {"model": "gpt-6.3-astra", "effort": "high"})
         self.cfg["codex"].update(reviewer_model="checker", reviewer_effort="xhigh")
         self.assertEqual(codex.target(self.cfg, "review"), {"model": "checker", "effort": "xhigh"})
+
+    def test_escalation_respects_pins_and_is_scoped_to_builder(self):
+        self.cfg["_escalated"] = True
+        opts = self.cfg["codex"]
+        opts.update(model="custom", effort="medium", reviewer_model="checker")
+        with self.assertRaisesRegex(runner.ship.Stop, "pinned"):
+            codex.target(self.cfg, "ship")
+        opts.update(escalation_model="upgrade", escalation_effort="xhigh")
+        self.assertEqual(codex.target(self.cfg, "ship"), {"model": "upgrade", "effort": "xhigh"})
+        self.assertEqual(codex.target(self.cfg, "sweep")["model"], "custom")
+        self.assertEqual(codex.target(self.cfg, "review")["model"], "checker")
+        opts.update(escalation_model="custom", escalation_effort="medium")
+        with self.assertRaisesRegex(runner.ship.Stop, "No stronger"):
+            codex.target(self.cfg, "ship")
+        opts.update(escalate=False)
+        with self.assertRaisesRegex(runner.ship.Stop, "disabled"):
+            codex.target(self.cfg, "ship")
 
     def test_no_usable_shell_fails_even_if_turn_completed(self):
         with self.assertRaisesRegex(runner.ship.Stop, "working shell"):

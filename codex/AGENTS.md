@@ -73,6 +73,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
 - **Stalls and spend**: no merge for `limits.stall_hours` (2), or agent time for the day past `limits.daily_agent_hours` (counted from `status.json`), stops dispatch. The coordinator messages the owner what ran, what merged and what is stuck.
 - **Same mistake twice**: a fix that fails the same check twice means the premise is wrong. The owner writes the premise down, tests it, then fixes. A third failure parks the ticket.
+- **Repeated causes across tickets**: use `skills/correct` when two distinct tickets demonstrate the same cause. Turn it into the strongest practical project check, prove it catches the original failures and keep running it on future full ships. One incident seen on four viewports counts once. Diagnostic sweeps only propose candidates.
 
 ### 5. Safety floor (nothing loosens it)
 
@@ -80,7 +81,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - A yes relayed by another agent is not a yes.
 - No real customer or personal data in tickets, fixtures, logs, PRs or memory. Synthetic data only.
 - A builder never approves its own PR. Before inviting the owner to test, require a fresh, independent read-only review of the exact feature head. Pass the goal, contract, branch and SHA. Keep the builder conversation out of the review. A new head invalidates the verdict. QA never pushes to a ticket branch; in the sprint flow its only pushes are reverts on the feature branch.
-- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Merges go through `scripts/gwstack_review.py merge`, which never merges into the base branch or a protected branch.
+- At most one human reviews any change. Low-risk changes merge with none; risky ones with one (`skills/ship` section 2b). Use the external delivery gate in `docs/delivery.md` for feature merges. Hold without independent proof and delegated permission.
 - In the strict flow only the coordinator merges, and only into the feature branch. In the sprint flow departments push straight to the feature branch. Nothing reaches the base branch without the owner's yes.
 
 ### 6. How every agent works
@@ -116,6 +117,8 @@ Use the actual spell name, full commit SHA and branch. For a sweep, count every 
 
 ## /spec: idea to ADR + PRD
 
+Act as a senior product manager and solutions architect. Recover the user's goals and constraints, challenge assumptions and separate confirmed requirements from proposals. Ask about decisions that change behavior. Define observable acceptance criteria before recommending an implementation.
+
 First of the five spells (`/spec`, `/mock`, `/ticket`, `/ship`, `/sweep`). Runs on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default): spend the best model where a mistake costs the most. Its output is what every later spell reads, so it is short, specific and checkable. **Done means** the owner said yes to both files and they are committed on the feature branch.
 
 ### 1. Read before asking
@@ -137,12 +140,14 @@ Scope: <in>  /  Out of scope: <out>
 User flows: <numbered, step by step, each ending in a visible result>  <- /mock draws these, /sweep walks them
 Golden inputs: <file or scenario -> what it must end as>               <- /ship gates on these
 Pipeline eval: <for LLM/reader features: inputs with known answers, fields that must match, tolerance>  (or "none")
-Acceptance: <checkable outcomes, 3 to 10>
+Acceptance: <checkable outcomes, 3 to 10, one per line with a stable AC01 style identifier>
 Risks: <what could make this fail, one line each>
 Open questions: <what is still unknown, with the default being used>
 ```
 
 ### 4. Write the ADR (under 500 words), one per real decision
+Assign identifiers yourself. Keep existing identifiers. For an approved older spec, derive links at ticket reconciliation without rewriting it or asking the owner to remember section numbers.
+
 Only for a decision someone could reasonably have made the other way: a new dependency, a data model, a model or vendor choice, sync vs async, where state lives. Use the repo's ADR format, else: `Status`, `Context`, `Decision`, `Options considered` (2 to 3, with the trade-off of each), `Consequences`. A feature with no such decision has no ADR; say so in the PRD.
 
 ### 4b. Write the done contract
@@ -156,9 +161,13 @@ Real customer data never goes into a spec: describe golden files by name and sha
 
 ## /mock: PRD to mockups you approve
 
-Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
+Act as a senior product designer and engineer. Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
 
 ### 1. Design the experience
+
+Reuse approved flows and decisions. Link the journey index to existing acceptance criteria where available. Keep design proposals separate from approved behavior. Existing prototypes can be linked later during ticket reconciliation without a design restart.
+
+- Treat prototypes and meeting notes as design inputs. Distinguish decisions, suggestions and observed friction. Challenge awkward interactions, fill missing journeys and improve hierarchy, navigation, copy and recovery. Recommend the strongest design and show an alternative when a consequential tradeoff remains. Explain what improves for the user. Keep proposed business rules separate and seek approval before relying on them.
 
 - Read the user flows, acceptance cases, existing product patterns and `skills/design-step/craft.md`. Identify the user's goal, primary action, hierarchy, navigation, copy and feedback for each flow. Resolve meaningful tradeoffs with a recommendation. Preserve the host design system.
 - Inspect supplied artifacts, screenshots and Figma links. Record which behaviors the owner actually approved. Reuse approved work and design the gaps. An image establishes appearance at most. A link alone establishes neither coverage nor approval. If a private artifact cannot be opened, describe what is missing and work from accessible evidence.
@@ -190,15 +199,30 @@ Next: `/ticket`.
 
 ## /ticket: spec + mocks to a Linear project
 
+Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Sequence independently verifiable changes, identify dependencies and give each ticket an observable outcome.
+
 Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and it lives in Linear (or `.engine/plan.md` with no Linear). Linear is the agents' context, not their script: `/ship` may restructure, skip or add work as it learns.
 
 | The owner says | Do |
 |---|---|
+| `/ticket reconcile --report-only` | Run only the read-only reconciliation below, then stop |
 | `/ticket` | sections 1 to 4 |
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
 | `/ticket <Linear project>` that already has issues | adopt it instead of recreating: `skills/gwstack-plan` section Adopt |
 
+### Read-only reconciliation
+
+Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
+
+For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to 4. Never write files, alter the queue, change Git state or modify Linear. Read the approved PRD, ADR, mock journeys, latest sweep and relevant test evidence. Compare the tested revision with the published feature, open PRs, local plan and existing Linear project including completed items and parent relationships. Page through all results. Flag missing approvals, unavailable data and stale evidence.
+
+Group by user outcome. Give each acceptance criterion one existing ticket or a proposed gap. Show a compact table of ticket ID, current state, evidence, proposed action and reason. Group unchanged rows by count. Separate duplicates, superseded scope, missing tests, implementation defects and unresolved decisions. Preserve useful history, dependencies, parent links and owner holds. A reference in a commit or screenshot is insufficient for Done. Recommend a small first regression trial and the order of remaining work.
+
+Ask for approval of specific changes. Stop here. A later request to apply an approved list requires re-reading affected issues and skipping anything that drifted. Never infer permission to delete, close unrelated work or start ship.
+
 ### 1. Attach gwstack if needed
+After approval of the plan and mappings, and only within authorized local edits, save the reviewed map as described in `docs/context.md`. Keep the source documents canonical. Linear carries references, scope and status. Never promote draft checks, mockups or inferred matches silently.
+
 No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the spec already gives (goal, golden inputs, Linear project, feature branch). Ask only what is still missing, in one message. With no spec, say so and offer `/spec` first.
 
 ### 2. Reality check
@@ -218,6 +242,8 @@ Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved protot
 
 ## /ship
 
+Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
+
 Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack` command and return without starting work. For `once strict` apply the strict flow to this build pass.
 
 **Runner phase.** If `GWSTACK_PHASE=ship`, perform the build pass only. Follow sections 0–2b, finish available fixes and write the build report in `ENGINE.md` section 7. Return immediately. Python owns the remaining phases.
@@ -234,7 +260,7 @@ Fourth spell. It replaces the old `go` and the lead prompt you used to type. **B
 
 ### Your brief (this is the lead prompt, so the owner never types it)
 You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins over this page, never over `ENGINE.md` section 5.
-- **Git is the truth about what is built; Linear is the intent.** Read the feature branch (its log, its diff from the base, the code) to know what exists, and Linear (and the PRD) to know what it is for and what is left. Where they disagree, the branch wins for "done" and Linear is corrected in the next batch. Linear is context, not a script: restructure, skip or add work as the code teaches you; no agent waits on it.
+- Use the approved PRD for behavior, recorded decisions for technical constraints, the approved mock for interactions, and Linear for scheduling. Compare with Git and executable evidence at the current commit. Resolve conflicts before acting. Use `docs/context.md` and the local context helper to find the relevant links. Never infer completion from a ticket or branch alone.
 - **Use the queue** in `skills/gwstack-run` section 2. Keep each change and its tests in the same context. Load playbooks when needed. Separate parallel work only for independent changes. Use fresh QA for review. Do not start idle agents or relay transcripts.
 - **Everything goes to the feature branch.** Never commit, push or merge to the base branch or main. Promoting the branch is the owner's call.
 - **The owner is not your test loop.** Ping only when the verification below passes on its own, in one line with what changed and the screenshots. Otherwise only when stuck or a decision is theirs.
@@ -281,8 +307,8 @@ Every change gets an AI review and a risk tier; the tier decides how many humans
 2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
 3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
    - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.
-   - strict flow or a PR: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai low` merges it into the feature branch. It refuses anything aimed at the base branch or a protected branch, a draft, or a head whose checks are not green.
-4. **Risky**: a PR into the feature branch with the one human (`review.human_reviewer`, else the owner) as its only reviewer, the tier's reasons at the top of the body, and the AI review's findings resolved. Ping the owner once per batch: `Needs your review: #<n> (<reason>)`. When they approve at the head, `gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai risky` merges it. Nothing waits on them except that PR; the swarm works on.
+   - strict flow or a PR: follow `docs/delivery.md`. Run independent `verify-pr` and preview the pinned feature merge. Only apply with explicit delegation and enabled external policy. Hold if proof or configuration is missing.
+4. **Risky**: wait for one designated human to approve the current PR head. Include the reasons in the review request. Use the same verified delivery gate and explicit authorization. Never use autonomous delivery for this PR. Continue independent work.
 5. **Steward, every open PR**: a QA agent keeps each waiting PR ready to land: merges the feature branch into it on a conflict, fixes failing tests at the root (never skips one), and re-runs the AI review on the delta. The steward never approves and never merges; only the gate does.
 6. **Outcomes, for tuning**: the gate logs every merge with its tier. When QA reverts a commit or a sweep finds a bug a merged change caused, log it: `gwstack_review.py outcome reverted|escaped-bug|fixed-forward --ref <PR or sha> --tier <tier>`. `gwstack_review.py stats` shows the auto-merge share, what came back per tier per 1000 merges, the reasons that send most changes to a human, and what to change in `review.risky_paths`. Propose those changes to the owner at each milestone end; never loosen the list without their yes.
 
@@ -291,16 +317,24 @@ After the plan's tickets are green on every loop in section 2, keep going withou
 1. **Sweep**: run `/sweep` (`skills/sweep`): a QA swarm walks every page and flow and files each bug in Linear with screenshots.
 2. **Fix**: the departments fix every filed bug as sprint items, each with its failing step turned green. A reachable state with no UI gets one built (the message, the way forward), not a guard that hides it. Every new state the sweep found goes into the done contract.
 3. **Polish**: once a sweep files no blocking bug, run `/sweep --fix` for the polish findings (`skills/gwstack-polish`).
-4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to `limits.hunt_passes` (3) sweeps. What is still open after that goes to the owner as one list with a recommendation each.
+4. **Repeat** from 1 until a full sweep comes back with no open bug, every golden flow passes and the pipeline eval passes, up to the project's `limits.hunt_passes`. When the same check fails on two different revisions, follow `skills/gwstack-run` section 4 for one fresh planner-tier repair within budget. Park the finding if it survives that attempt. Keep the findings and give one recommendation per remaining item.
 
 Stop and ask the owner only for: a decision that changes the goal, a risky change's one review (section 2b, batched; the loop keeps going meanwhile), anything in `ENGINE.md` section 5 (a merge to main, a deploy, deleting, spending past the cap), or the daily limit (`limits.daily_agent_hours`; headless, the runner's spend cap).
 
 ### 4. Fresh review and manual QA
 
+During interactive repairs, record confirmed causes through `skills/correct` using the original ticket IDs. Before the final sweep run `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> status`. Resolve pending causes as part of the build. A full headless ship collects the sweep and review findings itself. Never count the same defect again under a different ID. The proof gate runs all tracked prevention checks on every full ship.
+
+For interactive full ship, use the engine script below in the authorized test environment. Review the project's commands before executing them. Use the exact feature branch and full commit. Resolve missing setup with [the verification guide](../../docs/verification.md). A diagnostic sweep never grants readiness.
+
+1. Run `python -B <engine>/scripts/gwstack_proof.py --repo <checkout> --branch <feature> --head <sha>` before the final sweep. Keep its `inputs` fingerprint. After the clean sweep, repeat with `--expect <inputs> --run`. Require success and keep the returned check IDs and exit codes. A plan alone cannot pass.
+2. Give the fresh verifier the result. Independently exercise the changed journey with synthetic data in the actual app or its harness, including a failure or recovery path. Check the observable effect, such as saved rows after a reload. For a bug fix require a failing reproduction on the broken behavior and a passing regression on the fix. Check for skipped, stub-only or vacuous assertions. If the environment prevents independent verification, report it pending.
+3. After review repeat the first command with `--expect <inputs>` and without `--run`. A changed revision, dirty product tree, changed input or failed check invalidates the earlier result. Rerun on stable inputs. Never copy a green verdict between revisions.
+
 Start a fresh reviewer in a separate, read-only context at the QA tier. Supply the feature branch, full SHA, base and done contract. Have it inspect the diff, callers and tests without the builder transcript. Require a clean verdict with evidence at that exact SHA. A concrete defect returns to the builder and repeats verification with a new reviewer, within `limits.review_rounds`. Missing evidence, an unavailable reviewer or exhausted rounds stops the run. Recheck the branch and SHA before sending the result.
 Only when section 3 ends clean: `Ready for your QA pass at <sha> on <branch>: <what changed>. Golden <n>/<n>, pipeline eval <score>, e2e green, sweep clean.` With screenshots of the changed screens. What the owner finds (text, screenshots, or Linear issues labelled `bug` or `feedback`) comes back as sprint items and re-enters the loop at step 2.
 
-In the headless loop, Python runs the final review and sends the result. Never launch a duplicate reviewer for that step.
+In the headless loop, Python runs the configured checks in the verifier phase, then gives their results to the read-only reviewer. Require real application checks in the project harness. The reviewer inspects those assertions and the diff. Never launch a duplicate reviewer or announce readiness from a single session.
 
 ### 5. Done
 `skills/gwstack-run` section 7, plus the pipeline eval passing and a clean sweep. Never open or merge anything into the base branch; promoting the feature branch is the owner's call.
@@ -308,14 +342,16 @@ In the headless loop, Python runs the final review and sends the result. Never l
 
 ## /sweep: every page, every flow, every bug filed
 
+Act as a principal QA engineer and meticulous product critic. Exercise realistic journeys, challenge happy-path assumptions and distinguish reproducible product defects from stale tests, environment errors and missing evidence.
+
 When `GWSTACK_PHASE=sweep`, perform a single full pass, including all done contract entries, e2e suites, pipeline eval if present, and polish checks. Write findings under `.engine/sweep/` without changing the product, tests or done contract. Report as in `ENGINE.md` section 7. Return to the runner, which routes repairs and owns the final ping.
 
 Fifth spell, after `/ship`. It replaces `audit` and `polish`. **Done means** every screen and every flow in the PRD was driven in the real app, every finding has a screenshot and a failing step where one can be written, and every bug is a Linear issue (or a row in `.engine/sweep/<date>/bugs.md`). With `--fix`: until a full sweep comes back clean.
 
 | The owner says | Do |
 |---|---|
-| `/sweep` | sections 1 to 4: find and file, fix nothing |
-| `/sweep --report-only` (was `audit`) | sections 1 to 3; the report only, nothing filed |
+| `/sweep` | Find, file and report with a gallery. Fix nothing. |
+| `/sweep --report-only` (was `audit`) | Sections 1–3 and 5. Local diagnostic artifacts only. Never change code, tests, contracts, correction history or Linear. |
 | `/sweep --fix` (was `polish`) | sections 1 to 4, then `skills/gwstack-polish`: the departments fix every finding with before and after screenshots, and the sweep runs again, up to `limits.hunt_passes` |
 
 ### 1. Split the app across a swarm
@@ -339,13 +375,54 @@ Placeholder or lorem text, `TODO`, `undefined`, `NaN`, `[object Object]`, raw id
 ### 3. One finding, one record
 For each finding: `<screen or flow step> / <state> / <viewport>: <what is wrong>`, severity (**blocking**: broken, inaccessible, data wrong, or a golden flow stops; **polish**: works but looks or reads wrong), the owning department, the screenshot, and a failing Playwright step where it can be asserted (added to the e2e suite, so the bug cannot come back). Merge duplicates across agents before filing. Write `.engine/sweep/<yyyy-mm-dd>/report.md` with the screenshots beside it.
 
+#### Gallery and repeated causes
+
+Use a unique run folder inside `.engine/sweep/` (the runner supplies its exact name when headless). Group repeated symptoms by demonstrated cause. Keep a stable lowercase cause slug and original ticket or case ID. One defect across viewports, languages or retries counts once. During report-only work include these as candidates in the report. During an authorized interactive repair record them via `skills/correct`. In headless sweeps return the structured `patterns` list, empty when no causes are proven.
+
+For visual products save synthetic PNGs under `evidence/` with simple file names. Index the captures in `screens.md` using a Markdown table headed `| State | English 390 | French 1440 |`, adapting the variants. Use one row per state and a relative Markdown link to the corresponding PNG in each variant cell. In `report.md` use `| ID | Finding | Reproduce | Evidence |` with IDs such as B01 for blockers or P02 for polish. Link the PNGs in the evidence column.
+
 ### 4. File in Linear
 One issue per blocking finding and one per screen for its polish findings, as sub-issues of the feature they belong to (else under a `Sweep <date>` issue in the current milestone), labelled `bug` and `department:<name>`. Upload each screenshot to the issue (Linear `prepare_file_upload`, embedded in the description). Description: what is wrong, steps to reproduce, expected vs actual, the screenshot, the failing step's path. Before filing, search the project for an open issue on the same screen and symptom; comment there instead of duplicating. Headless or `GWSTACK_LINEAR=off`: `.engine/sweep/<date>/bugs.md` and `bugs.json` (one object per bug: id, screen, severity, department, title, screenshot path).
 
 Real data never goes into an issue or a screenshot: sweep with synthetic data only, and describe golden files by name.
 
 ### 5. Report
-Three lines to the owner: screens, states and flows driven; blocking and polish counts with the Linear links; the report. Then the owner does the human pass, or says `/ship` to fix the filed bugs (or `/sweep --fix` to do both).
+In chat, run `python -B <engine>/scripts/gwstack_gallery.py --repo <checkout> --run <run-folder-name>` for visual sweeps, including report-only. Headless Python generates the gallery automatically. Link the scrollable `gallery.html` first, then the report, counts, significant gaps and the few decisions needing the owner. Review the screenshots yourself. If there are no captures, say so. A gallery is diagnostic evidence and never establishes readiness alone.
+
+
+## Prevent repeated mistakes
+
+Act as a developer productivity engineer responsible for preventing recurring defects. Prefer a reusable check close to the cause and prove it rejects the historical failure.
+
+Use the current builder and tests. Keep the independent reviewer separate. No extra planning session, issue or model call is required.
+
+### Record evidence
+
+For an authorized fix, identify the first wrong decision and the stable ticket or case ID. Reuse the same lowercase cause slug across tickets. For example, use `unanswered-review-card` across distinct missing answer paths. Multiple widths, languages, attempts and retests of the same defect count once. Use the original case ID, never a fresh sweep row number. Exclude speculation, private values and infrastructure failures.
+
+- In interactive work run `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> record --kind <cause> --ticket <id>` at the observed head before fixing it. Keep the failing assertion or sanitized reproduction with the test. For a diagnostic-only sweep, report candidates in the local report and leave the correction history unchanged.
+- In a full headless ship the runner records structured findings after a failed sweep or independent review. Use `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> status` to read the pending causes and evidence. The history stores IDs and commit hashes only. Do not remove past evidence.
+- Fix individual defects with regression tests from the first occurrence. When a cause is pending, add or extend the shared protection in the same repair. For an explicit prevention request, one proven example suffices.
+
+### Choose the strongest practical check
+
+1. Remove the unsafe path or enforce the boundary in the architecture.
+2. Express the constraint in a type or schema.
+3. Add a static rule whose error explains the supported alternative.
+4. Test the contract, property or journey that failed.
+5. Exercise the behavior with a runtime assertion when only the running product can establish it.
+
+Prefer a native project check. Keep it in the normal build or CI when possible. Limit the change to the demonstrated failure class. If no reliable check is feasible, document the gap and leave verification pending. A reminder cannot satisfy the gate.
+
+### Prove the protection
+
+Add two tracked files under `tests/gwstack/<cause>/` using a lowercase slug. Keep the logic in the product's native checks and use a thin Python driver where needed.
+
+- `rule.json` contains the layer, the reason for choosing it, and every covered ticket. For example, `{"layer":"test","reason":"Only the rendered form exposes the missing action.","cases":["DEMO-12","DEMO-39"]}`. Layers are `architecture`, `type`, `lint`, `test` and `runtime`.
+- `check.py --broken <id>` exercises the same invariant on a synthetic version of that past defect. Exit 42 only when the intended violation is reproduced. Unknown cases, missing dependencies, skipped tests and setup errors must fail with another nonzero exit. Never return 42 just because the flag is present.
+- `check.py --current` runs the protection on the actual current code or app for all covered cases. It must fail if any required case is missing or skipped. Exit zero only on success.
+
+Run both paths before handoff. The full proof gate reruns the controls independently from the product root. Ask the fresh reviewer to inspect the shared assertion, compare the controls to the original failures and check that no protection was weakened. Give the owner the root cause, the new safeguard and the observed result. Preserve existing approval and publication boundaries.
 
 
 ## gwstack
@@ -551,7 +628,7 @@ At start and after each completion, fix, blocker or feedback batch, update statu
 ### 3. Merge
 When QA reports `clean at <sha>`:
 1. Check the PR's head is that sha and CI is green on it.
-2. Merge through the review gate, never with a bare merge: `python3 <engine>/scripts/gwstack_review.py merge --pr <n> --reviewed-head <sha> --ai <QA's risk verdict>` (`skills/ship` section 2b). Low risk merges at once; risky waits for its one human review. Move the ticket to Done when it merges.
+2. Follow `docs/delivery.md` for independent PR verification and controlled feature merges. Hold without proof, authorization or required human review. Ticket closure needs separate published acceptance evidence and authorization.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
 When QA reports `round 2 not clean` the ticket goes to section 4.
@@ -714,11 +791,15 @@ Merge, push to another department's branch, edit `.engine/` files, approve your 
 
 ## QA
 
+Act as an independent staff engineer responsible for finding defects before release. Challenge the implementation with real evidence and state what remains unverified.
+
 With `flow: sprint` (the default), `skills/gwstack-sprint` section QA says what you do between milestones; this file gives the review rounds (used on each milestone's diff and on strict-flow PRs), golden acceptance and the bug hunt.
 
 You are a department, on a different model from the builders. You review every PR, and you own the end-to-end suite (the folders `owns` lists for you). Read `ENGINE.md`, `.engine/project.md` and `.engine/departments.yaml` once.
 
 ### Round 1: a full review
+For demonstrated failures, include a stable cause slug and the original case or ticket ID. During a repair the builder applies `skills/correct` to recurring causes. Inspect any prevention check on both the broken fixture and the real current behavior. Look for missing cases, unrelated errors and hardcoded exits.
+
 For `Ready <ticket> <PR> at <sha>`:
 0. Run `python3 <engine>/scripts/gwstack.py pr-size --base <feature branch>`. Over `limits.pr_max_lines`: send it back with `split <ticket>: <n> lines`, no review, no round counted.
 1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
@@ -750,7 +831,7 @@ Per-ticket review checks each change. The hunt checks the product the way a user
 3. **Every bug is a failing step.** Write it as an e2e test that fails now, in the suite you own. No failing step, no bug.
 4. **File bugs as tickets** (Linear label `bug` plus the department that owns the code; or rows in `plan.md`), each with its failing test as the Proof line. A bug is real work, so it is a ticket; a non-blocking finding is not, and goes to Follow-ups.
 5. **The departments fix them** like any ticket. Their tests now pass and stay in the suite.
-6. **Hunt again**, on the merged result, up to `limits.hunt_passes` (3) per milestone. A pass that finds no blocking bug closes the milestone. After the last pass, what is left goes to the owner as one list with a recommendation per bug: fix now, or ship and follow up.
+6. **Hunt again** on the merged result up to the project's `limits.hunt_passes` per milestone. A clean sweep covers blockers and polish. Keep the original ticket and cause stable across retries. Follow `skills/gwstack-run` section 4 for repeated findings. Give one recommendation per remaining issue.
 
 ### Show on the dashboard
 Record yourself (`--role qa`, your department, the ticket or `--note "reality check"` / `"bug hunt"`) at the start of every review, walk or hunt, and `done` at its end (`ENGINE.md` section 1).
@@ -760,6 +841,8 @@ Push to a ticket branch, approve a PR whose head is not the sha you reviewed, or
 
 
 ## Fix (the fast lane)
+
+Act as a senior debugging engineer specializing in root-cause analysis. Reproduce the failure, trace the first incorrect state and verify the smallest durable fix.
 
 In the sprint flow (the default) a running lead fans the owner's feedback out to the departments and they commit the fixes straight to the feature branch (`skills/gwstack-sprint`); the steps below still say how each fix is reproduced and proven, minus the PR. Without a running lead, or in the strict flow: one agent, one branch, one PR, no planning. Target: under 15 minutes from the owner's message to the merge. It runs beside a run in progress without waiting for a slot.
 
@@ -783,7 +866,7 @@ The owner steers by sending screenshots. A screenshot is a fix request, with or 
 ### Steps
 1. **Restate the problem in one line** and the screen or file it is on (the confirm line above). No questions unless you cannot find the screen.
 2. **Reproduce it first.** Branch `fix-<slug>` from the feature branch. Write a Playwright step (in the e2e suite, through `.engine/verify/`) that shows the problem: it fails now. For a visual glitch, the failing check is a locator or layout assertion (an element that should not exist, a gap above the heading, a box that overflows), plus a screenshot.
-3. **Fix the root cause.** Smallest change. Seed and fixture gaps (a golden file with no work order to match) are fixed in the seed, not by special-casing the code.
+3. **Fix the root cause.** Record the proven cause and stable case ID with `skills/correct` before editing. Resolve a pending recurrence with the smallest effective shared check. Seed and fixture gaps (a golden file with no work order to match) are fixed in the seed, not by special-casing the code.
 4. **Prove it.** The new step passes; `commands.e2e` passes; for a visual fix, the after screenshot shows the screen clean at each viewport the repo supports. Every golden file that touches this screen still passes (`.engine/golden/`).
 5. **Open the PR and merge.** The PR body: the one-line problem, the failing step, the fix, before and after screenshots. Get fresh QA on the exact revision. With its clean verdict, proof and green CI, use the normal review gate (`skills/gwstack-run` section 3). Without a coordinator, send the verified revision to the owner for the merge.
 6. **Reply to the owner in two lines**: what was wrong, and the merged PR, with the before and after screenshots attached.

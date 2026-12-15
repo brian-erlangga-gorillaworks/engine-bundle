@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
@@ -34,7 +35,15 @@ sys.path.insert(0, os.path.join(ENGINE, "scripts"))
 sys.path.insert(0, HERE)
 import gwstack  # noqa: E402  (shared YAML loader)
 import gwstack_ship as ship  # noqa: E402
+import gwstack_proof as proof  # noqa: E402
+import gwstack_shadow as shadow  # noqa: E402
+import gwstack_correct as correct  # noqa: E402
+import gwstack_gallery as gallery  # noqa: E402
 import gwstack_codex as codex  # noqa: E402
+import gwstack_delivery as delivery  # noqa: E402
+import gwstack_parallel as parallel  # noqa: E402
+import gwstack_findings as findings  # noqa: E402
+import gwstack_repair as repair  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
@@ -57,7 +66,7 @@ Report spell=ship, branch, full head SHA and outcome. No final sweep or owner pi
 done contract, configured e2e suites and any pipeline eval. Do not edit the product or launch fixes.
 Record findings in .engine/sweep/. Write spell=sweep and the actual branch and full head SHA.
 Include golden.pass and total (files plus checks), e2e_passed and sweep_clean booleans, open_bugs
-including polish, and pipeline_eval.passed when applicable. Done means the sweep ran, even on red.""",
+including polish, and pipeline_eval.passed when applicable. Done means the sweep ran, even on red.""" + "\n" + correct.PROMPT,
 }
 
 
@@ -65,8 +74,9 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 
 DEFAULTS: dict[str, Any] = {
     "provider": "claude",
-    "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800,
-              "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": ""},
+    "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800, "parallel_builders": 1,
+              "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": "",
+              "escalate": True, "escalation_model": "", "escalation_effort": ""},
     "repo": "",
     "engine": ENGINE,
     "model": "",                   # empty: the lead runs on .engine/config.yaml models.<mode>.coordinator
@@ -95,6 +105,9 @@ def load_config(path: str) -> dict:
     cfg["repo"] = os.path.abspath(os.path.expanduser(str(cfg["repo"] or ".")))
     cfg["engine"] = os.path.abspath(os.path.expanduser(str(cfg["engine"])))
     cfg["state_dir"] = os.path.expanduser(str(cfg["state_dir"]))
+    cfg.pop("_pr_pin", None)
+    cfg.pop("_pr_base", None)
+    cfg.pop("_escalated", None)
     return cfg
 
 
@@ -151,7 +164,7 @@ def guard_bash(command: str, protected: list[str]) -> str | None:
             if _branch_matches(target, protected):
                 return f"pushing to {target} needs the owner's own yes; push to the feature branch"
     if re.search(r"\bgh\s+pr\s+merge\b", cmd) or re.search(r"\bgh\s+api\b[^;&|]*/pulls/\d+/merge\b", cmd):
-        return "merge through scripts/gwstack_review.py merge, the review gate (it never merges into the base branch)"
+        return "use verify-pr and the external delivery gate in docs/delivery.md"
     if re.search(r"\bgit\s+branch\s+[^;&|]*-(D|d|-delete)\b", cmd):
         return "deleting branches needs the owner's own yes"
     if re.search(r"\bgh\s+repo\s+delete\b|\bgh\s+api\b[^;&|]*-X\s*DELETE", cmd):
@@ -207,6 +220,26 @@ def read_report(repo: str) -> dict:
 
 
 async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | None = None) -> dict:
+    if spell.split()[:1] != ["sweep"]:
+        return await _session(cfg, spell, text, budget_usd)
+    # Never attach an earlier run's screenshots to a new result.
+    run = gwstack.now()[:10] + "-" + uuid.uuid4().hex[:10]
+    folder = f".engine/sweep/{run}"
+    step = await _session({**cfg, "_sweep_folder": folder}, spell,
+                          text + f"\nUse {folder}/ for this sweep's report and captures.", budget_usd)
+    step["sweep_run"] = run
+    report = step.get("report")
+    if isinstance(report, dict):
+        report.pop("gallery", None)
+        if Path(cfg["repo"], folder).is_dir():
+            try:
+                report["gallery"] = gallery.generate(cfg["repo"], run)
+            except (OSError, ValueError):
+                report["gallery"] = {"status": "unavailable", "folder": folder}
+    return step
+
+
+async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -> dict:
     """Run one spell to its end. Returns the metrics and the spell's own report."""
     if cfg.get("provider") == "codex":
         return await codex.run_spell(cfg, spell, text)
@@ -341,6 +374,8 @@ async def paid(cfg, budget, job):
             step = stopped(f"Codex call failed ({type(exc).__name__}). Inspect local changes before retrying.")
         step.pop("cost_usd", None)
         step.update(provider="codex", sessions=1)
+        if cfg.get("_escalated"):
+            step["escalated"] = True
         log_step(cfg, step)
         return step
     atomic_json(spend_file(cfg, day), {"usd": before + budget})
@@ -382,9 +417,16 @@ def ship_summary(steps):
 
 
 def completed(steps: list[dict]) -> bool:
-    return bool(steps and steps[-1].get("ok") and steps[-1].get("spell") == "review"
-                and steps[-1].get("report", {}).get("verdict") == "clean"
-                and steps[-1]["report"].get("outcome") == "done")
+    if not steps or not steps[-1].get("ok") or steps[-1].get("spell") != "review":
+        return False
+    report = steps[-1].get("report") or {}
+    evidence = report.get("verification") or {}
+    return bool(report.get("verdict") == "clean" and report.get("outcome") == "done"
+                and report.get("head") and report.get("branch") and evidence.get("inputs")
+                and evidence.get("head") == report["head"] and evidence.get("branch") == report["branch"]
+                and evidence.get("cases") and evidence["cases"] == (report.get("golden") or {}).get("total")
+                and evidence.get("checks") and all(row.get("exit") == (42 if row["id"].endswith(".broken") else 0)
+                                                   for row in evidence["checks"]))
 
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
@@ -398,11 +440,32 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     phase = "ship"
     instruction = text
     rejected = None
+    attempted = set()
+    repairs = None
     builds = sweeps = reviews = 0
     state = Path(cfg["state_dir"]) / "ship.json"
     hold = state.with_name("review-hold.json")
+    pending = state.with_name("sweep-hold.json")
     report_path = Path(cfg["repo"]) / ".engine" / "report.json"
     remaining = allowance(cfg, "run")
+
+    def check_progress(report, checkpoint):
+        if local:
+            repairs.failure(phase, report, checkpoint, head)
+        else:
+            # Retain the SDK's existing stop on a repeated set without progress.
+            golden = report.get("golden") or {}
+            key = (frozenset(repair.keys(phase, report, checkpoint, head)), report.get("open_bugs"),
+                   golden.get("pass"), golden.get("total"), report.get("e2e_passed"),
+                   report.get("sweep_clean"), (report.get("pipeline_eval") or {}).get("passed"))
+            if key in attempted:
+                raise ship.Stop(f"The same {phase} findings remain at {head[:12]}. Reproduce them locally, "
+                                "commit a different fix and resume /ship for a full sweep and fresh review.")
+            attempted.add(key)
+        if reviews >= int(limits["review_rounds"]):
+            raise ship.Stop("Review round limit reached. Resolve the saved review finding and resume /ship.")
+        if sweeps >= int(limits["hunt_passes"]):
+            raise ship.Stop("Sweep limit reached. Resolve the open findings and resume /ship.")
 
     def record(status, reason=""):
         atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
@@ -417,8 +480,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if budget_left(cfg) < 1:
                 raise ship.Stop("The daily spend cap is reached. Wait for the UTC reset.")
             if remaining < 1:
-                raise ship.Stop("Run budget exhausted.")
+                raise ship.Stop("Run budget exhausted. Inspect the last report and resume /ship when budget allows.")
             branch, current = ship.feature(cfg, branch)
+            if local and repairs is None:
+                repairs = repair.Repairs(cfg, branch, current, atomic_json)
             limits = gwstack.load_config(cfg["repo"])["limits"]
             status = gwstack.load_status(cfg["repo"])
             if status.get("run", {}).get("state") == "stopped":
@@ -426,12 +491,28 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if gwstack.agent_hours_today(status) >= limits["daily_agent_hours"]:
                 raise ship.Stop("Daily agent hours exhausted.")
             if phase == "ship":
-                if not builds and hold.is_file():
+                prevention = correct.instruction(cfg["repo"])
+                if not builds and local and repairs.due:
+                    rejected = current
+                    saved = repairs.data
+                    instruction = f"Resolve the repeated {saved['phase']} finding at {current}: {saved['summary']}"
+                    if saved["run"]:
+                        checkpoint = json.loads(pending.read_text(encoding="utf-8"))
+                        detail = findings.instruction(checkpoint, cfg["repo"], branch, current)
+                        if checkpoint["run"] != saved["run"] or not detail:
+                            raise ship.Stop("Reconcile saved sweep findings before escalating.")
+                        instruction += "\n" + detail
+                elif not builds and hold.is_file():
                     finding = json.loads(hold.read_text(encoding="utf-8"))
                     if finding["branch"] == branch and finding["head"] == current:
                         rejected = current
                         instruction = f"Resolve the independent review finding at {current}: {finding['summary']}\n{text}"
-                if not builds and not instruction and (Path(cfg["repo"]) / ".engine/plan.md").is_file():
+                if local and not builds and not instruction and pending.is_file():
+                    instruction = findings.instruction(json.loads(pending.read_text(encoding="utf-8")),
+                                                       cfg["repo"], branch, current)
+                    if instruction:
+                        rejected = current
+                if not builds and not instruction and not prevention and (Path(cfg["repo"]) / ".engine/plan.md").is_file():
                     # A local plan needs no model call to relay the next batch. For a new
                     # request or a remote project the builder first reconciles current intent.
                     project = gwstack.load_config(cfg["repo"]).get("linear") or {}
@@ -441,7 +522,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             phase, head = "sweep", current
                             continue
                 if builds >= int(cfg["loop"]["max_cycles"]):
-                    raise ship.Stop("Build cycle limit reached.")
+                    raise ship.Stop("Build cycle limit reached. Check outstanding work and resume /ship.")
+                if local and rejected and min(remaining, budget_left(cfg)) < 3:
+                    raise ship.Stop("Repair paused. Resume /ship with at least 3 available Codex sessions "
+                                    "for a fix, full sweep and fresh review.")
                 builds += 1
                 head = current
             else:
@@ -452,17 +536,37 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 reviews += 1
             if local:
                 codex.preflight(cfg, phase)
-                if phase == "sweep":
-                    ship.contract_size(cfg["repo"])
+            if phase == "sweep":
+                if not local and cfg.get("trusted_verification") is not True:
+                    raise ship.Stop("Review the project checks on an isolated test host before setting "
+                                    "trusted_verification: true in the SDK runner config.")
+                fingerprint = proof.plan(cfg["repo"])[2]
             record(phase)
             budget = min(remaining, budget_left(cfg))
+            if (local and phase == "ship" and not text and not rejected and not sweeps and not prevention
+                    and (picks := parallel.select(cfg, budget))):
+                await parallel.run(cfg, branch, head, picks, runner, paid, paused, history)
+                remaining -= len(picks)
+                head = ship.feature(cfg, branch)[1]
+                instruction = ship.work_left(cfg)
+                if not instruction:
+                    phase = "sweep"
+                continue
+            escalated = local and phase == "ship" and repairs.due
+            scoped = {**cfg, "_phase": phase}
+            if escalated:
+                scoped["_escalated"] = True
+                codex.target(scoped, phase)  # Respect explicit pins before spending a session.
+                if text:
+                    instruction = text + "\n" + instruction
+                repairs.consume()
             if phase == "review":
-                job = lambda: reviewer(cfg, branch, head, budget)
+                job = lambda: reviewer({**cfg, "_proof": evidence}, branch, head, budget)
             else:
                 mode = "once strict " if cfg.get("_strict") else "once "
-                task = mode + instruction if phase == "ship" else f"Check {branch} at {head}."
-                job = lambda: runner({**cfg, "_phase": phase}, phase, task, budget)
-            step = await paid(cfg, budget, job)
+                task = mode + (instruction + "\n" + prevention).strip() if phase == "ship" else f"Check {branch} at {head}."
+                job = lambda: runner(scoped, phase, task, budget)
+            step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
             if remaining < -0.000001 or step.get("cost_unknown"):
@@ -471,14 +575,32 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 head = ship.feature(cfg, branch)[1]
             else:
                 ship.pin(cfg, branch, head)
+            checkpoint = None
+            if local and phase == "sweep" and step.get("sweep_run"):
+                checkpoint = findings.collect(cfg["repo"], branch, head, step["sweep_run"])
+                if checkpoint and step.get("subtype") == "timeout":
+                    atomic_json(pending, checkpoint)
+                    check_progress({}, checkpoint)
+                    if min(remaining, budget_left(cfg)) < 3:
+                        raise ship.Stop("Sweep timed out. Findings saved. Resume /ship with 3 available "
+                                        "Codex sessions for a fix, full sweep and fresh review.")
+                    instruction = findings.instruction(checkpoint, cfg["repo"], branch, head)
+                    rejected, phase = head, "ship"
+                    continue
             rep = ship.result(step, phase, branch, head)
             if phase == "ship":
                 if rep["outcome"] == "progress":
+                    if escalated:
+                        raise ship.Stop("Stronger repair incomplete. Inspect the checkout before resuming.")
                     prefix = "Resume from Git, the queue and status.json. "
                     instruction = prefix + instruction.removeprefix(prefix)[:1200]
                     continue
-                if rejected == head:
-                    raise ship.Stop("Review requested changes. A new commit is required before re-review.")
+                if rejected and (rejected == head or
+                                 gwstack.git(cfg["repo"], "merge-base", rejected, head, check=False).strip() != rejected):
+                    raise ship.Stop(f"A new commit fixing the findings on top of {rejected[:12]} is required. "
+                                    "Commit the repair and resume /ship.")
+                if local:
+                    repairs.advanced(head)
                 instruction = ship.work_left(cfg)
                 if not instruction:
                     phase = "sweep"
@@ -487,7 +609,22 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if rep["outcome"] != "done":
                     raise ship.Stop("Sweep did not complete.")
                 problem = ship.sweep_problem(cfg["repo"], rep)
+                if checkpoint and rep["open_bugs"] != len(checkpoint["findings"]):
+                    raise ship.Stop("Sweep counts disagree with the saved findings. Inspect the report.")
+                if checkpoint:
+                    atomic_json(pending, checkpoint)
+                if rep.get("patterns"):
+                    if not problem or not rep["open_bugs"]:
+                        raise ship.Stop("Sweep reported proven defects without open bugs. Reconcile the report.")
+                    correct.record(cfg["repo"], head, rep["patterns"])
                 if not problem:
+                    record("verifying")
+                    env = proof.environment([cfg["linear"]["api_key_env"]])
+                    env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
+                    evidence = await asyncio.to_thread(
+                        proof.run, cfg, branch, head, fingerprint,
+                        prefix=codex.verification_prefix(cfg) if local else (),
+                        env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]))
                     sweep = rep
                     phase = "review"
                     continue
@@ -495,27 +632,34 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if rep.get("verdict") == "clean":
                     if ship.work_left(cfg) or paused(cfg):
                         raise ship.Stop("Queue changed or paused during review.")
-                    ship.pin(cfg, branch, head)
-                    step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done"}
+                    proof.confirm(cfg, branch, head, evidence["inputs"])
+                    step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done",
+                                      "verification": evidence}
                     atomic_json(report_path, step["report"])
+                    atomic_json(Path(cfg["state_dir"]) / "qa-delivery.json", shadow.receipt(cfg["repo"], step["report"]))
                     hold.unlink(missing_ok=True)
+                    pending.unlink(missing_ok=True)
+                    if local:
+                        repairs.clear()
                     record("ready")
                     notify(f"Ready for your QA pass at {head} on {branch}. "
                            f"Golden {sweep['golden']['pass']}/{sweep['golden']['total']}, "
                            "e2e green, sweep clean, independent review clean.")
                     return history
                 if rep.get("verdict") == "changes":
+                    correct.record(cfg["repo"], head, rep.get("patterns", []))
                     atomic_json(hold, {"branch": branch, "head": head, "summary": str(rep.get("summary", ""))[:1000]})
-                if rep.get("verdict") != "changes" or reviews >= int(limits["review_rounds"]):
+                if rep.get("verdict") != "changes":
                     raise ship.Stop(rep.get("summary") or "Independent review blocked.")
                 problem = "Resolve the independent review finding."
-                rejected = head
-            if sweeps >= int(limits["hunt_passes"]):
-                raise ship.Stop("Sweep limit reached. " + problem)
+            check_progress(rep, checkpoint)
+            rejected = head
             instruction = f"{problem} At {head}: {str(rep.get('summary', ''))[:1000]}"
+            if checkpoint:
+                instruction += "\n" + findings.instruction(checkpoint, cfg["repo"], branch, head)
             phase = "ship"
     except (ship.Stop, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
-            getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
+            AttributeError, getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
         reason = str(exc) if isinstance(exc, ship.Stop) else f"Cannot validate run state ({type(exc).__name__})."
         record("stopped", reason)
         notify(f"gwstack stopped: {reason}")
@@ -756,6 +900,49 @@ async def watch(cfg: dict) -> None:
 
 # ---------------------------------------------------------------- CLI
 
+async def verify_pr(cfg, args):
+    _, remote, feature = delivery.scope(cfg, args)
+    scoped, branch = delivery.topic_config(cfg, args, remote, feature)
+    head = args.head
+    receipt = Path(cfg["state_dir"]) / f"qa-pr-{args.pr}.json"
+    atomic_json(receipt, {"approved": False, "number": args.pr})
+    if paused(cfg) or paused(scoped) or min(allowance(cfg, "run"), budget_left(cfg)) < 2:
+        raise ship.Stop("Resume and reserve two Codex sessions for sweep and independent review.")
+    errors = check_config(scoped)
+    if errors:
+        raise ship.Stop(" ".join(errors))
+    fingerprint = proof.plan(scoped["repo"])[2]
+    step = await paid(scoped, 1, lambda: codex.run_spell(scoped, "sweep", f"Check {branch} at {head}."))
+    sweep = ship.result(step, "sweep", branch, head)
+    if sweep.get("outcome") != "done" or ship.sweep_problem(scoped["repo"], sweep) or sweep.get("patterns"):
+        raise ship.Stop("PR sweep failed. Resolve findings on a new commit before another pass.")
+    if paused(cfg) or paused(scoped):
+        raise ship.Stop("Paused.")
+    env = proof.environment([cfg["linear"]["api_key_env"]])
+    env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
+    evidence = await asyncio.to_thread(proof.run, scoped, branch, head, fingerprint,
+        prefix=codex.verification_prefix(scoped), env=env,
+        guard=lambda command: guard_bash(command, cfg["protected_branches"]))
+    if paused(cfg) or paused(scoped) or budget_left(cfg) < 1:
+        raise ship.Stop("Paused or review session unavailable.")
+    delivery.current_pr(remote, feature, args)
+    codex.preflight(scoped, "review")
+    step = await paid(scoped, 1, lambda: codex.review(dict(scoped, _proof=evidence), branch, head, 1))
+    verdict = ship.result(step, "review", branch, head)
+    if verdict["verdict"] != "clean" or verdict.get("risk") not in ("low", "risky"):
+        raise ship.Stop("PR held by fresh reviewer. " + str(verdict.get("summary", ""))[:500])
+    delivery.scope(cfg, args)
+    _, final_branch = delivery.topic_config(cfg, args, remote, feature)
+    if branch != final_branch or paused(cfg) or paused(scoped):
+        raise ship.Stop("PR changed or paused during review.")
+    proof.confirm(scoped, branch, head, fingerprint)
+    qa = shadow.receipt(scoped["repo"], {**verdict, "outcome": "done", "verification": evidence})
+    qa.update(repository=remote, number=args.pr, feature=feature, base_head=args.base_head, verified_at=gwstack.now())
+    atomic_json(receipt, qa)
+    return dict(status="verified", pr=args.pr, head=head, base_head=args.base_head,
+                risk=qa["risk"], cases=qa["cases"], checks=len(evidence["checks"]))
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="gwstack_runner.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -767,10 +954,38 @@ def main(argv: list[str] | None = None) -> int:
         c = sub.add_parser(name)
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
+    shadow.arguments(sub.add_parser("shadow"))
+    delivery.arguments(sub)
     for c in sub.choices.values():
         c.add_argument("--config", required=True)
     args = p.parse_args(argv)
     cfg = load_config(args.config)
+    if args.cmd == "shadow":
+        return shadow.run(args, cfg["repo"], cfg["state_dir"], cfg["protected_branches"], cfg["base_branch"])
+    if args.cmd in ("verify-pr", "deliver", "autodeliver"):
+        try:
+            if args.cmd == "autodeliver":
+                delivery.context(cfg, args)
+            else:
+                delivery.scope(cfg, args)
+            with project_lock(cfg):
+                if args.cmd == "verify-pr":
+                    result = asyncio.run(verify_pr(cfg, args))
+                else:
+                    def query(text, variables):
+                        return linear_api(text, variables, cfg["linear"]["api_key_env"])
+                    run_delivery = delivery.autodeliver if args.cmd == "autodeliver" else delivery.execute
+                    result = run_delivery(cfg, args, query, paused, atomic_json)
+            print(json.dumps(result, indent=2))
+            return 0
+        except ship.Stop as exc:
+            print(json.dumps({"status": "held", "reason": str(exc)}))
+        except BlockingIOError:
+            print(json.dumps({"status": "held", "reason": "Project already running."}))
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, RuntimeError, AttributeError) as exc:
+            print(json.dumps({"status": "unconfirmed", "error": type(exc).__name__,
+                              "reason": "Inspect checkout, remote state and configuration before retrying."}))
+        return 1
     local = cfg.get("provider") == "codex"
     if args.cmd == "spell":
         words = (args.spell + " " + args.input).split()
@@ -799,7 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
         if local:
             if (Path(cfg["repo"]) / ".engine").is_dir():
                 for label, validate in (("Local queue", lambda: ship.work_left(cfg)),
-                                        ("Acceptance", lambda: ship.contract_size(cfg["repo"]))):
+                                        ("Acceptance", lambda: proof.plan(cfg["repo"]))):
                     try:
                         validate()
                     except ship.Stop as exc:
