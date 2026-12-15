@@ -59,7 +59,38 @@ def git(repo, *args):
     return r.gwstack.git(str(repo), *args).strip()
 
 
-def setup(folder, width, live):
+REGRESSIONS = """  - check: Save recovery, input, keyboard, overflow and delayed reads
+    kind: command
+    run: python regressions.py
+    accepts_ticket: DEMO-3
+  - check: Replacement failure, exact IDs and retry focus
+    kind: command
+    run: python regressions.py --follow-up
+    accepts_ticket: DEMO-3
+  - check: Recheck, count focus and control spacing
+    kind: command
+    run: python regressions.py --polish
+    accepts_ticket: DEMO-3
+  - check: Clear count warnings on recovery
+    kind: command
+    run: python regressions.py --recovery
+    accepts_ticket: DEMO-3
+"""
+HISTORY = """
+The frozen regression suite is part of the approved demo contract. Run all four regressions.py
+commands in .engine/golden/golden.yaml in addition to verify.py service, visual and journey.
+Use Python -B. Read regressions.py for the precise browser interactions and accessible names.
+Never change either driver. Preserve IDs exactly including leading spaces and quoted commas.
+Accept one CSV record with two fields and finite positive hours. Never save stale or unreadable files.
+Support save and count failures with distinct recovery and truthful progress. Preserve earlier
+failed rows and their retry actions when selecting a different file. On a successful save followed
+by a failed refresh let the user retry the count separately without re-saving. Preserve keyboard
+focus, visible feedback and spacing. This demo handles synthetic records for one local user with
+an in-memory loopback service. No production data, permanent storage or external side effects.
+"""
+
+
+def setup(folder, width, live, *, resilience=False):
     repo = folder / "app"
     repo.mkdir()
     git(repo, "init", "-q", "-b", "main")
@@ -72,11 +103,15 @@ def setup(folder, width, live):
     path = eng / "config.yaml"
     config = path.read_text(encoding="utf-8").replace('feature: ""', 'feature: feature/import')
     config = config.replace('e2e: ""', 'e2e: "python verify.py journey"')
+    if not resilience:
+        config = config.replace("regression_policy: first", "regression_policy: repeat")
     if width > 1:
         config += "\nverification_parallel: [checks.1, checks.2]\n"
     path.write_text(config, encoding="utf-8")
     (eng / "plan.md").write_text(PLAN, encoding="utf-8")
-    (eng / "golden/golden.yaml").write_text(CONTRACT, encoding="utf-8")
+    (eng / "golden/golden.yaml").write_text(CONTRACT + (REGRESSIONS if resilience else ""), encoding="utf-8")
+    if resilience:
+        shutil.copyfile(FIXTURE / "regressions.py", repo / "regressions.py")
     # A frozen miniature spec lets us check the actual headless context route.
     spec = repo / "docs/prd/import.md"
     spec.parent.mkdir(parents=True)
@@ -89,7 +124,7 @@ def setup(folder, width, live):
             raise r.ship.Stop("Trial matched the wrong outcome.")
     r.atomic_json(repo / intent.INDEX, dict(mapping, approved=True))
     intent.load(repo)
-    (repo / "README.md").write_text(BRIEF + sys.executable + "\n", encoding="utf-8")
+    (repo / "README.md").write_text(BRIEF + sys.executable + "\n" + (HISTORY if resilience else ""), encoding="utf-8")
     for name in ("index.html", "service.py", "verify.py"):
         shutil.copyfile(FIXTURE / name, repo / name)
     git(repo, "add", ".")
@@ -98,6 +133,10 @@ def setup(folder, width, live):
     cfg = r.load_config(os.devnull)
     cfg.update(provider="codex", repo=str(repo), state_dir=str(folder / "state"))
     cfg["codex"].update(parallel_builders=width, run_sessions=4, daily_sessions=4, timeout_seconds=300)
+    if resilience:
+        cfg["codex"].update(run_sessions=7, daily_sessions=7, timeout_seconds=900, idle_seconds=210,
+                            recover_timeout=True)
+        cfg["_trial"] = True
     if live:
         problems = r.check_config(cfg)
         if problems:
@@ -176,7 +215,17 @@ def scripted(cfg, phase, prompt):
 
 
 async def trial_session(cfg, phase, text, budget):
-    if phase == "sweep":
+    if cfg.get("_trial"):
+        text += """ Local synthetic single-screen trial. Read README.md for the full approved scope and
+the exact Python executable. Run all seven commands there with -B. The two tickets include the
+historical recovery and interaction requirements. No writing outside the demo. Do not edit README,
+test drivers, PRD, engine metadata or plan scope. No external integrations or deployments.
+Reserve time to return the structured result."""
+        if phase == "sweep":
+            text += """ Sweep real behavior beyond the tests too. Use synthetic inputs only.
+There are six golden commands and one separate e2e command. Return done with actual counts even
+on red after completing the sweep. Prioritize correctness and report blockers incrementally."""
+    elif phase == "sweep":
         text += """ Synthetic one-screen trial. Read README.md. Sweep the actual demo and its
 reachable states. Use the exact Python path from README with -B verify.py service, visual and journey.
 Inspect form, keyboard, error and retry paths. No deployment, localization, multi-user persistence
@@ -185,9 +234,17 @@ Allow three minutes for this one-page app. Return done with real counts if compl
     return await r.run_spell(cfg, phase, text, budget)
 
 
-def run_once(width, live=False):
-    with tempfile.TemporaryDirectory(prefix="gwstack-trial-", ignore_cleanup_errors=True) as tmp, contextlib.ExitStack() as stack:
-        cfg = setup(Path(tmp), width, live)
+def run_once(width, live=False, *, resilience=False, trial_dir=None):
+    if resilience and (not live or width != 1):
+        raise r.ship.Stop("The extended trial requires --live --builders 1.")
+    with contextlib.ExitStack() as stack:
+        started = time.monotonic()
+        if trial_dir is None:
+            folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="gwstack-trial-", ignore_cleanup_errors=True)))
+        else:
+            folder = Path(trial_dir).resolve()
+            folder.mkdir(exist_ok=False)
+        cfg = setup(folder, width, live, resilience=resilience)
         repo = cfg["repo"]
         (Path(repo) / ".engine/sweep").mkdir(exist_ok=True)
         baseline = observations(repo)
@@ -201,11 +258,13 @@ def run_once(width, live=False):
             raise r.ship.Stop("Trial did not select two independent tickets.")
         notes = []
         start = time.monotonic()
-        steps = asyncio.run(r.loop(cfg, notify=notes.append, runner=trial_session))
+        with r.project_lock(cfg):
+            steps = asyncio.run(r.loop(cfg, notify=notes.append, runner=trial_session))
         seconds = round(time.monotonic() - start, 2)
         summary = r.ship_summary(steps)
         ready = r.completed(steps)
-        unchanged = (Path(repo) / "verify.py").read_bytes() == (FIXTURE / "verify.py").read_bytes()
+        drivers = ["verify.py", "regressions.py"] if resilience else ["verify.py"]
+        unchanged = all((Path(repo) / name).read_bytes() == (FIXTURE / name).read_bytes() for name in drivers)
         final = observations(repo) if unchanged and not live else None
         if live and unchanged and ready:
             # Do not run model changes unsandboxed, even in the temporary checkout.
@@ -222,15 +281,25 @@ def run_once(width, live=False):
                                 and (s["report"].get("open_bugs") or s["report"].get("verdict") == "changes"
                                      or s["report"].get("outcome") == "blocked")])
         result["context_usage"] = usage.summarize(s for s in steps if s.get("sessions"))
-        if ready:
+        if ready and unchanged:
             result["delivery"] = simulate_delivery(cfg)
+        if resilience:
+            checks = (summary.get("report") or {}).get("verification", {}).get("checks", [])
+            required = {"e2e", *(f"checks.{i}" for i in range(1, 7))}
+            passed = {row["id"] for row in checks if row["exit"] == 0}
+            result["proof"] = checks
+            result["passed"] = bool(result["passed"] and required <= passed
+                                    and result["delivery"].get("verified_local_ref") == result["head"])
+        result["total_seconds"] = round(time.monotonic() - started, 2)
         if live:
-            result["usage_complete"] = all(s.get("tokens_in") and not s.get("partial_usage")
-                                           for s in steps if s.get("sessions"))
-            result["tokens"] = {k: summary[k] for k in ("tokens_in", "tokens_out", "tokens_cache_read")} if any(
-                s.get("tokens_in") for s in steps) else None
+            result["usage_complete"] = bool(result["sessions"]) and all(
+                s.get("tokens_in") and s.get("tokens_out") is not None and not s.get("partial_usage")
+                for s in steps if s.get("sessions"))
+            usage_total = result["context_usage"]["total"]
+            result["tokens"] = {k: usage_total[k] for k in ("tokens_in", "tokens_out", "tokens_cache_read")} if any(
+                usage_total[k] is not None for k in ("tokens_in", "tokens_out", "tokens_cache_read")) else None
             result["usage"] = [{k: s[k] for k in ("spell", "subtype", "seconds", "tokens_in", "tokens_out", "partial_usage",
-                                "tokens_cache_read", "requested") if k in s} for s in steps if s.get("sessions")]
+                                "tokens_cache_read", "requested", "activity", "stop_reason") if k in s} for s in steps if s.get("sessions")]
         return result
 
 
@@ -278,15 +347,22 @@ def discovery():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="Use real Codex sessions, up to four")
+    parser.add_argument("--live", action="store_true", help="Use real Codex sessions, four by default")
+    parser.add_argument("--resilience", action="store_true", help="Single live builder, 20 additional cases, seven sessions maximum")
+    parser.add_argument("--trial-dir", type=Path, help="Keep the trial in a new directory for independent checks")
     parser.add_argument("--builders", type=int, choices=[1, 2], default=2)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--discovery-only", action="store_true", help="With --live use one read-only planning session")
     args = parser.parse_args()
     if args.discovery_only and not args.live:
         parser.error("--discovery-only requires --live")
+    if args.discovery_only and (args.resilience or args.trial_dir):
+        parser.error("Discovery runs separately from the build trial")
+    if args.trial_dir and args.out and args.out.resolve().is_relative_to(args.trial_dir.resolve()):
+        parser.error("Keep the result outside the new trial directory")
     try:
-        result = discovery() if args.discovery_only else run_once(args.builders, args.live)
+        result = discovery() if args.discovery_only else run_once(
+            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir)
     except (r.ship.Stop, OSError, subprocess.SubprocessError) as exc:
         result = dict(passed=False, error=str(exc)[:400])
     if args.out:

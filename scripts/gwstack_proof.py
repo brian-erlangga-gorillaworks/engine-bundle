@@ -73,7 +73,7 @@ def _validate_parallel(labels, jobs):
         raise ship.Stop("verification_parallel needs consecutive jobs in plan order. Keep negative controls serial.")
 
 
-def plan(repo, *, project=None):
+def _inputs(repo, project=None):
     """Cover each case explicitly. A generic e2e success cannot satisfy a missing case."""
     eng = Path(repo) / ".engine"
     root = eng / "golden"
@@ -137,12 +137,24 @@ def plan(repo, *, project=None):
 
     hashes = [(str(p.relative_to(eng.resolve())), _digest(p)) for p in
               sorted({path.resolve() for path in inputs})]
-    prevention, coverage = correct.verification(repo)
-    jobs = prevention + jobs
-    _validate_parallel(project.get("verification_parallel", []), jobs)
     binding = context.fingerprint(repo)
     if binding:
         hashes.append(("context.json", binding))
+    return project, jobs, count, hashes
+
+
+def recovery_inputs(repo):
+    """Bind the contract during repair even when prevention work is still outstanding."""
+    _, jobs, _, hashes = _inputs(repo)
+    # No executable verification or approval here. A pending rule always blocks plan().
+    return jobs, hashes, correct.inventory(repo)
+
+
+def plan(repo, *, project=None):
+    project, jobs, count, hashes = _inputs(repo, project)
+    prevention, coverage = correct.verification(repo)
+    jobs = prevention + jobs
+    _validate_parallel(project.get("verification_parallel", []), jobs)
     fingerprint = hashlib.sha256(json.dumps([jobs, hashes, coverage], sort_keys=True).encode()).hexdigest()
     return jobs, count, fingerprint
 

@@ -28,6 +28,22 @@ class CorrectTest(unittest.TestCase):
             dict(layer="runtime", reason="Verify after navigation", cases=cases)))
         (self.folder / "check.py").write_text("raise SystemExit(0)\n")
 
+    def test_first_finding_requires_broken_and_current_checks(self):
+        self.observe("DEMO-1")
+        config = self.repo / ".engine/config.yaml"
+        config.write_text("regression_policy: first\n")
+        self.assertIn("lost-selection (DEMO-1)", correct.instruction(self.repo))
+        with self.assertRaisesRegex(correct.Stop, "prevention check"):
+            correct.verification(self.repo)
+        self.add_rule(["DEMO-1"])
+        tracked = "\0".join(x.relative_to(self.repo).as_posix() for x in self.folder.iterdir())
+        with patch.object(correct.gwstack, "git", return_value=tracked):
+            jobs, _ = correct.verification(self.repo)
+        self.assertEqual([job[2] for job in jobs], [42, 0])
+        config.write_text("regression_policy: off\n")
+        with self.assertRaisesRegex(correct.Stop, "regression_policy"):
+            correct.verification(self.repo)
+
     def test_duplicate_observations_and_a_third_occurrence(self):
         self.observe("demo-11")
         self.observe("DEMO-11", head="b" * 40)

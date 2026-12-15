@@ -93,30 +93,40 @@ def inventory(repo):
     return seen, rules
 
 
-def pending(seen, rules):
+def first_failure(repo):
+    config = Path(repo) / ".engine/config.yaml"
+    policy = (gwstack.read_yaml(config) or {}).get("regression_policy", "repeat") if config.is_file() else "repeat"
+    if policy not in ("first", "repeat"):
+        raise Stop("Choose first or repeat for regression_policy.")
+    return policy == "first"
+
+
+def pending(seen, rules, *, first=False):
     result = {}
     for kind, examples in sorted(seen.items()):
         covered = set(rules.get(kind, {}).get("cases", []))
-        if (len(examples) >= 2 or covered) and not covered.issuperset(examples):
+        if (first or len(examples) >= 2 or covered) and not covered.issuperset(examples):
             result[kind] = sorted(set(examples) - covered)
     return result
 
 
 def instruction(repo):
-    missing = pending(*inventory(repo))
+    missing = pending(*inventory(repo), first=first_failure(repo))
     if not missing:
         return ""
     pairs = [f"{kind} ({', '.join(tickets)})" for kind, tickets in missing.items()]
-    return ("Apply skills/correct/SKILL.md in this build. Add or extend prevention for "
+    return ("Apply skills/correct/SKILL.md in this build. Add tests/gwstack/<cause>/rule.json and "
+            "check.py with --broken <case> reproducing the original defect (exit 42), "
+            "--current testing the actual fix (exit 0) for "
             + "; ".join(pairs)[:700] + ". Run the correction status command for the full list.")
 
 
 def verification(repo):
     """Produce fixed argument vectors only. The runner applies its usual sandbox and timeout."""
     seen, rules = inventory(repo)
-    missing = pending(seen, rules)
+    missing = pending(seen, rules, first=first_failure(repo))
     if missing:
-        raise Stop("Repeated defects need a prevention check before QA. " + ", ".join(missing)[:500])
+        raise Stop("Confirmed defects need a prevention check before QA. " + ", ".join(missing)[:500])
     jobs = []
     if rules:
         tracked = set(gwstack.git(str(repo), "ls-files", "-z", "--", "tests/gwstack").split("\0"))
@@ -148,7 +158,7 @@ def main(argv=None):
             record(repo, gwstack.git(repo, "rev-parse", "HEAD").strip(),
                    [{"kind": args.kind, "ticket": args.ticket}])
         seen, rules = inventory(repo)
-        print(json.dumps({"seen": seen, "rules": rules, "pending": pending(seen, rules)}, indent=2))
+        print(json.dumps({"seen": seen, "rules": rules, "pending": pending(seen, rules, first=first_failure(repo))}, indent=2))
         return 0
     except Stop as exc:
         print(str(exc), file=sys.stderr)

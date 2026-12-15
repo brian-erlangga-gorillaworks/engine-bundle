@@ -1,6 +1,7 @@
 # .engine/config.yaml: written by setup (skills/gwstack-setup) from the five answers.
 # Every agent reads it once. A missing key means the default shown here.
 version: 2
+regression_policy: first  # executable prevention on the first confirmed case, or repeat for recurring causes
 
 goal: ""                  # Q1: one line; the spec link or text goes in .engine/project.md
 spec: ""                  # link to the spec, or empty when the goal is written in project.md

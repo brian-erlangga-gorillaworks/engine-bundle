@@ -15,6 +15,7 @@ import time
 import gwstack
 import gwstack_context as intent
 import gwstack_correct as correct
+from gwstack_monitor import Monitor
 import gwstack_review
 import gwstack_reviewer as qa
 import gwstack_ship as ship
@@ -47,6 +48,8 @@ def check(cfg):
     opts = cfg["codex"]
     if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
         errors.append("Set codex.parallel_builders from 1 to 4.")
+    if type(opts.get("recover_timeout", False)) is not bool:
+        errors.append("Set codex.recover_timeout to true or false.")
     if type(opts.get("escalate", True)) is not bool:
         errors.append("Set codex.escalate to true or false.")
     for key in ("effort", "reviewer_effort", "escalation_effort"):
@@ -55,6 +58,8 @@ def check(cfg):
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
         errors.append("Use codex.model, codex.reviewer_model and session limits. SDK settings do not apply.")
     limits = [opts.get(k) for k in ("run_sessions", "daily_sessions", "timeout_seconds")]
+    if type(opts.get("idle_seconds", 0)) is not int or opts.get("idle_seconds", 0) < 0:
+        errors.append("Set codex.idle_seconds to a nonnegative integer (0 disables idle timeout).")
     if any(type(n) is not int or n < 1 for n in limits + [cfg["loop"]["max_cycles"]]) or limits[0] > limits[1]:
         errors.append("Set positive integer limits and run_sessions <= daily_sessions.")
     if cfg["linear"].get("team") or any(cfg["notify"].values()):
@@ -130,27 +135,15 @@ def schema(phase):
 
 
 def metrics(stream):
-    result = dict(turns=0, tokens_in=0, tokens_out=0, tokens_cache_read=0, tokens_cache_creation=0)
-    commands = 0
-    for raw in stream:
-        try:
-            event = json.loads(raw)
-        except (ValueError, UnicodeError):
-            continue
-        if event.get("type") == "turn.completed":
-            usage = event.get("usage") or {}
-            result["turns"] += 1
-            for dest, src in (("tokens_in", "input_tokens"), ("tokens_out", "output_tokens"),
-                              ("tokens_cache_read", "cached_input_tokens"),
-                              ("tokens_cache_creation", "cache_write_input_tokens")):
-                result[dest] += int(usage.get(src) or 0)
-        item = event.get("item") or {}
-        if (event.get("type") == "item.completed" and item.get("type") == "command_execution"
-                and item.get("exit_code") == 0):
-            commands += 1
-    if not result["turns"] or not commands:
+    monitor = Monitor()
+    monitor.consume(stream)
+    return _validated(monitor)
+
+
+def _validated(monitor):
+    if not monitor.turns or not monitor.activity["commands_succeeded"]:
         raise ship.Stop("Codex did not complete a turn with a working shell. Check the sandbox and login.")
-    return result
+    return monitor.metrics()
 
 
 def target(cfg, phase):
@@ -187,34 +180,42 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
             args.extend(["-c", "project_doc_max_bytes=0"])
         requested = target(cfg, phase)
         args.extend(["--model", requested["model"], "-c", "model_reasoning_effort=" + requested["effort"]])
-        # CLI events can include private file contents. Retain aggregates only.
-        with tempfile.TemporaryFile() as events:
-            with subprocess.Popen([*args, "-"], cwd=cfg["repo"], env=environment(cfg, phase),
-                                  stdin=subprocess.PIPE, stdout=events, stderr=subprocess.DEVNULL,
-                                  start_new_session=os.name != "nt") as proc:
+        monitor = Monitor()
+        reason = "error"
+        try:
+            with monitor.capture() as events, subprocess.Popen(
+                    [*args, "-"], cwd=cfg["repo"], env=environment(cfg, phase),
+                    stdin=subprocess.PIPE, stdout=events, stderr=subprocess.DEVNULL,
+                    start_new_session=os.name != "nt") as proc:
                 try:
-                    proc.communicate(prompt.encode("utf-8"), timeout=opts["timeout_seconds"])
+                    monitor.wait(proc, prompt.encode("utf-8"), opts["timeout_seconds"], opts.get("idle_seconds", 0))
                 except (subprocess.TimeoutExpired, KeyboardInterrupt) as cause:
-                    if os.name == "nt":
-                        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
-                    else:
-                        os.killpg(proc.pid, signal.SIGKILL)
+                    reason = ("interrupted" if isinstance(cause, KeyboardInterrupt)
+                              else "idle" if getattr(cause, "idle", False) else "timeout")
                     if proc.poll() is None:
-                        proc.kill()
+                        try:
+                            if os.name == "nt":
+                                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+                            else:
+                                os.killpg(proc.pid, signal.SIGKILL)
+                        finally:
+                            if proc.poll() is None:
+                                proc.kill()
                     proc.wait()
-                    events.seek(0)
-                    try:
-                        partial = {**metrics(events), "requested": requested, "partial_usage": True}
-                    except ship.Stop:
-                        partial = {"requested": requested, "partial_usage": True}
-                    error = ship.Stop("Codex timed out or was interrupted. Inspect the checkout before retrying.")
-                    error.usage = partial
-                    error.timed_out = isinstance(cause, subprocess.TimeoutExpired)
-                    raise error
+                    message = {"idle": "timed out from inactivity", "timeout": "timed out",
+                               "interrupted": "was interrupted"}[reason]
+                    raise ship.Stop(f"Codex {message}. Inspect the checkout before retrying.") from None
             if proc.returncode or not result.is_file() or result.stat().st_size > 32768:
                 raise ship.Stop(f"Codex exited {proc.returncode} without a usable report. Check CLI login and limits.")
-            events.seek(0)
-            return json.loads(result.read_text(encoding="utf-8")), {**metrics(events), "requested": requested}
+            try:
+                report = json.loads(result.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise ship.Stop("Codex returned an unreadable report.") from None
+            return report, {**_validated(monitor), "requested": requested}
+        except ship.Stop as error:
+            error.usage = {**monitor.metrics(), "requested": requested, "partial_usage": True, "stop_reason": reason}
+            error.timed_out = reason in ("timeout", "idle")
+            raise
 
 
 def commit(cfg, branch, head, report, rules):
@@ -309,7 +310,7 @@ git writes, remote operations, deployments or permission changes. Omit personal 
             skill = skill.split("Handle `/ship status`", 1)[0] + "## 1. Build\n" + (
                 skill.split("## 1. Build", 1)[1].split("## 2b. Review gate", 1)[0])
         task = """Build and test the requested local batch in this checkout yourself. Use .engine/plan.md,
-mark proven tickets done there. No PRs or worktrees. Do not change contracts, protected or strict paths.
+mark proven tickets done there. Edit only status cells, never add repair rows or change plan scope. No PRs or worktrees. Do not change contracts, protected or strict paths.
 List every edited product file including plan.md in changed_files using repo-relative slash paths,
 excluding live .engine reports. Python commits that exact list. Return the starting SHA, no sweep or review."""
         if cfg.get("_ticket"):
@@ -318,6 +319,8 @@ excluding live .engine reports. Python commits that exact list. Return the start
 copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
 updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
+        if "skills/correct/SKILL.md" in text:
+            skill += "\n" + (engine / "skills/correct/SKILL.md").read_text(encoding="utf-8")
         if cfg.get("_escalated"):
             task += """
 Fresh repair after the same finding failed twice. Reproduce it independently and test the assumption

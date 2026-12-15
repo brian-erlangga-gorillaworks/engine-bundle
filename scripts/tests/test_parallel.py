@@ -39,6 +39,38 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.plan.read_text(), factory.PLAN)
         self.assertFalse(factory.git(self.repo, "diff", "--name-only", "--", *r.ship.PRODUCT))
 
+    def test_timeout_checkpoint_requires_another_builder_and_both_gates(self):
+        self.cfg["codex"].update(parallel_builders=1, recover_timeout=True)
+        def interrupt(cfg, phase, prompt):
+            if len(self.phases) == 1:
+                (self.repo / "service.py").write_text("unfinished = True\n")
+                exc = r.ship.Stop("Test interruption")
+                exc.timed_out = True
+                raise exc
+            if len(self.phases) == 2:
+                self.assertIn("unverified", prompt)
+                self.assertIn("WIP", factory.git(self.repo, "log", "-1", "--format=%s"))
+                self.assertNotIn("verified_local_ref", factory.simulate_delivery(self.cfg))
+            return factory.scripted(cfg, phase, prompt)
+
+        steps = self.drive(interrupt)
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual(self.phases, ["ship", "ship", "sweep", "review"])
+        self.assertEqual(r.spent_today(self.cfg), 4)
+        self.assertFalse((Path(self.cfg["state_dir"]) / "builder-recovery.json").exists())
+        self.assertEqual(factory.simulate_delivery(self.cfg)["verified_local_ref"],
+                         factory.git(self.repo, "rev-parse", "HEAD"))
+
+    def test_repeated_timeout_stops_after_one_retry(self):
+        self.cfg["codex"].update(parallel_builders=1, recover_timeout=True, run_sessions=7, daily_sessions=7)
+        def interrupt(cfg, phase, prompt):
+            exc = r.ship.Stop("Test interruption")
+            exc.timed_out = True
+            raise exc
+        self.assertFalse(r.completed(self.drive(interrupt)))
+        self.assertEqual(self.phases, ["ship", "ship"])
+        self.unchanged()
+
     def test_concurrent_workers_then_one_sweep_and_review(self):
         both = threading.Barrier(2, timeout=20)
         folders = set()

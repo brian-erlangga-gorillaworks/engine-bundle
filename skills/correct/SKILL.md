@@ -1,6 +1,6 @@
 ---
 name: correct
-description: "Turn a demonstrated recurring defect into a durable project check. Use during authorized repairs when two distinct tickets share a cause, when a protected case fails again, or when the owner asks to prevent a known mistake."
+description: "Turn a demonstrated recurring defect into a durable project check. Use during authorized repairs when first-case prevention is enabled, when two distinct tickets share a cause, when a protected case fails again, or when the owner asks to prevent a known mistake."
 ---
 
 # Prevent repeated mistakes
@@ -15,7 +15,7 @@ For an authorized fix, identify the first wrong decision and the stable ticket o
 
 - In interactive work run `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> record --kind <cause> --ticket <id>` at the observed head before fixing it. Keep the failing assertion or sanitized reproduction with the test. For a diagnostic-only sweep, report candidates in the local report and leave the correction history unchanged.
 - In a full headless ship the runner records structured findings after a failed sweep or independent review. Use `python -B <engine>/scripts/gwstack_correct.py --repo <checkout> status` to read the pending causes and evidence. The history stores IDs and commit hashes only. Do not remove past evidence.
-- Fix individual defects with regression tests from the first occurrence. When a cause is pending, add or extend the shared protection in the same repair. For an explicit prevention request, one proven example suffices.
+- Fix individual defects with regression tests from the first occurrence. With `regression_policy: first` in `.engine/config.yaml`, a single confirmed finding also needs executable protection. Older configurations with no policy use `repeat`. When a cause is pending, add or extend the shared protection in the same repair. For an explicit prevention request, one proven example suffices.
 
 ## Choose the strongest practical check
 

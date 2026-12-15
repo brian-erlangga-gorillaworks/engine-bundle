@@ -47,3 +47,12 @@ When replacing an implementation, keep the behavior and update the test referenc
 | dashboard | Preserve current and recent worktrees in the source view | `test_studio_source.SourceDeskTest.test_active_worktrees_keeps_this_checkout_and_the_newest` |
 | usage | Avoid counting cached tokens twice | `test_usage.UsageTest.test_phases_are_additive_and_cache_is_included_once` |
 | evals | Detect an engine score regression | `test_evals.EvalsTest.test_compare_flags_regressions` |
+| idle | Give active sessions time within a hard limit | `test_monitor.MonitorTest.test_productive_session_gets_time_but_never_exceeds_hard_cap` |
+| accounting | Never add cumulative usage to turn totals | `test_monitor.MonitorTest.test_turn_and_cumulative_snapshots_do_not_stack` |
+| checkpoint | Preserve uncertain edits without automatic commits | `test_recovery.RecoveryTest.test_unsafe_edits_untouched` |
+| recovery | Require another builder, sweep and fresh review after interruption | `test_parallel.BatchTests.test_timeout_checkpoint_requires_another_builder_and_both_gates` |
+| retry | Limit timeout recovery to one retry | `test_parallel.BatchTests.test_repeated_timeout_stops_after_one_retry` |
+| prevention_first | Prove a first-occurrence regression fails and its fix passes | `test_correct.CorrectTest.test_first_finding_requires_broken_and_current_checks` |
+| pending_repair | Keep incomplete prevention work eligible for recovery only | `test_recovery.RecoveryTest.test_pending_rule_allows_checkpoint_but_never_approval` |
+| sweep_prevention | An interrupted sweep still requires coverage for its recorded cases | `test_ship.ShipTest.test_first_policy_keeps_timed_out_findings_until_a_real_check_exists` |
+| trial | Require all seven commands in the live repair trial | `test_recovery.RecoveryTest.test_resilience_trial_contract` |

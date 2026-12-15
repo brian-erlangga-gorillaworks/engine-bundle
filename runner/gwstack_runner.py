@@ -75,6 +75,7 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 DEFAULTS: dict[str, Any] = {
     "provider": "claude",
     "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800, "parallel_builders": 1,
+              "idle_seconds": 0, "recover_timeout": False,
               "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": "",
               "escalate": True, "escalation_model": "", "escalation_effort": ""},
     "repo": "",
@@ -441,6 +442,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     instruction = text
     rejected = None
     attempted = set()
+    recovered = False
+    recovery_path = Path(cfg["state_dir"]) / "builder-recovery.json"
     repairs = None
     builds = sweeps = reviews = 0
     state = Path(cfg["state_dir"]) / "ship.json"
@@ -448,6 +451,23 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     pending = state.with_name("sweep-hold.json")
     report_path = Path(cfg["repo"]) / ".engine" / "report.json"
     remaining = allowance(cfg, "run")
+
+    def remember(report, checkpoint=None):
+        patterns = report.get("patterns") or []
+        if local and correct.first_failure(cfg["repo"]):
+            # Preserve each confirmed sweep case even when a timed out model never returned patterns.
+            if checkpoint:
+                # A completed sweep may already have supplied a stable cause per case.
+                keys = {key.upper() for key in checkpoint["findings"]}
+                if len(keys) != len(checkpoint["findings"]):
+                    raise ship.Stop("Use distinct sweep IDs ignoring case.")
+                if not patterns or {p["ticket"].upper() for p in patterns} != keys:
+                    patterns = [{"kind": "sweep-" + head[:12], "ticket": key}
+                                for key in checkpoint["findings"]]
+            elif not patterns and (report.get("open_bugs") or report.get("verdict") == "changes"):
+                patterns = [{"kind": phase + "-finding", "ticket": "CASE-" + head[:12].upper()}]
+        if patterns:
+            correct.record(cfg["repo"], head, patterns)
 
     def check_progress(report, checkpoint):
         if local:
@@ -491,6 +511,13 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if gwstack.agent_hours_today(status) >= limits["daily_agent_hours"]:
                 raise ship.Stop("Daily agent hours exhausted.")
             if phase == "ship":
+                if local and not builds and recovery_path.exists():
+                    saved = json.loads(recovery_path.read_text(encoding="utf-8"))
+                    if (saved.get("repo"), saved.get("branch"), saved.get("head")) != (str(cfg["repo"]), branch, current):
+                        raise ship.Stop("Unresolved builder checkpoint. Inspect the changed checkout.")
+                    instruction = saved["instruction"] + "\n" + instruction
+                    rejected = saved["start"]
+                    recovered = True
                 prevention = correct.instruction(cfg["repo"])
                 if not builds and local and repairs.due:
                     rejected = current
@@ -566,12 +593,31 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 mode = "once strict " if cfg.get("_strict") else "once "
                 task = mode + (instruction + "\n" + prevention).strip() if phase == "ship" else f"Check {branch} at {head}."
                 job = lambda: runner(scoped, phase, task, budget)
+            snapshot = None
+            if (local and phase == "ship" and not recovered and not escalated
+                    and cfg["codex"].get("recover_timeout") is True):
+                import gwstack_recovery as recovery
+                snapshot = recovery.capture(cfg, branch, head)
             step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
             if remaining < -0.000001 or step.get("cost_unknown"):
                 raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
             if phase == "ship":
+                if (snapshot is not None and step.get("subtype") == "timeout"
+                        and not paused(cfg) and builds < int(cfg["loop"]["max_cycles"])
+                        and min(remaining, budget_left(cfg)) >= 3):
+                    marker = dict(repo=str(cfg["repo"]), branch=branch, start=head, head=head,
+                                  instruction="Inspect interrupted builder work before continuing.")
+                    atomic_json(recovery_path, marker)
+                    detail = recovery.resume(cfg, branch, head, snapshot)
+                    rejected = head
+                    head = ship.feature(cfg, branch)[1]
+                    recovered = True
+                    instruction = detail + "\n" + instruction
+                    atomic_json(recovery_path, dict(marker, head=head, instruction=detail))
+                    record("recovering")
+                    continue
                 head = ship.feature(cfg, branch)[1]
             else:
                 ship.pin(cfg, branch, head)
@@ -580,6 +626,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 checkpoint = findings.collect(cfg["repo"], branch, head, step["sweep_run"])
                 if checkpoint and step.get("subtype") == "timeout":
                     atomic_json(pending, checkpoint)
+                    remember({}, checkpoint)
                     check_progress({}, checkpoint)
                     if min(remaining, budget_left(cfg)) < 3:
                         raise ship.Stop("Sweep timed out. Findings saved. Resume /ship with 3 available "
@@ -601,9 +648,18 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                     "Commit the repair and resume /ship.")
                 if local:
                     repairs.advanced(head)
+                    if recovered:
+                        recovery_path.unlink(missing_ok=True)
                 instruction = ship.work_left(cfg)
                 if not instruction:
-                    phase = "sweep"
+                    missing = correct.instruction(cfg["repo"]) if local else ""
+                    if missing:
+                        if prevention == missing:
+                            raise ship.Stop("Repair left required prevention checks missing. Inspect the failing cases.")
+                        rejected = head
+                        instruction = "Finish the missing executable regression coverage before QA."
+                    else:
+                        phase = "sweep"
                 continue
             if phase == "sweep":
                 if rep["outcome"] != "done":
@@ -616,7 +672,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if rep.get("patterns"):
                     if not problem or not rep["open_bugs"]:
                         raise ship.Stop("Sweep reported proven defects without open bugs. Reconcile the report.")
-                    correct.record(cfg["repo"], head, rep["patterns"])
+                if problem:
+                    remember(rep, checkpoint)
                 if not problem:
                     record("verifying")
                     env = proof.environment([cfg["linear"]["api_key_env"]])
@@ -647,7 +704,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                            "e2e green, sweep clean, independent review clean.")
                     return history
                 if rep.get("verdict") == "changes":
-                    correct.record(cfg["repo"], head, rep.get("patterns", []))
+                    remember(rep)
                     atomic_json(hold, {"branch": branch, "head": head, "summary": str(rep.get("summary", ""))[:1000]})
                 if rep.get("verdict") != "changes":
                     raise ship.Stop(rep.get("summary") or "Independent review blocked.")

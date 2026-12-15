@@ -36,8 +36,9 @@ class ShipTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             r.gwstack.main(["--repo", str(self.repo), "init"])
         config = self.eng / "config.yaml"
-        config.write_text(config.read_text(encoding="utf-8").replace('  e2e: ""', '  e2e: "python verify.py smoke"'),
-                          encoding="utf-8")
+        # Existing installations keep their repeat-only policy.
+        settings = config.read_text(encoding="utf-8").replace('  e2e: ""', '  e2e: "python verify.py smoke"')
+        config.write_text(settings.replace("regression_policy: first", "regression_policy: repeat"), encoding="utf-8")
         (self.repo / "verify.py").write_text(
             "import sys\nassert sys.argv[1] in ('smoke', 'search')\nassert 'sea' in 'search'\n")
         (self.eng / "golden/golden.yaml").write_text(
@@ -112,6 +113,35 @@ class ShipTest(unittest.TestCase):
         with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response), \
                 patch.object(r.codex, "verification_prefix", return_value=[]):
             return asyncio.run(r.loop(self.cfg, "private request", notify=self.pings.append))
+
+    def test_first_policy_keeps_timed_out_findings_until_a_real_check_exists(self):
+        self.cfg["provider"] = "codex"
+        config = self.eng / "config.yaml"
+        config.write_text(config.read_text(encoding="utf-8").replace("regression_policy: repeat", "regression_policy: first"),
+                          encoding="utf-8")
+        self.git("commit", "-qam", "Use first case prevention")
+        start = self.git("rev-parse", "HEAD")
+
+        def fail(cfg, phase, prompt):
+            if phase == "ship":
+                return self.codex_response(cfg, phase, prompt)
+            folder = self.repo / cfg["_sweep_folder"]
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "bugs.json").write_text(json.dumps([
+                {"id": "B01", "title": "Empty result is clipped", "severity": "blocking"},
+                {"id": "P02", "title": "Missing focus indicator", "severity": "polish"}]))
+            error = r.ship.Stop("Codex timed out")
+            error.timed_out = True
+            raise error
+
+        with patch.object(r.codex, "invoke", side_effect=fail):
+            steps = asyncio.run(r.loop(self.cfg, notify=self.pings.append))
+        self.assertFalse(r.completed(steps))
+        self.assertIn("prevention checks", self.pings[-1])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn(f"sweep-{start[:12]} (B01, P02)", self.calls[0][1])
+        self.assertIn("## Prove the protection", self.calls[0][1])
+        self.assertFalse((self.state / "qa-delivery.json").exists())
 
     def test_timed_out_sweep_recovers_only_its_own_findings(self):
         self.cfg["provider"] = "codex"

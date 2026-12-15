@@ -42,6 +42,23 @@ Run `python -B regressions.py --recovery` for the stale count warning. A success
 
 Each suite also accepts a matching control, for example `python -B control.py <commit-before-fix> --polish`. Use a different original revision for each set. The control checks each named scenario, including every subcase in a group. Only the intended observations across the whole suite return 42. A setup failure, timeout, unexpected error or mixed result fails verification. Add both commands to the demo golden contract to gate delivery. The short scripted benchmark only exercises its two seeded defects.
 
+## Unattended repair trial
+
+From the bundle root, with the same Python, Playwright and Codex setup as the short trial, choose a fresh output directory for each run.
+
+```powershell
+$run = Join-Path $HOME ("gwstack-trial-" + (Get-Date -Format yyyyMMdd-HHmmss))
+python -B scripts/gwstack_factory.py --live --resilience --builders 1 --trial-dir $run --out "$run.json"
+```
+
+The builder sees all 20 historical cases. This measures repair against known regressions, so reserve different examples for independent evaluation. Seven sessions are available across building, sweeping, repairs and fresh review. Each has a 900 second hard limit and a 210 second inactivity cutoff. The host requires all seven commands, unchanged drivers and a simulated delivery to the reviewed commit. A timeout or incomplete usage can leave partial token data. Check `usage_complete` before comparing totals. No model receives the reference solution. Keep the trial directory private.
+
+### Using recovery in a real project
+
+In the external runner config, set `codex.recover_timeout` to true **only** for an exclusively owned local sprint checkout. Set `codex.idle_seconds` below `codex.timeout_seconds` if you want early termination for inactivity. Zero disables the inactivity limit. Start from a clean feature branch with executable verification and explicit Touches paths. A timed-out serial builder can be retried once with at least three sessions and one build cycle left. The runner can save eligible work as a local unverified WIP commit. An uncertain diff, pause or changed verification inputs requires inspection. Parallel workers and escalations do not receive this retry.
+
+In the product's `.engine/config.yaml`, choose `regression_policy: first` for an executable prevention rule from the first confirmed case. New project templates select `first`. Existing configurations without this key retain `repeat`. The builder must commit a reproducer and a passing check as described in [correct](../skills/correct/SKILL.md). A new sweep, independent verification and fresh review still have to pass.
+
 ## Reading the delivery result
 
 After a ready trial, the factory script previews the real delivery rules against a simulated green feature branch with no open PRs. If eligible, it fetches the base and candidate into a temporary bare repository and checks that the feature ref reaches the reviewed commit. Inspect `delivery.decision` for holds or human review and `delivery.verified_local_ref` for a successful simulation. This exercises local feature delivery only. Live CI, PR merges, Linear changes and deployment remain separate.
