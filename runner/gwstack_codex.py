@@ -391,7 +391,10 @@ results before the {cfg['codex']['timeout_seconds']} second limit. Reserve time 
 For each bug add invariant, a stable lower-case hyphenated ID (at most 64 characters) for
 the violated behavior, independent of ticket, trigger, screen or symptom. Reuse the same
 rule across variants, e.g. stable-action-target when keyboard, pointer or delayed updates
-can send an action to another record. Keep each reproducer's id unique. Use that case id
+can send an action to another record. Add trigger, a stable lowercase hyphenated case slug
+(up to 64 characters), describing the input transition, e.g. recheck-same-row versus
+check-new-row. Never change it for a retry, viewport, wording or build. The runner uses
+the uppercase trigger for prevention controls. Keep each display id unique. Use that id
 as patterns.ticket and the concrete mechanism as patterns.kind. Distinct failures need
 their own checks. Keep report contents and filenames free of private data."""
         if cfg.get("_prior_rules"):

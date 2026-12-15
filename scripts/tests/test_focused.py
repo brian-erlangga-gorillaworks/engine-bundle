@@ -181,6 +181,22 @@ class FocusedTest(unittest.TestCase):
             resumed.failure("sweep", {}, dict(run="run3", findings={"B": dict(
                 title="A delayed preview can save the wrong row", severity="blocking")}), "c")
 
+    def test_display_id_reuse_preserves_distinct_controls(self):
+        def sample(display, trigger):
+            cp = dict(findings={display: dict(title=trigger, severity="blocking", trigger=trigger)})
+            patterns = [dict(kind="pointer-guard", ticket=display)]
+            cases = r.repair.correction_cases(patterns, cp)
+            r.correct.record(self.repo, "a" * 40, cases)
+            return r.repair.keys("sweep", dict(patterns=patterns), cp, "a" * 40)
+        first = sample("B01", "check-new-row")
+        second = sample("B01", "recheck-same-row")
+        self.assertTrue(first.isdisjoint(second))
+        self.assertEqual(second, sample("B09", "recheck-same-row"))
+        self.assertEqual(set(r.correct.inventory(self.repo)[0]["pointer-guard"]),
+                         {"CHECK-NEW-ROW", "RECHECK-SAME-ROW"})
+        self.assertEqual(r.repair.correction_cases([dict(kind="a", ticket="B01")],
+                         dict(findings={"B01": {}}))[0]["ticket"], "B01")
+
     def test_new_variant_requires_fresh_independent_proof(self):
         def fail(repair, rev, evidence=None):
             repair.failure("sweep", dict(patterns=[dict(kind="same-rule", ticket=rev)]), None,

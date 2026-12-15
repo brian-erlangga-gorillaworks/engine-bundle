@@ -81,3 +81,4 @@ When replacing an implementation, keep the behavior and update the test referenc
 | human_resume | Never silently clear a human hold | `test_ready.ReadyTest.test_holds_are_sticky_across_refreshes` |
 | human_merge | Require a verified human merge on the current revision | `test_ready.ReadyTest.test_critical_merge_and_changed_pr` |
 | critical | Block payment merges after a green human vote | `test_shadow.Decisions.test_payments_require_actual_human_merge` |
+| trigger | Preserve distinct prevention controls when a display ID repeats | `test_focused.FocusedTest.test_display_id_reuse_preserves_distinct_controls` |

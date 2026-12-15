@@ -518,6 +518,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             elif not patterns and (report.get("open_bugs") or report.get("verdict") == "changes"):
                 patterns = [{"kind": phase + "-finding", "ticket": "CASE-" + head[:12].upper()}]
         if patterns:
+            patterns = repair.correction_cases(patterns, checkpoint)
             correct.record(cfg["repo"], head, patterns)
             if focused:
                 targets.update("prevent." + p["kind"] for p in patterns)

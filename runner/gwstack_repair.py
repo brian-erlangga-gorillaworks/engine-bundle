@@ -9,13 +9,27 @@ from pathlib import Path
 import gwstack_ship as ship
 
 
+def correction_cases(patterns, checkpoint):
+    """A display ID such as B01 can restart in each sweep. Pin controls to the actual trigger."""
+    if not checkpoint:
+        return patterns
+    triggers = {key.upper(): row["trigger"].upper() for key, row in checkpoint["findings"].items()
+                if row.get("trigger")}
+    if not triggers:
+        return patterns
+    cases = [dict(p, ticket=triggers.get(p["ticket"].upper(), p["ticket"])) for p in patterns]
+    if len({(p["kind"], p["ticket"].upper()) for p in cases}) != len(cases):
+        raise ship.Stop("Duplicate correction trigger. Reconcile the sweep evidence.")
+    return cases
+
+
 def keys(phase, report, checkpoint, head):
     """Compare individual confirmed causes, falling back to an aggregate verdict."""
     def normalized(value):
         return " ".join(str(value).replace(head, "").casefold().split())
 
     if report.get("patterns"):
-        items = {(p["kind"], p["ticket"].upper()) for p in report["patterns"]}
+        items = {(p["kind"], p["ticket"].upper()) for p in correction_cases(report["patterns"], checkpoint)}
     elif checkpoint:
         items = {(f["severity"], normalized(f["title"])) for f in checkpoint["findings"].values()}
     else:
