@@ -15,6 +15,7 @@ When replacing an implementation, keep the behavior and update the test referenc
 | drift | Invalidate proof when approved inputs change | `test_context.ContextTests.test_plan_scope_and_all_bound_sources_invalidate_proof` |
 | budget | Reject paused work before spending sessions | `test_ship.ShipTest.test_codex_stopped_or_strict_build_never_reserves_a_session` |
 | queue | Respect blockers, slots and overlapping paths | `test_queue.QueueTest.test_collisions_unknown_paths_and_unplanned_agent` |
+| ticket_cut | Compare safe overlap, serial work, combined ownership and coordination costs while retaining every check | `test_cut.CutTests.test_effective_width_and_cost` |
 | worktree | Preserve active, locked and busy checkouts | `test_gwstack.SprintFlowTest.test_prune_protects_running_and_locked_checkouts` |
 | parallel | Combine independent workers before one sweep and review | `test_parallel.BatchTests.test_concurrent_workers_then_one_sweep_and_review` |
 | patch | Bind integrated changes to worker file contents | `test_parallel.BatchTests.test_combined_patch_matches_worker_blobs` |

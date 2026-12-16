@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKLIST = ROOT / "docs" / "capabilities.md"
 BASELINE = frozenset("""
 login_policy worker_models no_fallback capacity preflight chatgpt arc_inspection sandbox_preflight feature_dispatch feature_revoke feature_proof builder_hold browser_size linear_hold linear_progress linear_completion linear_ack desk_pickup desk_hold desk_scope handoff routing eligibility recheck approval aliases triggers owner_flow approved_run human_resume human_merge critical discovery interview spec_hold traceability drift budget queue worktree parallel patch limit
-tree pause isolation repair escalation resume review proof controls skips prevention
+ticket_cut tree pause isolation repair escalation resume review proof controls skips prevention
 pipeline hill_signal hill_scope risk human shadow workflow ready merge parent legacy automatic selection
 tracker linear outcomes gallery studio dashboard usage
 evals idle accounting checkpoint recovery retry prevention_first pending_repair sweep_prevention trial adaptive reserve hours precheck trial_log gpu_log qualification recurrence variant trigger legacy_rule focused triage scope

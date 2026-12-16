@@ -2,6 +2,8 @@
 
 Use this playbook during ticket planning, reconciliation and pickup. The agent resolves links, runs checks and summarizes the decision. The owner supplies product decisions and approval. This works in local Claude, Codex and other clients that can read the same evidence. No particular tracker integration is assumed.
 
+Before writing or reconciling a plan, [compare safe ticket cuts](ticket-cuts.md). Keep blockers backed by evidence, surface exclusive resources and show the work that can overlap. This step has no dispatch authority.
+
 ## Write the issue
 
 - **Goal**. State the problem and what changes for the user.

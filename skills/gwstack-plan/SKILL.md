@@ -16,7 +16,7 @@ The plan is built from this list, not from ticket states. **The planner waits fo
 ## 1. Milestone 0: the walking skeleton
 The thinnest path from the user's first action to the final saved result, working in the real app, with one end-to-end test that drives it. Rough is fine; fake parts are fine if they are marked. Example for "import timesheets from a PDF": upload a synthetic PDF, see the hours it read, accept them, see them saved. One reader rule, one screen, no edge cases.
 
-Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` through the whole path with its seeds, not one made-up input. Milestone 0 is 1 to 3 tickets, plus a first QA ticket that builds the verify harness (`skills/verify-harness`) when the repo has no `.engine/verify/`. It merges before any other ticket starts, so every later ticket is checked against a flow that already works end to end.
+Milestone 0's end-to-end test drives every file in `.engine/golden/golden.yaml` through the whole path with its seeds. Keep it small. Its independently testable pieces can run together. Only split out a missing harness (`skills/verify-harness`) if it has a separate, usable contract. All later milestones wait for the working skeleton. Preserve an already proven skeleton when adopting an existing product.
 
 ## 2. Later milestones: outcomes a user could try
 Cut milestones by feature, never by department. "Review screen flags low-confidence fields" is a milestone; "all the backend" is not. Each milestone ends with its step added to the end-to-end suite.
@@ -38,6 +38,8 @@ An agent loads only its slice (`ENGINE.md` section 6): its issue, the parent fea
 - One builder owns each outcome through implementation and tests, using the relevant playbooks. Keep frontend and backend together where permitted. Split for an independent contract, dependency or access boundary. Always use a fresh reviewer.
 - Size a ticket by meaning: one user-visible change or one contract. Its owner ships it as small commits (sprint flow) or small PRs (strict flow, `limits.pr_lines`); that split is the owner's job while building, not the planner's, and never creates tickets.
 - Use the outcome template and risk checks in `docs/tickets.md`. Keep the source links, explicit dependencies, proof and file boundaries. Do not create, require or rewrite department tags.
+
+Before writing, compare candidate cuts using [the ticket procedure](../../docs/ticket-cuts.md) and `scripts/gwstack_cut.py`. This also applies to Adopt and Re-plan. Plan order, parentage and test authorship do not establish dependencies. Preserve existing tracker constraints until a change is approved. Show which prerequisite, shared resource or cost prevents overlap.
 
 ## 4. Write it
 - **Linear**. After explicit publishing approval, write the scoped outcomes and real blocking relations in the selected team and project. Keep the project goal short.

@@ -5,7 +5,7 @@ description: "Spell 3 of 5. Turn the spec and mockups into a Linear project with
 
 # /ticket: spec + mocks to a Linear project
 
-Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Sequence independently verifiable changes, identify dependencies and give each ticket an observable outcome.
+Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Optimize time to a verified integrated change by default. Look for independent outcomes before imposing an order. Every ticket needs its own observable result.
 
 Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and the approved plan is recorded. Publishing and running require their own authority.
 
@@ -25,7 +25,15 @@ For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to
 
 Group by user outcome. Give each acceptance criterion one existing ticket or a proposed gap. Show a compact table of ticket ID, current state, evidence, proposed action and reason. Group unchanged rows by count. Separate duplicates, superseded scope, missing tests, implementation defects and unresolved decisions. Preserve useful history, dependencies, parent links and owner holds. A reference in a commit or screenshot is insufficient for Done. Recommend a small first regression trial and the order of remaining work.
 
-Ask for approval of specific changes. Stop here. A later request to apply an approved list requires re-reading affected issues and skipping anything that drifted. Never infer permission to delete, close unrelated work or start ship.
+Include the overlap assessment below in memory. Compare the actual graph with the proposed one. Keep the actual blockers binding and list every proposed edge change and its evidence. Ask for approval of specific changes. Stop here. A later request to apply an approved list requires re-reading affected issues and skipping anything that drifted. Never infer permission to delete, close unrelated work or start ship.
+
+## Compare ticket cuts before approval
+
+For new plans, adoption and replanning, follow [the planning procedure](../../docs/ticket-cuts.md). Start with approved journeys, acceptance checks, contracts and actual code. For each potential split ask what artifact the consumer lacks today. Test whether either side can pass its own checks at the proposed base. Keep implementation and its tests together by default.
+
+Use the bundle's `scripts/gwstack_cut.py` on the evidence in memory. Compare serial, safe overlap and combining tightly coupled work. Check shared writers, changing inputs, exclusive fixtures, executable checks, milestone zero, access and actual capacity. Price the extra review, handoff and integration work. Seek a smaller real prerequisite or stable contract when it shortens the critical path. Never drop checks or invent a ticket to keep workers occupied.
+
+Show the recommended cut, first eligible IDs, longest dependency path, what can start as each ticket clears, evidence for every blocker, integration owner, cost assumptions and any unknowns. Report estimated overlap separately from measured activity. Hold unsupported schedules. Recheck live state before authorized pickup.
 
 ## 1. Attach gwstack if needed
 After approval of the plan and mappings, and only within authorized local edits, save the reviewed map as described in `docs/context.md`. Keep the source documents canonical. Linear carries references, scope and status. Never promote draft checks, mockups or inferred matches silently.
@@ -36,7 +44,7 @@ No `.engine/config.yaml`: run `skills/gwstack-setup`, but take every answer the 
 `skills/gwstack-plan` section 0: drive every golden input through the real app (whatever exists today) with screenshots, and log what fails. On a new product there is nothing to drive yet: say so and skip.
 
 ## 3. Plan
-Use `skills/gwstack-plan` sections 1 to 4. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
+Use `skills/gwstack-plan` sections 1 to 3 and compare the cuts above before presenting the proposal. Section 4 requires separate publication authority. For UI work, link the approved prototype version and its interaction tests to each outcome. Carry missing approvals forward as open decisions. Cover both the user-facing behavior and the real service work it needs.
 - Milestone 0 is the walking skeleton with its e2e test over the golden inputs.
 - Milestones are outcomes a user could try, taken from the PRD's user flows.
 - Use `docs/tickets.md` for each outcome. Assemble and check the proposal yourself. One builder implements and tests across permitted layers. A fresh reviewer verifies independently.
