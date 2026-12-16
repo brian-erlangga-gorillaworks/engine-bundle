@@ -611,6 +611,11 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
 
     units = local and "ticket_checks" in cfg["codex"]
     active_units = {}
+    planning_events = []
+
+    def planning(event):
+        planning_events.append(event)
+        record("ship")
     campaign = None
     early_review = False
     checked_repair = None
@@ -726,6 +731,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             "repair": bool(status == "ship" and rejected),
                             "escalated": bool(status == "ship" and escalated),
                             "active_agents": [active] if active else list(active_units.values()),
+                            "planning_events": planning_events[-40:],
                             "coverage": campaign.rows[-1]["kind"] if campaign and campaign.rows else None,
                             "builds": (sum(s.get("spell") == "ship" or s.get("unit_phase") == "ship"
                                             for s in history) if units else builds),
@@ -912,7 +918,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 try:
                     await parallel.reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused,
                                             history, budget, authorize_phase, unit_check, review_repairs, unit_activity,
-                                            progress=progress, save=atomic_json)
+                                            progress=progress, save=atomic_json, planning=planning)
                 finally:
                     remaining -= sum(s["sessions"] for s in history[start:])
                     # Unit reviews have their own per-ticket allowance.

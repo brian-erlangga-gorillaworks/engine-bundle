@@ -22,14 +22,14 @@ def width_for(opts):
     return cap
 
 
-def select(cfg, budget):
+def select(cfg, budget, *, skip=()):
     cap = width_for(cfg["codex"])
     cap = int(min(cap, budget - 2))  # keep a sweep and fresh review
     scoped = "ticket_checks" in cfg["codex"]
     if cap < (1 if scoped else 2):
         return []
     repo = cfg["repo"]
-    batch = queue.decide(repo, local_plan=True)
+    batch = queue.decide(repo, local_plan=True, skip=skip)
     if batch["action"] != "dispatch" or batch["active"] or batch["parked"]:
         return []
     rows = gwstack.plan_tickets(Path(repo, ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
@@ -185,8 +185,43 @@ async def run(cfg, branch, head, picks, runner, paid, paused, history):
             raise ship.Stop("A parallel builder failed. Batch discarded.")
         _integrate(cfg, root, branch, head, picks, results, paused)
 
+def wait_request(step, key, branch, head, allowed):
+    """A clean builder can narrow pickup order. No claim, approval or scope is expanded."""
+    report = step.get("report") or {}
+    if (step.get("subtype") != "blocked" or report.get("outcome") != "blocked"
+            or report.get("needs_owner") != "" or report.get("changed_files") != []
+            or report.get("checkout_issue") or report.get("spell") != "ship"
+            or report.get("branch") != branch or report.get("head") != head):
+        return None
+    match = re.fullmatch(r"WAIT_FOR ([A-Za-z]+-?\d+) \| [^\r\n]{5,350}", report.get("summary") or "")
+    if match and match[1] != key and match[1] in allowed:
+        return match[1]
+    return None
+
+
+def check_edge(rows, key, dep, waits, finished):
+    graph = {r["id"]: set(r["blocked_by"]) for r in rows}
+    states = {r["id"]: r["state"] for r in rows}
+    if dep not in graph or (states[dep] not in ("todo", "ready") and dep not in finished):
+        raise ship.Stop(f"Unapproved or inactive prerequisite {dep}.")
+    skeleton = {r["id"] for r in rows if not r["milestone"] and r["state"] not in ("done", "cancelled")}
+    for r in rows:
+        if r["milestone"]:
+            graph[r["id"]].update(skeleton)
+    for origin, target in waits.items():
+        graph[origin].add(target)
+    pending, seen = [dep], set()
+    while pending:
+        current = pending.pop()
+        if current == key:
+            raise ship.Stop(f"Planning cycle between {key} and {dep}.")
+        if current not in seen:
+            seen.add(current)
+            pending.extend(graph.get(current, ()))
+
+
 async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, history,
-                   budget, authorize, check, feedback, activity, progress=None, save=None):
+                   budget, authorize, check, feedback, activity, progress=None, save=None, planning=None):
     """One isolated change per checkable unit. A slow lane never delays a sibling review."""
     import json
     import itertools
@@ -216,6 +251,14 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
     live = head
     remaining = budget - 2 # always retain the final sweep and review
     held, running, reserved, finished = {}, {}, Counter(), []
+    waits, retried, claimed = {}, set(), set()
+
+    def note(event, key, dep):
+        if planning:
+            planning(dict(event=event, ticket=key, prerequisite=dep, revision=live))
+
+    def skipped():
+        return set(held) | {key for key, dep in waits.items() if dep not in finished}
     width = width_for(cfg["codex"])
     rounds = gwstack.load_config(repo)["limits"]["review_rounds"]
 
@@ -227,7 +270,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             authorize(phase, branch, live)
 
     def admit():
-        options = select(cfg, width + 2)
+        options = select(cfg, width + 2, skip=skipped() | set(running))
         for key, paths in options:
             if key in held or key in running:
                 continue
@@ -243,8 +286,11 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             if len(running) >= width:
                 break
             guard("ship")
-            if progress:
+            if progress and key not in claimed:
                 progress.claim_unit(key, live)
+            claimed.add(key)
+            if key in waits:
+                note("resumed", key, waits.pop(key))
             reserved[key] = cost
             running[key] = paths, asyncio.create_task(lane(key, paths, live))
 
@@ -298,6 +344,16 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                 worker.pop("_escalated", None)
                 checkout = worker["repo"]
                 start, tip = tip, gwstack.git(checkout, "rev-parse", "HEAD").strip()
+                dep = wait_request(step, key, branch, head, mapping)
+                if dep and attempt == 1 and head == tip and (key, dep) not in retried:
+                    ship.pin(worker, branch, head)
+                    guard("ship")
+                    rows = gwstack.plan_tickets(Path(repo, ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
+                    check_edge(rows, key, dep, waits, finished)
+                    retried.add((key, dep))
+                    waits[key] = dep
+                    note("waiting", key, dep)
+                    return
                 report = ship.result(step, "ship", branch, tip)
                 if (report["outcome"] != "done" or
                         gwstack.git(checkout, "--no-replace-objects", "rev-list", "--parents", "-1", tip).split() != [tip, start]):
@@ -336,7 +392,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                     if verdict["verdict"] == "clean":
                         def current():
                             guard("ship")
-                            if (key, paths) not in select(cfg, width + 2):
+                            if (key, paths) not in select(cfg, width + 2, skip=skipped() | (set(running) - {key})):
                                 raise ship.Stop(f"Eligibility changed during review of {key}.")
                         current()
                         delta = _changes(checkout, head, tip)
@@ -394,6 +450,8 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
         # Never delete an active worker checkout while its native CLI still owns it.
         if running:
             await asyncio.gather(*(task for _, task in running.values()), return_exceptions=True)
+    for key, dep in waits.items():
+        held[key] = f"Waiting for reviewed prerequisite {dep}. Check eligibility and remaining allowance."
     if held:
         raise ship.Stop("Held work. " + " ".join(f"{k}: {v}" for k, v in held.items())[:900])
     if not finished:

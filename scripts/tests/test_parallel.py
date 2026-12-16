@@ -68,6 +68,49 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.phases.count("review"), 3)
         self.assertEqual(r.spent_today(self.cfg), 6)
 
+    def test_discovered_dependency_replans_without_a_second_claim(self):
+        import json
+        from unittest.mock import Mock
+        self.use_units()
+        self.cfg["codex"]["parallel_builders"] = 1
+        tracker = Mock()
+        sequence = []
+        def invoke(cfg, phase, prompt):
+            if phase == "ship":
+                sequence.append(cfg["_ticket"])
+                if len(sequence) == 1:
+                    self.assertIn("WAIT_FOR", prompt)
+                    return (dict(head=self.start, branch="feature/import", spell="ship", outcome="blocked",
+                                 needs_owner="", changed_files=[], summary="WAIT_FOR DEMO-3 | Need the approved UI"),
+                            {"turns": 1})
+            return factory.scripted(cfg, phase, prompt)
+        with patch.object(r.codex, "invoke", side_effect=invoke), \
+                patch.object(r.codex, "verification_prefix", return_value=[]), \
+                patch.object(r.proof, "_job", return_value=(0, None)):
+            steps = asyncio.run(r.loop(self.cfg, notify=self.notes.append, progress=tracker, authorize_phase=Mock()))
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual(sequence, ["DEMO-2", "DEMO-3", "DEMO-2"])
+        self.assertEqual(tracker.claim_unit.call_count, 2)
+        self.assertEqual(tracker.finish_unit.call_count, 2)
+        self.assertEqual(r.spent_today(self.cfg), 7)
+        state = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
+        self.assertEqual([e["event"] for e in state["planning_events"]], ["waiting", "resumed"])
+        self.assertNotEqual(*[e["revision"] for e in state["planning_events"]])
+
+    def test_dynamic_dependency_rejects_cycles_holds_and_stale_reports(self):
+        a, b = "DEMO-2", "DEMO-3"
+        rows = r.gwstack.plan_tickets(factory.PLAN, strict=True)
+        with self.assertRaises(r.ship.Stop):
+            r.parallel.check_edge(rows, a, b, {b: a}, [])
+        with self.assertRaises(r.ship.Stop):
+            r.parallel.check_edge(rows, a, "DEMO-1", {}, [])
+        report = dict(summary="WAIT_FOR DEMO-3 | Need a prerequisite", spell="ship", head=self.start,
+                      branch="feature/import", outcome="blocked", needs_owner="", changed_files=[])
+        for invalid in (dict(needs_owner="Decision"), dict(changed_files=["src"]), dict(head="stale"),
+                        dict(checkout_issue="uncommitted"), dict(summary="WAIT_FOR DEMO-9 | unknown ticket")):
+            step = dict(subtype="blocked", report=dict(report, **invalid))
+            self.assertIsNone(r.parallel.wait_request(step, a, "feature/import", self.start, [a, b]))
+
     def test_held_sibling_preserves_reviewed_change_and_refills_slot(self):
         import json
         self.use_units()

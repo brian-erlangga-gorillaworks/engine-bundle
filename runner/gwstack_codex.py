@@ -500,6 +500,13 @@ Never claim done while an assigned local plan row remains pending."""
 copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
 updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
+            if "ticket_checks" in cfg["codex"]:
+                task += """
+Before editing, check if an existing pending ticket must supply a missing artifact. Only when that
+is the sole blocker and your checkout is untouched, return blocked with empty needs_owner, no changed
+files and summary "WAIT_FOR T123 | concrete missing artifact" using its real plan ID. The host can
+defer your ticket and retry after that prerequisite passes review. Never use this for an owner
+decision, scope change, policy restriction, failing test, provider issue or unrelated problem."""
         if cfg["codex"].get("focused_repairs"):
             task += """
 Before editing, identify the state and identity that must survive each asynchronous change.

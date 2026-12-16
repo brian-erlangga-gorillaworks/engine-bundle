@@ -107,7 +107,7 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
     return tickets
 
 
-def _select(tickets: dict, status: dict, deps: dict, cap: int | str) -> dict:
+def _select(tickets: dict, status: dict, deps: dict, cap: int | str, skip=()) -> dict:
     qa = next(d for d in deps if deps[d]["room"] == "qa")
     active = {k: t["touches"] if t.get("department") in deps else []
               for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
@@ -148,6 +148,8 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int | str) -> dict:
 
     reason, waiting_for_slot = "", False
     for key in sorted(pending, key=ordinary):
+        if key in skip:
+            continue  # Still unresolved for every dependent and the milestone gate.
         t = tickets[key]
         dept = t["department"]
         if skeleton and t["milestone"] != 0:
@@ -183,7 +185,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int | str) -> dict:
     return dict(result, action="blocked", reason=reason or "Resolve milestone 0")
 
 
-def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, forecast: bool = False) -> dict:
+def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, forecast: bool = False, skip=()) -> dict:
     """Read the plan or explicit repo-relative Linear snapshot and choose a single safe batch."""
     eng = Path(repo) / ".engine"
     stopped = {"action": "blocked", "dispatch": [], "active": [], "parked": []}
@@ -211,7 +213,7 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, 
             rows = gwstack.plan_tickets((eng / "plan.md").read_text(encoding="utf-8-sig"), strict=True)
         departments = {d["name"]: d for d in deps}
         tickets = _tickets(rows, status, departments, snapshot is not None)
-        result = _select(tickets, status, departments, cap)
+        result = _select(tickets, status, departments, cap, skip)
         if forecast and local_plan and snapshot is None:
             # Replay only in memory. Forecasted batches are never authorization to start later work.
             step = result
