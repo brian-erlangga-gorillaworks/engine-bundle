@@ -51,6 +51,11 @@ def collect(repo, branch, head, run, *, imported=False, required=False):
                 or item.get("severity") not in ("blocking", "polish")):
             raise ship.Stop("Ambiguous sweep findings. Inspect the report.")
         found[item["id"]] = {"severity": item["severity"], "title": " ".join(item["title"].split())[:240]}
+        if "priority" in item:
+            level = item["priority"]
+            if level not in ("red", "yellow") or (level == "red" and item["severity"] != "blocking"):
+                raise ship.Stop("Invalid sweep priority. Keep optional suggestions out of bugs.json.")
+            found[item["id"]]["priority"] = level
         for field in ("invariant", "trigger"):
             if field not in item:
                 continue

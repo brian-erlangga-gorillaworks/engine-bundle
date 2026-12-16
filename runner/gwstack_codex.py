@@ -421,7 +421,7 @@ def prompt(cfg, phase, branch, head, text, *, telemetry=None):
     if data:
         ticket = cfg.get("_ticket", "")
         selected = intent.select(data, text, ticket if ticket in data["tickets"] else "",
-                                 full=phase != "ship")
+                                 full=phase != "ship" and not ticket)
 
     def compose(**parts):
         result = "\n".join(section for section in parts.values() if section)
@@ -448,7 +448,11 @@ git writes, remote operations, deployments or permission changes. Omit personal 
                 diff = (f"Inspect the full diff locally in pages with git diff --no-ext-diff --no-textconv "
                         f"{base}...{head}{fallback}. "
                         f"Exclude from .engine/ these paths: {', '.join(qa.EXCLUDED)}.")
-            return compose(guidance=common, playbook=qa.PROMPT, requirements=selected,
+            playbook = qa.PROMPT
+            if (cfg.get("_proof") or {}).get("scope") == "ticket":
+                playbook = playbook.replace("each executable check", "each assigned executable check").replace(
+                    "entire change or contract", "entire change or assigned contract")
+            return compose(guidance=common, playbook=playbook, requirements=selected,
                            task=qa.evidence(cfg) + cfg.get("_scope_review", ""), review=str(diff))
     engine = Path(cfg["engine"])
     path = engine / "skills" / phase / "SKILL.md"
@@ -538,7 +542,9 @@ Never use these categories to discard a failed test, a regression or a demonstra
             task += f"""
 Use only {cfg['_sweep_folder']}/ for output. Save confirmed findings incrementally as a JSON array in
 bugs.json, one object per issue with unique id, title, screen, department, severity (blocking or polish)
-and screenshot. Include the full HEAD in report.md. Do not render a gallery or duplicate reports.
+and screenshot. Add priority red for blocking core failures, yellow for required fixes including
+in-scope polish. Never count optional nitpicks as bugs. Put optional blue suggestions in triage.json
+when using focused repairs. Include the full HEAD in report.md. Do not render a gallery or duplicate reports.
 Python assembles the gallery. Prioritize running existing checks and reproducing bugs. Return structured
 results before the {cfg['codex']['timeout_seconds']} second limit. Reserve time to report incomplete work as blocked."""
         task += """

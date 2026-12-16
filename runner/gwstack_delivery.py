@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,8 @@ def arguments(sub):
     verify.add_argument("--checkout", required=True)
     verify.add_argument("--pr", type=int, required=True)
     deliver = sub.add_parser("deliver")
-    deliver.add_argument("--action", required=True, choices=["push", "draft", "request-review", "merge", "move"])
+    deliver.add_argument("--action", required=True, choices=["push", "draft", "request-review", "review-summary", "merge", "move"])
+    deliver.add_argument("--summary-digest", help="Exact reviewed preview required for a PR summary write")
     deliver.add_argument("--pr", type=int)
     deliver.add_argument("--ready-event", type=int, help="expected GitHub Ready or reopen event ID (0 for opened ready)")
     deliver.add_argument("--ticket")
@@ -305,9 +307,78 @@ def route(remote, feature, args, decision, project=None):
     return {"requested": reviewer}
 
 
+def review_note(cfg, args):
+    return Path(cfg["state_dir"]) / "review-rounds" / f"{args.pr}-{args.head}-{args.base_head}.json"
+
+
+def record_review(cfg, args, remote, feature, verdict, save):
+    """The reviewer never gets a publishing tool. A failed review also needs a record."""
+    import gwstack_reviewer as qa
+    require(qa._valid(verdict, verdict["branch"], args.head), "Incomplete review findings.")
+    path = review_note(cfg, args)
+    rounds = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    rounds.append(dict(repository=remote, feature=feature, head=args.head, base=args.base_head,
+                       pr=args.pr, at=gwstack.now(), report=verdict))
+    save(path, rounds)
+
+
+def review_summary(cfg, args, remote, feature, paused, save):
+    import gwstack_reviewer as qa
+    require(args.cmd == "deliver" and args.pr, "Select a PR for review-summary.")
+    path = review_note(cfg, args)
+    require(path.is_file(), "No recorded review for this PR head and base.")
+    rounds = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(rounds, list) and rounds, "Missing review rounds.")
+    pr = current_pr(remote, feature, args)
+    def plain(value):
+        # Render model material only as literal text. No mentions, images or embedded HTML.
+        return "`" + " ".join(value.split()).replace("`", "'").replace("@", "＠") + "`"
+    lines = ["## Independent review", f"Head `{args.head}` · Base `{args.base_head}`",
+             "Agent findings only. CI, owner approvals and merge eligibility are separate."]
+    for number, row in enumerate(rounds, 1):
+        v = row["report"]
+        require((row["repository"], row["feature"], row["head"], row["base"], row["pr"]) ==
+                (remote, feature, args.head, args.base_head, args.pr)
+                and qa._valid(v, pr["head"]["ref"], args.head), "Stale or malformed review.")
+        items = v["findings"]
+        levels = {"red": "🔴", "yellow": "🟡", "blue": "🔵"}
+        totals = [sum(x["priority"] == k for x in items) for k in levels]
+        lines += [f"### Round {number} · {v['verdict']} · {v['risk']} risk",
+                  "🔴 {} blockers · 🟡 {} required fixes · 🔵 {} nitpicks".format(*totals),
+                  plain(v["summary"])]
+        lines.extend(f"- {levels[x['priority']]} {plain(x['title'])} — {plain(x['evidence'])}" for x in items)
+    body = "\n\n".join(lines)
+    require(len(body) <= 60000, "Review log too large. Reconcile before publishing.")
+    digest = hashlib.sha256(json.dumps([remote, args.pr, body], ensure_ascii=False).encode()).hexdigest()
+    result = dict(action=args.action, repository=remote, pr=args.pr, head=args.head, base_head=args.base_head,
+                  body=body, summary_digest=digest)
+    receipt = path.with_name(f"comment-{digest}.json")
+    if receipt.exists():
+        previous = json.loads(receipt.read_text(encoding="utf-8"))
+        require(previous.get("status") == "confirmed", "Unconfirmed prior post. Reconcile GitHub first.")
+        require(api(remote, f"issues/comments/{previous['id']}")["body"] == body, "Posted summary changed.")
+        return dict(result, **previous)
+    if not args.apply:
+        return dict(result, status="preview")
+    require(getattr(args, "summary_digest", None) == digest, "Inspect and approve the exact summary digest.")
+    require(scope(cfg, args)[1:] == (remote, feature) and not paused(cfg), "Delivery scope changed.")
+    current_pr(remote, feature, args)
+    save(receipt, dict(status="unconfirmed", digest=digest))
+    posted = api(remote, f"issues/{args.pr}/comments", "POST", {"body": body})
+    comment = api(remote, f"issues/comments/{int(posted['id'])}")
+    require(comment["body"] == body and comment["html_url"] ==
+            f"https://github.com/{remote}/pull/{args.pr}#issuecomment-{posted['id']}", "Verify the posted summary.")
+    current_pr(remote, feature, args)
+    confirmed = dict(status="confirmed", id=posted["id"], url=comment["html_url"])
+    save(receipt, confirmed)
+    return dict(result, **confirmed)
+
+
 def execute(cfg, args, query, paused, save):
     project, remote, feature = scope(cfg, args)
     require(not paused(cfg), "Paused.")
+    if args.action == "review-summary":
+        return review_summary(cfg, args, remote, feature, paused, save)
     snapshot = shadow.github(cfg["repo"], feature, (project.get("linear") or {}).get("team"))
     decision, issue = candidate(cfg, args, project, snapshot, query)
     if args.cmd == "autodeliver":

@@ -47,10 +47,12 @@ def describe(cfg):
     require(state.is_absolute() and not state.resolve().is_relative_to(repo)
             and Path(cfg["engine"]).resolve() == Path(r.ENGINE).resolve()
             and not Path(r.ENGINE).resolve().is_relative_to(repo)
-            and cfg["provider"] == "codex" and opts["parallel_builders"] == 1
+            and cfg["provider"] == "codex" and (opts["parallel_builders"] == 1 or
+                (type(opts["parallel_builders"]) is int and 2 <= opts["parallel_builders"] <= 4
+                 and isinstance(opts.get("ticket_checks"), dict) and bool(opts["ticket_checks"])))
             and opts.get("focused_repairs") is True and cfg["delivery"]["enabled"] is False
             and cfg["delivery"]["autonomous"] is False and not any(k.startswith("_") for k in cfg),
-            "Expected an isolated, single-builder, local Codex configuration.")
+            "Use isolated local Codex with one builder or mapped ticket checks.")
     require(all(isinstance(info[k], str) and info[k].strip() for k in ("repository", "project", "slot")),
             "Missing Desk identity.")
     branch, head = r.ship.feature(cfg)
@@ -134,12 +136,15 @@ class Progress:
             raise r.ship.Stop("Tracker acknowledgment missing. Reconcile the run.") from None
         self.failed = False
 
-    def before(self, phase, head):
+    def before(self, phase, head, selected=None):
         require(head == self.head or self.active, "Unexpected revision.")
         self.head = head
         if phase == "ship":
             picks = r.ship.gwstack_queue.decide(self.repo, local_plan=True)["dispatch"]
             batch = {p["id"] for p in picks}
+            if selected is not None:
+                require(selected and selected <= batch and not self.active, "Unexpected ticket assignment.")
+                batch = selected
             if not self.active:
                 self.active = batch or self.finished.copy()  # Feature-wide repair after QA.
                 self.start = head
@@ -232,7 +237,10 @@ async def run(config, expected, *, emit=None):
             except Exception:
                 raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
 
-        scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit)
+        def unit_scope(repo):
+            require(scope(repo) == spec["scope"], "Ticket changed the approved verification drivers.")
+
+        scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit, _unit_scope=unit_scope)
         # Guidance accompanies an approved job. It never participates in ticket selection.
         scoped["_owner_guidance"] = grant.get("owner_guidance", "")
         steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard, progress=progress)

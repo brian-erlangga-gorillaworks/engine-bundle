@@ -1,5 +1,7 @@
 # PR verification and controlled delivery
 
+See [Review rounds](review-rounds.md) for red, yellow and blue findings and the separately authorized `review-summary` action. `verify-pr` records independent reviews locally, including requests for changes.
+
 Use these commands for a trusted feature you can test on this machine. Keep the runner config and state folder outside both checkouts and under the owner's control. Never grant the builder access to edit delivery policy or receipts. Treat a compromised workstation or untrusted test code as outside this trust model.
 
 ## Which action to use in Codex
@@ -9,7 +11,7 @@ Use these commands for a trusted feature you can test on this machine. Keep the 
 | `$gwstack-chat ticket reconcile --report-only` | After design approval, map the spec, mock, sweep and existing work to a proposed cleanup. Stop before edits. |
 | `$gwstack-chat ship` | Build and test in the feature context. Repeat bounded repairs for sweep findings and reviewer requests. Missing acceptance data or a failed executable gate stops readiness. |
 | `$gwstack-chat shadow` | Read GitHub, inspect receipts and optionally compare tracker state. No model sessions or writes by the planner. |
-| `$gwstack-chat verify-pr 12` | Run a report-only sweep, real acceptance commands and a fresh read-only reviewer on one trusted PR. A successful run records evidence locally. |
+| `$gwstack-chat verify-pr 12` | Run acceptance commands, a fresh read-only reviewer and a report-only sweep on one trusted PR. A successful run records evidence locally. |
 | `$gwstack-chat deliver preview merge PR 12` | Evaluate one specified action with live data. No external writes. |
 
 The headless ship loop saves the feature QA receipt. A chat summary cannot substitute for that receipt. PR verification uses a separate receipt. Neither command automatically starts delivery. A diagnostic sweep can report failures and cannot grant a pass. Human product acceptance and promotion from feature to release remain separate.
@@ -28,7 +30,7 @@ $cfg = "$HOME\notes-search.yaml"
 python -B $runner verify-pr --config $cfg --pr 12 --checkout $topic --head $prHead --base-head $featureHead
 ```
 
-A verification attempt invalidates its previous receipt when the local and remote scope checks pass. It reserves up to two Codex sessions against existing limits. A failed sweep skips review. Python independently runs the configured acceptance commands in the Codex workspace sandbox. The reviewer gets the pinned diff and test evidence. Changed revisions, unverified risk, missing expectations, reviewer objections and failed checks hold the PR. Fix the cause in the builder workflow, then reverify the new revision. This command does not repair or publish a PR.
+A verification attempt invalidates its previous receipt when the local and remote scope checks pass. It reserves up to two Codex sessions against existing limits. Review objections stop the attempt before the sweep. A failed sweep still prevents a receipt. Python independently runs the configured acceptance commands in the Codex workspace sandbox. The reviewer gets the pinned diff and test evidence. Changed revisions, unverified risk, missing expectations, reviewer objections and failed checks hold the PR. Fix the cause in the builder workflow, then reverify the new revision. This command does not repair or publish a PR.
 
 The live planner checks `qa-pr-12.json` in the same state directory, including repository, PR number, branch, head, base, timestamp, clean checkout and verification fingerprint. Keep the checkout available. The receipt expires in one hour. Use live `shadow --github` with that config to see the decision. Offline simulation data cannot authorize a write.
 

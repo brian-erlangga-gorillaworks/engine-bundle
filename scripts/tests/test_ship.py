@@ -99,7 +99,7 @@ class ShipTest(unittest.TestCase):
         self.calls.append((phase, prompt))
         report = dict(branch="feature/search", head=self.git("rev-parse", "HEAD"), summary="Verified search.")
         if phase == "review":
-            report.update(verdict="clean", patterns=[], risk="low")
+            report.update(verdict="clean", patterns=[], risk="low", findings=[])
         else:
             report.update(spell=phase, outcome="done", needs_owner="")
             if phase == "ship":

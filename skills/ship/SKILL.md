@@ -15,7 +15,7 @@ Handle `/ship status`, `/ship pause` and `/ship help` via the matching `/gwstack
 
 **Runner phase.** If `GWSTACK_PHASE=ship`, perform the build pass only. Follow sections 0–2b, finish available fixes and write the build report in `ENGINE.md` section 7. Return immediately. Python owns the remaining phases.
 
-Fourth spell. It replaces the old `go` and the lead prompt you used to type. **Bare `/ship` runs the whole loop until the work is ready for the owner's manual QA**: build, sweep, fix what the sweep filed, polish, sweep again, and only then ping. No extra prompt needed. **Done means** every entry of the done contract (`.engine/golden/golden.yaml`: golden files, flows, state coverage, the pipeline eval, red-team suites, whatever this project's contract holds) passes on the feature branch in the real app, the e2e suite is green, and a full sweep, including its state inventory and motion checks, finds no open bug. Then, and only then, the owner gets "ready for your QA pass".
+Fourth spell. It replaces the old `go` and the lead prompt you used to type. **Bare `/ship` runs the whole loop until the work is ready for the owner's manual QA**: build and test each checkable change, independently review it, repair and recheck it, then verify the integrated feature and sweep it before final sign-off. No extra prompt needed. **Done means** every entry of the done contract (`.engine/golden/golden.yaml`: golden files, flows, state coverage, the pipeline eval, red-team suites, whatever this project's contract holds) passes on the feature branch in the real app, the e2e suite is green, and a full sweep, including its state inventory and motion checks, finds no open bug. Then, and only then, the owner gets "ready for your QA pass".
 
 | The owner says | Do |
 |---|---|
@@ -72,7 +72,9 @@ Real files and what they contain never go into git, tickets, logs or PRs; the ev
 ## 2b. Review gate: most changes merge with no human, risky ones get exactly one
 Every change gets an AI review and a risk tier; the tier decides how many humans see it: **zero or one, never two**. Settings: `review:` in `.engine/config.yaml`.
 
-1. **AI review, every change**: QA on a different model (`skills/gwstack-qa`): real bugs only, each shown failing; round 2 looks only at the delta and never reopens closed findings. QA ends its review with a risk verdict, `low` or `risky` with one line why, judged against `.engine/project.md` (what the product is, where a mistake is costly).
+Start review when one independent change has passing checks. Do not wait for unrelated builders. Keep a shared contract and its dependent edits together. Require a new review at each changed head. Follow `docs/review-rounds.md` for every PR and milestone round, including changes requested. Show all three counts, evidence and the publishing result. Never substitute a sweep, builder self-check or CI result for fresh review.
+
+1. **AI review, every change**: QA on a different model (`skills/gwstack-qa`): real bugs only, each shown failing; later rounds check the delta and original reproducers. Reopen only with new evidence. QA ends its review with a risk verdict, `low` or `risky` with one line why, judged against `.engine/project.md` (what the product is, where a mistake is costly).
 2. **Classify**: `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <QA's verdict> --ai-reason "<why>"`. Risky when any of: a path in `review.risky_paths` (auth, credentials, billing, user data, CI, and whatever the project adds, such as an outside submission) or `strict_paths`; more than `review.max_auto_lines`; a prompt or reader change that moves the pipeline eval (touching the pipeline with the eval unchanged stays low); or QA said risky.
 3. **Low risk** (the aim is well over half of all changes): green checks + the done contract + a clean AI review, then in.
    - sprint flow: the department pushes straight to the feature branch, as `skills/gwstack-sprint` says.

@@ -255,6 +255,30 @@ class FocusedTest(unittest.TestCase):
         self.assertFalse((state / "verification-hold.json").exists())
         self.assertEqual(json.loads((state / "ship.json").read_text())["sweeps"], 1)
 
+    def test_review_repair_before_another_full_sweep(self):
+        self.cfg["codex"]["review_repairs"] = True
+        self.cfg["codex"]["initial_sessions"] = 9
+        def handler(scoped, phase, prompt, report):
+            if phase == "ship" and len(self.phases) > 1:
+                (self.repo / "service.py").write_text("# repair " + str(len(self.phases)))
+                report["changed_files"] = ["service.py"]
+                if "review" in self.phases:
+                    folder = self.repo / "tests/gwstack/retry-proof"
+                    folder.mkdir(parents=True)
+                    (folder / "rule.json").write_text(json.dumps(dict(cases=["T1"], reason="fixture", layer="test")))
+                    (folder / "check.py").write_text("# synthetic regression driver")
+                    report["changed_files"] += [f.relative_to(self.repo).as_posix() for f in folder.iterdir()]
+            if phase == "review" and self.phases.count("review") == 1:
+                self.assertTrue(scoped["_repair_review"])
+                report.update(verdict="changes", patterns=[dict(kind="retry-proof",ticket="T1")], findings=[
+                    dict(priority="yellow", title="Missing assertion", evidence="Retry must preserve ID")])
+        def job(argv, repo, env, timeout, label, prefix):
+            if label.endswith(".broken"):
+                return 42, None
+            return int(label == "e2e" and len(self.phases) == 1), None
+        self.assertTrue(self.exercise(handler, job), self.notes)
+        self.assertEqual(self.phases, ["ship", "ship", "review", "ship", "review", "sweep", "review"])
+
     def test_continuous_repairs_cross_all_round_limits_then_need_fresh_review(self):
         self.cfg["loop"]["max_cycles"] = "continuous"
         self.cfg["codex"].pop("initial_sessions")

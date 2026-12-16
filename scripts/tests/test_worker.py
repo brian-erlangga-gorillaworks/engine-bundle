@@ -75,7 +75,8 @@ desk:
         if phase == "review":
             self.assertEqual(cfg["_pr_base"], self.spec["base"])
             if self.reject and len(f.calls) == 3:
-                report.update(verdict="changes", summary="Return exact search hits.")
+                report.update(verdict="changes", summary="Return exact search hits.",
+                              findings=[dict(priority="yellow", title="Wrong results", evidence="Empty search.py result")])
         return report, metrics
 
     def send(self, host, key):
@@ -98,6 +99,7 @@ desk:
         for call in self.invoke.call_args_list:
             self.assertEqual(note in call.args[2], call.args[1] == "ship")
         self.assertIn("Return exact search hits.", self.invoke.call_args_list[3].args[2])
+        self.assertIn("Empty search.py result", self.invoke.call_args_list[3].args[2])
         self.assertNotIn(note, str(receipt))
         self.assertNotIn(note, (self.f.state / "runs.jsonl").read_text())
 
@@ -177,7 +179,7 @@ desk:
         self.invoke.side_effect = revoke
         receipt = self.dispatch()
         self.assertEqual(receipt["state"], "held")
-        self.assertEqual(self.invoke.call_count, 3)
+        self.assertEqual(self.invoke.call_count, 3, (self.f.state / "ship.json").read_text())
         self.assertFalse((self.f.state / "qa-delivery.json").exists())
 
     def test_modified_acceptance_driver_stops_before_sweep(self):

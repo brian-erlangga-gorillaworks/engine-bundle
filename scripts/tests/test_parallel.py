@@ -34,6 +34,74 @@ class BatchTests(unittest.TestCase):
                 patch.object(r.proof, "_job", return_value=(0, None)):
             return asyncio.run(r.loop(self.cfg, notify=self.notes.append))
 
+    def use_units(self):
+        self.cfg["codex"].update(ticket_checks={"DEMO-2": ["checks.1"], "DEMO-3": ["checks.2"]},
+                                 run_sessions=10, daily_sessions=10)
+
+    def test_ticket_review_starts_while_other_builder_is_running(self):
+        self.use_units()
+        reviewed = threading.Event()
+        scopes = []
+        def invoke(cfg, phase, prompt):
+            key = cfg.get("_ticket")
+            if phase == "ship" and key == "DEMO-3":
+                self.assertTrue(reviewed.wait(70))
+            if phase == "review" and key:
+                scopes.append((key, cfg["_proof"]["scope"], cfg["_proof"]["checks"][0]["id"]))
+                self.assertIn("Ticket review only for " + key, prompt)
+                if key == "DEMO-2":
+                    reviewed.set()
+            return factory.scripted(cfg, phase, prompt)
+        steps = self.drive(invoke)
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual(scopes, [("DEMO-2", "ticket", "checks.1"), ("DEMO-3", "ticket", "checks.2")])
+        self.assertEqual(self.phases[-2:], ["sweep", "review"])
+        self.assertEqual(self.phases.count("review"), 3)
+        self.assertEqual(r.spent_today(self.cfg), 6)
+
+    def test_ticket_repair_is_local_and_blue_does_not_repeat(self):
+        self.use_units()
+        seen = []
+        def invoke(cfg, phase, prompt):
+            report, usage = factory.scripted(cfg, phase, prompt)
+            if cfg.get("_ticket") == "DEMO-2":
+                seen.append(phase)
+                if phase == "review":
+                    rejected = len(seen) == 2
+                    report.update(verdict="changes" if rejected else "clean",
+                                  findings=[dict(priority="yellow" if rejected else "blue",
+                                                 title="Check retries", evidence="Retry proof")])
+                elif len(seen) > 1:
+                    self.assertIn("Retry proof", prompt)
+                    with (Path(cfg["repo"]) / "service.py").open("a") as f:
+                        f.write("# regression covered")
+            return report, usage
+        steps = self.drive(invoke)
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual(seen, ["ship", "review"] * 2)
+        self.assertEqual(self.phases.count("sweep"), 1)
+        self.assertEqual(r.spent_today(self.cfg), 8)
+
+    def test_risky_unit_never_reaches_integration(self):
+        self.use_units()
+        self.cfg["codex"]["parallel_builders"] = 1
+        def invoke(cfg, phase, prompt):
+            report, usage = factory.scripted(cfg, phase, prompt)
+            if phase == "review":
+                report.update(risk="risky")
+            return report, usage
+        self.assertFalse(r.completed(self.drive(invoke)))
+        self.assertEqual(self.phases, ["ship", "review"])
+        self.assertIn("risk review", self.notes[-1])
+        self.unchanged()
+
+    def test_unknown_ticket_check_spends_nothing(self):
+        self.use_units()
+        self.cfg["codex"]["ticket_checks"]["DEMO-3"] = ["not-a-check"]
+        self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertFalse(self.phases)
+        self.unchanged()
+
     def unchanged(self):
         self.assertEqual(factory.git(self.repo, "rev-parse", "HEAD"), self.start)
         self.assertEqual(self.plan.read_text(), factory.PLAN)

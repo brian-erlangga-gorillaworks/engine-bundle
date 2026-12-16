@@ -60,7 +60,7 @@ class FreshReviewerTest(unittest.TestCase):
         self.cfg = {"repo": str(self.repo), "base_branch": "main", "budget": {"max_turns": 11}}
         self.config = self.repo / ".engine/config.yaml"
         self.addCleanup(self.config.unlink, missing_ok=True)
-        self.verdict = {"branch": self.branch, "head": self.head, "verdict": "clean", "patterns": [], "risk": "low",
+        self.verdict = {"branch": self.branch, "head": self.head, "verdict": "clean", "patterns": [], "risk": "low", "findings": [],
                         "summary": "Upload contract covered by the updated counter in code.py."}
         self.result = ResultMessage(
             subtype="success", is_error=False, structured_output=self.verdict,
@@ -87,6 +87,18 @@ class FreshReviewerTest(unittest.TestCase):
 
     def review(self, head=None, budget=2.5):
         return asyncio.run(reviewer.review(self.cfg, self.branch, head or self.head, budget))
+
+    def test_priority_is_required_and_controls_the_verdict(self):
+        row = dict(priority="red", title="Missing save", evidence="A saved note vanishes")
+        for level in ("red", "yellow"):
+            required = [dict(row, priority=level)]
+            self.assertFalse(reviewer.valid_findings("clean", required))
+            self.assertTrue(reviewer.valid_findings("changes", required))
+        self.assertTrue(reviewer.valid_findings("clean", [dict(row, priority="blue")]))
+        self.assertTrue(reviewer.valid_findings("clean", []))
+        self.assertFalse(reviewer.valid_findings("changes", [dict(row, priority="blue")]))
+        for bad in (None, [row, row], [dict(row, priority="unknown")], [dict(row, evidence=" ")]):
+            self.assertFalse(reviewer.valid_findings("changes", bad))
 
     def test_fresh_restricted_query_sees_the_diff_and_no_builder_report(self):
         self.config.write_text("mode: full\nmodels:\n  full:\n    qa: {claude: custom-qa, effort: high}\n")
@@ -176,7 +188,8 @@ class FreshReviewerTest(unittest.TestCase):
     @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
     def test_valid_findings_are_successful_calls_but_keep_their_verdict(self):
         for verdict in ("changes", "blocked"):
-            self.result.structured_output = dict(self.verdict, verdict=verdict, summary="code.py loses one upload")
+            self.result.structured_output = dict(self.verdict, verdict=verdict, summary="code.py loses one upload",
+                findings=[dict(priority="red", title="Upload loss", evidence="code.py drops the last upload")])
             step = self.review()
             self.assertTrue(step["ok"])
             self.assertEqual(step["report"]["verdict"], verdict)

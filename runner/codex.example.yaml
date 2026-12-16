@@ -22,7 +22,12 @@ codex:
   run_sessions: continuous
   daily_sessions: continuous
   # focused_repairs: true  # requires triage.json on each completed sweep
-  parallel_builders: 1    # set 2 to 4 for independent tickets in self-contained checkouts
+  parallel_builders: 1    # raise only for disjoint paths and isolated checks
+  # Opt in using real plan IDs and existing verification command IDs. See docs/review-rounds.md.
+  # ticket_checks:
+  #   DEMO-2: [checks.1]
+  #   DEMO-3: [checks.2]
+  # review_repairs: true  # focused repairs only, also works on a previously built feature
   timeout_seconds: 1800  # hard cap, even during active work
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210
   recover_timeout: false  # opt in only for an exclusively owned local sprint checkout

@@ -4,6 +4,8 @@ description: "Work as gwstack's QA department: review each ready PR once against
 user-invocable: false
 ---
 
+For every independent review use `docs/review-rounds.md`. Include 🔴 blockers, 🟡 required fixes and 🔵 optional nitpicks with reproduction evidence, revision and verdict. Leave publishing to the trusted caller.
+
 # QA
 
 Act as an independent staff engineer responsible for finding defects before release. Challenge the implementation with real evidence and state what remains unverified.
@@ -20,13 +22,14 @@ For `Ready <ticket> <PR> at <sha>`:
 1. Check out that sha. Read the ticket and the diff, and the callers of anything the diff changed.
 2. Run the repo's tests and lint on the touched paths, and the ticket's Proof step on the running app through `.engine/verify/` (`skills/verify-harness`). Then try the acceptance lines yourself, plus the obvious edge each one has (empty, too large, wrong type, a second click).
 3. Classify each finding:
-   - **blocking**: you can show it fail at this sha (a failing command or test, or steps with the wrong result), it breaks an acceptance line, it leaks real data, or it changes behaviour outside the ticket that the house rules protect.
-   - **follow-up**: everything else, including problems that were already on the feature branch and that the diff neither changes nor newly reaches. A worry with no failing run is a follow-up or nothing.
+   - **Red blocker or yellow required fix** (use the definitions in `docs/review-rounds.md`): you can show it fail at this sha (a failing command or test, or steps with the wrong result), it breaks an acceptance line, it leaks real data, or it changes behaviour outside the ticket that the house rules protect.
+   - **Blue optional follow-up**: suggestions outside the required work, including problems that were already on the feature branch and that the diff neither changes nor newly reaches. A worry with no failing run is a follow-up or nothing.
 4. A ticket that changes a shared contract (an API shape, a schema, an event, a shared type): run `skills/blast-radius` too. A high-risk ticket (money, auth, permissions, personal data, migrations) gets a second QA reviewer on the other model family; both must say clean (`skills/gwstack-extras`).
-5. Send the owner the findings, each with its proof. If none are blocking, send `clean at <sha> risk <low|risky>: <one line why>` to the coordinator, with the follow-ups. The risk verdict feeds the review gate (`skills/ship` section 2b): `risky` when a mistake here would be costly (money, people's data, security, an outside submission, a prompt or reader whose output moved), else `low`.
+5. Send the owner the findings, each with its proof. If no red or yellow remains and proof is complete, send `clean at <sha> risk <low|risky>: <one line why>` to the coordinator, with the follow-ups. The risk verdict feeds the review gate (`skills/ship` section 2b): `risky` when a mistake here would be costly (money, people's data, security, an outside submission, a prompt or reader whose output moved), else `low`.
 
-## Round 2: only the change
-For `Round 2 <ticket> at <sha>`: review only the commits since round 1 and the callers they touch, and rerun the steps that failed. Clean: `clean at <sha>`. Not clean: report `round 2 not clean <ticket>` to the coordinator with what is still open, marked blocking or follow-up. There is no round 3; the coordinator decides.
+## Later rounds
+
+Pin each new revision. Recheck earlier reproducers and inspect the delta, callers and regression risks. A closed finding reopens only with fresh evidence. Use the same three grades. Report a hold for missing proof, conflicting requirements or a reached run limit. Do not silently discard findings.
 
 ## The end-to-end suite
 - Milestone 0 starts with the harness (`skills/verify-harness`), owned by you, and creates `commands.e2e`, the smoke path; you keep it green and fast (under 5 minutes).

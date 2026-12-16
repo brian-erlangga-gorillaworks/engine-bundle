@@ -80,7 +80,8 @@ class Verification(unittest.TestCase):
         if phase == "review":
             self.assertIn("+result = 42", prompt)
             self.assertIn("Runner observations", prompt)
-            rep.update(verdict=self.verdict, risk="low")
+            rep.update(verdict=self.verdict, risk="low", findings=[] if self.verdict == "clean" else
+                       [dict(priority="yellow", title="Missing assertion", evidence="Expected check is absent")])
         else:
             rep.update(spell="sweep", outcome="done", golden={"pass": 1, "total": 1},
                        e2e_passed=True, sweep_clean=not self.red, open_bugs=int(self.red), pipeline_eval=None)
@@ -112,7 +113,7 @@ class Verification(unittest.TestCase):
     def test_real_commands_then_fresh_review_then_pinned_merge(self):
         self.assertEqual(self.action(), "hold")
         self.assertEqual(self.verify()["checks"], 2)
-        self.assertEqual(self.calls, ["sweep", "review"])
+        self.assertEqual(self.calls, ["review", "sweep"])
         self.assertEqual(self.action(), "would_merge")
         args = argparse.Namespace(**{**vars(self.args), "cmd": "deliver"}, ticket=None, to=None,
                                   action="merge", apply=False)
@@ -141,18 +142,53 @@ class Verification(unittest.TestCase):
         (self.topic / "app.py").write_text("result = 99\n")
         self.assertEqual(self.action(), "hold")
 
+    def test_review_summary_rejected_round_exact_preview_and_readback(self):
+        self.verdict = "changes"
+        with self.assertRaises(r.ship.Stop):
+            self.verify()
+        args = argparse.Namespace(**vars(self.args))
+        args.cmd, args.action, args.apply = "deliver", "review-summary", False
+        posted = []
+        def github(remote, path, method="GET", data=None):
+            if method == "POST":
+                self.assertEqual(path, "issues/7/comments")
+                posted.append(data["body"])
+                return dict(id=81)
+            if path == "issues/comments/81":
+                return dict(body=posted[-1], html_url=f"https://github.com/{REMOTE}/pull/7#issuecomment-81")
+            return self.api(remote, path, method, data)
+        with patch.object(d, "api", side_effect=github):
+            run = lambda: d.execute(self.cfg, args, None, lambda _: False, r.atomic_json)
+            preview = run()
+            self.assertIn("🟡 1 required fixes", preview["body"])
+            self.assertFalse(posted)
+            args.apply = True
+            with self.assertRaises(r.ship.Stop):
+                run()
+            self.cfg["delivery"]["allow"].append("review-summary")
+            with self.assertRaises(r.ship.Stop):
+                run()
+            args.summary_digest = preview["summary_digest"]
+            self.assertEqual(run()["status"], "confirmed")
+            self.assertEqual(run()["id"], 81)
+            self.assertEqual(posted, [preview["body"]])
+            self.remote["head"]["sha"] = "f" * 40
+            with self.assertRaises(r.ship.Stop):
+                run()
+
     def test_review_rejection_invalidates_past_pass(self):
         self.verify()
         self.verdict = "changes"
         with self.assertRaisesRegex(r.ship.Stop, "reviewer"):
             self.verify()
         self.assertEqual(self.action(), "hold")
+        self.assertEqual(self.calls, ["review", "sweep", "review"])
 
-    def test_red_sweep_skips_review(self):
+    def test_red_sweep_still_blocks_after_review(self):
         self.red = True
         with self.assertRaisesRegex(r.ship.Stop, "sweep failed"):
             self.verify()
-        self.assertEqual(self.calls, ["sweep"])
+        self.assertEqual(self.calls, ["review", "sweep"])
         self.assertFalse(json.loads(self.path.read_text())["approved"])
 
     def test_changed_base_or_paused_no_sessions(self):

@@ -230,7 +230,7 @@ def scripted(cfg, phase, prompt):
     repo = Path(cfg["repo"])
     report = dict(head=git(repo, "rev-parse", "HEAD"), branch="feature/import", summary="Scripted fixture.")
     if phase == "review":
-        report.update(verdict="clean", risk="low", patterns=[])
+        report.update(verdict="clean", risk="low", patterns=[], findings=[])
     elif phase == "sweep":
         report.update(spell=phase, outcome="done", needs_owner="", golden={"pass": 2, "total": 2},
                       e2e_passed=True, sweep_clean=True, open_bugs=0, patterns=[], pipeline_eval=None)

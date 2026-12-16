@@ -342,7 +342,7 @@ def _isolated(cfg, branch, head, jobs, policy, priority, check, guard, first_fai
     return results
 
 
-def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, priority=(), first_failure=None):
+def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, priority=(), first_failure=None, subset=None):
     repo = cfg["repo"]
     ship.pin(cfg, branch, head)
     project = gwstack.load_config(repo)
@@ -358,6 +358,13 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
     policy = lane_policy(cfg)
     if policy and parallel:
         raise ship.Stop("Choose either project verification_parallel or isolated verification_lanes.")
+    if subset is not None:
+        # Already isolated in a ticket clone. Never return a full-feature receipt here.
+        jobs = [job for job in jobs if job[0] in subset or
+                (job[0].endswith(".broken") and job[0][:-7] in subset)]
+        if not jobs or not set(subset) <= {job[0] for job in jobs} or not any(j[2] == 0 for j in jobs):
+            raise ship.Stop("Missing a positive acceptance check for the ticket.")
+        policy, parallel = None, []
     if priority and not policy:
         labels = {k for k in priority if k.startswith("prevent.")}
         def targeted(job):
@@ -410,6 +417,8 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
         ship.pin(cfg, branch, head)
         index += width
     confirm(cfg, branch, head, actual)
+    if subset is not None:
+        return dict(scope="ticket", branch=branch, head=head, inputs=actual, checks=results)
     return {"branch": branch, "head": head, "inputs": actual, "cases": count,
             "checks": results, "finished_at": gwstack.now()}
 
