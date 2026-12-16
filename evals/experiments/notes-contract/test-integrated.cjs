@@ -84,6 +84,55 @@ async function scenario(browser, origin, width, mode) {
   } finally { await page.close(); }
 }
 
+async function sweepRegressions(browser, origin) {
+  const url=origin+'/api/notes';
+  const post=title=>fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({title})});
+  const read=async()=> (await fetch(url)).json();
+  const before=await read();
+  for (const title of ['   ','\u200b','\u2060','\u2800',' \u2800\u200b ']) {
+    const response=await post(title);
+    assert.ok([400,422].includes(response.status),'Accepted a visually blank title '+title.codePointAt(0));
+  }
+  assert.deepEqual(await read(),before);
+  const titles=['Station report','Station  report'];
+  for (const title of titles) assert.equal((await post(title)).status,201);
+  const saved=await read();
+  assert.deepEqual(saved.slice(-2).map(n=>n.title),titles);
+  for (const width of [390,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    page.setDefaultTimeout(6000);
+    try {
+      await page.goto(origin);
+      await page.getByLabel('Search titles',{exact:true}).fill('Station');
+      await page.getByText('2 of '+saved.length+' notes',{exact:true}).waitFor();
+      const buttons=page.getByRole('button',{name:/Delete.*Station/i});
+      assert.equal(await buttons.count(),2);
+      const names=[],dialogs=[];
+      const client=await page.context().newCDPSession(page);
+      await client.send('Accessibility.enable');
+      for(let i=0;i<2;i++) {
+        const button=buttons.nth(i);
+        names.push((await button.ariaSnapshot()).split('\n')[0].replace(/\s+/g,' '));
+        await button.click();
+        const dialog=page.getByRole('dialog');
+        await dialog.waitFor();
+        // Playwright's text snapshot omits the computed dialog description.
+        const {nodes}=await client.send('Accessibility.getFullAXTree');
+        const open=nodes.filter(n=>!n.ignored && n.role?.value==='dialog');
+        assert.equal(open.length,1);
+        const description=open[0].description?.value;
+        assert.ok(description?.includes('Station'),'Missing computed delete target');
+        dialogs.push(description.replace(/\s+/g,' ').trim());
+        await dialog.getByRole('button',{name:'Cancel'}).click();
+      }
+      assert.notEqual(names[0],names[1],'Delete names collide');
+      assert.notEqual(dialogs[0],dialogs[1],'Confirmation dialogs collide');
+      assert.deepEqual(await read(),saved);
+      console.log('PASS',width,'blank inputs, distinct names, confirmation and cancellation');
+    } finally { await page.close(); }
+  }
+}
+
 async function main(source) {
   assert.ok(source,'Supply an isolated export path');
   const dir=mkdtempSync(join(tmpdir(),'notes-integrated-'));
@@ -112,6 +161,7 @@ async function main(source) {
     for(const width of [390,1440]) for(const mode of ['retained','deleted']) {
       await scenario(browser,origin,width,mode);
     }
+    if(process.argv.includes('--sweep-regressions'))await sweepRegressions(browser,origin);
   } finally {
     if(browser) await browser.close();
     if(server?.listening){server.close(); server.closeAllConnections();}
