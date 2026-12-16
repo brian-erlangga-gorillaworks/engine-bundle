@@ -1,0 +1,177 @@
+const el = id => document.getElementById(id);
+const search = el("search"), sheet = el("sheet"), notice = el("notice");
+const editor = el("editor"), title = el("title"), save = el("save"), cancel = el("cancel");
+const query = () => search.value.trim().toLowerCase();
+let generation = 0, timer, target, operation, saving = false;
+
+function button(text, action) {
+  const b = document.createElement("button");
+  b.textContent = text;
+  b.onclick = action;
+  return b;
+}
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", name);
+  use.setAttribute("href", "#" + name);
+  svg.append(use);
+  return svg;
+}
+
+function empty(symbol, heading, message, label, action) {
+  const box = document.createElement("div");
+  const h = document.createElement("h2"), p = document.createElement("p");
+  box.className = "empty";
+  h.textContent = heading;
+  p.textContent = message;
+  box.append(icon(symbol), h, p, button(label, action));
+  sheet.replaceChildren(box);
+}
+
+function render(rows, total, q) {
+  el("count").textContent = q ? rows.length + " of " + total + " notes" :
+    total + (total === 1 ? " note" : " notes");
+  if (!total) return empty("page", "No notes yet", "Add your first note to get started.", "Create a note", () => edit());
+  if (!rows.length) return empty("find", "No matches", "No titles contain “" + search.value.trim() + "”.", "Show all notes", clearSearch);
+  const list = document.createElement("ul");
+  for (const note of rows) {
+    const row = document.createElement("li"), text = document.createElement("span");
+    const remove = button("", () => edit(note));
+    row.className = "row";
+    remove.className = "icon remove";
+    remove.setAttribute("aria-label", "Delete " + note.title);
+    remove.append(icon("trash"));
+    const at = note.title.toLowerCase().indexOf(q);
+    if (q && at >= 0) {
+      const mark = document.createElement("mark");
+      mark.textContent = note.title.slice(at, at + q.length);
+      text.append(note.title.slice(0, at), mark, note.title.slice(at + q.length));
+    } else text.textContent = note.title;
+    row.append(icon("page"), text, remove);
+    list.append(row);
+  }
+  sheet.replaceChildren(list);
+}
+
+async function request(path = "", init = {}) {
+  const response = await fetch("/api/notes" + path, { ...init, signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw Object.assign(Error("Request failed"), {status: response.status});
+  return response.json();
+}
+
+function refresh(delay = 0) {
+  const token = ++generation;
+  clearTimeout(timer);
+  const q = query();
+  el("clear").hidden = !search.value;
+  el("shortcut").hidden = !!search.value;
+  el("heading").textContent = q ? "Search results" : "All notes";
+  el("count").textContent = "Searching…";
+  sheet.replaceChildren();
+  for (let i = 0; i < 3; i++) {
+    const line = document.createElement("div");
+    line.className = "placeholder";
+    sheet.append(line);
+  }
+  timer = setTimeout(async () => {
+    try {
+      const [matches, all = matches] = await Promise.all(q ? [request("?q=" + encodeURIComponent(q)), request()] : [request()]);
+      if (token === generation) render(matches, all.length, q);
+    } catch {
+      if (token !== generation) return;
+      el("count").textContent = "Search failed";
+      empty("warning-icon", "Couldn’t load notes", "Your search is still here. Try again.", "Retry", () => {
+        search.focus();
+        refresh();
+      });
+    }
+  }, delay);
+}
+
+function clearSearch() {
+  search.value = "";
+  notice.replaceChildren();
+  refresh();
+  search.focus();
+}
+
+function edit(note = null) {
+  target = note;
+  operation = null;
+  el("dialog-title").textContent = note ? "Delete note?" : "New note";
+  el("fields").hidden = !!note;
+  el("confirm").hidden = !note;
+  el("confirm").textContent = note ? "“" + note.title + "” will be permanently deleted." : "";
+  if (note) editor.setAttribute("aria-describedby", "confirm");
+  else editor.removeAttribute("aria-describedby");
+  el("warning").textContent = "";
+  title.value = "";
+  save.textContent = note ? "Delete note" : "Add note";
+  save.className = note ? "danger" : "primary";
+  save.disabled = false;
+  editor.showModal();
+  (note ? cancel : title).focus();
+}
+
+el("form").onsubmit = async event => {
+  event.preventDefault();
+  if (saving) return;
+  const value = title.value.trim();
+  if (!target && !value) {
+    el("warning").textContent = "Enter a title.";
+    title.focus();
+    return;
+  }
+  if (!target && operation?.title !== value) operation = {title: value, key: crypto.randomUUID()};
+  saving = cancel.disabled = save.disabled = title.readOnly = true;
+  el("warning").textContent = "";
+  save.textContent = target ? "Deleting…" : "Saving…";
+  try {
+    if (target) await request("/" + target.id, {method: "DELETE"});
+    else await request("", {
+      method: "POST", body: JSON.stringify({title: value}),
+      headers: {"content-type":"application/json", "idempotency-key": operation.key}
+    });
+    editor.close();
+    search.focus();
+    notice.textContent = target ? "Note deleted." : "Note added.";
+    if (!target && !value.toLowerCase().includes(query())) {
+      notice.textContent = "Note added outside this search.";
+      notice.append(button("Show all", clearSearch));
+    }
+    refresh();
+  } catch (error) {
+    if (error.status === 410) {
+      editor.close();
+      notice.textContent = "The saved note has since been removed.";
+      search.focus();
+      refresh();
+    } else {
+      el("warning").textContent = target ? "Couldn’t confirm deletion. Try again." : "Couldn’t confirm save. Try again.";
+      save.textContent = "Retry";
+    }
+  } finally {
+    saving = cancel.disabled = save.disabled = title.readOnly = false;
+    if (editor.open) save.focus();
+  }
+};
+editor.oncancel = event => { if (saving) event.preventDefault(); };
+cancel.onclick = () => editor.close();
+el("add").onclick = () => edit();
+el("clear").onclick = clearSearch;
+search.oninput = () => {
+  notice.replaceChildren();
+  refresh(query() ? 180 : 0);
+};
+document.addEventListener("keydown", event => {
+  if (editor.open || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.key === "/" && document.activeElement !== search) {
+    event.preventDefault();
+    search.focus();
+  }
+  if (event.key === "Escape" && document.activeElement === search) clearSearch();
+});
+refresh();

@@ -1,0 +1,63 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const path = require("node:path");
+
+// Fixed wire examples. No import of server.mjs and no outbound requests.
+test("search, retry and exact delete with opaque note IDs", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width:390,height:844}});
+  page.setDefaultTimeout(4000);
+  const all = [{id:14,title:"Buy milk"}, {id:87,title:"Call Sam"}, {id:43,title:"MILK again"}];
+  const calls = [], errors = [];
+  let fail = true, deleted = false;
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.route("**/*", route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const op = req.method() + " " + url.pathname + url.search;
+    calls.push(op);
+    if (url.origin !== "http://127.0.0.1:9123") return route.abort();
+    if (op === "GET /") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+    if (op === "GET /api/notes") return route.fulfill({json:deleted ? all.slice(1) : all});
+    if (op === "GET /api/notes?q=milk") {
+      if (fail) {
+        fail = false;
+        return route.fulfill({status:503,json:{error:"Temporary"}});
+      }
+      return route.fulfill({json:deleted ? [all[2]] : [all[0],all[2]]});
+    }
+    if (op === "DELETE /api/notes/14") {
+      deleted = true;
+      return route.fulfill({json:{ok:true}});
+    }
+    errors.push(op);
+    return route.abort();
+  });
+  const click = name => page.getByRole("button",{name,exact:true}).click();
+  const visible = text => page.getByText(text,{exact:true}).waitFor();
+  const field = page.getByLabel("Search titles",{exact:true});
+  await page.goto("http://127.0.0.1:9123/");
+  await visible("3 notes");
+  await field.fill(" miLK ");
+  await visible("Retry");
+  assert.equal(await field.inputValue(), " miLK ");
+  assert.ok(await field.evaluate(n => n === document.activeElement));
+  await click("Retry");
+  await visible("2 of 3 notes");
+  assert.deepEqual(await page.locator("mark").allTextContents(), ["milk", "MILK"], "MATCH_HIGHLIGHT");
+  assert.equal(await page.getByText("Call Sam").count(), 0);
+  await click("Delete Buy milk");
+  const dialog = page.getByRole("dialog");
+  assert.match(await dialog.ariaSnapshot(), /Buy milk/);
+  assert.ok(await page.getByRole("button",{name:"Cancel"}).evaluate(n => n === document.activeElement));
+  await click("Cancel");
+  assert.equal(deleted, false);
+  await click("Delete Buy milk");
+  await click("Delete note");
+  await visible("1 of 2 notes");
+  assert.equal(await field.inputValue(), " miLK ");
+  assert.deepEqual(calls.filter(op => op.startsWith("DELETE")), ["DELETE /api/notes/14"]);
+  assert.deepEqual(errors, []);
+});
