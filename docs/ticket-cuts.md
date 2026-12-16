@@ -73,6 +73,17 @@ For new work and alternatives pipe evidence to `python -B scripts/gwstack_cut.py
 - `draft` is a queue sketch. `serialize_after` protects conflicts locally. Keep these distinct from product prerequisites in Linear. Restore approved source links, routes, evidence, existing IDs, risks and required work before proposing any real change. If the adapter cannot represent a constraint, hold or combine the work. Do not use a sketch as a dispatch file. Verify the runner actually selects the predicted work using its current queue, check bindings, milestones and capacity in an isolated replay. Respect the real pickup gate.
 - Present the fastest defensible alternative, serial fallback, peak useful work, first eligible IDs, bottleneck and examples of work that can start immediately after a predecessor finishes. Show every changed edge and reason. Identify what remains unverified. If filing is later authorized, re-read current blockers and reconcile both representations before pickup. Keep approval, release and tracker permissions separate.
 
+
+### North Star handoff for a tracked recut
+
+The planner prepares three local JSON inputs for the operator. Use the same approved source revision throughout. Do not ask the owner to transcribe IDs or re-enter the graph.
+
+1. Save the scored comparison as `{"inputs": evidence, "proposal": result}`. A score alone cannot authorize any write.
+2. In the owner review include `projectId`, `revision` and `tickets`. For every selected assignment include its local `id`, the exact `issues` list, `needs` from the draft, `files` from its writes, `title`, `criteria` and `proof`. Each existing leaf belongs to exactly one assignment. Parent issues only roll up progress. If new IDs are needed, wait for an authorized reconciliation and bind the actual IDs before dispatch.
+3. Read the exact leaf and parent set into an observation array with `id`, `project`, `parent` or null, `state`, `holds` and `needs` per issue. Show a proposed edge delta and preserve all holds. A new prerequisite, changed file, ambiguous mapping, incomplete job set or unsupported machine profile needs reconciliation.
+
+Use the Desk compiler on a clean starter and verify the generated assignment mapping against the local queue and live tracker preview. Preserve the original acceptance suite. Show planned work separately from measured agent overlap. Only a pinned, reviewed release and a separate explicit grant may reach pickup.
+
 ## Verify the result
 
 Use one fresh reviewer per change as it clears. Check the final integrated revision with all frozen checks, a cross-feature sweep and independent review. Keep required CI, human holds and delivery policy. Compare wall time through verification, agent time, tokens, actual concurrent model intervals by ticket, conflict count, repairs and regressions against the same baseline. A dashboard showing multiple assigned tickets alone proves nothing about overlap.
