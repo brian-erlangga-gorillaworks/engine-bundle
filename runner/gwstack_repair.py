@@ -71,6 +71,28 @@ def invariants(report, checkpoint):
     return causes
 
 
+class Progress:
+    """One extra repair for independently verified improvement on a new revision."""
+
+    def __init__(self):
+        self.previous = None
+        self.grants = []
+
+    def observe(self, head, checkpoint, cases, evidence=None):
+        previous = self.previous
+        rows = checkpoint["findings"] if checkpoint else {}
+        blockers = sum(row["severity"] == "blocking" for row in rows.values())
+        self.previous = (head, blockers, len(rows), set(cases))
+        if not previous or not rows:
+            return False
+        old, old_blockers, old_count, old_cases = previous
+        if (head == old or not old_count or blockers > old_blockers or len(rows) >= old_count
+                or not verified_cases(evidence, head, old_cases)):
+            return False
+        return dict(previous=old, head=head, resolved_cases=len(old_cases),
+                    before=old_count, after=len(rows))
+
+
 class Reserve:
     """Release only enough for a complete repair cycle after independently measured progress."""
 

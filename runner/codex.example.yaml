@@ -27,7 +27,14 @@ codex:
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210
   recover_timeout: false  # opt in only for an exclusively owned local sprint checkout
 loop:
-  max_cycles: 6  # protect against repeated non-converging work
+  max_cycles: 6  # or continuous with focused_repairs for the approved run
+  # progress_repairs: true  # finite cycles only, with focused_repairs
+# Optional for independent, self-contained checks using committed test inputs.
+# verification_lanes:
+#   workers: 3
+#   jobs: [test, e2e, checks.1]
+#   prevention: true
+#   priority: [checks.1]  # run early and require two consecutive passes
 delivery:
   enabled: false
   autonomous: false

@@ -117,6 +117,9 @@ def check(cfg, *, discovery_only=False):
         initial = opts["initial_sessions"]
         if type(initial) is not int or type(run) is not int or not 1 <= initial <= run:
             errors.append("Adaptive initial_sessions requires a finite run_sessions limit at least as large.")
+    adaptive = cfg["loop"].get("progress_repairs", False)
+    if type(adaptive) is not bool or (adaptive and not opts.get("focused_repairs")):
+        errors.append("Use loop.progress_repairs only with codex.focused_repairs enabled.")
     if type(opts.get("focused_repairs", False)) is not bool:
         errors.append("Set codex.focused_repairs to true or false.")
     if type(opts.get("compact_sweep", False)) is not bool:
@@ -130,7 +133,13 @@ def check(cfg, *, discovery_only=False):
             errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
         errors.append("Use codex.model, codex.reviewer_model and session limits. Claude settings do not apply.")
-    limits = [opts.get("timeout_seconds"), cfg["loop"]["max_cycles"]]
+    cycles = cfg["loop"]["max_cycles"]
+    limits = [opts.get("timeout_seconds")]
+    if cycles == "continuous":
+        if opts.get("focused_repairs") is not True or adaptive:
+            errors.append("Continuous cycles require focused_repairs and no progress_repairs override.")
+    else:
+        limits.append(cycles)
     if type(opts.get("idle_seconds", 0)) is not int or opts.get("idle_seconds", 0) < 0:
         errors.append("Set codex.idle_seconds to a nonnegative integer (0 disables idle timeout).")
     if any(type(n) is not int or n < 1 for n in limits):
@@ -452,7 +461,9 @@ layout, error recovery, races, retries, partial failure, record identity and per
 backend and UI branches first. Force each state and check the way forward. Record transitions with
 video, sample frames every 50 ms and monitor layout shifts over 0.01, flashes and lost focus. Compare
 against approved intent. Inspect visuals and motion across supported widths and languages.
-Batch browser probes in local scripts. Inspect small result summaries and cropped evidence instead
+Run up to three independent browser journeys concurrently in isolated contexts with separate state, ports
+and evidence folders. Keep dependent steps sequential. Batch browser probes in local scripts.
+Sample video in a stream, retaining representative frames and failures. Inspect small summaries instead
 of dumping source, logs or DOMs. Inspect a contact sheet of screenshots and zoom in on problems.
 Reuse relevant test helpers. Find new defects beyond scripted
 coverage. Preserve reproducible steps, expected vs actual and evidence for each distinct cause.
@@ -488,6 +499,8 @@ effects, accessible names, keyboard focus, visible feedback and layout at suppor
 Use one batched local probe and concise failures. Reuse existing tests where they already
 cover these combinations. Keep previous regressions intact. The host verifies the full suite."""
         if "_repair_targets" in cfg:
+            if cfg["_repair_targets"]:
+                task += "\nPrioritize these runner checks: " + ", ".join(cfg["_repair_targets"])[:900]
             task += """
 During repair, identify the rule behind the failure. Fix the mechanism across related paths.
 Test combinations of transitions, including reordered events, before and after the fix.

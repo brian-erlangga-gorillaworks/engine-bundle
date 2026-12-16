@@ -122,6 +122,10 @@ def check_config(cfg: dict, *, discovery_only=False) -> list[str]:
     if not os.path.isdir(os.path.join(cfg["engine"], "skills", "ship")):
         out.append(f"engine: {cfg['engine']} has no skills/ship (point it at this engine-bundle checkout)")
     if cfg.get("provider") == "codex":
+        try:
+            proof.lane_policy(cfg)
+        except ship.Stop as exc:
+            out.append(str(exc))
         return out + codex.check(cfg, discovery_only=discovery_only)
     if cfg.get("provider") != "claude":
         return out + ["provider must be claude or codex"]
@@ -137,7 +141,8 @@ def check_config(cfg: dict, *, discovery_only=False) -> list[str]:
     b = cfg["budget"]
     if any(not math.isfinite(float(b[k])) or float(b[k]) < 1 for k in ("run_usd", "daily_usd")):
         out.append("budget caps must be finite and at least $1")
-    if min(int(b["max_turns"]), int(cfg["loop"]["max_cycles"]), int(cfg["poll_minutes"])) < 1:
+    if (type(cfg["loop"]["max_cycles"]) is not int or
+            min(int(b["max_turns"]), cfg["loop"]["max_cycles"], int(cfg["poll_minutes"])) < 1):
         out.append("turns, build cycles and poll minutes must be positive")
     if float(b["run_usd"]) > float(b["daily_usd"]):
         out.append("budget.run_usd is more than budget.daily_usd")
@@ -460,7 +465,22 @@ def check_acceptance(cfg):
         proof.recovery_inputs(repo)
         print("Repair pending. QA requires prevention checks and a fresh sweep and review.")
     else:
-        proof.plan(repo)
+        jobs, _, _ = proof.plan(repo)
+        policy = proof.lane_policy(cfg)
+        if policy:
+            if gwstack.load_config(repo).get("verification_parallel"):
+                raise ship.Stop("Choose either project verification_parallel or isolated verification_lanes.")
+            list(proof.verification_batches(jobs, policy, ()))
+
+
+def cycle_allowance(cfg):
+    value = cfg["loop"]["max_cycles"]
+    if (value == "continuous" and cfg.get("provider") == "codex"
+            and cfg["codex"].get("focused_repairs") is True and not cfg["loop"].get("progress_repairs")):
+        return math.inf
+    if type(value) is not int or value < 1:
+        raise ship.Stop("Use positive max_cycles or continuous for focused local Codex repairs.")
+    return value
 
 
 def capacity_problem(cfg, sessions):
@@ -472,7 +492,7 @@ def capacity_problem(cfg, sessions):
     if "batches" not in forecast or forecast.get("forecast_stop"):
         return "Cannot finish the current queue. " + (forecast.get("forecast_stop") or forecast["reason"])
     builds = forecast["batches"]
-    if builds > cfg["loop"]["max_cycles"] or builds + 2 > sessions:
+    if builds > cycle_allowance(cfg) or builds + 2 > sessions:
         return (f"Plan needs {builds} build cycles and at least {builds + 2} sessions including sweep "
                 "and fresh review. Reconcile the plan or explicitly adjust the limits.")
     return ""
@@ -504,6 +524,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     compact = local and (focused or cfg["codex"].get("compact_sweep") is True)
     scope_review = ""
     targets = set()
+    failed_check = state.with_name("verification-hold.json")
+    last_failure = None
+    continuation = repair.Progress() if focused and cfg["loop"].get("progress_repairs") is True else None
+    cycle_limit = cycle_allowance(cfg)
     if local and "initial_sessions" in cfg["codex"]:
         reserve = repair.Reserve(hard_limit, cfg["codex"]["initial_sessions"])
     remaining = reserve.limit if reserve else hard_limit
@@ -524,7 +548,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 proof.run, cfg, branch, head, fingerprint,
                 prefix=codex.verification_prefix(cfg) if local else (),
                 env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
-                **({"priority": sorted(targets)} if targets else {}))
+                **({"priority": sorted(targets)} if targets else {}),
+                **({"first_failure": last_failure["label"]} if last_failure else {}))
         except proof.CheckFailed:
             check_status = "failed"
             raise
@@ -557,7 +582,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
 
     def extend(report, checkpoint):
         nonlocal remaining
-        if not reserve or paused(cfg) or builds >= int(cfg["loop"]["max_cycles"]):
+        if not reserve or paused(cfg) or builds >= cycle_limit:
             return
         cases = pending_cases()
         found = repair.keys(phase, report, checkpoint, head)
@@ -582,6 +607,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 raise ship.Stop(f"The same {phase} findings remain at {head[:12]}. Reproduce them locally, "
                                 "commit a different fix and resume /ship for a full sweep and fresh review.")
             attempted.add(key)
+        if math.isinf(cycle_limit):
+            return  # escalation and repeated-finding holds above still apply
         if reviews >= int(limits["review_rounds"]):
             raise ship.Stop("Review round limit reached. Resolve the saved review finding and resume /ship.")
         if sweeps >= int(limits["hunt_passes"]):
@@ -594,6 +621,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
                             "checks": check_status if checked_head == head else "pending",
                             "checked_head": checked_head, "cycle": builds,
+                            "failed_check": last_failure, "cycle_limit": "continuous" if math.isinf(cycle_limit) else cycle_limit,
+                            "progress_extensions": continuation.grants if continuation else [],
                             "repair": bool(status == "ship" and rejected),
                             "escalated": bool(status == "ship" and escalated),
                             "active_agents": [active] if active else [],
@@ -658,6 +687,25 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                                        cfg["repo"], branch, current)
                     if instruction:
                         rejected = current
+                if focused and not builds:
+                    cases = pending_cases()
+                    targets.update("prevent." + kind for kind, _ in cases)
+                    if continuation and pending.is_file():
+                        previous = json.loads(pending.read_text(encoding="utf-8"))
+                        if findings.instruction(previous, cfg["repo"], branch, current):
+                            continuation.observe(current, previous, cases)
+                    if failed_check.is_file():
+                        prior = json.loads(failed_check.read_text(encoding="utf-8"))
+                        if (prior["head"], prior["branch"], prior["repo"]) == (current, branch, str(cfg["repo"])):
+                            label = prior["label"]
+                            if not isinstance(label, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,220}", label):
+                                raise ship.Stop("Invalid saved verification label.")
+                            if label.endswith(".broken"):
+                                raise ship.Stop(f"Resolve historical control {label} before resuming this revision.")
+                            targets.add(label)
+                            last_failure = prior
+                            rejected = current
+                            instruction += f"\nReproduce and fix failed runner check {label} before the full suite."
                 if local and not builds and not rejected:
                     problem = capacity_problem(cfg, min(remaining, budget_left(cfg)))
                     if problem:
@@ -671,7 +719,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                         if not instruction:
                             phase, head = "sweep", current
                             continue
-                if builds >= int(cfg["loop"]["max_cycles"]):
+                if builds >= cycle_limit:
                     raise ship.Stop("Build cycle limit reached. Check outstanding work and resume /ship.")
                 if focused and not rejected and min(remaining, budget_left(cfg)) < 3:
                     raise ship.Stop("A builder needs at least 3 sessions including sweep and fresh review.")
@@ -682,8 +730,6 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 head = current
             else:
                 ship.pin(cfg, branch, head)
-            if phase == "sweep":
-                sweeps += 1
             if phase == "review":
                 reviews += 1
             if local:
@@ -698,21 +744,32 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     try:
                         evidence = await verify()
                         targets.clear()
+                        if focused:
+                            failed_check.unlink(missing_ok=True)
+                            last_failure = None
                     except proof.CheckFailed as failure:
                         proof.confirm(cfg, branch, head, fingerprint)
                         label = getattr(failure, "label", "")
-                        if focused and label in targets:
-                            # No paid exploration while an affected current check is already red.
-                            check_progress({"summary": str(failure)}, None)
+                        if focused and label:
+                            last_failure = dict(repo=str(cfg["repo"]), branch=branch, head=head, label=label,
+                                                expected=getattr(failure, "expected", None),
+                                                actual=getattr(failure, "actual", None))
+                            atomic_json(failed_check, last_failure)
+                            targets.add(label)
+                            if label.endswith(".broken"):
+                                raise ship.Stop(f"Historical control {label} failed. Inspect the control before repair.")
+                            check_progress({"summary": f"Failed check {label}"}, None)
                             rejected, phase = head, "ship"
                             instruction = (f"Repair failed at {head}. {failure} Reproduce the underlying "
                                            "product failure. Do not weaken or delete the check. "
                                            "Block on an invalid assertion or a setup problem.")
                             notify(f"Repair check {label} failed. Skipping redundant exploration.")
                             continue
-                        # Other red commands still need the ordinary diagnostic sweep.
+                        if focused:
+                            raise  # Unknown verifier errors are never permission to explore.
                     if paused(cfg) or budget_left(cfg) < 1:
                         raise ship.Stop("Paused or daily limit reached during verification.")
+                sweeps += 1
             escalated = local and phase == "ship" and repairs.due
             record(phase)
             budget = min(remaining, budget_left(cfg))
@@ -733,7 +790,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if phase == "sweep" and compact and evidence:
                 scoped["_verified_cases"] = evidence["cases"]
             if phase == "ship" and focused and rejected:
-                scoped["_repair_targets"] = sorted(targets)
+                pinned = (cfg.get("verification_lanes") or {}).get("priority", [])
+                scoped["_repair_targets"] = list(dict.fromkeys([*pinned, *sorted(targets)]))
             if escalated:
                 scoped["_escalated"] = True
                 codex.target(scoped, phase)  # Respect explicit pins before spending a session.
@@ -764,7 +822,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 raise ship.Stop("Run budget exceeded or CLI cost unavailable. Check the spend ledger.")
             if phase == "ship":
                 if (snapshot is not None and step.get("subtype") == "timeout"
-                        and not paused(cfg) and builds < int(cfg["loop"]["max_cycles"])
+                        and not paused(cfg) and builds < cycle_limit
                         and min(remaining, budget_left(cfg)) >= 3):
                     marker = dict(repo=str(cfg["repo"]), branch=branch, start=head, head=head,
                                   instruction="Inspect interrupted builder work before continuing.")
@@ -797,6 +855,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             rep = ship.result(step, phase, branch, head)
             if phase == "ship":
                 if rep["outcome"] == "progress":
+                    if math.isinf(cycle_limit) and head == current:
+                        raise ship.Stop("Builder reported progress without a new commit. Inspect the stalled work.")
                     if escalated:
                         raise ship.Stop("Stronger repair incomplete. Inspect the checkout before resuming.")
                     prefix = "Resume from Git, the queue and status.json. "
@@ -888,6 +948,12 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     raise ship.Stop(rep.get("summary") or "Independent review blocked.")
                 problem = "Resolve the independent review finding."
             check_progress(rep, checkpoint)
+            if continuation and phase == "sweep" and checkpoint:
+                improving = continuation.observe(head, checkpoint, pending_cases(), evidence)
+                if improving and builds == cycle_limit and not repairs.due:
+                    continuation.grants.append(improving)
+                    cycle_limit += 1
+                    notify("Previous regression controls passed and fewer findings remain. Allowing one more repair.")
             if reserve and (phase == "review" or (rep["open_bugs"] and rep["e2e_passed"]
                     and rep["golden"]["pass"] == rep["golden"]["total"]
                     and (rep.get("pipeline_eval") or {"passed": True})["passed"])):

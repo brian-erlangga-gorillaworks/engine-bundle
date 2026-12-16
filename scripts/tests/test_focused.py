@@ -234,6 +234,127 @@ class FocusedTest(unittest.TestCase):
         with self.assertRaises(r.ship.Stop):
             r.findings.collect(self.repo, "branch", "now", "test", required=True)
 
+    def test_unexpected_red_check_is_repaired_before_exploration(self):
+        def handler(scoped, phase, prompt, report):
+            if len(self.phases) == 2:
+                self.assertEqual(phase, "ship")
+                self.assertIn("e2e", prompt)
+                self.assertEqual(scoped["_repair_targets"], ["e2e"])
+                saved = json.loads((Path(scoped["state_dir"]) / "verification-hold.json").read_text())
+                self.assertEqual((saved["label"], saved["actual"], saved["expected"]), ("e2e", 1, 0))
+                (self.repo / "service.py").write_text("# corrected product\n")
+                report["changed_files"] = ["service.py"]
+
+        def job(argv, repo, env, timeout, label, prefix):
+            self.executed.append(label)
+            return (1 if label == "e2e" and self.executed.count(label) == 1 else 0), None
+
+        self.assertTrue(self.exercise(handler, job), self.notes)
+        self.assertEqual(self.phases, ["ship", "ship", "sweep", "review"])
+        state = Path(self.cfg["state_dir"])
+        self.assertFalse((state / "verification-hold.json").exists())
+        self.assertEqual(json.loads((state / "ship.json").read_text())["sweeps"], 1)
+
+    def test_continuous_repairs_cross_all_round_limits_then_need_fresh_review(self):
+        self.cfg["loop"]["max_cycles"] = "continuous"
+        self.cfg["codex"].pop("initial_sessions")
+        self.cfg["codex"].update(run_sessions="continuous", daily_sessions="continuous")
+        config = self.repo / ".engine/config.yaml"
+        import re
+        config.write_text(re.sub(r"(review_rounds|hunt_passes): \d+", r"\1: 1", config.read_text()))
+        factory.git(self.repo, "add", ".engine/config.yaml")
+        factory.git(self.repo, "commit", "--allow-empty", "-qm", "short project rounds")
+        self.assertFalse(r.capacity_problem(self.cfg, float("inf")))
+
+        def handler(scoped, phase, prompt, report):
+            n = self.phases.count("sweep")
+            if phase == "sweep" and n <= 3:
+                ticket = f"T{n}"
+                self.bugs.write_text(json.dumps([dict(id=ticket, title="Defect " + ticket, severity="blocking")]))
+                report.update(open_bugs=1, sweep_clean=False, patterns=[dict(kind=f"rule-{n}", ticket=ticket)])
+            if phase == "ship" and n:
+                folder = self.repo / "tests/gwstack" / f"rule-{n}"
+                folder.mkdir(parents=True)
+                (folder / "rule.json").write_text(json.dumps(dict(cases=[f"T{n}"], reason="fixture", layer="test")))
+                (folder / "check.py").write_text("# test driver\n")
+                report["changed_files"] = [f.relative_to(self.repo).as_posix() for f in folder.iterdir()]
+
+        def job(argv, repo, env, timeout, label, prefix):
+            return (42 if label.endswith(".broken") else 0), None
+
+        self.assertTrue(self.exercise(handler, job), self.notes)
+        status = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
+        self.assertEqual((status["builds"], status["cycle_limit"]), (4, "continuous"))
+        self.assertEqual(self.phases, ["ship", "sweep"] * 4 + ["review"])
+
+    def test_continuous_red_check_escalates_once_then_holds(self):
+        self.cfg["loop"]["max_cycles"] = "continuous"
+        self.cfg["codex"].pop("initial_sessions")
+        self.cfg["codex"].update(run_sessions="continuous", daily_sessions="continuous")
+        escalations = []
+        def handler(scoped, phase, prompt, report):
+            self.assertEqual(phase, "ship")
+            escalations.append(bool(scoped.get("_escalated")))
+            if len(escalations) > 1:
+                (self.repo / "service.py").write_text(f"# repair {len(escalations)}\n")
+                report["changed_files"] = ["service.py"]
+
+        def job(argv, repo, env, timeout, label, prefix):
+            return int(label == "e2e"), None
+
+        self.assertFalse(self.exercise(handler, job))
+        self.assertEqual(escalations, [False, False, True])
+        self.assertIn("Parked for human review", self.notes[-1])
+
+    def test_first_builder_does_not_change_repair_model(self):
+        from unittest.mock import AsyncMock
+        opts = self.cfg["codex"]
+        opts.update(model="gpt-6.2-sol", effort="medium")
+        calls = []
+        session = factory.builder_trial("astra", calls)
+        with patch.object(factory, "trial_session", new_callable=AsyncMock):
+            for _ in range(2):
+                asyncio.run(session(self.cfg, "ship", "", 4))
+        self.assertEqual([c["model"] for c in calls], ["gpt-6.3-astra", "gpt-6.2-sol"])
+        self.assertEqual([c["effort"] for c in calls], ["high", "medium"])
+        self.assertEqual(opts["effort"], "medium")
+
+    def test_progress_earns_one_more_cycle_only_with_no_new_blockers(self):
+        self.cfg["loop"].update(max_cycles=2, progress_repairs=True)
+        def handler(scoped, phase, prompt, report):
+            n = self.phases.count("sweep")
+            if phase == "sweep" and n in (1, 2):
+                ids = ["A", "B"] if n == 1 else ["C"]
+                self.bugs.write_text(json.dumps([dict(id=i, title="Defect " + i, severity="blocking") for i in ids]))
+                report.update(open_bugs=len(ids), sweep_clean=False,
+                              patterns=[dict(kind=f"defect-{n}", ticket=i) for i in ids])
+            if phase == "ship" and n:
+                folder = self.repo / "tests/gwstack" / f"defect-{n}"
+                folder.mkdir(parents=True)
+                (folder / "rule.json").write_text(json.dumps(dict(
+                    cases=["A", "B"] if n == 1 else ["C"], reason="fixture", layer="test")))
+                (folder / "check.py").write_text("# test driver\n")
+                report["changed_files"] = [f.relative_to(self.repo).as_posix() for f in folder.iterdir()]
+
+        def job(argv, repo, env, timeout, label, prefix):
+            return (42 if label.endswith(".broken") else 0), None
+
+        self.assertTrue(self.exercise(handler, job), self.notes)
+        status = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
+        self.assertEqual((status["builds"], status["cycle_limit"]), (3, 3))
+        self.assertEqual(status["progress_extensions"][0]["resolved_cases"], 2)
+        self.assertEqual(self.phases[-2:], ["sweep", "review"])
+
+    def test_no_extra_cycle_for_stale_missing_flat_or_worse_evidence(self):
+        def findings(severities):
+            return {"findings": {str(i): {"severity": v} for i, v in enumerate(severities)}}
+        controls = [{"id": "prevent.retry.A.broken", "exit": 42}, {"id": "prevent.retry", "exit": 0}]
+        for head, rows, open_items in (("before", controls, ["polish"]), ("after", controls[1:], ["polish"]),
+                                      ("after", controls, ["polish", "polish"]), ("after", controls, ["blocking"])):
+            tracker = r.repair.Progress()
+            tracker.observe("before", findings(["polish", "polish"]), {("retry", "A")})
+            self.assertFalse(tracker.observe("after", findings(open_items), set(), dict(head=head, checks=rows)))
+
     def test_red_repair_skips_exploration_then_verifies_everything(self):
         def handler(scoped, phase, prompt, report):
             if len(self.phases) == 2:

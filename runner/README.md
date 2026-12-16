@@ -42,6 +42,14 @@ In `runs.jsonl`, `sessions` counts reserved attempts including failures. `launch
 
 With one builder and `focused_repairs: true`, check and startup simulate the local queue before reserving a session. Each sequential batch needs a build cycle. When using numeric limits, add two sessions for sweep and independent review, plus headroom for repairs. Resolve dependency cycles before launch. Group closely related implementation and regression work under one approved outcome at planning time. Keep genuine prerequisites and human decisions explicit. Preinstall the pinned toolchain before a sandboxed run.
 
+### Continuous local repairs
+
+Set `codex.focused_repairs: true` and `loop.max_cycles: continuous` in the external runner config. This replaces the build, hunt and review round counters for this Codex run. Session ceilings are independent. Each phase still requires current approval, scope and subscription eligibility. Pause, expiry, product conflicts, missing proof, a stalled builder or the same defect surviving a stronger attempt still hold the run. A single approval never renews itself.
+
+For a finite cycle limit, optional `loop.progress_repairs: true` earns one additional repair at a time. A new revision must pass the prior prevention controls and have fewer findings with no increase in blockers. Finite project round limits still apply.
+
+In focused mode any failed current check goes straight to repair. The runner stores its label, revision and exit codes in state/verification-hold.json. A failed historical control requires inspection before continuing. The host replays the whole contract on the repaired commit before exploratory testing and fresh review. Only independent checks should use [isolated workers](../docs/factory.md).
+
 See [approved pickup](../docs/approved-run.md#runner-desk) for a single assigned issue. Reserve the full loop for a separately authorized feature checkout.
 
 Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The Claude Code provider runs checks on the host and needs explicit opt-in in its external runner configuration.

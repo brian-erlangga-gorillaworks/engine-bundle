@@ -357,11 +357,27 @@ Allow three minutes for this one-page app. Return done with real counts if compl
     return step
 
 
-def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=False, qualification=False):
+FIRST_BUILDERS = {"sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra"}
+
+
+def builder_trial(first_builder, calls):
+    """Vary only the first build. Subsequent repair and QA use the shared policy."""
+    async def session(cfg, phase, text, budget):
+        if phase == "ship" and not calls:
+            cfg = dict(cfg, codex=dict(cfg["codex"], model=FIRST_BUILDERS[first_builder], effort="high"))
+        calls.append(dict(phase=phase, **r.codex.target(cfg, phase)))
+        return await trial_session(cfg, phase, text, budget)
+    return session
+
+
+def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=False, qualification=False,
+             first_builder=None):
     if qualification:
         adaptive = True
     if adaptive:
         resilience = True
+    if first_builder and (width != 1 or first_builder not in FIRST_BUILDERS):
+        raise r.ship.Stop("Choose one initial builder for a single-builder trial.")
     if resilience and (not live or width != 1):
         raise r.ship.Stop("The extended trial requires --live --builders 1.")
     with contextlib.ExitStack() as stack:
@@ -385,8 +401,10 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
             raise r.ship.Stop("Trial did not select two independent tickets.")
         notes = []
         start = time.monotonic()
+        calls = []
+        session = builder_trial(first_builder, calls) if first_builder else trial_session
         with r.project_lock(cfg):
-            steps = asyncio.run(r.loop(cfg, notify=notes.append, runner=trial_session))
+            steps = asyncio.run(r.loop(cfg, notify=notes.append, runner=session))
         seconds = round(time.monotonic() - start, 2)
         summary = r.ship_summary(steps)
         ready = r.completed(steps)
@@ -409,6 +427,10 @@ def run_once(width, live=False, *, resilience=False, trial_dir=None, adaptive=Fa
                       findings=[s["report"].get("summary", "")[:500] for s in steps if s.get("sessions")
                                 and (s["report"].get("open_bugs") or s["report"].get("verdict") == "changes"
                                      or s["report"].get("outcome") == "blocked")])
+        if first_builder:
+            result.update(first_builder=first_builder, requested_phases=calls,
+                          first_build_seconds=next((s["seconds"] for s in steps if s.get("sessions")
+                                                    and s["spell"] == "ship"), None))
         result["context_usage"] = usage.summarize(s for s in steps if s.get("sessions"))
         if adaptive:
             state = json.loads((folder / "state/ship.json").read_text(encoding="utf-8"))
@@ -479,6 +501,25 @@ def discovery():
                     elapsed_seconds=round(time.monotonic() - start, 2), sessions=1, cost_usd=None)
 
 
+def compare_builders(live=False, *, trial_dir=None, qualification=False):
+    if trial_dir is not None:
+        Path(trial_dir).mkdir(parents=True, exist_ok=False)
+    results = {}
+    for name in FIRST_BUILDERS:
+        folder = Path(trial_dir) / name if trial_dir else None
+        results[name] = run_once(1, live, first_builder=name, trial_dir=folder,
+                                 qualification=qualification)
+        # An account, login or setup hold never triggers another model attempt.
+        if live and not results[name]["passed"]:
+            break
+    passed = len(results) == 2 and all(row["passed"] for row in results.values())
+    comparable = bool(live and passed and all(row["usage_complete"] for row in results.values())
+                      and results["sol"]["baseline"] == results["astra"]["baseline"])
+    return dict(passed=passed, comparable=comparable, trials=results,
+                elapsed_delta_seconds=round(results["astra"]["elapsed_seconds"] -
+                    results["sol"]["elapsed_seconds"], 2) if comparable else None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Use real Codex sessions, four by default")
@@ -487,9 +528,17 @@ def main():
     parser.add_argument("--adaptive", action="store_true", help="Extended trial with compact sweeps and 7 to 11 sessions")
     parser.add_argument("--trial-dir", type=Path, help="Keep the trial in a new directory for independent checks")
     parser.add_argument("--builders", type=int, choices=[1, 2], default=2)
+    models = parser.add_mutually_exclusive_group()
+    models.add_argument("--compare-builders", action="store_true",
+                        help="Two fresh single-builder trials. Only --live calls subscription models.")
+    models.add_argument("--first-builder", choices=FIRST_BUILDERS, help="Pin only the first build in a trial")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--discovery-only", action="store_true", help="With --live use one read-only planning session")
     args = parser.parse_args()
+    if (args.compare_builders or args.first_builder) and (args.discovery_only or args.builders != 1):
+        parser.error("Model trials require --builders 1 and exclude discovery")
+    if args.compare_builders and (args.resilience or args.adaptive):
+        parser.error("Use --qualification for the extended model comparison")
     if args.discovery_only and not args.live:
         parser.error("--discovery-only requires --live")
     if args.discovery_only and (args.resilience or args.adaptive or args.qualification or args.trial_dir):
@@ -497,9 +546,13 @@ def main():
     if args.trial_dir and args.out and args.out.resolve().is_relative_to(args.trial_dir.resolve()):
         parser.error("Keep the result outside the new trial directory")
     try:
-        result = discovery() if args.discovery_only else run_once(
-            args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir, adaptive=args.adaptive,
-            qualification=args.qualification)
+        if args.compare_builders:
+            result = compare_builders(args.live, trial_dir=args.trial_dir, qualification=args.qualification)
+        elif args.discovery_only:
+            result = discovery()
+        else:
+            result = run_once(args.builders, args.live, resilience=args.resilience, trial_dir=args.trial_dir,
+                              adaptive=args.adaptive, qualification=args.qualification, first_builder=args.first_builder)
     except (r.ship.Stop, OSError, subprocess.SubprocessError) as exc:
         result = dict(passed=False, error=str(exc)[:400])
     if args.out:

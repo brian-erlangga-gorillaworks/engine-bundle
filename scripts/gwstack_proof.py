@@ -227,7 +227,122 @@ def confirm(cfg, branch, head, fingerprint):
         raise ship.Stop("Verification inputs changed. Repeat the sweep at a stable revision.")
 
 
-def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, priority=()):
+def lane_policy(cfg):
+    """Only a trusted runner may opt independent commands into isolated execution."""
+    policy = cfg.get("verification_lanes")
+    if policy is None:
+        return None
+    if (not isinstance(policy, dict) or set(policy) - {"priority"} != {"workers", "jobs", "prevention"}
+            or type(policy["workers"]) is not int or not 2 <= policy["workers"] <= 4
+            or type(policy["prevention"]) is not bool or not isinstance(policy["jobs"], list)
+            or not all(isinstance(x, str) and x and not x.startswith("prevent.") for x in policy["jobs"])
+            or len(set(policy["jobs"])) != len(policy["jobs"])):
+        raise ship.Stop("Set 2 to 4 verification workers, distinct independent job IDs and a prevention flag.")
+    priority = policy.get("priority", [])
+    if (not isinstance(priority, list) or not all(isinstance(k, str) and k and
+            (k in policy["jobs"] or (policy["prevention"] and k.startswith("prevent."))) for k in priority)
+            or len(priority) != len(set(priority))):
+        raise ship.Stop("Use distinct isolated check IDs for verification_lanes.priority.")
+    return policy
+
+
+def verification_batches(jobs, policy, priority, first_failure=None):
+    """Keep each rule's historical controls before its current test. Join at each barrier."""
+    selected = set(policy["jobs"])
+    pinned = set(policy.get("priority", []))
+    priority = set(priority) | pinned
+    if not (selected | pinned) <= {label for label, _, expected in jobs if expected == 0}:
+        raise ship.Stop("Reconcile the independent verification job IDs with this contract.")
+    groups = []
+    for job in jobs:
+        label = job[0]
+        if label.startswith("prevent."):
+            rule = label.rsplit(".", 2)[0] if label.endswith(".broken") else label
+            if groups and groups[-1][0] == rule:
+                groups[-1][1].append(job)
+            else:
+                groups.append((rule, [job], policy["prevention"]))
+        else:
+            key = label.removesuffix(".broken")
+            if groups and groups[-1][0] == key:
+                groups[-1][1].append(job)
+            else:
+                groups.append((key, [job], key in selected))
+    # The configured commands may rely on earlier serial setup. Only reorder within
+    # a contiguous independent group. Never start unrelated work before the targets.
+    index = 0
+    while index < len(groups):
+        start = index
+        if not groups[start][2]:
+            yield [groups[start][1]]
+            index += 1
+            continue
+        while index < len(groups) and groups[index][2]:
+            index += 1
+        block = groups[start:index]
+        def rank(key, group):
+            labels = {key, *(j[0] for j in group)}
+            return 0 if first_failure in labels else 1 if labels.intersection(priority) else 2
+        for level in (0, 1, 2):
+            queue = [group for key, group, _ in block if rank(key, group) == level]
+            for offset in range(0, len(queue), policy["workers"]):
+                yield queue[offset:offset + policy["workers"]]
+
+
+def _isolated(cfg, branch, head, jobs, policy, priority, check, guard, first_failure):
+    """Use disposable checkouts only for self-contained projects with external runtimes."""
+    repo = cfg["repo"]
+    results = []
+    inputs = _inputs(repo)[1:]
+    with tempfile.TemporaryDirectory(prefix="gwstack-checks-") as tmp:
+        paths = [str(Path(tmp) / str(i)) for i in range(policy["workers"])]
+
+        def lane(item):
+            index, group = item
+            path = paths[index]
+            if not Path(path).exists():
+                subprocess.run(["git", "clone", "--quiet", "--no-local", "--single-branch",
+                                "--branch", branch, "--", str(Path(repo).resolve()), path],
+                               check=True, capture_output=True, timeout=90)
+                gwstack.git(path, "remote", "remove", "origin")
+                if _inputs(path)[1:] != inputs:
+                    raise ship.Stop("Isolated verification requires matching committed inputs.")
+            local = dict(cfg, repo=path)
+            ship.pin(local, branch, head)
+            rows = []
+            for job in group:
+                row = check(job, path)
+                ship.pin(local, branch, head)
+                if job[0] in policy.get("priority", []):
+                    # Require two successes. A failing first observation is never retried to green.
+                    repeat = check(job, path)
+                    ship.pin(local, branch, head)
+                    row["repeat_seconds"] = repeat["seconds"]
+                    row["repeat_exit"] = repeat["exit"]
+                rows.append(row)
+            return rows
+
+        with ThreadPoolExecutor(max_workers=len(paths)) as pool:
+            for batch in verification_batches(jobs, policy, priority, first_failure):
+                for group in batch:
+                    for label, argv, _ in group:
+                        if guard and guard(" ".join(argv)):
+                            raise ship.Stop(f"Verification {label} is outside the runner's allowed operations.")
+                first = batch[0][0][0]
+                isolated = policy["prevention"] if first.startswith("prevent.") else (
+                    first.removesuffix(".broken") in policy["jobs"])
+                if isolated:
+                    for rows in pool.map(lane, enumerate(batch)):
+                        results.extend(rows)
+                else:
+                    for job in batch[0]:
+                        results.append(check(job))
+                        ship.pin(cfg, branch, head)
+                ship.pin(cfg, branch, head)
+    return results
+
+
+def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, priority=(), first_failure=None):
     repo = cfg["repo"]
     ship.pin(cfg, branch, head)
     project = gwstack.load_config(repo)
@@ -240,7 +355,10 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
         raise ship.Stop("Set a positive verification_timeout_seconds.")
     # Focus on the affected prevention suites first. No result can cross a commit,
     # and the remaining jobs must run before this function can return evidence.
-    if priority:
+    policy = lane_policy(cfg)
+    if policy and parallel:
+        raise ship.Stop("Choose either project verification_parallel or isolated verification_lanes.")
+    if priority and not policy:
         labels = {k for k in priority if k.startswith("prevent.")}
         def targeted(job):
             return job[0] in labels or (job[0].endswith(".broken") and job[0].rsplit(".", 2)[0] in labels)
@@ -250,20 +368,25 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
     if env is None:
         env = environment()
 
-    def check(job):
+    def check(job, checkout=repo):
         label, argv, expected = job
         started = time.monotonic()
-        code, passed = _job(argv, repo, env, limit, label, prefix)
+        code, passed = _job(argv, checkout, env, limit, label, prefix)
         if code != expected:
             failure = CheckFailed(f"Verification {label} returned exit {code}, expected {expected}. "
                                   "Reproduce the failure before retrying.")
             failure.label = label
+            failure.actual = code
+            failure.expected = expected
             raise failure
         result = {"id": label, "exit": code, "seconds": round(time.monotonic() - started, 2)}
         if passed:
             result["tests_passed"] = passed
         return result
 
+    if policy:
+        results = _isolated(cfg, branch, head, jobs, policy, set(priority), check, guard, first_failure)
+        jobs = []
     index = 0
     while index < len(jobs):
         width = len(parallel) if parallel and jobs[index][0] == parallel[0] else 1

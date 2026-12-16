@@ -11,6 +11,15 @@ Set `codex.parallel_builders: 2` under the existing `codex` block in the **exter
 - The runner waits for all workers, checks each commit against its allowed paths, updates the plan centrally, compares every staged file and mode to its worker commit, checks the resulting tree and parent, enforces the combined commit size and risk limits, rechecks pause and queue state and fast-forwards the feature once. A blocked worker, changed queue, paused run or conflicting edits stop integration. The full sweep, executable verification and independent review cover the combined result. Repairs stay together.
 - For trusted independent test commands, set `verification_parallel: [checks.1, checks.2]` at the top of the **project** config. Choose 2–4 consecutive job IDs in proof plan order. Use separate resources. Unlisted jobs and negative controls stay serial. This is independent of model parallelism.
 
+### Isolated verification and builder comparisons
+
+The trusted runner can instead set `verification_lanes` as in [the example](../runner/codex.example.yaml). Use 2–4 workers only for self-contained commands with committed inputs and separate data, ports and output paths. Each parallel worker uses a temporary clone pinned to the same revision. Unlisted commands run serially in the original checkout. A parallel command cannot consume an earlier build artifact from another checkout. Leave this option off for private local fixtures or a shared database. Do not combine it with project `verification_parallel`.
+
+Each prevention rule runs its historical controls before the current check. Priority checks run early within an independent block and must pass twice. A failure on either observation stops the batch before more work starts. A successful batch cannot replace the complete contract, exploratory sweep or fresh review. Parallel command workers do not start extra models.
+
+Run `python scripts/gwstack_factory.py --builders 1 --compare-builders` for a scripted wiring check on two fresh synthetic fixtures. Only an explicitly authorized `--live --qualification` comparison measures Sol High versus Astra High on the first build. Repairs and review use the shared policy. A live baseline hold stops the comparison. Compare elapsed time and usage only when both trials qualify with complete telemetry. One pair is exploratory. It does not measure Notes or establish a winning default.
+
+
 ## Repeatable trial
 
 In Codex chat use `$gwstack-chat factory` for the scripted trial. Use the bundle root with Python 3.10+, Git, Node, local Playwright and the matching Chromium. Set NODE_PATH to the installed node_modules folder if it is outside Node's search path. Use a sandbox-accessible Python for live Windows runs. The demo uses ephemeral loopback ports and synthetic data. No GitHub, Linear, production writes or API keys are needed. Live evaluation requires native Codex sign-in and the [subscription controls](../runner/README.md#subscription-controls). It consumes plan usage.

@@ -54,6 +54,63 @@ class ProofTest(unittest.TestCase):
         git("commit", "-qm", "proof fixture")
         return git("rev-parse", "HEAD")
 
+    def test_isolated_lanes_run_concurrently_and_preserve_order_and_controls(self):
+        # Only self-contained, committed inputs are available in isolated checkouts.
+        self.contract.write_text("checks:\n" + self.contract.read_text().split("checks:\n")[1])
+        self.config.write_text(self.config.read_text() + "  test: python verify.py smoke\n")
+        head = self.commit()
+        self.cfg["verification_lanes"] = dict(workers=2, jobs=["test", "e2e", "checks.1"], prevention=True)
+        barrier = threading.Barrier(2)
+        paths = set()
+        def job(argv, repo, env, limit, label, prefix):
+            self.assertNotEqual(Path(repo), self.repo)
+            if label in ("test", "e2e"):
+                paths.add(repo)
+                barrier.wait(10)
+            return (42 if label.endswith(".broken") else 0), None
+        with patch.object(proof, "_job", side_effect=job):
+            evidence = proof.run(self.cfg, "feature/demo", head, proof.plan(self.repo)[2])
+        self.assertEqual(len(paths), 2)
+        self.assertTrue(all(not Path(path).exists() for path in paths))
+        self.assertEqual([row["id"] for row in evidence["checks"]], [j[0] for j in proof.plan(self.repo)[0]])
+
+    def test_priority_requires_two_passes_and_a_failure_never_retries_to_green(self):
+        self.contract.write_text("checks:\n" + self.contract.read_text().split("checks:\n")[1])
+        head = self.commit()
+        self.cfg["verification_lanes"] = dict(workers=2, jobs=["e2e", "checks.1"], prevention=True,
+                                              priority=["checks.1"])
+        fingerprint = proof.plan(self.repo)[2]
+        for outcomes in ([1], [0, 1], [0, 0]):
+            ran = []
+            def job(argv, repo, env, limit, label, prefix):
+                ran.append(label)
+                if label == "checks.1":
+                    return outcomes[ran.count(label) - 1], None
+                return (42 if label.endswith(".broken") else 0), None
+            with patch.object(proof, "_job", side_effect=job):
+                if 1 in outcomes:
+                    with self.assertRaises(proof.CheckFailed):
+                        proof.run(self.cfg, "feature/demo", head, fingerprint)
+                else:
+                    result = proof.run(self.cfg, "feature/demo", head, fingerprint)
+                    self.assertEqual(result["checks"][1]["repeat_exit"], 0)
+            self.assertEqual(ran, ["checks.1.broken"] + ["checks.1"] * len(outcomes)
+                             + ([] if 1 in outcomes else ["e2e"]))
+
+    def test_isolated_lanes_validate_jobs_and_prioritize_whole_rules(self):
+        policy = dict(workers=2, jobs=["e2e", "layout"], prevention=True)
+        jobs = [("prevent.save.A.broken", [], 42), ("prevent.save", [], 0),
+                ("prevent.retry.B.broken", [], 42), ("prevent.retry", [], 0),
+                ("e2e", [], 0), ("layout", [], 0)]
+        batches = list(proof.verification_batches(jobs, policy, {"prevent.retry"}))
+        self.assertEqual(batches[0], [jobs[2:4]])
+        self.assertEqual(batches[1], [jobs[:2], [jobs[4]]])
+        with self.assertRaises(proof.ship.Stop):
+            list(proof.verification_batches(jobs, dict(policy, jobs=["unknown"]), set()))
+        for bad in (dict(policy, workers=5), dict(policy, jobs=["e2e","e2e"]), dict(policy, prevention=1)):
+            with self.assertRaises(proof.ship.Stop):
+                proof.lane_policy(dict(verification_lanes=bad))
+
     def test_complete_case_coverage_and_cli_recheck(self):
         head = self.commit()
         args = ["--repo", str(self.repo), "--branch", "feature/demo", "--head", head]
