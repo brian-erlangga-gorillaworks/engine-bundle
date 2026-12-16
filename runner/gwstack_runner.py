@@ -461,7 +461,7 @@ def capacity_problem(cfg, sessions):
 
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
-               runner=None, reviewer=None, *, authorize_phase=None) -> list[dict]:
+               runner=None, reviewer=None, *, authorize_phase=None, progress=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
     local = cfg.get("provider") == "codex"
     runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
@@ -706,6 +706,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 snapshot = recovery.capture(cfg, branch, head)
             if authorize_phase:
                 authorize_phase(phase, branch, head)
+            if progress:
+                progress.before(phase, head)
+                authorize_phase(phase, branch, head)
             step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
@@ -755,6 +758,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                  gwstack.git(cfg["repo"], "merge-base", rejected, head, check=False).strip() != rejected):
                     raise ship.Stop(f"A new commit fixing the findings on top of {rejected[:12]} is required. "
                                     "Commit the repair and resume /ship.")
+                if progress:
+                    authorize_phase(phase, branch, head)
+                    progress.committed(head)
                 if local:
                     repairs.advanced(head)
                     if recovered:
@@ -810,6 +816,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                     or findings.collect(cfg["repo"], branch, head, reviewed_run, required=True)):
                         raise ship.Stop("Sweep findings changed during review. Repeat the sweep.")
                     if authorize_phase:
+                        authorize_phase("ready", branch, head)
+                    if progress:
+                        progress.ready(head)
                         authorize_phase("ready", branch, head)
                     step["report"] = {**sweep, **rep, "spell": "ship", "outcome": "done",
                                       "verification": evidence}

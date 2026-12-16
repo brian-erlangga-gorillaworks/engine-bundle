@@ -35,4 +35,27 @@ The pilot adapter uses Desk's existing single-host Arc call and Notes directory 
 
 The service must mirror revocations on the machine and reconcile claims after any lost connection. The worker rechecks the approved snapshot under its project lock. It reserves one attempt per run ID. Check `feature-<run>.json` in the state directory before any retry. A missing receipt, `started`, malformed response or changed approval requires reconciliation. Never blindly retry a launch.
 
-A terminal `held` result needs inspection of the local `ship.json`, current Git checkout and findings. A terminal `qa-ready` result binds to the reviewed head and verification digest. Require the corresponding local evidence, sweep and fresh independent review on that same head before owner acceptance. This path provides no publication, merge, deployment or live tracker changes. A repaired candidate requires another sweep and independent review.
+A terminal `held` result needs inspection of the local `ship.json`, current Git checkout and findings. A terminal `qa-ready` result binds to the reviewed head and verification digest. Require the corresponding local evidence, sweep and fresh independent review on that same head before owner acceptance. Publication, merge and deployment stay disabled. Linear stays unchanged unless the operator enables the optional progress channel below. A repaired candidate requires another sweep and independent review.
+
+## Optional Linear progress
+
+On the trusted Desk only, create an external JSON map from every pending local plan ID to its actual Linear leaves. For example, `{"T1":["DEMO-1","DEMO-2"]}` makes both leaves one integrated batch. They move together. Use separate plan tasks if individual progress matters. Claims and review states describe the batch, and give no individual acceptance credit. Exclude sandbox and unrelated issues.
+
+```powershell
+python -B runner/gwstack_progress.py --project <project-id> --team DEMO --map <absolute-map-path>
+```
+
+The command only reads Linear. Review its JSON output with the owner. It requires 1–25 unique Todo leaves, complete immediate parent coverage and no external blockers or holds. Dependencies inside a batch can start together. Before issuing a **new** feature grant, include the exact reviewed output as `plan` only if the owner also approved tracker updates. Do this before mirroring and hashing the grant. Stage matching exports first.
+
+```python
+grant["linear_progress"] = dict(approved=True, approval=tracker_decision_reference, plan=reviewed_output)
+# Persist the approved grant on both sides using the operator service.
+result = client.dispatch(registry, desk_dispatch, claims, read_approved_feature,
+                         resource_group=operator_arc_group, journal=absolute_private_directory)
+```
+
+Desk uses the operator's Linear connection. The worker sends task IDs, revisions and fixed event codes over Arc. It waits for a matching acknowledgment before continuing. Models receive no tracker credentials. Desk checks approval, assignment, ticket revisions, blockers and holds. It reads each changed ticket back.
+
+* On pickup, remove `agent-ready` if present and move the batch to In Progress. A committed batch moves to In Review. A repair reopens the batch. Immediate parents reflect active work and reach In Review once all children are there.
+* A reported failure leaves tickets open with `agent-blocked` and a short reason including the run and revision. Raw logs stay private. A disconnect or revoked grant can prevent these updates. Inspect the private `linear-<run>.json` journal, Desk reservation, worker receipt and actual issues before retrying. Writes across issues are sequential and can partially succeed. Reconcile manually and prepare a fresh eligible scope. Never auto-clear a human hold.
+* QA-ready leaves work In Review. Only [separately authorized delivery](autodelivery.md#optional-linear-completion) can move verified work to Done. Milestones reflect their issues. This channel never edits milestone settings, creates tickets or launches another feature.

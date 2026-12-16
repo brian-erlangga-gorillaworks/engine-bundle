@@ -30,7 +30,7 @@ def arguments(sub):
     deliver.add_argument("--ticket")
     deliver.add_argument("--to", choices=["In Progress", "In Review", "Done"])
     deliver.add_argument("--apply", action="store_true")
-    auto = sub.add_parser("autodeliver", help="select at most one verified low-risk push or feature merge")
+    auto = sub.add_parser("autodeliver", help="select one verified push, feature merge or approved completion")
     auto.add_argument("--apply", action="store_true", help="requires explicit autonomous delivery permission")
     for command in (verify, deliver):
         command.add_argument("--head", required=True)
@@ -59,8 +59,9 @@ def context(cfg, args):
         if args.apply:
             require(rule.get("enabled") is True and isinstance(rule.get("allow"), list), "Delivery is disabled.")
             if args.cmd == "autodeliver":
-                require(rule.get("autonomous") is True and any(a in rule["allow"] for a in ("merge", "push")),
-                        "Autonomous delivery needs explicit permission for merge or push.")
+                require(rule.get("autonomous") is True and (any(a in rule["allow"] for a in ("merge", "push"))
+                        or ("move" in rule["allow"] and rule.get("linear_completion"))),
+                        "Autonomous delivery needs an explicit permitted action.")
     return project, remote, feature, local
 
 
@@ -379,6 +380,11 @@ def autodeliver(cfg, args, query, paused, save):
         decisions.append(dict(pr=pr, head=item["head"], risk=item["risk"], reasons=item["reasons"],
                               action=item["action"] if eligible else disposition, blocks=blocks,
                               shadow_action=item["action"]))
+    if choice is None and cfg["delivery"].get("linear_completion") and local == published:
+        from gwstack_progress import finish
+        result = finish(cfg, args, project, snapshot, plan, query, paused, save)
+        if result:
+            return dict(result, decisions=decisions)
     if choice is None:
         return dict(status="idle", action="none", repository=remote, feature=feature, decisions=decisions)
     return dict(execute(cfg, choice, query, paused, save), decisions=decisions)

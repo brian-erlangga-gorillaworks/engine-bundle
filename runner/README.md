@@ -1,6 +1,6 @@
 # Headless gwstack
 
-[Owner cheat sheet](../docs/gwstack-cheatsheet.md) · [Approved Desk feature runs](../docs/desk-feature.md)
+[Owner cheat sheet](../docs/gwstack-cheatsheet.md) · [Approved Desk feature runs](../docs/desk-feature.md) · [Linear progress](../docs/desk-feature.md#optional-linear-progress)
 
 ## Subscription controls
 

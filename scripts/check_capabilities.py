@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CHECKLIST = ROOT / "docs" / "capabilities.md"
 BASELINE = frozenset("""
-login_policy worker_models no_fallback capacity preflight chatgpt arc_inspection sandbox_preflight feature_dispatch feature_revoke feature_proof desk_pickup desk_hold desk_scope handoff routing eligibility recheck approval aliases triggers owner_flow approved_run human_resume human_merge critical discovery interview spec_hold traceability drift budget queue worktree parallel patch limit
+login_policy worker_models no_fallback capacity preflight chatgpt arc_inspection sandbox_preflight feature_dispatch feature_revoke feature_proof linear_hold linear_progress linear_completion linear_ack desk_pickup desk_hold desk_scope handoff routing eligibility recheck approval aliases triggers owner_flow approved_run human_resume human_merge critical discovery interview spec_hold traceability drift budget queue worktree parallel patch limit
 tree pause isolation repair escalation resume review proof controls skips prevention
 pipeline risk human shadow workflow ready merge parent legacy automatic selection
 tracker linear outcomes gallery studio dashboard usage

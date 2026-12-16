@@ -74,10 +74,17 @@ class Notes:
                        "Invalid inspection.")
         return result
 
-    def dispatch(self, registry, desk_dispatch, claims, read):
-        def send(host, key):
+    def dispatch(self, registry, desk_dispatch, claims, read, *, resource_group=None, journal=None):
+        connected = "linear_progress" in read()
+        if connected:
+            worker.require(resource_group and journal, "Supply the Desk resource group and journal.")
+        def send(host, key, grant=None, current=None):
             worker.require(host == self.host and read()["execution"]["slot"] == self.slot,
                            "Wrong staged machine or account.")
+            worker.require((grant is not None) == connected, "Progress approval changed.")
+            if connected:
+                import gwstack_stream
+                return gwstack_stream.launch(self, key, grant, current, resource_group, journal)
             return self._exchange(key)
 
         probe = self.inspect()

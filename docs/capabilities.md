@@ -88,6 +88,10 @@ When replacing an implementation, keep the behavior and update the test referenc
 | feature_dispatch | Require fresh sweep and independent review after a worker repair | `test_worker.Worker.test_feature_worker_repair_and_exact_review` |
 | feature_revoke | Withdraw approval before final QA | `test_worker.Worker.test_revocation_after_review_never_goes_green` |
 | feature_proof | Stop when an approved check driver changes | `test_worker.Worker.test_modified_acceptance_driver_stops_before_sweep` |
+| linear_hold | Preserve a blocked build and its reason without claiming QA | `test_progress.Linear.test_failed_build_stays_open_with_reason` |
+| linear_progress | Follow real commits and repair rounds without closing local work | `test_progress.Linear.test_repair_and_review_do_not_close_unpublished_work` |
+| linear_completion | Require published evidence before closing issues and parent stories | `test_progress.Linear.test_published_proof_closes_one_issue_then_parent` |
+| linear_ack | Stop on lost acknowledgment without duplicate tracker writes | `test_progress.Linear.test_ambiguous_write_never_retried` |
 | desk_pickup | Dispatch one assigned candidate and require verification | `test_desk_bridge.Bridge.test_single_candidate_not_a_loop` |
 | desk_hold | Keep uncertain claims reserved | `test_desk_bridge.Bridge.test_ambiguous_or_blocked_claim_retained` |
 | desk_scope | Prevent out-of-scope ticket commits | `test_desk_bridge.Bridge.test_scope_violation_never_commits` |

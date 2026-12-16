@@ -87,7 +87,75 @@ def validate(grant, now):
             "Missing or expired feature approval.")
 
 
-async def run(config, expected):
+class Progress:
+    """Emit only validated task IDs and revision metadata. The worker has no tracker client."""
+    def __init__(self, cfg, grant, emit):
+        self.repo, self.emit, self.key = cfg["repo"], emit, digest(grant)
+        self.seq, self.active, self.finished = 0, set(), set()
+        self.failed = self.closed = False
+        self.head = self.start = grant["execution"]["head"]
+        policy = grant["linear_progress"]
+        self.allowed = set(policy["plan"]["tasks"])
+        require(callable(emit) and policy["approved"] is True and policy["approval"].strip()
+                and policy["plan"]["project"] == grant["execution"]["project"]
+                and self.allowed and self.allowed == self.pending(), "Reconcile the approved plan mapping.")
+
+    def pending(self):
+        text = (Path(self.repo) / ".engine/plan.md").read_text(encoding="utf-8-sig")
+        return {row["id"] for row in r.gwstack.plan_tickets(text, strict=True)
+                if row["state"] in ("todo", "ready")}
+
+    def send(self, stage, tasks, reason=""):
+        self.seq += 1
+        event = dict(grant=self.key, seq=self.seq, head=self.head, stage=stage,
+                     tasks=sorted(tasks), reason=reason)
+        self.failed = True
+        try:
+            require(self.emit(event) == digest(event), "Missing event acknowledgment.")
+        except Exception:
+            raise r.ship.Stop("Tracker acknowledgment missing. Reconcile the run.") from None
+        self.failed = False
+
+    def before(self, phase, head):
+        require(head == self.head or self.active, "Unexpected revision.")
+        self.head = head
+        if phase == "ship":
+            picks = r.ship.gwstack_queue.decide(self.repo, local_plan=True)["dispatch"]
+            batch = {p["id"] for p in picks}
+            if not self.active:
+                self.active = batch or self.finished.copy()  # Feature-wide repair after QA.
+                self.start = head
+            require(self.active and self.active <= self.allowed, "Missing active work.")
+            self.send("build", self.active)
+        else:
+            require(not self.active and self.finished == self.allowed, "Incomplete batch.")
+            self.send("check", self.finished)
+
+    def committed(self, head):
+        self.head = head
+        require(head != self.start and self.pending() == self.allowed - self.finished - self.active,
+                "Commit and approved task status disagree.")
+        self.send("review", self.active)
+        self.finished.update(self.active)
+        self.active.clear()
+
+    def ready(self, head):
+        require(head == self.head and self.finished == self.allowed and not self.active,
+                "Unverified work remains.")
+        self.send("qa-ready", self.finished)
+        self.closed = True
+
+    def stopped(self, steps):
+        require(not self.failed and not self.closed, "Unknown tracker outcome. Reconcile before retrying.")
+        if self.active or self.finished:
+            summary = str(steps[-1].get("report", {}).get("summary", "")) if steps else ""
+            reason = ("uncommitted" if "Uncommitted changes" in summary else
+                      "budget" if "budget" in summary.lower() else
+                      "build" if self.active else "verification")
+            self.send("held", self.active or self.finished, reason)
+
+
+async def run(config, expected, *, emit=None):
     """The trusted worker owns both files. Only a digest crosses the dispatch boundary."""
     config = Path(config).resolve(strict=True)
     approval = config.with_name("approved.json")
@@ -133,6 +201,8 @@ async def run(config, expected):
             if phase == "ready":
                 r.codex.subscription.authorize(cfg, "codex", spec["targets"]["review"])
 
+        progress = Progress(cfg, grant, emit) if "linear_progress" in grant else None
+        require((progress is not None) == (emit is not None), "Unexpected progress channel.")
         guard("ship", spec["branch"], spec["head"])
         receipt = dict(run=grant["run"], grant=expected, state="started")
         with marker.open("x", encoding="utf-8") as stream:
@@ -144,7 +214,10 @@ async def run(config, expected):
                 raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
 
         scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit)
-        steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard)
+        steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard, progress=progress)
+        if progress and not r.completed(steps):
+            read()
+            progress.stopped(steps)
         receipt.update(state="held", sessions=sum(step.get("sessions", 0) for step in steps))
         if r.completed(steps):
             report = steps[-1]["report"]
@@ -185,7 +258,10 @@ def dispatch(registry, transport, claims, read, send):
     try:
         current()
         uncertain = True
-        response = send(host, key)
+        if "linear_progress" in grant:
+            response = send(host, key, grant, lambda: current(final=True))
+        else:
+            response = send(host, key)
         require(response["run"] == grant["run"] and response["grant"] == key
                 and type(response["sessions"]) is int and 0 <= response["sessions"] <= spec["session_limit"]
                 and (response["state"] == "held" or (response["state"] == "qa-ready"
