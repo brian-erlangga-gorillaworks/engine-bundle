@@ -506,7 +506,11 @@ Never claim done while an assigned local plan row remains pending."""
         if cfg.get("_ticket"):
             skill = skill.split("## 2. Verification loops", 1)[0]
             task = f"""Build and test only ticket {cfg['_ticket']} within the supplied paths in this isolated
-copy. Read the local plan for context. Leave plan, engine files and unrelated work untouched. The host
+copy. The paths restrict writes only. Inspect relevant project files across the checkout, including
+dependencies and sibling tests. Read the local plan for shared contracts and ownership. This is a
+snapshot. A concurrent sibling's changes are not visible here. Test your side against the agreed
+contract, identify any uncovered obligation and name the owning ticket and path on a scope hold.
+Leave plan, engine files and unrelated work untouched. The host
 updates the plan. Return the starting SHA and exact repo-relative changed_files with forward slashes.
 Use done only after targeted tests pass. Report a blocker if the assigned scope cannot work independently."""
             if "ticket_checks" in cfg["codex"]:

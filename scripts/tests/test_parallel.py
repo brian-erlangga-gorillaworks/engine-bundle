@@ -55,7 +55,11 @@ class BatchTests(unittest.TestCase):
             key = cfg.get("_ticket")
             if phase == "ship" and key == "DEMO-3":
                 self.assertTrue(reviewed.wait(70))
+            if phase == "ship" and key:
+                self.assertIn("paths restrict writes only", prompt)
+                self.assertIn("snapshot", prompt)
             if phase == "review" and key:
+                self.assertIn("Inspect dependencies across the checkout read-only", prompt)
                 scopes.append((key, cfg["_proof"]["scope"], cfg["_proof"]["checks"][0]["id"]))
                 self.assertIn("Ticket review only for " + key, prompt)
                 if key == "DEMO-2":

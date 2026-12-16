@@ -20,6 +20,8 @@ Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5
 
 ## Recut from approved inputs
 
+Before proposing parallel work, trace each cross-ticket failure and retry through every owner. Record shared behavior on both sides, separate writable regression paths from frozen tests and name who can repair the combined revision. Paths govern edits. Read dependencies across the approved checkout.
+
 Use this on a rerun even without flags. With `--report-only` never proceed past the proposal. Pickup, next and explicit reconciliation retain their own routes. Skip setup, adoption writes and the new-project wizard. Reuse the approved PRD, decisions, mock and acceptance evidence. Do not require the owner to remember references. Ask only about unresolved decisions that change the plan.
 
 1. Reconcile read-only below. Treat the old plan as evidence of commitments. Derive the work again from approved outcomes and the actual code before looking for concurrency. Trace each old dependency to a missing artifact, external prerequisite, safety constraint or temporary conflict. Preserve meaningful prerequisites. Challenge sequencing inherited only from row order, roles or a shared final test.

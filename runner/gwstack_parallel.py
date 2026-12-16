@@ -418,7 +418,9 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                 else:
                     worker.update(_proof=evidence, _scope_review=(
                         f"\nTicket review only for {key}. Inspect the entire diff from {head} to {tip}, "
-                        "including its tests. Verify the assigned acceptance criteria. The listed checks "
+                        "including its tests. Inspect dependencies across the checkout read-only. Read the "
+                        "plan for shared contracts. Check this side against the agreement and flag missing "
+                        "ownership. Verify the assigned acceptance criteria. The listed checks "
                         "cover only this change. Full integration and release readiness are separate." + repair))
                     for _ in range(passes):
                         result = await call("review", lambda: reviewer(worker, branch, tip, 1))

@@ -26,13 +26,19 @@ test("literal title search and exact-ID mutations on the HTTP API", async t => {
     seeded.push(await response.json());
   }
   assert.equal(new Set(seeded.map(n => n.id)).size, seeded.length);
+  const result = await fetch(base+"?q=milk");
+  assert.equal(result.headers.get("x-total-count"), String(seeded.length));
   assert.deepEqual(await read("  mIlK "), [seeded[0], seeded[2]]);
   assert.deepEqual(await read(".*"), [seeded[5]]);
   assert.deepEqual(await read("   "), seeded);
   assert.deepEqual(await read("zebra"), []);
   assert.equal((await remove(seeded[4])).status, 200);
   assert.deepEqual(await read(), seeded.filter(n => n.id !== seeded[4].id), "EXACT_ID_SURVIVORS");
-  const first = await (await create("Retry me", "same-request")).json();
+  const pair = await Promise.all([create("Retry me", "same-request"), create("Retry me", "same-request")]);
+  assert.deepEqual(pair.map(response => response.status), [201, 201]);
+  const first = await pair[0].json();
+  assert.deepEqual(await pair[1].json(), first);
+  assert.equal((await create("Other", "same-request")).status, 409);
   assert.deepEqual(await (await create("Retry me", "same-request")).json(), first);
   assert.deepEqual(await read("Retry me"), [first]);
   await remove(first);

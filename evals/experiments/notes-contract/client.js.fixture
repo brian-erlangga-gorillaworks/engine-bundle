@@ -59,7 +59,9 @@ function render(rows, total, q) {
 async function request(path = "", init = {}) {
   const response = await fetch("/api/notes" + path, { ...init, signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw Object.assign(Error("Request failed"), {status: response.status});
-  return response.json();
+  const data = await response.json();
+  if (Array.isArray(data)) data.total = Number(response.headers.get("X-Total-Count") ?? data.length);
+  return data;
 }
 
 function refresh(delay = 0) {
@@ -78,8 +80,8 @@ function refresh(delay = 0) {
   }
   timer = setTimeout(async () => {
     try {
-      const [matches, all = matches] = await Promise.all(q ? [request("?q=" + encodeURIComponent(q)), request()] : [request()]);
-      if (token === generation) render(matches, all.length, q);
+      const matches = await request(q ? "?q=" + encodeURIComponent(q) : "");
+      if (token === generation) render(matches, matches.total, q);
     } catch {
       if (token !== generation) return;
       el("count").textContent = "Search failed";
