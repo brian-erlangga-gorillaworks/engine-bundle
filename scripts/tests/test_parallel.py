@@ -14,6 +14,15 @@ r = factory.r
 
 
 class BatchTests(unittest.TestCase):
+    def test_fill_open_slot_after_a_shared_check(self):
+        rows = [dict(id=k, state="todo", touches=[k + ".js"]) for k in ("T1", "T2", "T3")]
+        self.cfg["codex"].update(parallel_builders=2, ticket_checks={
+            "T1": ["test"], "T2": ["test"], "T3": ["checks.1"]})
+        batch = dict(action="dispatch", active=[], parked=[], dispatch=rows)
+        with patch.object(r.parallel.queue, "decide", return_value=batch), \
+                patch.object(r.parallel.gwstack, "plan_tickets", return_value=rows):
+            self.assertEqual([k for k, _ in r.parallel.select(self.cfg, 4)], ["T1", "T3"])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

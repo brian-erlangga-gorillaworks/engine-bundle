@@ -35,7 +35,9 @@ def select(cfg, budget):
     rows = gwstack.plan_tickets(Path(repo, ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
     by_id = {row["id"]: row for row in rows}
     picks = []
-    for item in batch["dispatch"][:cap]:
+    for item in batch["dispatch"]:
+        if len(picks) >= cap:
+            break
         row = by_id[item["id"]]
         paths = [p.strip().strip(chr(96)).replace("\\", "/") for p in row["touches"]]
         if ((not scoped and (not row["milestone"] or item["role"] != "owner")) or row["state"] not in ("todo", "ready")

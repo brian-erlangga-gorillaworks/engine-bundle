@@ -95,6 +95,11 @@ if __name__ == "__main__":
         result = preview(args.repo.resolve())
         if args.action:
             result["target"] = gwstack.codex_target(args.action)
+            if args.action == "ticket" and (args.repo / ".engine/plan.md").is_file():
+                import gwstack_recut
+                result["ticket_recut"] = (gwstack_recut.preview(args.repo.resolve())
+                    if result["branch"] == (gwstack.load_config(str(args.repo)).get("branch") or {}).get("feature")
+                    else dict(action="revalidate", reason="Confirm the feature branch before reusing evidence."))
             if args.action == "ship":
                 result["reviewer"] = gwstack.codex_target("review")
                 result["escalation"] = gwstack.codex_target("ticket")

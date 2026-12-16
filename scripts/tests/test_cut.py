@@ -18,6 +18,16 @@ def best(data):
 
 
 class CutTests(unittest.TestCase):
+    def test_bundle_respects_local_access_boundaries(self):
+        data = evidence("export.js", "view.js")
+        for part in data["parts"]:
+            part.update(route="web", outcome="Export", bundle="together")
+        data["slots"] = 1
+        self.assertEqual([t["route"] for t in best(data)["tickets"]], ["web"])
+        data["parts"][1]["route"] = "other"
+        self.assertEqual(len(best(data)["tickets"]), 2)
+        self.assertTrue(cut.propose(data)["rejected"])
+
     def test_skill_routes_to_actual_command(self):
         for source in ["skills/ticket/SKILL.md", "skills/gwstack-plan/SKILL.md"]:
             self.assertIn("scripts/gwstack_cut.py", (ROOT/source).read_text(encoding="utf8"))

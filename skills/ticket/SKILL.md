@@ -13,9 +13,19 @@ Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5
 |---|---|
 | `/ticket pickup <issue>` | Read-only single-issue preflight in `docs/tickets.md`. Report eligibility or holds and stop. Never invoke /ship. |
 | `/ticket reconcile --report-only` | Run only the read-only reconciliation below, then stop |
-| `/ticket` | sections 1 to 4 |
+| `/ticket` or `/ticket recut` with an existing plan or existing issues | Recut from approved inputs below, proposal only |
+| `/ticket` for new work | sections 1 to 4 |
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
-| `/ticket <Linear project>` that already has issues | adopt it instead of recreating: `skills/gwstack-plan` section Adopt |
+| `/ticket <Linear project>` that already has issues | Recut from approved inputs in the same project |
+
+## Recut from approved inputs
+
+Use this on a rerun even without flags. With `--report-only` never proceed past the proposal. Pickup, next and explicit reconciliation retain their own routes. Skip setup, adoption writes and the new-project wizard. Reuse the approved PRD, decisions, mock and acceptance evidence. Do not require the owner to remember references. Ask only about unresolved decisions that change the plan.
+
+1. Reconcile read-only below. Treat the old plan as evidence of commitments. Derive the work again from approved outcomes and the actual code before looking for concurrency. Trace each old dependency to a missing artifact, external prerequisite, safety constraint or temporary conflict. Preserve meaningful prerequisites. Challenge sequencing inherited only from row order, roles or a shared final test.
+2. Follow `docs/ticket-cuts.md` including **Rerunning from a specification**. Use the preview's `ticket_recut` if available. Recheck the evidence against current approvals. On missing or stale evidence derive candidates yourself in memory. Never ask the owner to prepare planner input. Keep one owner when separation cannot pay for itself.
+3. Show the old and proposed dependency graphs, provisional work and checks, coverage and the proposed disposition of each old issue. Preserve outcomes across parents. Name exactly what can overlap, what must wait, and any profile or starter changes needed. Distinguish projected capacity from eligible work now. Treat pending tracker writes, active work and owner holds as unresolved even when local rows say todo. Never bypass those by creating replacement IDs.
+4. Stop at an approval request. After explicit authority, re-read the source, tickets, dependencies, holds and commits. Replan if they changed. Apply only the approved delta in place, bind real IDs to tests and dependencies and verify them against the queue. Never launch or reset a run as part of recutting.
 
 ## Read-only reconciliation
 

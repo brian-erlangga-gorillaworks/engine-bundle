@@ -6,6 +6,8 @@ user-invocable: false
 
 # Plan
 
+For an existing project, a repeat /ticket or /ticket recut follows **Recut from approved inputs** in `skills/ticket/SKILL.md` first. This read-only comparison takes precedence over setup, adoption, harness construction, tracker writes and the execution steps below. Reuse evidence or mark verification pending. Preserve prior approvals and outstanding holds.
+
 Runs on the planner's model (`python3 scripts/gwstack.py dispatch planner`). Reads `.engine/project.md`, `.engine/departments.yaml`, the spec and the code the feature touches. Writes the plan once.
 
 ## 0. Reality check (always first, before any plan)

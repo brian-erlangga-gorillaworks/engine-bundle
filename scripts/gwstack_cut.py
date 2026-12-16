@@ -100,6 +100,8 @@ def units(parts, combine):
     result = {}
     for rows in groups.values():
         first = rows[0]
+        require(len({p.get("route", "") for p in rows}) == 1,
+                "Cannot combine work across different local routes")
         key = first["id"]
         deps = {}
         for p in rows:
@@ -108,7 +110,7 @@ def units(parts, combine):
                     require(owner[dep] != key, "Cannot fold a required handoff")
                     deps.setdefault(owner[dep], []).append([p["id"], kind, dep, why])
         result[key] = dict(id=key, outcome=first["outcome"], milestone=first["milestone"],
-                           route=first.get("route", "") if len(rows) == 1 else "",
+                           route=first.get("route", ""),
                            goals=[p["goal"] for p in rows], sources=[p["id"] for p in rows],
                            requires=deps, effort=sum(p["effort"] for p in rows),
                            **{k: sorted({v for p in rows for v in p[k]})
@@ -224,6 +226,8 @@ def propose(data):
                 and set(row["blocked_by"]) == planned["requires"].keys() | planned["serialize_after"].keys()
                 and [s.strip() for s in row["touches"]] == planned["writes"], "Draft did not round-trip")
     return dict(action="proposal_only", input_digest=ticket.digest(data), estimates=data["costs"], draft=draft,
+                parallel_builders="auto" if selected["slots"] == min(len(selected["tickets"]), data["slots"])
+                                  and data.get("automatic_capacity") else selected["slots"],
                 ticket_checks={t["id"]: t["checks"] for t in selected["tickets"]},
                 assumptions=data.get("assumptions", []), collisions=collisions,
                 final_jobs=sorted(data["jobs"]), selected=best, candidates=candidates, rejected=rejected)
