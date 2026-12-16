@@ -61,3 +61,50 @@ test("search, retry and exact delete with opaque note IDs", async t => {
   assert.deepEqual(calls.filter(op => op.startsWith("DELETE")), ["DELETE /api/notes/14"]);
   assert.deepEqual(errors, []);
 });
+
+test("a late title response cannot replace the latest results on desktop", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(5000);
+  const all = [{id:41,title:"Call Pat"}, {id:82,title:"Buy milk"}];
+  let release, received, finished;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { received = resolve; });
+  const completed = new Promise(resolve => { finished = resolve; });
+  const origin = "http://127.0.0.1:9123";
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+    if (url.pathname !== "/api/notes") return route.abort();
+    const q = (url.searchParams.get("q") || "").toLowerCase();
+    if (q === "call") {
+      received();
+      await gate;
+      try { await route.fulfill({json:[all[0]]}); } finally { finished(); }
+      return;
+    }
+    return route.fulfill({json:all.filter(n => n.title.toLowerCase().includes(q))});
+  });
+  await page.goto(origin);
+  const field = page.getByLabel("Search titles",{exact:true});
+  const milk = page.getByRole("button",{name:"Delete Buy milk",exact:true});
+  await page.getByText("2 notes",{exact:true}).waitFor();
+  await field.fill("call");
+  const deadline = new Promise((_,reject) => {
+    const timer=setTimeout(() => reject(Error("Search did not start")),5000);
+    t.after(() => clearTimeout(timer));
+  });
+  try {
+    await Promise.race([started, deadline]);
+    await field.fill("milk");
+    await page.getByText("1 of 2 notes",{exact:true}).waitFor();
+    await milk.waitFor();
+  } finally { release(); }
+  await Promise.race([completed, deadline]);
+  await page.waitForTimeout(300);
+  assert.equal(await field.inputValue(),"milk");
+  assert.ok(await milk.isVisible(),"Late response displaced the current result");
+  assert.equal(await page.getByRole("button",{name:"Delete Call Pat",exact:true}).count(),0);
+});

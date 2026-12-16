@@ -122,6 +122,13 @@ def preview(project, team, tasks, *, query=r.linear_api):
                 versions={key: [row["id"], row["updatedAt"]] for key, row in rows.items()})
 
 
+def post_hold(query, ref, issue_id, body):
+    """The Linear CommentCreateInput contract accepts custom UUID v4 IDs only."""
+    require(str(uuid.UUID(ref)) == ref and uuid.UUID(ref).version == 4, "Expected a UUID v4 comment ID.")
+    comment = query(COMMENT, {"input": dict(id=ref, issueId=issue_id, body=body)})["commentCreate"]
+    require(comment["success"] is True and comment["comment"]["id"] == ref, "Unconfirmed hold reason.")
+
+
 class Tracker:
     """Single writer under Desk's claim. A failed or uncertain write stops the stream."""
     def __init__(self, grant, current, journal, query=r.linear_api):
@@ -196,13 +203,20 @@ class Tracker:
                                            ({"agent-blocked"} if reason else set())), "Linear readback failed.")
         if reason:
             run = self.grant["run"]
-            ref = str(uuid.uuid5(uuid.NAMESPACE_URL, "gwstack/" + run + "/" + key))
+            ref = str(uuid.uuid4())
             body = (f"Headless run `{run}` stopped at `{self.events[-1]['head']}`. "
                     + REASONS[reason] + " See the run evidence in Runner Desk.")
             self.current()
             self.save(pending=key, pending_stage="hold-comment", comment_id=ref)
-            comment = self.query(COMMENT, {"input": dict(id=ref, issueId=row["id"], body=body)})["commentCreate"]
-            require(comment["success"] is True and comment["comment"]["id"] == ref, "Unconfirmed hold reason.")
+            try:
+                post_hold(self.query, ref, row["id"], body)
+            except Exception as exc:
+                # Keep the intent for reconciliation. Do not retry a possible write.
+                self.save(pending=key, pending_stage="hold-comment", comment_id=ref,
+                          error_type=type(exc).__name__, http_status=getattr(exc, "code", None)
+                          if type(getattr(exc, "code", None)) is int else None)
+                raise
+            self.events[-1].setdefault("comments", {})[key] = ref
         self.events[-1]["writes"].append(key)
         self.save()
 

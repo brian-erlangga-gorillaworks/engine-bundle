@@ -59,6 +59,7 @@ class Linear(unittest.TestCase):
             return dict(issueLabels=page(dict(id="hold", name="agent-blocked")))
         changes = data["input"]
         if doc == p.COMMENT:
+            self.assertEqual(p.uuid.UUID(changes["id"]).version, 4)
             self.comments.append(changes["body"])
             return dict(commentCreate=dict(success=True, comment=dict(id=changes["id"])))
         self.assertEqual(doc, p.UPDATE)
@@ -242,6 +243,20 @@ print(json.dumps({"receipt":{"state":"held"}}),flush=True)
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(json.loads(tracker.path.read_text())["pending"], "DEMO-1")
 
+    def test_hold_id_must_be_v4_and_match_the_receipt(self):
+        with self.assertRaises(ValueError):
+            p.post_hold(self.query, str(p.uuid.uuid5(p.uuid.NAMESPACE_URL, "old")), "DEMO-1", "hold")
+        self.assertFalse(self.comments)
+        with self.assertRaises(ValueError):
+            p.post_hold(lambda *_: {"commentCreate":{"success": True, "comment":{"id":"wrong"}}},
+                        str(p.uuid.uuid4()), "DEMO-1", "hold")
+        tracker = self.tracker()
+        tracker.apply(self.event())
+        tracker.apply(dict(self.event(2, "held"), reason="build"))
+        comments = json.loads(tracker.path.read_text())["events"][-1]["comments"]
+        self.assertEqual(len(set(comments.values())), 2)
+        self.assertTrue(all(p.uuid.UUID(x).version == 4 for x in comments.values()))
+
     def test_lost_hold_comment_is_distinct_from_a_lost_update(self):
         tracker = self.tracker()
         tracker.apply(self.event())
@@ -256,7 +271,8 @@ print(json.dumps({"receipt":{"state":"held"}}),flush=True)
             tracker.apply(event)
         record = json.loads(tracker.path.read_text())
         self.assertEqual(record["pending_stage"], "hold-comment")
-        self.assertTrue(record["comment_id"])
+        self.assertEqual(p.uuid.UUID(record["comment_id"]).version, 4)
+        self.assertEqual(record["error_type"], "TimeoutError")
         self.assertEqual(record["events"][-1]["writes"], [])
         with self.assertRaises(ValueError):
             tracker.apply(event)
