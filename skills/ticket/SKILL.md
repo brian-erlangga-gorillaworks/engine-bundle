@@ -29,6 +29,8 @@ Use this on a rerun even without flags. With `--report-only` never proceed past 
 
 ## Read-only reconciliation
 
+When local IDs differ from Linear, join by the explicit tracker link using the read-only snapshot procedure in `docs/ticket-cuts.md`. Flag stale, shared and unmatched rows. Check existing code and evidence before assigning work again. Keep declared checks visible even if unavailable and hold execution until verification is bound.
+
 Use the outcome and readiness rubric from `docs/tickets.md` in memory, including for legacy work. Use `docs/context.md` and `scripts/gwstack_context.py` for local matching. Derive IDs from the existing spec and link approved journeys, decisions, local plan rows and executable checks. Treat matches as suggestions. Include gaps and contradictions in the proposal. Keep report-only runs read-only. The owner need only describe outcomes.
 
 For `reconcile --report-only`, skip setup, testing, publishing and sections 1 to 4. Never write files, alter the queue, change Git state or modify Linear. Read the approved PRD, ADR, mock journeys, latest sweep and relevant test evidence. Compare the tested revision with the published feature, open PRs, local plan and existing Linear project including completed items and parent relationships. Page through all results. Flag missing approvals, unavailable data and stale evidence.

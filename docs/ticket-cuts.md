@@ -23,6 +23,10 @@ The owner can simply say `$gwstack-chat ticket`. On an existing project this is 
 
 ### Derive and compare
 
+For an existing tracker, pass the authorized read-only observation to `python -B scripts/gwstack_recut.py --repo <checkout> --tracker` on stdin as `{"project":"project-uuid","issues":[{"id":"TEAM-42","project":"project-uuid","state":"Done"}]}`. Check the selected project and pagination first. Compare local state to each match. Investigate unmatched and shared links, active owners, review and completed work before scheduling. An issue outside the plan may be historical or a parent. Preserve holds, relationships and evidence independently. Refresh before any approved write.
+
+When verification_bound is false, declared_jobs lists obligations only. Report missing_files separately. Keep every obligation at integration and stop before pickup. Never substitute a smaller check for missing proof or expose private fixture names.
+
 Run `python -B scripts/gwstack_recut.py --repo <checkout> --source <path>` with repeated repo-relative sources for the relevant approved text, actual code, test drivers and local references. The preview also inventories local plan, config and verification inputs. It cannot infer approval. Use the resulting source_digest to detect drift. For remote references keep versioned citations and recheck them separately. For a project with no configured acceptance jobs, propose executable checks and explicitly keep the verification hold.
 
 Pipe a fresh JSON object to the same command using `--stdin`. Use the following fields.

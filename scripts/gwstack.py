@@ -333,14 +333,14 @@ def check_departments(deps: list[dict], cfg: dict) -> list[str]:
 TICKET_ROW = re.compile(r"^\|\s*([A-Za-z]+-?\d+)\s*\|")
 
 
-def plan_tickets(text: str, *, strict: bool = False) -> list[dict]:
+def plan_tickets(text: str, *, strict: bool = False, include_tracker: bool = False) -> list[dict]:
     tickets, milestone = [], None
-    touches_col = None
+    touches_col = tracker_col = None
     for line in text.splitlines():
         m = re.match(r"^## Milestone (\d+)", line)
         if m:
             milestone = int(m.group(1))
-            touches_col = None
+            touches_col = tracker_col = None
             continue
         if line.startswith("## "):
             milestone = None
@@ -356,6 +356,7 @@ def plan_tickets(text: str, *, strict: bool = False) -> list[dict]:
         if header:
             # Older plans can have an extra Linear ID, which is not evidence of disjoint paths.
             touches_col = next((i for i, cell in enumerate(cells) if cell.lower() == "touches"), None)
+            tracker_col = next((i for i, cell in enumerate(cells) if cell.lower() in ("linear", "linear id")), None)
             continue
         touches = cells[touches_col] if touches_col is not None and touches_col < len(cells) else ""
         blockers = cells[3] if len(cells) > 3 else ""
@@ -364,6 +365,10 @@ def plan_tickets(text: str, *, strict: bool = False) -> list[dict]:
                         "blocked_by": [] if blockers.lower() in ("", "none", "-") else re.split(r"[,\s]+", blockers),
                         "touches": touches.split(",") if touches else [],
                         "state": cells[4] if len(cells) > 4 else ""})
+        if include_tracker:
+            cell = cells[0] if tracker_col is None else (cells[tracker_col] if tracker_col < len(cells) else "")
+            ids = set(re.findall(r"\b[A-Z][A-Z0-9]*-\d+\b", cell.upper()))
+            tickets[-1]["tracker_id"] = next(iter(ids)) if len(ids) == 1 else None
 
     # Legacy plans hyphenate milestone dependencies but declare compact ticket IDs.
     declared = {t["id"] for t in tickets}

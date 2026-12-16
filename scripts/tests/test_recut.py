@@ -90,6 +90,61 @@ checks:
         self.assertTrue(out["gates"])
         self.assertEqual(out["existing"], [])
 
+    def test_tracker_joins_legacy_links_by_identity_across_milestones(self):
+        body = """## Milestone 0
+| Id | Title | Team | Blocked by | State | Linear | Touches |
+| T1 | Export | a | | todo | [OPS-934](https://example.org/OPS-934) | a |
+| T2 | Upload | b | T1 | todo | OPS-7 OPS-8 | b |
+| T3 | Verify | b | T1 | todo | OPS-934 | b |
+## Milestone 1
+| Id | Title | Team | Blocked by | State | Touches |
+| XP-8 | Migrate | a | T1 | todo | a |
+"""
+        self.write(".engine/plan.md", body)
+        self.assertNotIn("tracker_id", recut.gwstack.plan_tickets(body)[0])
+        rows = recut.inventory(self.root)["existing"]
+        issues = [dict(id=k, project="export", state=v) for k, v in
+                  [("XP-8", "Todo"), ("OPS-934", "Done"), ("OPS-7", "Pending")]]
+        def join():
+            return recut.reconcile(rows, dict(project="export", issues=issues))
+        joined = join()
+        self.assertEqual(joined["unmatched_local"], ["T2"])
+        self.assertEqual(joined["outside_plan"], ["OPS-7"])
+        self.assertEqual(joined["shared_links"], ["OPS-934"])
+        self.assertEqual(joined["matches"][0]["tracker_state"], "Done")
+        self.assertFalse(joined["dispatch"])
+        for change in (dict(project="other"), dict(id="OPS-7")):
+            with patch.dict(issues[0], change), self.assertRaises((ValueError, recut.cut.ship.Stop)):
+                join()
+
+    def test_missing_case_preserves_declared_checks_and_blocks_replacement(self):
+        self.write(".engine/golden/golden.yaml", """files:
+  - file: fixtures/private.csv
+    run: python import.py
+checks:
+  - id: EXPORT
+    check: Expected rows
+    run: python validate.py
+    broken_run: python bad.py
+""")
+        snap = recut.inventory(self.root, self.inputs)
+        self.assertFalse(snap["verification_bound"])
+        self.assertEqual(snap["missing_files"], 1)
+        self.assertNotIn("private.csv", json.dumps(snap))
+        self.record["source_digest"] = snap["source_digest"]
+        for label in ("EXPORT", "checks.1", "checks.1.broken", "files.1", "e2e"):
+            with patch.dict(self.record["proposed_checks"], {label: ["true"]}):
+                self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate")
+        self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate")
+        self.work[2]["checks"] = ["compat"]
+        self.record["proposed_checks"]["compat"] = ["python", "compatibility.py"]
+        proposal = recut.compare(self.root, self.record)
+        self.assertFalse(proposal["dispatch"])
+        self.assertIn("checks.1.broken", proposal["final_jobs"])
+        (self.root / ".engine/golden/fixtures").mkdir()
+        self.write(".engine/golden/fixtures/private.csv", "a,b")
+        self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate")
+
     def test_three_independent_outputs_no_forced_join(self):
         self.work[2].update(requires=[], route="reporting")
         self.assertEqual(recut.compare(self.root,self.record)["projected_peak"], 3)

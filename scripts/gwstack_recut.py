@@ -39,6 +39,54 @@ def job_map(root):
             for k, argv, expected in frozen}
 
 
+def declared(root, cfg):
+    """Inventory check identities even when proof.plan cannot validate the inputs."""
+    folder = root / ".engine/golden"
+    catalog, missing = {}, 0
+    if not (folder / "golden.yaml").is_file():
+        return catalog, missing
+    spec = gwstack.read_yaml(folder / "golden.yaml")
+    for name in ("static", "lint", "build", "test", "e2e", "e2e_full"):
+        if (cfg.get("commands") or {}).get(name):
+            catalog[name] = name
+    for kind in ("files", "checks"):
+        for i, case in enumerate(spec.get(kind) or [], 1):
+            key = f"{kind}.{i}"
+            catalog[key] = str(case.get("id") or key)
+            if "broken_run" in case:
+                catalog[key + ".broken"] = catalog[key] + ".broken"
+            if kind == "files" and case.get("file"):
+                path = (folder / case["file"]).resolve()
+                missing += int(not path.is_relative_to(folder.resolve()) or not path.is_file())
+    if (root / ".engine/evals/pipeline.yaml").is_file():
+        catalog["pipeline"] = "pipeline"
+    return catalog, missing
+
+
+def reconcile(rows, snapshot):
+    """Join an authorized read-only observation by identity. Never infer eligibility."""
+    require(ticket.text(snapshot["project"]), "Identify the tracker project")
+    by_id = {}
+    for issue in snapshot["issues"]:
+        key = issue["id"]
+        require(ticket.text(key) and key not in by_id and issue["project"] == snapshot["project"]
+                and isinstance(issue["state"], str) and issue["state"].strip(),
+                "Duplicate, malformed or foreign tracker row")
+        by_id[key] = issue["state"]
+    seen, matches, unmatched = set(), [], []
+    for row in rows:
+        key = row["tracker_id"]
+        if not key or key not in by_id:
+            unmatched.append(row["id"])
+            continue
+        matches.append(dict(row, tracker_state=by_id[key]))
+        seen.add(key)
+    return dict(project=snapshot["project"], snapshot_digest=ticket.digest(snapshot), matches=matches,
+                unmatched_local=unmatched, outside_plan=sorted(by_id.keys() - seen),
+                shared_links=sorted(k for k in seen if sum(r["tracker_id"] == k for r in matches) > 1),
+                eligibility="unverified", dispatch=False)
+
+
 def inventory(repo, sources=()):
     """Return a current input binding. Never consult a project-specific solution or assume a stack."""
     root = Path(repo).resolve()
@@ -54,12 +102,13 @@ def inventory(repo, sources=()):
         if spec and not re.match(r"^\w+://", spec) and (root / spec).is_file():
             names.add(spec)
     if ".engine/plan.md" in names:
-        rows = gwstack.plan_tickets(read(root, ".engine/plan.md"), strict=True)
+        rows = gwstack.plan_tickets(read(root, ".engine/plan.md"), strict=True, include_tracker=True)
+    catalog, missing = declared(root, cfg)
     if ".engine/golden/golden.yaml" in names and cfg:
         try:
             jobs = job_map(root)
         except cut.ship.Stop as exc:
-            holds.append(str(exc))
+            holds.append(f"{missing} missing or out-of-scope acceptance files." if missing else str(exc))
     if not jobs:
         holds.append("Verify the complete acceptance contract before pickup.")
     for command in jobs.values():
@@ -69,8 +118,10 @@ def inventory(repo, sources=()):
                     and (root / arg).resolve().is_relative_to(root) and (root / arg).is_file()):
                 names.add(arg)
     inputs = fingerprint(root, sorted(names))
-    return dict(action="derive", source_digest=ticket.digest([inputs, jobs]), sources=sorted(names),
-                existing=[dict(id=r["id"], local_state=r["state"], blockers=r["blocked_by"]) for r in rows],
+    return dict(action="derive", source_digest=ticket.digest([inputs, jobs, missing]), sources=sorted(names),
+                declared_jobs=catalog, missing_files=missing, verification_bound=bool(jobs),
+                existing=[dict(id=r["id"], tracker_id=r["tracker_id"], local_state=r["state"],
+                               blockers=r["blocked_by"]) for r in rows],
                 current_project_cap=(cfg.get("swarm") or {}).get("max_agents"), frozen_jobs=jobs, gates=holds,
                 instruction="Read the approved outcomes and current code. Derive candidate graphs before scoring.")
 
@@ -126,7 +177,8 @@ def compare(repo, evidence):
             for k, v in evidence["available"].items()), "Cite evidence for each available artifact")
     jobs = dict(snapshot["frozen_jobs"])
     extra = evidence["proposed_checks"]
-    require(isinstance(extra, dict) and not jobs.keys() & extra.keys(), "Cannot replace frozen checks")
+    reserved = jobs.keys() | snapshot["declared_jobs"].keys() | set(snapshot["declared_jobs"].values())
+    require(isinstance(extra, dict) and not reserved.intersection(extra), "Cannot replace frozen checks")
     for key, argv in extra.items():
         require(ticket.text(key) and isinstance(argv, list) and argv and all(ticket.text(x) for x in argv),
                 "Proposed checks require a name and argument vector")
@@ -139,7 +191,7 @@ def compare(repo, evidence):
     additions = {k: v for k,v in extra.items() if k in used or k.removesuffix(".broken") in used}
     return dict(snapshot, action="proposal_only", approved=False, dispatch=False, live_eligibility="unverified",
                 input_digest=ticket.digest(evidence), alternatives=options, recommendation=selected["name"],
-                proposed_checks=additions, final_jobs=sorted(snapshot["frozen_jobs"].keys() | additions.keys()),
+                proposed_checks=additions, final_jobs=sorted((snapshot["frozen_jobs"] or snapshot["declared_jobs"]).keys() | additions.keys()),
                 costs=evidence["costs"], units="relative effort",
                 first=[t["id"] for t in selected["tickets"] if not t["start"]],
                 projected_peak=selected["peak"], proposed_profile=selected["profile"], draft=selected["draft"])
@@ -156,8 +208,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--source", action="append", default=[])
-    parser.add_argument("--stdin", action="store_true", help="Score freshly derived alternatives")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--stdin", action="store_true", help="Score freshly derived alternatives")
+    modes.add_argument("--tracker", action="store_true", help="Compare tracker snapshot from stdin without writes")
     args = parser.parse_args()
     result = preview(args.repo, json.load(sys.stdin) if args.stdin else None, args.source)
+    if args.tracker and result["action"] == "derive":
+        try:
+            result["tracker"] = reconcile(result["existing"], json.load(sys.stdin))
+        except (KeyError, ValueError, TypeError, RuntimeError, cut.ship.Stop) as exc:
+            result = dict(action="revalidate", reason=str(exc))
     print(json.dumps(result))
     sys.exit(int(result["action"] == "revalidate"))
