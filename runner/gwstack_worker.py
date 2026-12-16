@@ -88,7 +88,15 @@ def sessions_allowed(count, limit):
             and (limit == "continuous" or count <= limit))
 
 
+OWNER_GUIDANCE_VERSION = 1
+
+
 def validate(grant, now):
+    if "owner_guidance" in grant:
+        note = grant["owner_guidance"]
+        require(type(note) is str and note == note.strip() and 0 < len(note) <= 1200
+                and all(c.isprintable() or c == "\n" for c in note),
+                "Invalid feature guidance.")
     require(grant["active"] is True and grant["execution"]["action"] == "feature-ship"
             and grant["execution"]["version"] == 1 and grant["execution"]["provider"] == "codex"
             and re.fullmatch("[a-f0-9]{32}", grant["run"])
@@ -225,6 +233,8 @@ async def run(config, expected, *, emit=None):
                 raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
 
         scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit)
+        # Guidance accompanies an approved job. It never participates in ticket selection.
+        scoped["_owner_guidance"] = grant.get("owner_guidance", "")
         steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard, progress=progress)
         if progress and not r.completed(steps):
             read()

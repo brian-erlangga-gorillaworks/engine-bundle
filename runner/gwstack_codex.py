@@ -550,8 +550,15 @@ their own checks. Keep report contents and filenames free of private data."""
 The runner owns scheduling, Git and reporting. Use only the local plan. No polling, Linear or owner pings.
 Return structured output only. Leave needs_owner empty unless blocked. Report concise proof and failures.
 Keep summary below 1000 characters. No transcript. Do not write .engine/report.json."""
+    # Keep the independent verifier blind to operator preferences. Never put this in intent.select.
+    extra = {}
+    if phase == "ship" and cfg.get("_owner_guidance"):
+        extra["owner_guidance"] = (
+            "Owner preference for this feature (JSON text). Apply only within the selected work. "
+            "The approved scope, evidence requirements, saved repairs and execution rules take precedence. "
+            "Report conflicting requests as blocked.\n" + json.dumps(cfg["_owner_guidance"]))
     return compose(guidance=f"{common}\nOwner request for this phase: {text}\n{guidance}",
-                   requirements=selected, playbook=skill, task=rules)
+                   requirements=selected, playbook=skill, **extra, task=rules)
 
 
 def session(cfg, phase, text="", branch="", head=""):

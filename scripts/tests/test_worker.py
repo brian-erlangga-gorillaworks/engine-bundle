@@ -86,6 +86,26 @@ desk:
         return w.dispatch(SimpleNamespace(read=lambda: self.registry), self.transport, self.claims,
                           lambda: deepcopy(self.grant), send or self.send)
 
+    def test_owner_guidance_stays_with_builders(self):
+        self.reject = True
+        note = "Exercise duplicate titles before resubmission."
+        self.grant["owner_guidance"] = note
+        self.approval.write_text(json.dumps(self.grant))
+        receipt = self.dispatch()
+        self.assertEqual(receipt["state"], "qa-ready")
+        self.assertEqual([call.args[1] for call in self.invoke.call_args_list],
+                         ["ship", "sweep", "review"] * 2)
+        for call in self.invoke.call_args_list:
+            self.assertEqual(note in call.args[2], call.args[1] == "ship")
+        self.assertIn("Return exact search hits.", self.invoke.call_args_list[3].args[2])
+        self.assertNotIn(note, str(receipt))
+        self.assertNotIn(note, (self.f.state / "runs.jsonl").read_text())
+
+    def test_invalid_owner_guidance(self):
+        for bad in ("", " ", True, 7, "a"*1201, "bad" + chr(0)):
+            with self.assertRaises(ValueError):
+                w.validate(dict(self.grant, owner_guidance=bad), time.time())
+
     def test_feature_worker_repair_and_exact_review(self):
         self.reject = True
         receipt = self.dispatch()
