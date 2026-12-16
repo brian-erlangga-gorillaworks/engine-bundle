@@ -30,6 +30,8 @@ When replacing an implementation, keep the behavior and update the test referenc
 | controls | Require the intended negative control to fail | `test_proof.ProofTest.test_only_intended_failure_is_a_negative_control` |
 | skips | Reject skipped, retried or empty browser evidence | `test_proof.ProofTest.test_playwright_rejects_skips_empty_expected_failures_and_retries` |
 | prevention | Reject vacuous regression checks | `test_correct.CorrectTest.test_rule_runs_on_new_checkout_and_vacuous_driver_fails` |
+| hill_signal | Reject noisy gains, regressions and hard limit breaches | `test_hillclimb.Scoring.test_training_gain_noise_and_guard_cannot_mask_regressions` |
+| hill_scope | Keep experimental pipeline evidence isolated from approved answers and baselines | `test_hillclimb.Scoring.test_pipeline_trial_preserves_answers_and_detects_leakage` |
 | pipeline | Detect a field regression against the saved baseline | `test_pipeline_eval.EvalTest.test_passes_then_baseline_then_catches_regression` |
 | risk | Hold high-risk paths and oversized changes for a human | `test_review.ClassifyTest.test_risky_paths_size_and_ai` |
 | human | Require one current independent approval on risky work | `test_shadow.Decisions.test_risky_needs_one_current_independent_vote` |

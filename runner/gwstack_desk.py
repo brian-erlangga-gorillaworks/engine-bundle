@@ -16,7 +16,7 @@ def engine_digest(root=runner.ENGINE):
     root = Path(root)
     digest = hashlib.sha256()
     for pattern in ("runner/gwstack*.py", "scripts/gwstack*.py", "skills/**/*.md",
-                    "codex/skills/**/*.md", "evals/checks/*", "templates/engine/config.yaml", "ENGINE.md"):
+                    "codex/skills/**/*.md", "codex/skills/**/*.py", "evals/checks/*", "templates/engine/config.yaml", "ENGINE.md"):
         for path in sorted(root.glob(pattern), key=lambda p: p.relative_to(root).as_posix()):
             if path.is_file():
                 digest.update(path.relative_to(root).as_posix().encode() + b"\0")

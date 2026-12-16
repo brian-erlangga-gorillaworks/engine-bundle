@@ -20,6 +20,8 @@ import asyncio
 import contextlib
 import datetime as dt
 import glob
+import hashlib
+from pathlib import Path
 import json
 import os
 import re
@@ -48,6 +50,18 @@ def load_tasks(ids: list[str] | None = None) -> list[dict]:
     if missing:
         raise SystemExit(f"no such task: {', '.join(sorted(missing))}")
     return tasks
+
+
+def eval_identity(tasks):
+    """Keep fixtures, task prompts and hidden checks fixed while tuning an engine skill."""
+    root = Path(EVALS)
+    h = hashlib.sha256(json.dumps(tasks, sort_keys=True).encode())
+    for folder in ["checks", *sorted({"fixtures/" + t["fixture"] for t in tasks})]:
+        for path in sorted((root / folder).rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+                h.update(path.relative_to(root).as_posix().encode() + b"\0")
+                h.update(hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()
 
 
 def fill(cmd: str, repo: str) -> tuple[str, dict[str, str]]:
@@ -92,10 +106,14 @@ async def run_task(task: dict, spell_runner: Callable, keep: bool = False) -> di
                "linear": {"api_key_env": "GWSTACK_EVAL_NO_LINEAR"}}
         step = await spell_runner(cfg, task["spell"], task.get("input", ""), float(task.get("budget_usd", 10)))
         bugs, checks = run_checks(task, repo)
+        measured = (all(type(step.get(k)) is int for k in ("tokens_in", "tokens_out"))
+                    and step["tokens_in"] > 0 and step["tokens_out"] >= 0 and not step.get("partial_usage"))
         return {"id": task["id"], "spell": task["spell"], "pass": bugs == 0 and step.get("ok", False),
                 "bugs": bugs, "minutes": round(step.get("seconds", 0) / 60, 2),
-                "tokens": int(step.get("tokens_in", 0)) + int(step.get("tokens_out", 0)),
-                "cost_usd": round(float(step.get("cost_usd", 0)), 4), "turns": step.get("turns", 0),
+                "usage_complete": measured, "seconds": step.get("seconds"),
+                "tokens": step["tokens_in"] + step["tokens_out"] if measured else None,
+                "cost_usd": (None if step.get("cost_unknown") or step.get("cost_usd") is None
+                             else round(float(step["cost_usd"]), 4)), "turns": step.get("turns", 0),
                 "subtype": step.get("subtype", ""), "checks": checks, **({"repo": repo} if keep else {})}
 
 
@@ -111,9 +129,14 @@ def aggregate(runs: list[dict]) -> dict:
         by.setdefault(r["id"], []).append(r)
     tasks = {}
     for tid, rs in by.items():
-        tasks[tid] = {"pass": all(r["pass"] for r in rs), "runs": len(rs),
-                      **{k: statistics.median(r[k] for r in rs) for k in ("bugs", "minutes", "tokens", "cost_usd")}}
-    total = {k: round(sum(t[k] for t in tasks.values()), 4) for k in ("bugs", "minutes", "tokens", "cost_usd")}
+        tasks[tid] = {"pass": all(r["pass"] for r in rs), "runs": len(rs)}
+        for k in ("bugs", "minutes", "tokens", "cost_usd"):
+            values = [r[k] for r in rs]
+            tasks[tid][k] = None if None in values else statistics.median(values)
+    total = {}
+    for k in ("bugs", "minutes", "tokens", "cost_usd"):
+        values = [t[k] for t in tasks.values()]
+        total[k] = None if None in values else round(sum(values), 4)
     total["passed"] = sum(t["pass"] for t in tasks.values())
     total["tasks"] = len(tasks)
     return {"tasks": tasks, "total": total}
@@ -128,30 +151,43 @@ def git_sha() -> str:
 
 def compare(result: dict, baseline: dict, thresholds: dict = THRESHOLDS) -> list[str]:
     out = []
+    if baseline.get("contract") and result.get("contract") != baseline["contract"]:
+        out.append("evaluation tasks or grading fixtures changed")
     for tid, base in baseline.get("tasks", {}).items():
         now = result["tasks"].get(tid)
         if now is None:
+            out.append(f"{tid}: missing baseline task")
             continue
+        if base.get("runs") and now.get("runs") != base["runs"]:
+            out.append(f"{tid}: repeat count changed")
         if base["pass"] and not now["pass"]:
             out.append(f"{tid}: passed in the baseline, fails now")
         if now["bugs"] > base["bugs"]:
             out.append(f"{tid}: bugs {base['bugs']} -> {now['bugs']}")
         for key, limit in thresholds.items():
-            if base[key] > 0 and now[key] > base[key] * (1 + limit):
+            if base[key] is None:
+                continue
+            if now[key] is None:
+                out.append(f"{tid}: {key} no longer measured")
+            elif base[key] > 0 and now[key] > base[key] * (1 + limit):
                 out.append(f"{tid}: {key} {base[key]} -> {now[key]} (over +{limit:.0%})")
     return out
 
 
 def table(result: dict, baseline: dict | None = None) -> str:
+    def display(value, prefix=""):
+        return "unknown" if value is None else f"{prefix}{value}"
+
     rows = ["| task | pass | bugs | minutes | tokens | cost |", "|---|---|---|---|---|---|"]
     for tid, t in sorted(result["tasks"].items()):
         b = (baseline or {}).get("tasks", {}).get(tid)
-        delta = lambda k: f" ({t[k] - b[k]:+g})" if b else ""  # noqa: E731
+        def delta(k):
+            return f" ({t[k] - b[k]:+g})" if b and None not in (t[k], b[k]) else ""
         rows.append(f"| {tid} | {'yes' if t['pass'] else 'NO'} | {t['bugs']}{delta('bugs')} | {t['minutes']}{delta('minutes')} "
-                    f"| {t['tokens']}{delta('tokens')} | ${t['cost_usd']}{delta('cost_usd')} |")
+                    f"| {display(t['tokens'])}{delta('tokens')} | {display(t['cost_usd'], '$')}{delta('cost_usd')} |")
     tot = result["total"]
     rows.append(f"\n{tot['passed']}/{tot['tasks']} passed, {tot['bugs']} bugs, {tot['minutes']} min, "
-                f"{tot['tokens']} tokens, ${tot['cost_usd']}")
+                f"{display(tot['tokens'])} tokens, {display(tot['cost_usd'], '$')}")
     return "\n".join(rows)
 
 
@@ -187,11 +223,17 @@ def main(argv: list[str] | None = None) -> int:
             from gwstack_runner import run_spell  # type: ignore
             spell_runner = run_spell
         runs = []
-        for task in load_tasks(args.task):
+        tasks = load_tasks(args.task)
+        if args.repeat < 1 or not tasks or any(not t.get("checks") for t in tasks):
+            p.error("need positive repeats and checked tasks")
+        contract = eval_identity(tasks)
+        for task in tasks:
             for i in range(args.repeat):
                 print(f"running {task['id']} ({i + 1}/{args.repeat})", file=sys.stderr, flush=True)
                 runs.append(asyncio.run(run_task(task, spell_runner, args.keep)))
-        result = {"at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "engine": git_sha(),
+        if eval_identity(load_tasks(args.task)) != contract:
+            p.error("tasks or grading fixtures changed during evaluation")
+        result = {"contract": contract, "at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "engine": git_sha(),
                   "dry_run": args.dry_run, **aggregate(runs), "runs": runs}
         out = args.out or os.path.join(EVALS, "results", f"{result['at'].replace(':', '')}-{result['engine'] or 'local'}.json")
         os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -230,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
             print("refusing: a dry run is not a baseline", file=sys.stderr)
             return 1
         keep = {k: result[k] for k in ("at", "engine", "tasks", "total")}
+        if "contract" in result:
+            keep["contract"] = result["contract"]
         with open(os.path.join(EVALS, "baseline.json"), "w", encoding="utf-8") as fh:
             json.dump(keep, fh, indent=2)
             fh.write("\n")

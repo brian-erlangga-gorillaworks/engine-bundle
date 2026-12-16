@@ -28,6 +28,12 @@ python -B scripts/gwstack_factory.py --live --builders 2 --out "$HOME/factory-li
 - Before repair, all three checks must detect the known regressions with code 42. The journey tests upload, preview, save, retry, reload and the stored row. The visual check measures text at 390 and 1440 CSS pixels. Absence of a browser, a missing command or a different failure cannot count as a detected seeded defect.
 - Compare elapsed seconds, billed sessions and token categories across repeated matched trials. Cached tokens are part of input. Null means unavailable, including dollar cost for a subscription. Never extrapolate a model speedup from scripted runs. Use the offline tests for repair, false green, human routing and publication boundaries. [One autonomous pass](autodelivery.md) is independently opt-in.
 
+## Optional hill climbing
+
+Use `$gwstack-hillclimb audit` in a Codex chat to review evaluation quality. Use `$gwstack-hillclimb improve` with a named goal and approved budget to test a single hypothesis per round. Read the [scoring instructions](../codex/skills/gwstack-hillclimb/references/scoring.md) for pipeline captures, recorded engine task runs or a portable local format.
+
+The [video](https://www.youtube.com/watch?v=rjI-Xieb9v8) and [Anthropic's evaluation guide](https://claude.dev/blog/automating-eval-design-and-hillclimbing/) inform this workflow. It works for prompts, plain parsers and workflow decisions. The local comparator uses no provider API. It requires separate case families, measures repeat variation and rejects hidden correctness losses. A one-off scripted factory run cannot establish generalization. Keep routine ship, publication approval and final acceptance separate.
+
 ## Recovering a sweep
 
 In headless Codex ship, the sweep saves confirmed findings in its own `.engine/sweep/<run>/bugs.json`. A timeout never passes verification. When usable findings exist, the runner keeps a checkpoint in its external state directory. It can send them straight to one builder if another build and sweep are allowed and three sessions remain for repair, resweep and fresh review. Otherwise run plain ship again after the budget is available. The runner checks the checkout, branch, commit and finding contents before reuse. Changed findings require reconciliation. Standalone report-only sweeps never start repairs.
