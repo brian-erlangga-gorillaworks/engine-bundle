@@ -279,8 +279,8 @@ def check_config(cfg: dict) -> list[str]:
             except ValueError as exc:
                 out.append(f"config: {exc}")
     max_agents = (cfg.get("swarm") or {}).get("max_agents", 6)
-    if not isinstance(max_agents, int) or not 1 <= max_agents <= 12:
-        out.append("config: swarm.max_agents must be a whole number from 1 to 12")
+    if max_agents != "auto" and (type(max_agents) is not int or max_agents < 1):
+        out.append("config: swarm.max_agents must be auto or a positive integer")
     strict = cfg.get("strict_paths", [])
     if not isinstance(strict, list) or not all(isinstance(x, str) and x for x in strict):
         out.append("config: strict_paths must be a list of globs")

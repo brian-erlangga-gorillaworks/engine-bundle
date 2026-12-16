@@ -43,6 +43,7 @@ import gwstack_claude as claude
 import gwstack_codex as codex  # noqa: E402
 import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
+import gwstack_feature as feature_gate
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
 import gwstack_ticket as ticket_gate  # noqa: E402
@@ -347,7 +348,60 @@ def project_lock(cfg: dict):
 
 def paused(cfg: dict) -> bool:
     return (Path(cfg["state_dir"]) / "paused").exists() or (
-        gwstack.load_status(cfg["repo"]).get("run", {}).get("state") == "paused")
+        gwstack.load_status(cfg["repo"]).get("run", {}).get("state") in ("paused", "stopped"))
+
+
+def pause_info(cfg):
+    import hashlib
+    repo = str(Path(cfg["repo"]).resolve())
+    run = gwstack.load_status(repo).get("run", {})
+    marker = Path(cfg["state_dir"]) / "paused"
+    project = gwstack.load_config(repo)
+    external = marker.exists()
+    view = dict(repo=repo, marker=external, project_state=run.get("state"),
+                stop_reason=run.get("stop_reason", ""), paused=paused(cfg),
+                required_ci=bool((project.get("ci") or {}).get("required_workflows")),
+                delivery_enabled=(cfg.get("delivery") or {}).get("enabled") is True)
+    try:
+        branch, head = ship.feature(cfg)
+        view.update(branch=branch, head=head)
+        if (run.get("branch") not in (None, "", branch) or run.get("head") not in (None, "", head)
+                or project.get("branch", {}).get("feature") != branch):
+            raise ship.Stop("Reconcile the project branch and revision.")
+        if run.get("state") == "stopped":
+            raise ship.Stop("Explicit stop requires a separate owner decision.")
+        if run.get("state") == "paused":
+            if cfg.get("desk") or run.get("branch") != branch or run.get("hold") or run.get("needs_human_review"):
+                raise ship.Stop("Use the owner workflow to reconcile this hold.")
+            snapshot = [view, str(marker.resolve()), marker.stat().st_mtime_ns if external else None,
+                        Path(gwstack.status_path(repo)).read_bytes().hex()]
+            view["resume_token"] = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+    except ship.Stop as exc:
+        view["hold"] = str(exc)
+    return view
+
+
+def resume_scope(cfg, token):
+    marker = Path(cfg["state_dir"]) / "paused"
+    info = pause_info(cfg)
+    if info["project_state"] == "stopped" or cfg.get("desk"):
+        raise ship.Stop("Resume held. Use the authorized owner workflow.")
+    if info["project_state"] == "paused" or token:
+        with project_lock(cfg):
+            status = gwstack.load_status(cfg["repo"])
+            if not token or pause_info(cfg).get("resume_token") != token:
+                raise ship.Stop("Use status to inspect the current pause and supply its exact --resume-token.")
+            ship.pin(cfg, info["branch"], info["head"])
+            if pause_info(cfg).get("resume_token") != token:
+                raise ship.Stop("Pause changed during resume.")
+            if info["marker"]:
+                marker.unlink()
+            status["run"].update(state="running", stop_reason="")
+            gwstack.save_status(cfg["repo"], status)
+    else:
+        marker.unlink(missing_ok=True)
+    if paused(cfg):
+        raise ship.Stop("Still paused. Inspect status.")
 
 
 def spent_today(cfg: dict, day: str | None = None) -> float:
@@ -400,6 +454,8 @@ async def paid(cfg, budget, job):
         step.update(provider="codex", sessions=1)
         if cfg.get("_escalated"):
             step["escalated"] = True
+        if cfg.get("_sweep_scope"):
+            step["coverage"] = cfg["_sweep_scope"]["kind"]
         if cfg.get("_repair_review"):
             step.update(repair_review=True, review_base=cfg["_pr_base"])
         if cfg.get("_ticket"):
@@ -508,8 +564,9 @@ def capacity_problem(cfg, sessions):
     if "ticket_checks" in cfg["codex"]:
         rows = gwstack.plan_tickets(Path(cfg["repo"], ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
         tickets = sum(t["state"] in ("ready", "todo") for t in rows)
-        if tickets > cycle_allowance(cfg) or tickets * 2 + 2 > sessions:
-            return f"Plan needs {tickets} serial builds and {tickets * 2 + 2} sessions including reviews."
+        cost = 3 if (cfg.get("delivery") or {}).get("publish_tickets") is True else 2
+        if tickets > cycle_allowance(cfg) or tickets * cost + 2 > sessions:
+            return f"Plan needs {tickets} serial builds and {tickets * cost + 2} sessions including reviews."
         return ""
     if builds > cycle_allowance(cfg) or builds + 2 > sessions:
         return (f"Plan needs {builds} build cycles and at least {builds + 2} sessions including sweep "
@@ -554,6 +611,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
 
     units = local and "ticket_checks" in cfg["codex"]
     active_units = {}
+    campaign = None
     early_review = False
     checked_repair = None
     review_changes = focused and cfg["codex"].get("review_repairs", units) is True
@@ -668,7 +726,18 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             "repair": bool(status == "ship" and rejected),
                             "escalated": bool(status == "ship" and escalated),
                             "active_agents": [active] if active else list(active_units.values()),
-                            "builds": builds, "sweeps": sweeps, "reviews": reviews,
+                            "coverage": campaign.rows[-1]["kind"] if campaign and campaign.rows else None,
+                            "builds": (sum(s.get("spell") == "ship" or s.get("unit_phase") == "ship"
+                                            for s in history) if units else builds),
+                            "sweeps": sweeps,
+                            "reviews": reviews + sum(s.get("unit_phase") == "review" for s in history),
+                            "ticket_rounds": [
+                                dict(ticket=s["unit"], base=s["unit_base"], head=v.get("head"),
+                                     verdict=v.get("verdict", "held"), counts={
+                                         p: sum(x.get("priority") == p for x in v.get("findings", []))
+                                         for p in ("red", "yellow", "blue")})
+                                for s in history if s.get("unit_phase") == "review"
+                                for v in [s.get("report") or {}]],
                             **usage,
                             **({"session_limit": reserve.limit, "extensions": reserve.grants} if reserve else {}),
                             "updated_at": gwstack.now()})
@@ -682,6 +751,11 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             pass
 
     try:
+        if feature_gate.enabled(cfg):
+            cfg = feature_gate.automatic(cfg)
+            units = True
+            compact = True
+            review_changes = focused
         while True:
             if paused(cfg):
                 raise ship.Stop("Paused. Resume when ready.")
@@ -834,20 +908,18 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 picks = parallel.select(cfg, budget)
                 if not picks:
                     raise ship.Stop("Map the next eligible change to explicit, non-overlapping paths and checks.")
-                if progress:
-                    progress.before("ship", head, {key for key, _ in picks})
                 start = len(history)
                 try:
                     await parallel.reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused,
-                                            history, budget, authorize_phase, unit_check, review_repairs, unit_activity)
+                                            history, budget, authorize_phase, unit_check, review_repairs, unit_activity,
+                                            progress=progress, save=atomic_json)
                 finally:
                     remaining -= sum(s["sessions"] for s in history[start:])
-                    reviews += sum(s.get("spell") == "review" for s in history[start:])
+                    # Unit reviews have their own per-ticket allowance.
                 head = ship.feature(cfg, branch)[1]
                 if authorize_phase:
                     authorize_phase("ship", branch, head)
-                if progress:
-                    progress.committed(head)
+                rejected = None
                 instruction = ship.work_left(cfg)
                 if not instruction:
                     phase = "sweep"
@@ -866,6 +938,10 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 scoped["_cli_activity"] = activity
             if local and phase == "sweep":
                 scoped["_prior_rules"] = repairs.rules[:24]
+                if feature_gate.enabled(cfg):
+                    campaign = campaign or feature_gate.Campaign(cfg, branch, atomic_json)
+                    scoped["_sweep_scope"] = campaign.reserve(head)
+                    record(phase)
             if phase == "sweep" and compact and evidence:
                 scoped["_verified_cases"] = evidence["cases"]
             if phase == "ship" and focused and rejected:
@@ -924,6 +1000,11 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if local and phase == "sweep" and step.get("sweep_run"):
                 checkpoint = findings.collect(cfg["repo"], branch, head, step["sweep_run"],
                                               required=focused and step.get("ok", False))
+                if campaign and step.get("subtype") == "timeout":
+                    if checkpoint:
+                        atomic_json(pending, checkpoint)
+                        remember({}, checkpoint)
+                    raise ship.Stop("Incomplete feature sweep. Reconcile coverage and saved findings.")
                 if checkpoint and step.get("subtype") == "timeout":
                     atomic_json(pending, checkpoint)
                     remember({}, checkpoint)
@@ -991,6 +1072,12 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                         raise ship.Stop("Sweep reported proven defects without open bugs. Reconcile the report.")
                 if problem:
                     remember(rep, checkpoint)
+                if campaign:
+                    campaign.complete(head, step["sweep_run"], checkpoint, problem)
+                    if not problem:
+                        scope_review += (" Inspect the campaign coverage, including retest evidence and all previous "
+                                         "findings. Block incomplete coverage. " + json.dumps(campaign.rows))
+                        rep["campaign"] = campaign.rows
                 if not problem:
                     if not evidence:
                         evidence = await verify()
@@ -1013,6 +1100,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     if focused and (findings.triage(cfg["repo"], reviewed_run, head, required=True) != items
                                     or findings.collect(cfg["repo"], branch, head, reviewed_run, required=True)):
                         raise ship.Stop("Sweep findings changed during review. Repeat the sweep.")
+                    if campaign:
+                        campaign.confirm()
                     if authorize_phase:
                         authorize_phase("ready", branch, head)
                     if progress:
@@ -1022,6 +1111,13 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                                       "verification": evidence}
                     atomic_json(report_path, step["report"])
                     atomic_json(Path(cfg["state_dir"]) / "qa-delivery.json", shadow.receipt(cfg["repo"], step["report"]))
+                    def publication_guard():
+                        if paused(cfg) or ship.work_left(cfg):
+                            raise ship.Stop("Paused or queue changed before publication.")
+                        if authorize_phase:
+                            authorize_phase("ready", branch, head)
+                        proof.confirm(cfg, branch, head, evidence["inputs"])
+                    delivery.publish_verified(cfg, branch, head, publication_guard, atomic_json)
                     hold.unlink(missing_ok=True)
                     pending.unlink(missing_ok=True)
                     if local:
@@ -1384,6 +1480,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--post", help="github:OWNER/REPO#N or linear:ISSUE")
     for name in ("loop", "watch", "check", "status", "pause", "resume"):
         c = sub.add_parser(name)
+        if name == "resume":
+            c.add_argument("--resume-token")
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
     shadow.arguments(sub.add_parser("shadow"))
@@ -1433,15 +1531,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "pause":
             root.mkdir(parents=True, exist_ok=True)
             marker.touch()
+        error = ""
         if args.cmd == "resume":
-            marker.unlink(missing_ok=True)
+            try:
+                resume_scope(cfg, args.resume_token)
+            except (ship.Stop, BlockingIOError) as exc:
+                error = str(exc) or "Active writer holds the runner lock."
         state = root / "ship.json"
         info = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"state": "idle"}
         key = "daily_sessions_left" if local else "daily_usd_left"
         left = budget_left(cfg)
-        print(json.dumps({**info, "paused": paused(cfg), key: "continuous" if math.isinf(left) else left},
-                         indent=2, allow_nan=False))
-        return 0
+        view = pause_info(cfg)
+        print(json.dumps({**info, "control": view, "paused": view["paused"], "resume_error": error,
+                          key: "continuous" if math.isinf(left) else left}, indent=2, allow_nan=False))
+        return int(bool(error))
     if args.cmd == "check":
         problems = check_config(cfg)
         if local and not problems:

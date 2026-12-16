@@ -350,8 +350,10 @@ class ModesTest(unittest.TestCase):
     def test_swarm_size_checked(self) -> None:
         cfg = gwstack.load_config(tempfile.gettempdir() + "/no-such-repo")
         self.assertEqual(cfg["swarm"]["max_agents"], 6)
-        self.assertIn("config: swarm.max_agents must be a whole number from 1 to 12",
-                      gwstack.check_config({**cfg, "swarm": {"max_agents": 40}}))
+        for width in ("auto", 40):
+            self.assertFalse(any("max_agents" in e for e in gwstack.check_config({**cfg, "swarm": {"max_agents": width}})))
+        self.assertIn("config: swarm.max_agents must be auto or a positive integer",
+                      gwstack.check_config({**cfg, "swarm": {"max_agents": 0}}))
 
 
 class ScanV1Test(unittest.TestCase):

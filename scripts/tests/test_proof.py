@@ -107,7 +107,9 @@ class ProofTest(unittest.TestCase):
         self.assertEqual(batches[1], [jobs[:2], [jobs[4]]])
         with self.assertRaises(proof.ship.Stop):
             list(proof.verification_batches(jobs, dict(policy, jobs=["unknown"]), set()))
-        for bad in (dict(policy, workers=5), dict(policy, jobs=["e2e","e2e"]), dict(policy, prevention=1)):
+        for width in (5, "auto"):
+            self.assertGreaterEqual(proof.lane_policy(dict(verification_lanes=dict(policy, workers=width)))["workers"], 1)
+        for bad in (dict(policy, workers=0), dict(policy, jobs=["e2e","e2e"]), dict(policy, prevention=1)):
             with self.assertRaises(proof.ship.Stop):
                 proof.lane_policy(dict(verification_lanes=bad))
 

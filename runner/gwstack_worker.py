@@ -48,7 +48,7 @@ def describe(cfg):
             and Path(cfg["engine"]).resolve() == Path(r.ENGINE).resolve()
             and not Path(r.ENGINE).resolve().is_relative_to(repo)
             and cfg["provider"] == "codex" and (opts["parallel_builders"] == 1 or
-                (type(opts["parallel_builders"]) is int and 2 <= opts["parallel_builders"] <= 4
+                ((opts["parallel_builders"] == "auto" or (type(opts["parallel_builders"]) is int and opts["parallel_builders"] >= 2))
                  and isinstance(opts.get("ticket_checks"), dict) and bool(opts["ticket_checks"])))
             and opts.get("focused_repairs") is True and cfg["delivery"]["enabled"] is False
             and cfg["delivery"]["autonomous"] is False and not any(k.startswith("_") for k in cfg),
@@ -135,6 +135,20 @@ class Progress:
         except Exception:
             raise r.ship.Stop("Tracker acknowledgment missing. Reconcile the run.") from None
         self.failed = False
+
+    def claim_unit(self, key, head):
+        require(head == self.head and key in self.pending() and key in self.allowed - self.active - self.finished,
+                "Unexpected ticket claim.")
+        self.active.add(key)
+        self.send("unit-build", {key})
+
+    def finish_unit(self, key, head):
+        require(head != self.head and key in self.active and
+                self.pending() == self.allowed - self.finished - {key}, "Unexpected ticket revision.")
+        self.head = head
+        self.send("unit-review", {key})
+        self.finished.add(key)
+        self.active.remove(key)
 
     def before(self, phase, head, selected=None):
         require(head == self.head or self.active, "Unexpected revision.")

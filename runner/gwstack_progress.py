@@ -84,12 +84,24 @@ def preview(project, team, tasks, *, query=r.linear_api):
     require(0 < len(keys) <= 25 and len(keys) == len(set(keys))
             and all(r.shadow.ISSUE.fullmatch(k) for k in keys), "Duplicate, invalid or excessive issue scope.")
     rows = {key: read_issue(query, project, team, key) for key in keys}
+    dependencies = {}
+    task_of = {k: t for t, group in tasks.items() for k in group}
     for group in tasks.values():
         for key in group:
             row = rows[key]
             require(not nodes(row["children"]) and row["state"]["name"] == "Todo"
                     and row["state"]["type"] == "unstarted", "Expected unclaimed Todo leaves.")
-            check_blockers(row, group)
+            check_blockers(row, keys)
+            edges = sorted({rel["issue"]["identifier"] for rel in nodes(row["inverseRelations"])
+                            if rel["type"] == "blocks" and rel["issue"]["identifier"] in task_of
+                            and rel["issue"]["identifier"] not in group})
+            if edges:
+                dependencies[key] = edges
+    pending = {k: {task_of[b] for item in v for b in dependencies.get(item, [])} for k, v in tasks.items()}
+    while pending:
+        ready = {k for k, deps in pending.items() if not deps}
+        require(ready, "Resolve the ticket dependency cycle.")
+        pending = {k: deps - ready for k, deps in pending.items() if k not in ready}
     rollup = {key: row["parent"]["identifier"] for key, row in rows.items() if row["parent"]}
     parents = sorted(set(rollup.values()))
     for key in parents:
@@ -106,6 +118,7 @@ def preview(project, team, tasks, *, query=r.linear_api):
     tags = nodes(query(LABEL, {"team": team})["issueLabels"])
     require(len(tags) == 1 and tags[0]["name"] == "agent-blocked", "Confirm the existing blocked label.")
     return dict(project=project, team=team, tasks=tasks, parents=parents, rollup=rollup, blocked=tags[0]["id"],
+                **({"dependencies": dependencies} if dependencies else {}),
                 versions={key: [row["id"], row["updatedAt"]] for key, row in rows.items()})
 
 
@@ -136,7 +149,8 @@ class Tracker:
         row = read_issue(self.query, self.project, self.team, key)
         require(self.versions[key] == [row["id"], row["updatedAt"]] and not held(set(labels(row))),
                 "Ticket changed or held. Reconcile before continuing.")
-        check_blockers(row, self.groups.get(key, ()))
+        deps = self.plan.get("dependencies", {}).get(key, [])
+        check_blockers(row, list(self.groups.get(key, ())) + deps)
         if key in self.groups:
             require(not nodes(row["children"]) and (row["parent"] or {}).get("identifier")
                     == self.plan["rollup"].get(key), "Task hierarchy changed.")
@@ -196,10 +210,23 @@ class Tracker:
                 and r.shadow.SHA.fullmatch(event["head"]), "Stale progress event.")
         stage, batch = event["stage"], set(event["tasks"])
         tasks = self.plan["tasks"]
-        require(batch and batch <= tasks.keys() and stage in ("build", "review", "check", "held", "qa-ready")
+        require(batch and batch <= tasks.keys() and stage in ("build", "review", "unit-build", "unit-review", "check", "held", "qa-ready")
                 and (stage == "held" or not event.get("reason")),
                 "Invalid progress event.")
-        if stage == "build":
+        if stage in ("build", "unit-build"):
+            verified = {k for task in self.finished for k in tasks[task]}
+            require(all(set(self.plan.get("dependencies", {}).get(k, [])) <= verified
+                        for t in batch for k in tasks[t]), "Prerequisites still need independent verification.")
+        if stage == "unit-build":
+            require(len(batch) == 1 and event["head"] == self.head and not batch & (self.active | self.finished),
+                    "Invalid isolated claim.")
+            self.active.update(batch)
+        elif stage == "unit-review":
+            require(len(batch) == 1 and batch <= self.active and event["head"] != self.head,
+                    "Missing isolated revision.")
+            self.finished.update(batch)
+            self.active -= batch
+        elif stage == "build":
             require((not self.active and event["head"] == self.head) or self.active == batch,
                     "Another batch is active or its revision changed.")
             if not self.active:
@@ -230,7 +257,7 @@ class Tracker:
             if stage == "held":
                 self.write(rows[key], reason=event["reason"])
             else:
-                self.write(rows[key], ACTIVE if stage == "build" else REVIEW)
+                self.write(rows[key], ACTIVE if stage in ("build", "unit-build") else REVIEW)
         for parent in self.plan["parents"]:
             children = {c["identifier"] for c in nodes(rows[parent]["children"])}
             if stage != "held" and children.intersection(keys):

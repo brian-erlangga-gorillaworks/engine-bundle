@@ -107,7 +107,7 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
     return tickets
 
 
-def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
+def _select(tickets: dict, status: dict, deps: dict, cap: int | str) -> dict:
     qa = next(d for d in deps if deps[d]["room"] == "qa")
     active = {k: t["touches"] if t.get("department") in deps else []
               for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
@@ -160,8 +160,8 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
             reason = reason or f"Resolve local ownership for {key} with paths or a configured slot"
             continue
         # Reserve one QA slot unless QA is already counted or a one-agent run must alternate.
-        reserve = int(cap > 1 and dept != qa and not used[qa])
-        if used.total() + reserve >= cap or used[dept] >= deps[dept].get("parallel", 1):
+        reserve = int(cap != "auto" and cap > 1 and dept != qa and not used[qa])
+        if cap != "auto" and (used.total() + reserve >= cap or used[dept] >= deps[dept].get("parallel", 1)):
             reason = reason or f"{key} waiting for an agent slot"
             waiting_for_slot = True
             continue
@@ -199,8 +199,8 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, 
         if state in ("paused", "stopped"):
             return dict(stopped, reason=f"Run {state}")
         cap = (cfg.get("swarm") or {}).get("max_agents", 6)
-        if type(cap) is not int or not 1 <= cap <= 12:
-            raise ValueError("swarm.max_agents must be 1 to 12")
+        if cap != "auto" and (type(cap) is not int or cap < 1):
+            raise ValueError("swarm.max_agents must be auto or a positive integer")
         if gwstack.agent_hours_today(status) >= cfg["limits"]["daily_agent_hours"]:
             return dict(stopped, reason="Daily agent hours exhausted")
         if snapshot is not None:

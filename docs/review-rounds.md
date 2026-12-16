@@ -18,7 +18,7 @@ For a connected PR with explicit authorization for review comments, use the appr
 
 ## In the runner
 
-Local Notes runs use no remote writes. Sweep findings are observations. Older polish has no reliable yellow or blue classification. New focused sweeps keep required fixes in bugs.json and optional suggestions in triage.json. A review with red or yellow findings cannot pass.
+An explicitly approved Notes tracker run can journal Linear progress, roll up parent status and report holds. It cannot publish to GitHub or mark delivery complete. Sweep findings are observations. Older polish has no reliable yellow or blue classification. New focused sweeps keep required fixes in bugs.json and optional suggestions in triage.json. A review with red or yellow findings cannot pass.
 
 Connected `verify-pr` saves each independent verdict under external state in `review-rounds/` for the exact PR, head and base. After a completed review, including changes requested, preview `deliver --action review-summary --pr <number> --head <sha> --base-head <base-sha>` using the same external runner config. Inspect the public text and confirm sharing is authorized. Applying requires the matching enabled repository and feature policy with `review-summary` explicitly allowed, plus `--apply --summary-digest <preview digest>`. Publish once per distinct approved summary. Confirmed retries reuse the receipt. An uncertain write holds for reconciliation. No other delivery action grants comment permission.
 
@@ -44,15 +44,23 @@ In the trusted external Codex config, map each pending plan ID to an existing po
 
 ```yaml
 codex:
-  parallel_builders: 2
+  parallel_builders: auto
   ticket_checks:
     DEMO-2: [checks.1]
     DEMO-3: [checks.2]
 ```
 
-With this mapping Python schedules the local queue, using up to four isolated builders. Each unit gets an allowed path list from its plan row. Each successful build runs its mapped checks at the candidate commit. Each successful check set starts a fresh reviewer immediately. Failures return to the same isolated checkout with compact evidence, subject to the existing session policy and repeat guards. A new CLI call has fresh context. A rejected unit cannot enter the combined checkout. Repeated identical failures escalate once when configured. Unknown checks, missing paths, conflicting scope, risk or unavailable verification hold the run.
+With this mapping Python schedules the local queue, using isolated builders for eligible disjoint work. Each unit gets an allowed path list from its plan row. Each successful build runs its mapped checks at the candidate commit. Each successful check set starts a fresh reviewer immediately. Failures return to the same isolated checkout with compact evidence, subject to the existing session policy and repeat guards. A new CLI call has fresh context. A rejected unit cannot enter the combined checkout. Repeated identical failures escalate once when configured. Unknown checks, missing paths, conflicting scope, risk or unavailable verification hold the run.
 
-Reviews overlap other builders. Local integration still waits for the selected group and checks the combined patch, scope, size and risk. A held group leaves the feature unchanged and temporary clones are discarded. The runner records individual reviews in the external ledger. It does not create one remote PR per ticket or release a dependent change on a local review. The combined tree still needs a full contract run, an exploratory sweep and final independent review. A production PR also needs live CI, authorization, applicable human review and current revision checks.
+Reviews overlap other builders. On a mapped run, each verified change integrates locally after the host checks its exact files, scope, size, risk and approval. A free slot can pick up newly eligible work immediately. A held sibling cannot erase accepted work. Each head and base, review, and file set stays in the external state or retained Git ref. The host rechecks the complete contract on the integrated revision before the final sweep and independent review.
+
+Set the project's swarm.max_agents and the external codex.parallel_builders to auto to remove numeric and legacy department slot ceilings for the scoped queue. Only disjoint changes with approved independent checks can run together. Configure verification_lanes.workers as auto for independent deterministic checks using the available CPUs. Explicit numeric limits still work. A dependency chain still runs in sequence.
+
+Use loop.verification set to feature for approved context-derived mapping, or supply codex.ticket_checks. Focused mode requires bugs.json and triage.json. The first exploration and one broad confirmation are followed by targeted retests at new descendants. Each needs a retest.json pinned to current and previous commits, earlier run IDs and observed evidence. All deterministic checks and independent final review still apply. In continuous mode only the broad searches have a fixed limit. Finite mode holds after two targeted attempts. Partial coverage holds. An identical failure or stagnant required review counts trigger the escalation policy. A repeated stall after escalation needs human attention.
+
+Publication is off by default. Connected delivery.publish_tickets requires explicit delivery.enabled and autonomous, exact repository, feature, tickets and ticket-pr in allow. It adds a second clean local review per ticket at the same SHA and base. Direct draft and push actions are held in this mode. After integration, full proof, sweep and final clean low-risk review, only a retained exact candidate whose base is still the published feature may reach its draft. A changed base, changed blobs, unconfirmed remote write or unrelated writer requires reconciliation. Dependent changes based on unpublished local work need review against the real remote base. CI, human review and merge permissions remain separate. No automatic CI repair is implied.
+
+For a persisted owner pause use status with the exact external config. Inspect control.repo, branch, head, stop_reason, marker and project_state. An owner-authorized resume with the same config and --resume-token from that status clears this exact pause under the writer lock. A separate stop, a changed token, an active Desk grant or a human hold requires its own resolution. This does not create a delivery grant, supply required CI jobs or start a worker.
 
 For an existing feature with no outstanding plan rows, `codex.review_repairs: true` in focused mode adds a fresh review after deterministic checks on a repair, before another broad sweep. It defaults on in focused mode with a ticket mapping. Budget for one more session per repair. No approval or running process is changed by these options. Without a ticket mapping, the legacy builder path remains available.
 

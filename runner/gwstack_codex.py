@@ -106,8 +106,9 @@ def valid_session_limit(value):
 def check(cfg, *, discovery_only=False):
     errors = []
     opts = cfg["codex"]
-    if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
-        errors.append("Set codex.parallel_builders from 1 to 4.")
+    width = opts.get("parallel_builders", 1)
+    if width != "auto" and (type(width) is not int or width < 1):
+        errors.append("Set codex.parallel_builders to auto or a positive integer.")
     run, daily = opts.get("run_sessions"), opts.get("daily_sessions")
     if not all(map(valid_session_limit, (run, daily))):
         errors.append("Set each Codex session limit to a positive integer or continuous.")
@@ -120,6 +121,8 @@ def check(cfg, *, discovery_only=False):
     adaptive = cfg["loop"].get("progress_repairs", False)
     if type(adaptive) is not bool or (adaptive and not opts.get("focused_repairs")):
         errors.append("Use loop.progress_repairs only with codex.focused_repairs enabled.")
+    if cfg["loop"].get("verification", "legacy") not in ("legacy", "feature"):
+        errors.append("Unknown verification policy.")
     if type(opts.get("focused_repairs", False)) is not bool:
         errors.append("Set codex.focused_repairs to true or false.")
     if type(opts.get("compact_sweep", False)) is not bool:
@@ -279,6 +282,9 @@ def _validated(monitor):
 
 
 def target(cfg, phase):
+    import gwstack_feature
+    if phase == "sweep" and gwstack_feature.enabled(cfg):
+        phase = "review"
     preset = gwstack.codex_target(phase, cfg["engine"])
     opts = cfg["codex"]
     if phase == "ship" and cfg.get("_escalated"):
@@ -560,6 +566,14 @@ their own checks. Keep report contents and filenames free of private data."""
         if cfg.get("_prior_rules"):
             task += "\nEarlier rule IDs for matching only: " + ", ".join(cfg["_prior_rules"])
         task += "\n" + correct.PROMPT
+    if phase == "sweep" and cfg.get("_sweep_scope"):
+        import gwstack_feature
+        if cfg["_sweep_scope"]["kind"] == "targeted":
+            skill = "Act as a senior QA engineer verifying the affected paths at the current revision."
+            task = "Use the real application with synthetic inputs. No changes. " + task[task.index("Use done for"):]
+            task = task.replace("Perform the full exploratory sweep yourself, including the affected flows.",
+                                "Exercise only the required retest scope below.")
+        task += gwstack_feature.instructions(cfg["_sweep_scope"], head)
     guidance = f"""Read relevant sections of {path} and {engine}/ENGINE.md as needed.
 --- playbook ---
 """

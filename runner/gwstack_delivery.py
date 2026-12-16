@@ -206,6 +206,8 @@ def candidate(cfg, args, project, snapshot, query):
     repo, action = cfg["repo"], args.action
     require(snapshot["head"] == args.base_head, "Published feature moved.")
     if action in ("push", "draft"):
+        require((cfg.get("delivery") or {}).get("publish_tickets") is not True,
+                "Use approved post-verification ticket publication. Direct push and draft are disabled.")
         require(not args.pr and not args.ticket and not args.to, "Unexpected publish options.")
         require(not shadow.git(repo, "diff", "--name-only", args.base_head, args.head, "--", ".engine/config.yaml"),
                 "Review delivery policy changes separately.")
@@ -244,6 +246,133 @@ def candidate(cfg, args, project, snapshot, query):
         require(decision["reviewer"] == cfg["delivery"].get("reviewer"), "Pin the independent reviewer in delivery config.")
     return dict(pr=args.pr, reviewer=decision["reviewer"], risk=decision["risk"], reasons=decision["reasons"],
                 updated_at=matches[0]["updated_at"], ci_evidence=evidence), None
+
+
+def publish_ticket(cfg, record, guard, save):
+    """Opt-in, per-ticket draft only. Local worker grants never enable GitHub."""
+    policy = cfg.get("delivery") or {}
+    if policy.get("publish_tickets") is not True:
+        return None
+    repo, feature, key = cfg["repo"], record["branch"], record["ticket"]
+    parent, tip = record["base"], record["head"]
+    remote = shadow.origin(repo)
+    require(not cfg.get("desk") and policy.get("enabled") is True and policy.get("autonomous") is True
+            and remote == policy.get("repository") and feature == policy.get("feature")
+            and isinstance(policy.get("allow"), list) and "ticket-pr" in policy["allow"]
+            and isinstance(policy.get("tickets"), list) and key in policy["tickets"]
+            and shadow.ISSUE.fullmatch(key) and shadow.SHA.fullmatch(tip) and shadow.SHA.fullmatch(parent)
+            and not Path(cfg["state_dir"]).resolve().is_relative_to(Path(repo).resolve()), "Ticket draft not approved.")
+    rounds = record["rounds"]
+    require(record.get("status") == "integrated" and record.get("repo") == str(Path(repo).resolve())
+            and len(rounds) >= 2 and all(
+                row.get("base") == parent and row["head"] == tip and row["verdict"] == "clean"
+                and row["risk"] == "low" and row.get("checks")
+                and all(f["priority"] == "blue" for f in row["findings"]) for row in rounds[-2:]),
+            "Require integration and two clean independent reviews of this exact ticket head and base.")
+    branch = "gwstack/" + key.lower() + "-" + hashlib.sha256(feature.encode()).hexdigest()[:12]
+    rules = shadow.review.review_config(repo)
+    rules["never_into"].extend([*cfg["protected_branches"], *shadow.PROTECTED])
+    require(not shadow._protected(branch, rules) and branch != feature and not shadow._protected(feature, rules),
+            "Protected destination.")
+    folder = Path(cfg["state_dir"])
+    identity = hashlib.sha256(json.dumps([remote, feature, key]).encode()).hexdigest()
+    receipt = folder / "units" / ("pr-" + identity + ".json")
+    prior = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {}
+    proof = json.loads((folder / "qa-delivery.json").read_text(encoding="utf-8"))
+    checked = proof["head"]
+    require(proof["approved"] is True and proof["risk"] == "low" and proof["branch"] == feature
+            and proof["repo"] == record["repo"] and proof.get("cases") and proof.get("inputs")
+            and record["ref"] == "refs/gwstack/reviewed/" + tip, "Feature verification required.")
+
+    def preflight():
+        import gwstack_proof
+        guard()
+        gwstack_proof.confirm(cfg, feature, checked, proof["inputs"])
+        check_ref(remote, feature, parent)
+        require(shadow.origin(repo) == remote and shadow.git(repo, "rev-parse", record["ref"]) == tip
+                and shadow.git(repo, "merge-base", parent, tip) == parent
+                and shadow.git(repo, "merge-base", record["integrated"], checked) == record["integrated"],
+                "Stale ticket candidate.")
+        import gwstack_parallel as parallel
+        changes = parallel._changes(repo, parent, tip)
+        combined = parallel._changes(repo, parent, checked)
+        require(changes and all(combined.get(p) == blob for p, blob in changes.items()),
+                "Integrated changes differ from reviewed ticket. Repeat review on the corrected candidate.")
+
+    def lookup():
+        matches = api(remote, "pulls?state=all&head=" + quote(remote.split("/")[0] + ":" + branch, safe="")
+                      + "&base=" + quote(feature, safe=""))
+        require(isinstance(matches, list) and len(matches) <= 1, "Ambiguous ticket PR history.")
+        if matches:
+            pr = matches[0]
+            require(pr["state"] == "open" and pr["head"]["ref"] == branch and pr["draft"] is True
+                    and pr["base"]["ref"] == feature and pr["base"]["sha"] == parent
+                    and pr["head"]["repo"]["id"] == pr["base"]["repo"]["id"], "Ticket PR changed.")
+            return pr
+
+    preflight()
+    url = shadow.git(repo, "remote", "get-url", "--push", "--all", "origin")
+    require(url == shadow.git(repo, "remote", "get-url", "origin"), "Unexpected push destination.")
+    pr = lookup()
+    old = pr["head"]["sha"] if pr else ""
+    if prior:
+        require(pr and prior["branch"] == branch and prior["base"] == parent
+                and prior["head"] == old and prior.get("pr", pr["number"]) == pr["number"],
+                "Unconfirmed or changed PR. Reconcile the previous receipt before retrying.")
+    elif pr:
+        raise ship.Stop("Existing draft lacks a matching receipt. Reconcile ownership before updating.")
+    if old:
+        check_ref(remote, branch, old)
+        require(old == tip or (prior["status"] == "confirmed"
+                and shadow.git(repo, "merge-base", old, tip) == old), "Stale tip or non-fast-forward update.")
+    lines = [f"Independent checks for {key} against `{parent}`. Integration checks and CI remain separate."]
+    for index, row in enumerate(rounds, 1):
+        totals = [sum(f["priority"] == n for f in row["findings"]) for n in ("red", "yellow", "blue")]
+        lines.append(f"Round {index} at {row['head']} · 🔴 {totals[0]} · 🟡 {totals[1]} · 🔵 {totals[2]}")
+    body = "\n\n".join(lines)
+    if old != tip:
+        pending = dict(status="unconfirmed", head=tip, base=parent, branch=branch)
+        if pr:
+            pending["pr"] = pr["number"]
+        save(receipt, pending)
+        preflight()
+        # Pin even the absent case. Never replace another writer's commit.
+        dest = "refs/heads/" + branch
+        subprocess.run(["git", "-C", repo, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+                        f"--force-with-lease:{dest}:{old}", url, f"{tip}:{dest}"], check=True, capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=90, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    preflight()
+    check_ref(remote, branch, tip)
+    if not pr:
+        require(not lookup(), "Draft appeared during publication. Reconcile before retry.")
+        pr = api(remote, "pulls", "POST", dict(head=branch, base=feature, draft=True,
+                                                title=f"{key} reviewed change", body=body))
+    args = argparse.Namespace(pr=pr["number"], head=tip, base_head=parent)
+    remote_pr = current_pr(remote, feature, args)
+    require(remote_pr["draft"] is True and remote_pr["head"]["ref"] == branch,
+            "Verify the draft before retrying.")
+    if not old:
+        require(remote_pr["body"] == body, "Verify the public draft summary.")
+    result = dict(status="confirmed", pr=args.pr, head=tip, base=parent, branch=branch)
+    save(receipt, result)
+    return result
+
+
+def publish_verified(cfg, branch, head, guard, save):
+    policy = cfg.get("delivery") or {}
+    if policy.get("publish_tickets") is not True:
+        return
+    require(not cfg.get("desk") and cfg.get("provider") == "codex"
+            and cfg["codex"].get("ticket_checks") and policy.get("tickets"), "Missing mapped ticket authority.")
+    folder = Path(cfg["state_dir"]) / "units"
+    rows = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")
+            if shadow.SHA.fullmatch(p.stem)]
+    for key in policy["tickets"]:
+        eligible = [row for row in rows if row["ticket"] == key and row["branch"] == branch
+                    and row.get("status") == "integrated" and row.get("repo") == str(Path(cfg["repo"]).resolve())
+                    and shadow.git(cfg["repo"], "merge-base", row["integrated"], head) == row["integrated"]]
+        require(len(eligible) == 1 and key in cfg["codex"]["ticket_checks"], "Reconcile the integrated change for " + key)
+        publish_ticket(cfg, eligible[0], guard, save)
 
 
 def publish(cfg, args, remote, feature, ticket):

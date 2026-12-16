@@ -59,6 +59,41 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.phases.count("review"), 3)
         self.assertEqual(r.spent_today(self.cfg), 6)
 
+    def test_held_sibling_preserves_reviewed_change_and_refills_slot(self):
+        import json
+        self.use_units()
+        self.plan.write_text(factory.PLAN+"| DEMO-4 | Docs | backend | DEMO-2 | ready | | extra.md |\n")
+        # This fixture exercises queue order without an approved acceptance map for the new row.
+        (self.repo / factory.intent.INDEX).unlink()
+        factory.git(self.repo, "add", ".")
+        factory.git(self.repo, "commit", "-qm", "Third independent slice")
+        self.cfg["codex"]["ticket_checks"]["DEMO-4"] = ["test"]
+        config = self.repo / ".engine/config.yaml"
+        config.write_text(config.read_text().replace('test: ""','test: "python verify.py service"'))
+        factory.git(self.repo,"add",".")
+        factory.git(self.repo,"commit","--allow-empty","-qm","Third check")
+        started = threading.Event()
+        def invoke(cfg, phase, prompt):
+            key = cfg.get("_ticket")
+            if phase=="ship" and key=="DEMO-3":
+                if not started.wait(120):
+                    raise RuntimeError("Idle slot was not reused.")
+            report, usage = factory.scripted(cfg,phase,prompt)
+            if key=="DEMO-4" and phase=="ship":
+                started.set()
+                (Path(cfg["repo"])/"extra.md").write_text("third")
+                report.update(changed_files=["extra.md"])
+            if key=="DEMO-3" and phase=="review":
+                report.update(risk="risky")
+            return report,usage
+        steps=self.drive(invoke)
+        self.assertFalse(r.completed(steps))
+        self.assertTrue(started.is_set(), self.notes)
+        self.assertIn("risk review", self.notes[-1])
+        self.assertEqual(self.plan.read_text().count("| done |"),3)
+        self.assertEqual(len(list((Path(self.cfg["state_dir"])/"units").glob("*.json"))),2)
+        self.assertNotIn("sweep",self.phases)
+
     def test_ticket_repair_is_local_and_blue_does_not_repeat(self):
         self.use_units()
         seen = []
@@ -93,6 +128,18 @@ class BatchTests(unittest.TestCase):
         self.assertFalse(r.completed(self.drive(invoke)))
         self.assertEqual(self.phases, ["ship", "review"])
         self.assertIn("risk review", self.notes[-1])
+        self.unchanged()
+
+    def test_integrate_rejection_never_publishes_two_clean_reviews(self):
+        self.use_units()
+        self.cfg["codex"]["parallel_builders"] = 1
+        self.cfg["delivery"] = dict(publish_tickets=True)
+        with patch.object(r.parallel, "_integrate", side_effect=r.ship.Stop("Integration rejected")), \
+                patch.object(r.delivery, "publish_ticket") as publish:
+            self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn("Integration rejected", self.notes[-1])
+        publish.assert_not_called()
+        self.assertEqual(self.phases, ["ship", "review", "review"])
         self.unchanged()
 
     def test_unknown_ticket_check_spends_nothing(self):

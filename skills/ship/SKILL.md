@@ -25,6 +25,8 @@ Fourth spell. It replaces the old `go` and the lead prompt you used to type. **B
 | `/ship use <check> on <ticket, feature or run>` | switch on a heavy check (`skills/gwstack-extras`: second reviewer, interrogate, formal-check, blast-radius, mutation, sampling) and write it into `.engine/project.md` House rules |
 | `/ship strict` | `flow: strict` for this run: a PR and a QA round per change |
 
+For mapped features, follow docs/review-rounds.md before any legacy flow guidance. Use one isolated builder per independently testable outcome and a fresh reviewer immediately after its checks. Integrate locally as each passes. Keep all repairs local. Require zero red and yellow findings, two independent clean passes at identical head and base for connected ticket publication, then full integrated proof, sweep and final review before publishing once. Never push a review iteration. A new CI failure reopens local verification. Preserve all human and delivery holds.
+
 ## Your brief (this is the lead prompt, so the owner never types it)
 You are the lead on this feature. Read `.engine/lead.md` if it exists; it wins over this page, never over `ENGINE.md` section 5.
 - Use the approved PRD for behavior, recorded decisions for technical constraints, the approved mock for interactions, and Linear for scheduling. Compare with Git and executable evidence at the current commit. Resolve conflicts before acting. Use `docs/context.md` and the local context helper to find the relevant links. Never infer completion from a ticket or branch alone.

@@ -1,4 +1,4 @@
-"""Isolated Codex builders for disjoint plan tickets. The host integrates one batch."""
+"""Isolated Codex builders for disjoint plan tickets. The host integrates reviewed changes as they finish."""
 from __future__ import annotations
 
 import asyncio
@@ -13,10 +13,17 @@ import gwstack_review as review
 import gwstack_ship as ship
 
 
+def width_for(opts):
+    cap = opts.get("parallel_builders", 1)
+    if cap == "auto" and isinstance(opts.get("ticket_checks"), dict):
+        return max(1, len(opts["ticket_checks"]))
+    if type(cap) is not int or cap < 1:
+        raise ship.Stop("Set codex.parallel_builders to a positive integer or auto with ticket checks.")
+    return cap
+
+
 def select(cfg, budget):
-    cap = cfg["codex"].get("parallel_builders", 1)
-    if type(cap) is not int or not 1 <= cap <= 4:
-        raise ship.Stop("Set codex.parallel_builders to an integer from 1 to 4.")
+    cap = width_for(cfg["codex"])
     cap = int(min(cap, budget - 2))  # keep a sweep and fresh review
     scoped = "ticket_checks" in cfg["codex"]
     if cap < (1 if scoped else 2):
@@ -31,17 +38,23 @@ def select(cfg, budget):
     for item in batch["dispatch"][:cap]:
         row = by_id[item["id"]]
         paths = [p.strip().strip(chr(96)).replace("\\", "/") for p in row["touches"]]
-        if ((not scoped and not row["milestone"]) or item["role"] != "owner" or row["state"] not in ("todo", "ready")
-                or not paths or any(p.startswith((".", "/")) or re.search(r"[*?\[\]{}:]", p)
+        if ((not scoped and (not row["milestone"] or item["role"] != "owner")) or row["state"] not in ("todo", "ready")
+                or not paths or any(not p or p.startswith((".", "/")) or re.search(r"[*?\[\]{}:]", p)
                                     or ".." in Path(p).parts for p in paths)):
             return []
+        if scoped:
+            mapping = cfg["codex"]["ticket_checks"]
+            if not isinstance(mapping, dict):
+                raise ship.Stop("Map each ticket to the approved checks.")
+            if any(set(mapping.get(k, ())).intersection(mapping.get(row["id"], ())) for k, _ in picks):
+                continue
         picks.append((row["id"], paths))
     return picks if scoped or len(picks) >= 2 else []
 
 
 def _clone(repo, branch, head, target):
-    # Read parent objects without copying the whole repository or sharing a writable index.
-    gwstack.git(repo, "clone", "-q", "--shared", "--single-branch", "--branch", branch, repo, str(target))
+    # Keep history inside this sandbox. Shared alternates point outside the worker workspace.
+    gwstack.git(repo, "clone", "-q", "--no-local", "--no-tags", "--single-branch", "--branch", branch, repo, str(target))
     gwstack.git(str(target), "remote", "remove", "origin")
     for key in ("user.name", "user.email"):
         value = gwstack.git(repo, "config", "--get", key, check=False).strip()
@@ -80,8 +93,9 @@ def _changes(repo, base, tip):
     return dict(zip(raw[1::2], raw[::2], strict=True))
 
 
-def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=None):
+def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=None, base=None, guard=None):
     repo = cfg["repo"]
+    base = base or head
     keys = [k for k, _ in picks]
     if len(results) != len(keys) or len(set(keys)) != len(keys):
         raise ship.Stop("Expected one worker result per distinct ticket.")
@@ -99,7 +113,7 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
                 gwstack.git(worker, "--no-replace-objects", "rev-list", "--parents", "-1", tip).split() != [tip, head]):
             raise ship.Stop(f"Worker {key} did not complete one local commit.")
         ship.pin(dict(cfg, repo=worker), branch, tip)
-        changed = _changes(worker, head, tip)
+        changed = _changes(worker, base, tip)
         if not changed or any(p.startswith(".engine/") or not any(p == a or p.startswith(a.rstrip("/") + "/")
                               for a in allowed) for p in changed):
             raise ship.Stop(f"Worker {key} changed files outside its ticket.")
@@ -107,7 +121,7 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
             raise ship.Stop(f"Worker {key} overlaps another ticket or differs from its reported paths.")
         expected.update(changed)
         patch = subprocess.check_output(["git", "-C", worker, "--no-replace-objects", "diff", "--binary", "--no-ext-diff",
-                                         "--no-textconv", "--no-renames", head, tip])
+                                         "--no-textconv", "--no-renames", base, tip])
         subprocess.run(["git", "-C", str(stage), "apply", "--index", "-"], input=patch,
                        check=True, capture_output=True)
     _mark(stage / ".engine/plan.md", keys)
@@ -135,7 +149,9 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
         if authorize:
             authorize("ship", branch, head)
         ship.pin(cfg, branch, head)
-        if paused(cfg) or select(cfg, len(picks) + 2) != picks:
+        if guard:
+            guard()
+        elif paused(cfg) or select(cfg, len(picks) + 2) != picks:
             raise ship.Stop("Queue changed or paused during parallel work.")
 
     check_target()
@@ -143,6 +159,7 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
     check_target()
     gwstack.git(repo, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", tip)
     ship.pin(cfg, branch, tip)
+    return tip
 
 
 async def run(cfg, branch, head, picks, runner, paid, paused, history):
@@ -167,7 +184,7 @@ async def run(cfg, branch, head, picks, runner, paid, paused, history):
         _integrate(cfg, root, branch, head, picks, results, paused)
 
 async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, history,
-                   budget, authorize, check, feedback, activity):
+                   budget, authorize, check, feedback, activity, progress=None, save=None):
     """One isolated change per checkable unit. A slow lane never delays a sibling review."""
     import json
     import itertools
@@ -177,7 +194,9 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
     mapping = cfg["codex"]["ticket_checks"]
     jobs, _, fingerprint = proof.plan(cfg["repo"])
     known = {label for label, _, _ in jobs}
-    if not isinstance(mapping, dict) or not picks or budget < 2 * len(picks) + 2:
+    passes = 2 if (cfg.get("delivery") or {}).get("publish_tickets") is True else 1
+    cost = 1 + passes
+    if not isinstance(mapping, dict) or not picks or budget < cost * len(picks) + 2:
         raise ship.Stop("Reserve a builder and review for each change plus final verification.")
     for key, _ in picks:
         ids = mapping.get(key)
@@ -187,37 +206,79 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
     if len(picks) > 1 and len({label for key, _ in picks for label in mapping[key]}) != sum(
             len(mapping[key]) for key, _ in picks):
         raise ship.Stop("Shared checks require serial ticket work or a single combined change.")
-    spare = budget - 2 * len(picks) - 2
-    rounds = gwstack.load_config(cfg["repo"])["limits"]["review_rounds"]
+    from collections import Counter
+    import gwstack_context as context
+    from gwstack_runner import budget_left
+    repo = cfg["repo"]
+    origin = context.fingerprint(repo)
+    live = head
+    remaining = budget - 2 # always retain the final sweep and review
+    held, running, reserved, finished = {}, {}, Counter(), []
+    width = width_for(cfg["codex"])
+    rounds = gwstack.load_config(repo)["limits"]["review_rounds"]
+
     def guard(phase):
-        ship.pin(cfg, branch, head)
-        if paused(cfg) or select(cfg, len(picks) + 2) != picks:
-            raise ship.Stop("Paused or the assigned ticket set changed.")
+        ship.pin(cfg, branch, live)
+        if paused(cfg) or context.fingerprint(repo) != origin:
+            raise ship.Stop("Paused or approved intent changed during review.")
         if authorize:
-            authorize(phase, branch, head)
+            authorize(phase, branch, live)
 
-    with tempfile.TemporaryDirectory(prefix="gwstack-units-") as tmp:
-        root = Path(tmp)
-        guard("ship")
-        for i in range(len(picks)):
-            _clone(cfg["repo"], branch, head, root / str(i))
+    def admit():
+        options = select(cfg, width + 2)
+        for key, paths in options:
+            if key in held or key in running:
+                continue
+            labels = mapping.get(key)
+            if (not isinstance(labels, list) or not labels or any(not isinstance(i,str) or i not in known for i in labels)
+                    or len(labels) != len(set(labels))):
+                raise ship.Stop(f"Map {key} to distinct approved check IDs before dispatch.")
+            if any(queue._overlap(queue._paths(paths), queue._paths(p)) or set(labels) & set(mapping[k])
+                   for k, (p, _) in running.items()):
+                continue
+            if remaining - sum(reserved.values()) < cost:
+                break
+            if len(running) >= width:
+                break
+            guard("ship")
+            if progress:
+                progress.claim_unit(key, live)
+            reserved[key] = cost
+            running[key] = paths, asyncio.create_task(lane(key, paths, live))
 
-        async def lane(i, key, paths):
-            nonlocal spare
+    async def lane(key, paths, head):
+        nonlocal remaining, live
+        with tempfile.TemporaryDirectory(prefix="gwstack-unit-") as tmp:
+            root = Path(tmp)
+            i = 0
+            guard("ship")
+            _clone(repo, branch, head, root / "0")
             worker = dict(cfg, repo=str(root / str(i)), _ticket=key, _allowed_paths=paths, _pr_base=head)
+            # A tracked starter status can still say paused. Only the guarded parent
+            # supplies live run state to a new private checkout.
+            guard("ship")
+            gwstack.save_status(worker["repo"], gwstack.load_status(repo))
+            attempts_log = []
+            previous_severity = None
             if authorize:
                 worker["_before_commit"] = lambda *_: guard("commit")
             request = f"Only implement and test {key}. Allowed paths: {', '.join(paths)}."
             tip, repair, seen, stronger = head, "", set(), False
 
             async def call(phase, job):
+                nonlocal remaining
                 guard(phase)
+                if not reserved[key] or remaining < 1 or budget_left(cfg) < 1:
+                    raise ship.Stop("Unit allowance expired.")
+                remaining -= 1
+                reserved[key] -= 1
                 if paused(worker):
                     raise ship.Stop("Ticket checkout is paused.")
                 worker["_phase"] = phase
                 worker["_cli_activity"] = lambda target: activity(key, phase, target)
                 codex.preflight(worker, phase)
                 step = await paid(worker, 1, job)
+                step.update(unit=key, unit_phase=phase, unit_base=head)
                 history.append(step)
                 guard(phase)
                 return step
@@ -226,19 +287,20 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                         else range(1, rounds + 1))
             for attempt in attempts:
                 if attempt > 1:
-                    if spare < 2:
+                    if remaining - sum(reserved.values()) + reserved[key] < cost:
                         raise ship.Stop(f"Insufficient repair and recheck allowance for {key}.")
-                    spare -= 2
+                    reserved[key] = cost
+                stalled = False
                 worker["_escalated"] = stronger
                 step = await call("ship", lambda: runner(worker, "ship", request + repair, 1))
                 worker.pop("_escalated", None)
-                repo = worker["repo"]
-                start, tip = tip, gwstack.git(repo, "rev-parse", "HEAD").strip()
+                checkout = worker["repo"]
+                start, tip = tip, gwstack.git(checkout, "rev-parse", "HEAD").strip()
                 report = ship.result(step, "ship", branch, tip)
                 if (report["outcome"] != "done" or
-                        gwstack.git(repo, "--no-replace-objects", "rev-list", "--parents", "-1", tip).split() != [tip, start]):
+                        gwstack.git(checkout, "--no-replace-objects", "rev-list", "--parents", "-1", tip).split() != [tip, start]):
                     raise ship.Stop(f"{key} needs one tested commit per attempt.")
-                changed = _changes(repo, start, tip)
+                changed = _changes(checkout, start, tip)
                 if (not changed or sorted(changed) != sorted(report.get("changed_files", []))
                         or any(p.startswith(".engine/") or not any(p == a or p.startswith(a.rstrip("/") + "/")
                                for a in paths) for p in changed)):
@@ -246,41 +308,92 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                 ship.pin(worker, branch, tip)
                 guard("ship")
                 if callable(cfg.get("_unit_scope")):
-                    cfg["_unit_scope"](repo)
+                    cfg["_unit_scope"](checkout)
                 try:
                     evidence = await check(worker, branch, tip, fingerprint, mapping[key])
                 except proof.CheckFailed as exc:
                     proof.confirm(worker, branch, tip, fingerprint)
                     reason = str(exc)
                     repair = "\nRepair the failing check without weakening it. " + reason
+                    reason = getattr(exc, "label", "") or reason
                 else:
                     worker.update(_proof=evidence, _scope_review=(
                         f"\nTicket review only for {key}. Inspect the entire diff from {head} to {tip}, "
                         "including its tests. Verify the assigned acceptance criteria. The listed checks "
-                        "cover only this change. Full integration and release readiness are separate."))
-                    result = await call("review", lambda: reviewer(worker, branch, tip, 1))
-                    proof.confirm(worker, branch, tip, fingerprint)
-                    verdict = ship.result(result, "review", branch, tip)
-                    if verdict["verdict"] == "clean" and verdict["risk"] != "low":
-                        raise ship.Stop(f"{key} needs separate risk review before integration.")
+                        "cover only this change. Full integration and release readiness are separate." + repair))
+                    for _ in range(passes):
+                        result = await call("review", lambda: reviewer(worker, branch, tip, 1))
+                        proof.confirm(worker, branch, tip, fingerprint)
+                        verdict = ship.result(result, "review", branch, tip)
+                        attempts_log.append(dict(head=tip, base=head, verdict=verdict["verdict"], risk=verdict["risk"],
+                                                 checks=[x["id"] for x in evidence["checks"]], findings=verdict["findings"]))
+                        if verdict["verdict"] != "clean":
+                            break
+                        if verdict["risk"] != "low" or any(f["priority"] != "blue" for f in verdict["findings"]):
+                            raise ship.Stop(f"{key} needs separate risk review before integration.")
                     if verdict["verdict"] == "clean":
-                        # Keep the reviewed tree and its identity. Integrate only the full reviewed delta.
-                        return dict(step, reviewed_head=tip, report=dict(report, changed_files=sorted(_changes(repo, head, tip))))
+                        def current():
+                            guard("ship")
+                            if (key, paths) not in select(cfg, width + 2):
+                                raise ship.Stop(f"Eligibility changed during review of {key}.")
+                        current()
+                        delta = _changes(checkout, head, tip)
+                        if not delta or any(p in _changes(repo, head, live) for p in delta):
+                            raise ship.Stop(f"Concurrent work changed {key}. Reconcile before landing.")
+                        candidate = dict(step, reviewed_head=tip, report=dict(report, changed_files=sorted(delta)))
+                        # Retain the exact reviewed commit after the disposable checkout closes.
+                        ref = "refs/gwstack/reviewed/" + tip
+                        gwstack.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", checkout, tip + ":" + ref)
+                        record = dict(ticket=key, branch=branch, base=head, head=tip, ref=ref, rounds=attempts_log,
+                                      status="reviewed")
+                        path = Path(cfg["state_dir"]) / "units" / (tip + ".json")
+                        save(path, record)
+                        current()
+                        live = _integrate(cfg, root, branch, live, [(key, paths)], [candidate], paused,
+                                          base=head, guard=current)
+                        guard("ship")
+                        save(path, dict(record, status="integrated", integrated=live, repo=str(Path(repo).resolve())))
+                        if progress:
+                            progress.finish_unit(key, live)
+                        finished.append(key)
+                        return
                     if verdict["verdict"] != "changes":
                         raise ship.Stop(f"{key} review held. " + verdict["summary"][:400])
                     repair = feedback(verdict)
+                    severity = tuple(sum(f["priority"] == p for f in verdict["findings"]) for p in ("red", "yellow"))
+                    stalled = previous_severity is not None and severity >= previous_severity
+                    previous_severity = severity
                     reason = json.dumps(sorted((f["priority"], f["title"].casefold()) for f in
                                               verdict["findings"] if f["priority"] != "blue"))
-                if reason in seen:
+                if reason in seen or stalled:
                     if stronger or not cfg["codex"].get("escalate"):
                         raise ship.Stop(f"{key} repeated a failure without progress.")
                     stronger = True
+                    repair += "\nReproduce this recurring root cause and add an executable regression. Check sibling paths."
+                    codex.target(dict(worker, _escalated=True), "ship")
                 seen.add(reason)
             raise ship.Stop(f"{key} still needs corrections after {rounds} attempts.")
 
-        results = await asyncio.gather(*(lane(i, *pick) for i, pick in enumerate(picks)), return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-        guard("ship")
-        _integrate(cfg, root, branch, head, picks, results, paused, authorize=authorize)
+    try:
+        while True:
+            admit()
+            if not running:
+                break
+            done, _ = await asyncio.wait([item[1] for item in running.values()], return_when=asyncio.FIRST_COMPLETED)
+            for key, (_, task) in list(running.items()):
+                if task not in done:
+                    continue
+                del running[key], reserved[key]
+                try:
+                    task.result()
+                except ship.Stop as exc:
+                    held[key] = str(exc)
+    finally:
+        # Never delete an active worker checkout while its native CLI still owns it.
+        if running:
+            await asyncio.gather(*(task for _, task in running.values()), return_exceptions=True)
+    if held:
+        raise ship.Stop("Held work. " + " ".join(f"{k}: {v}" for k, v in held.items())[:900])
+    if not finished:
+        raise ship.Stop("No eligible ticket has an approved check and budget.")
+    return live

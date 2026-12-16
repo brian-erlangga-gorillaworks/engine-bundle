@@ -22,7 +22,7 @@ codex:
   run_sessions: continuous
   daily_sessions: continuous
   # focused_repairs: true  # requires triage.json on each completed sweep
-  parallel_builders: 1    # raise only for disjoint paths and isolated checks
+  parallel_builders: 1    # auto with ticket_checks + project swarm.max_agents: auto for all eligible work
   # Opt in using real plan IDs and existing verification command IDs. See docs/review-rounds.md.
   # ticket_checks:
   #   DEMO-2: [checks.1]
@@ -32,6 +32,7 @@ codex:
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210
   recover_timeout: false  # opt in only for an exclusively owned local sprint checkout
 loop:
+  # verification: feature  # use the approved trace map or ticket_checks
   max_cycles: 6  # or continuous with focused_repairs for the approved run
   # progress_repairs: true  # finite cycles only, with focused_repairs
 # Optional for independent, self-contained checks using committed test inputs.

@@ -87,7 +87,7 @@ def launch(client, key, grant, current, group, journal):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
         ("LINEAR_", "OPENAI_", "ANTHROPIC_", "AZURE_OPENAI_", "CLAUDE_", "CODEX_", "GH_", "GITHUB_"))}
     current()
-    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen(argv, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8") as proc:
         timer = threading.Timer(worker.RECEIPT_TIMEOUT, proc.kill)
         timer.start()

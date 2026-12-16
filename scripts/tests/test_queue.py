@@ -142,6 +142,13 @@ class QueueTest(unittest.TestCase):
         (self.eng / "plan.md").write_text(plan.replace("| T3 |", "| ??? |"), encoding="utf-8")
         self.assertEqual(self.cli("queue", code=1)["action"], "blocked")
 
+    def test_auto_swarm_preserves_real_conflicts(self):
+        self.config("auto")
+        tickets = [ticket(f"T{i}", path=f"client/page{i}.js") for i in range(1, 17)]
+        result = self.snapshot(*tickets, ticket("T17", path="client/page1.js"),
+                               ticket("T18", path="other", blocked_by=["T2"]))
+        self.assertEqual(ids(result), [t["id"] for t in tickets])
+
     def test_parallel_and_qa_limits_within_new_batch(self):
         self.config(cap=4, parallel=2)
         rows = [ticket(f"T{i}", path=f"web/{i}.ts") for i in range(3)]

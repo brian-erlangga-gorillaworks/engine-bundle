@@ -82,6 +82,24 @@ class Linear(unittest.TestCase):
         return dict(grant=p.digest(self.grant), seq=seq, stage=stage, head="b"*40,
                     tasks=tasks or ["T1"], reason="")
 
+    def test_isolated_progress_honors_dependencies_and_moves_children(self):
+        self.dynamic = True
+        mapping = {"T1":["DEMO-1"], "T2":["DEMO-2"]}
+        self.grant["linear_progress"]["plan"] = p.preview("demo", "DEMO", mapping, query=self.query)
+        tracker = self.tracker()
+        with self.assertRaises(ValueError):
+            tracker.apply(self.event(1, "unit-build", ["T2"]))
+        self.assertFalse(self.changes)
+        for n, (task,stage,head) in enumerate([
+                ("T1","unit-build","b"), ("T1","unit-review","c"),
+                ("T2","unit-build","c"), ("T2","unit-review","d")], 1):
+            tracker.apply(dict(self.event(n,stage,[task]),head=head*40))
+            if n == 2:
+                self.assertEqual(self.rows["DEMO-2"]["state"]["name"], "Todo")
+                self.assertEqual(self.rows["DEMO-3"]["state"]["name"], p.ACTIVE)
+        self.assertEqual(self.rows["DEMO-3"]["state"]["name"], p.REVIEW)
+        self.assertEqual(tracker.finished, {"T1","T2"})
+
     def test_binding_pauses_dependencies_and_scope(self):
         self.assertFalse(self.changes)
         for change in (dict(archivedAt="now"), dict(updatedAt="v2"), dict(project=dict(id="other")),

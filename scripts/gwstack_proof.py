@@ -233,16 +233,19 @@ def lane_policy(cfg):
     if policy is None:
         return None
     if (not isinstance(policy, dict) or set(policy) - {"priority"} != {"workers", "jobs", "prevention"}
-            or type(policy["workers"]) is not int or not 2 <= policy["workers"] <= 4
+            or (policy["workers"] != "auto" and (type(policy["workers"]) is not int or policy["workers"] < 2))
             or type(policy["prevention"]) is not bool or not isinstance(policy["jobs"], list)
             or not all(isinstance(x, str) and x and not x.startswith("prevent.") for x in policy["jobs"])
             or len(set(policy["jobs"])) != len(policy["jobs"])):
-        raise ship.Stop("Set 2 to 4 verification workers, distinct independent job IDs and a prevention flag.")
+        raise ship.Stop("Set auto or at least two verification workers, distinct independent job IDs and a prevention flag.")
     priority = policy.get("priority", [])
     if (not isinstance(priority, list) or not all(isinstance(k, str) and k and
             (k in policy["jobs"] or (policy["prevention"] and k.startswith("prevent."))) for k in priority)
             or len(priority) != len(set(priority))):
         raise ship.Stop("Use distinct isolated check IDs for verification_lanes.priority.")
+    if policy["workers"] == "auto":
+        cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+        return dict(policy, workers=max(1, cpus))
     return policy
 
 
@@ -295,7 +298,7 @@ def _isolated(cfg, branch, head, jobs, policy, priority, check, guard, first_fai
     results = []
     inputs = _inputs(repo)[1:]
     with tempfile.TemporaryDirectory(prefix="gwstack-checks-") as tmp:
-        paths = [str(Path(tmp) / str(i)) for i in range(policy["workers"])]
+        paths = [str(Path(tmp) / str(i)) for i in range(min(len(jobs), policy["workers"]))]
 
         def lane(item):
             index, group = item
