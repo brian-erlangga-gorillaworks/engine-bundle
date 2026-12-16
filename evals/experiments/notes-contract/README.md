@@ -4,6 +4,8 @@ This is an offline feasibility test for two independent changes against the same
 
 ## Reproduce on Windows
 
+For the separate post-run test, run `node evals/experiments/notes-contract/test-integrated.cjs <snapshot>` with a trusted private export of the integrated app. It copies only `server.mjs` and `notes.html` to a temporary directory, logs both SHA-256 values and starts a fresh loopback HTTP server on an ephemeral port. The test sends concurrent writes and a mismatched replay, then drives Chromium at 390 and 1440 pixels. A real save completes before the browser loses its reply. A second client creates a note with the same title. In half the trials the original is deleted before retry. Check the response, stored IDs, reloaded rows and filtered counts. This probe is outside the builder inputs and does not submit tracker events.
+
 Use an existing Node 22 installation, Playwright 1.57 with Chromium, Git, Python 3.10 or later and the bundle's Python dependencies. The script verifies starter revision `e34b3ca5aa5d02c57ba9e6c6f3d9e46fdc58925e` in each temporary clone.
 
 ```powershell

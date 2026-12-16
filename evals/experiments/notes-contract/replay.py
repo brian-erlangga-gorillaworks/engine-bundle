@@ -134,7 +134,9 @@ def verify(repo):
         started = monotonic()
         output = run(repo, argv).decode(errors="replace")
         if key == "test":
-            require("# pass 3" in output and "# skipped 0" in output, "Expected all three node tests")
+            summary = set(output.splitlines())
+            require({"# pass 8", "# fail 0", "# skipped 0"} <= summary,
+                    "Expected the starter, API and six browser tests. " + output[-260:])
         if key in ("e2e", "checks.2", "checks.3", "checks.4", "checks.5"):
             require("390 passed" in output and "1440 passed" in output, "Missing viewport evidence")
         if key == "checks.1":
