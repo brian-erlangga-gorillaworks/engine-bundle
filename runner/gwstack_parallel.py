@@ -95,6 +95,35 @@ def _changes(repo, base, tip):
     return dict(zip(raw[1::2], raw[::2], strict=True))
 
 
+def _refresh_repair(cfg, worker, branch, old, tip, live, paths, target):
+    """Carry a rejected private diff onto reviewed sibling work without importing approvals."""
+    source, repo = worker["repo"], cfg["repo"]
+    ship.pin(worker, branch, tip)
+    expected = _changes(source, old, tip)
+    upstream = _changes(repo, old, live)
+    if (not expected or not upstream or
+            gwstack.git(repo, "merge-base", old, live).strip() != old or
+            any(p.startswith(".engine/") or not any(p == a or p.startswith(a.rstrip("/") + "/")
+                                                     for a in paths) for p in expected) or
+            queue._overlap(queue._paths(list(expected)), queue._paths(list(upstream)))):
+        raise ship.Stop("Concurrent repair needs reconciliation before changing base.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _clone(repo, branch, live, target)
+    stage = str(target)
+    # Retain the original candidate as a parent so prior round SHAs remain inspectable.
+    gwstack.git(stage, "fetch", "--no-tags", "--no-write-fetch-head", source, tip)
+    gwstack.git(stage, "merge", "--no-ff", "--no-commit", tip)
+    tree = gwstack.git(stage, "write-tree").strip()
+    if _changes(stage, live, tree) != expected:
+        raise ship.Stop("Refreshing the repair changed its approved diff.")
+    gwstack.git(stage, "commit", "-qm", "gwstack: refresh private repair base")
+    revision, *parents = gwstack.git(stage, "show", "-s", "--format=%H %P %T", "HEAD").split()
+    if parents != [live, tip, tree]:
+        raise ship.Stop("Unexpected repair parents or tree.")
+    ship.pin(dict(worker, repo=stage), branch, revision)
+    return revision
+
+
 def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=None, base=None, guard=None):
     repo = cfg["repo"]
     base = base or head
@@ -355,6 +384,28 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                     if remaining - sum(reserved.values()) + reserved[key] < cost:
                         raise ship.Stop(f"Insufficient repair and recheck allowance for {key}.")
                     reserved[key] = cost
+                    if head != live and tip != head:
+                        # A repair can inspect completed siblings, but never edit outside this claim.
+                        guard("ship")
+                        refreshed = Path(tmp) / f"repair-{attempt}"
+                        try:
+                            tip = _refresh_repair(cfg, worker, branch, head, tip, live, paths, refreshed / "0")
+                        except subprocess.CalledProcessError as exc:
+                            raise ship.Stop(f"Cannot refresh {key} safely for repair.") from exc
+                        root, head = refreshed, live
+                        worker.update(repo=str(root / "0"), _pr_base=head)
+                        for stale in ("_proof", "_scope_review"):
+                            worker.pop(stale, None)
+                        gwstack.save_status(worker["repo"], gwstack.load_status(repo))
+                        proof.confirm(worker, branch, tip, fingerprint)
+                        if callable(cfg.get("_unit_scope")):
+                            try:
+                                cfg["_unit_scope"](worker["repo"])
+                            except (OSError, ValueError, RuntimeError) as exc:
+                                raise ship.Stop(f"{key} failed verification scope after refresh.") from exc
+                        guard("ship")
+                        repair += ("\nReviewed sibling work has landed in this checkout. Inspect the new "
+                                   "implementation and rerun the affected checks. Write ownership is unchanged.")
                 stalled = False
                 worker["_escalated"] = stronger
                 step = await call("ship", lambda: runner(worker, "ship", request + repair, 1))

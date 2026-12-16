@@ -154,6 +154,58 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(len(list((Path(self.cfg["state_dir"])/"units").glob("*.json"))),2)
         self.assertNotIn("sweep",self.phases)
 
+    def test_refresh_refuses_same_file_even_when_merges_might_be_clean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "private"
+            r.parallel._clone(str(self.repo), "feature/import", self.start, path)
+            for root in (path, self.repo):
+                with (root / "service.py").open("a") as f:
+                    f.write("# concurrent edit")
+                factory.git(root, "commit", "-qam", "edit")
+            with self.assertRaisesRegex(r.ship.Stop, "reconciliation"):
+                r.parallel._refresh_repair(self.cfg, dict(self.cfg, repo=str(path)), "feature/import",
+                                           self.start, factory.git(path, "rev-parse", "HEAD"),
+                                           factory.git(self.repo, "rev-parse", "HEAD"),
+                                           ["service.py"], Path(tmp) / "new")
+            self.assertFalse((Path(tmp) / "new").exists())
+
+    def test_repair_sees_reviewed_sibling_without_taking_its_paths(self):
+        import json
+        import time
+        self.use_units()
+        before = (self.repo / "service.py").read_bytes()
+        bases = []
+        def invoke(cfg, phase, prompt):
+            report, usage = factory.scripted(cfg, phase, prompt)
+            if cfg.get("_ticket") == "DEMO-3":
+                checkout = Path(cfg["repo"])
+                if phase == "review":
+                    bases.append(cfg["_pr_base"])
+                    if len(bases) == 1:
+                        deadline = time.monotonic() + 70
+                        while factory.git(self.repo, "rev-parse", "HEAD") == self.start:
+                            self.assertLess(time.monotonic(), deadline)
+                            time.sleep(.2)
+                        report.update(verdict="changes", findings=[
+                            dict(priority="yellow", title="Check response", evidence="Read the new service")])
+                elif bases:
+                    self.assertIn("Reviewed sibling work", prompt)
+                    self.assertEqual(cfg["_allowed_paths"], ["index.html"])
+                    self.assertNotIn("_proof", cfg)
+                    self.assertNotEqual((checkout / "service.py").read_bytes(), before)
+                    self.assertEqual((checkout / "service.py").read_bytes(), (self.repo / "service.py").read_bytes())
+                    with (checkout / "index.html").open("a") as f:
+                        f.write("<!-- fixed after integration -->")
+            return report, usage
+        self.assertTrue(r.completed(self.drive(invoke)), self.notes)
+        records = [json.loads(p.read_text()) for p in (Path(self.cfg["state_dir"])/"units").glob("*.json")]
+        record = next(x for x in records if x["ticket"] == "DEMO-3")
+        self.assertEqual(bases, [self.start, record["base"]])
+        self.assertNotEqual(*bases)
+        self.assertEqual([x["base"] for x in record["rounds"]], bases)
+        self.assertEqual([x["verdict"] for x in record["rounds"]], ["changes", "clean"])
+        self.assertEqual(set(r.parallel._changes(str(self.repo), record["base"], record["head"])), {"index.html"})
+
     def test_ticket_repair_is_local_and_blue_does_not_repeat(self):
         self.use_units()
         seen = []
