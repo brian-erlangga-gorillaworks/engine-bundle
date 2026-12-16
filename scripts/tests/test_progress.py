@@ -242,6 +242,26 @@ print(json.dumps({"receipt":{"state":"held"}}),flush=True)
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(json.loads(tracker.path.read_text())["pending"], "DEMO-1")
 
+    def test_lost_hold_comment_is_distinct_from_a_lost_update(self):
+        tracker = self.tracker()
+        tracker.apply(self.event())
+        def timeout(doc, variables):
+            response = self.query(doc, variables)
+            if doc == p.COMMENT:
+                raise TimeoutError("lost reply")
+            return response
+        tracker.query = timeout
+        event = dict(self.event(2, "held"), reason="build")
+        with self.assertRaises(TimeoutError):
+            tracker.apply(event)
+        record = json.loads(tracker.path.read_text())
+        self.assertEqual(record["pending_stage"], "hold-comment")
+        self.assertTrue(record["comment_id"])
+        self.assertEqual(record["events"][-1]["writes"], [])
+        with self.assertRaises(ValueError):
+            tracker.apply(event)
+        self.assertEqual(len(self.comments), 1)
+
     def run_loop(self, blocked=False, staged=False):
         self.dynamic = True
         fixture = test_worker.Worker()

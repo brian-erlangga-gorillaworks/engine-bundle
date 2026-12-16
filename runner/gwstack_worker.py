@@ -260,7 +260,13 @@ async def run(config, expected, *, emit=None):
         steps = await r.loop(scoped, notify=lambda _: None, authorize_phase=guard, progress=progress)
         if progress and not r.completed(steps):
             read()
+            # A missing acknowledgement must never become a successful receipt or a retry.
+            stop = marker.with_name("stop-" + grant["run"] + ".json")
+            pending = dict(receipt, state="stopped", tracker="unconfirmed",
+                           sessions=sum(step.get("sessions", 0) for step in steps))
+            r.atomic_json(stop, pending)
             progress.stopped(steps)
+            r.atomic_json(stop, dict(pending, tracker="acknowledged"))
         receipt.update(state="held", sessions=sum(step.get("sessions", 0) for step in steps))
         if r.completed(steps):
             report = steps[-1]["report"]

@@ -217,7 +217,7 @@ def git_files(repo: str, base: str, head: str) -> tuple[list[str], int]:
     numstat = subprocess.run(["git", "-C", repo, "diff", "--numstat", f"{base}...{head}"],
                              check=True, capture_output=True, text=True).stdout
     files = [line.split("\t")[2] for line in numstat.splitlines() if line.count("\t") >= 2]
-    return files, gwstack.counted_lines(numstat, gwstack.load_config(repo))[0]
+    return files, gwstack.counted_lines(numstat, gwstack.size_config(repo))[0]
 
 
 # ---------------------------------------------------------------- CLI

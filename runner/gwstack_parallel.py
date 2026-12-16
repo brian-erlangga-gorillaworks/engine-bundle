@@ -133,7 +133,7 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
     paths = list(combined)
     if not combined.pop(".engine/plan.md", None) or combined != expected:
         raise ship.Stop("Combined patch differs from the worker commits.")
-    project = gwstack.load_config(repo)
+    project = gwstack.size_config(repo)
     size = gwstack.counted_lines(gwstack.git(str(stage), "diff", "--no-renames", "--numstat", head, tree), project)[0]
     limit = project["limits"]["commit_lines"]
     if type(limit) is not int or limit < 1 or size > limit:
@@ -311,6 +311,13 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             if authorize:
                 worker["_before_commit"] = lambda *_: guard("commit")
             request = f"Only implement and test {key}. Allowed paths: {', '.join(paths)}."
+            project = gwstack.size_config(repo)
+            limit = min(project["limits"]["commit_lines"], review.review_config(repo)["max_auto_lines"])
+            counted = [p for p in paths if gwstack.counts_for_size(p, project)]
+            request += (f" Keep the change within {limit} non-test additions plus deletions. "
+                        f"Counted paths: {', '.join(counted)}. Check the diff including new files. "
+                        "Keep code readable, respect existing contracts, preserve all tests and acceptance criteria. "
+                        "Never minify, move code into tests or suppress coverage to meet the limit.")
             tip, repair, seen, stronger = head, "", set(), False
 
             async def call(phase, job):
@@ -344,6 +351,25 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                 worker.pop("_escalated", None)
                 checkout = worker["repo"]
                 start, tip = tip, gwstack.git(checkout, "rev-parse", "HEAD").strip()
+                # Only a host-calculated size rejection on the first isolated attempt can
+                # restart. Never carry an unreviewed dirty tree into an approved session.
+                size = step.get("size_hold")
+                if (size and attempt == 1 and head == tip and not step["ok"]
+                        and remaining - sum(reserved.values()) + reserved[key] >= cost
+                        and cfg["codex"].get("escalate", True) and (cfg["loop"]["max_cycles"] == "continuous" or rounds > 1)):
+                    guard("ship")
+                    stronger = True
+                    codex.target(dict(worker, _escalated=True), "ship")
+                    root = root / "retry"
+                    root.mkdir()
+                    _clone(checkout, branch, head, root / "0")
+                    worker["repo"] = str(root / "0")
+                    worker["_size_retry"] = True
+                    gwstack.save_status(worker["repo"], gwstack.load_status(repo))
+                    repair = (f"\nFresh checkout. Prior attempt exceeded the size limit: {size['counted']} "
+                              f"counted lines. Simplify the implementation while meeting every requirement. "
+                              "If it cannot fit safely, report the necessary split.")
+                    continue
                 dep = wait_request(step, key, branch, head, mapping)
                 if dep and attempt == 1 and head == tip and (key, dep) not in retried:
                     ship.pin(worker, branch, head)
@@ -388,6 +414,12 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                         if verdict["verdict"] != "clean":
                             break
                         if verdict["risk"] != "low" or any(f["priority"] != "blue" for f in verdict["findings"]):
+                            # Retain the exact candidate for risk assessment without landing it.
+                            ref = "refs/gwstack/held/" + tip
+                            gwstack.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", checkout, tip + ":" + ref)
+                            save(Path(cfg["state_dir"]) / "held-units" / (tip + ".json"),
+                                 dict(ticket=key, branch=branch, base=head, head=tip, ref=ref,
+                                      rounds=attempts_log, status="held", reason=verdict["summary"][:400]))
                             raise ship.Stop(f"{key} needs separate risk review before integration.")
                     if verdict["verdict"] == "clean":
                         def current():

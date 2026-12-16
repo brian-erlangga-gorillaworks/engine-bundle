@@ -568,10 +568,25 @@ NOT_COUNTED = re.compile(
 )
 
 
+def size_config(repo: str) -> dict:
+    """Use only explicit Node test entries in the project's acceptance manifest."""
+    project = load_config(repo)
+    manifest = Path(engine_dir(repo)) / "golden/golden.yaml"
+    project["_test_drivers"] = []
+    if manifest.is_file() and not manifest.is_symlink():
+        for check in (read_yaml(manifest) or {}).get("checks") or []:
+            if not isinstance(check, dict) or check.get("kind") != "command":
+                continue
+            match = re.fullmatch(r"node --test (?:\./)?([\w-]+-checks/[\w.-]+\.[cm]?js)", str(check.get("run")))
+            if match:
+                project["_test_drivers"].append(match[1])
+    return project
+
+
 def counts_for_size(path: str, project: dict | None = None) -> bool:
     """Exclude test code from size only. All paths still go through risk and scope checks."""
     path = path.replace("\\", "/")
-    if NOT_COUNTED.search(path):
+    if NOT_COUNTED.search(path) or path in (project or {}).get("_test_drivers", ()):
         return False
     # Only treat root-level verify scripts as test drivers when the project
     # already runs that directory and script type as its browser harness.
@@ -740,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             print(f"gwstack: git diff failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
-        cfg = load_config(repo)
+        cfg = size_config(repo)
         counted, skipped = counted_lines(numstat, cfg)
         target, cap = cfg["limits"]["pr_lines"], cfg["limits"]["pr_max_lines"]
         verdict = "split it" if counted > cap else ("ok" if counted <= target else "over target, under the limit")
@@ -755,7 +770,7 @@ def main(argv: list[str] | None = None) -> int:
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             print(f"gwstack: git show failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
-        cfg = load_config(repo)
+        cfg = size_config(repo)
         counted, skipped = counted_lines(numstat, cfg)
         cap = cfg["limits"]["commit_lines"]
         verdict = "ok" if counted <= cap else "split it into smaller commits"

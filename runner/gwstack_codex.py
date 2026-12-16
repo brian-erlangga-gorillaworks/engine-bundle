@@ -395,7 +395,9 @@ def commit(cfg, branch, head, report, rules):
         raise ship.Stop("Index already contains staged changes. Inspect the checkout.")
     # Keep generated files out of the real index until their paths and size are checked.
     numstat = git("diff", "--numstat", "--no-renames", "HEAD", "--", *paths)
-    project = gwstack.load_config(repo)
+    project = gwstack.size_config(repo)
+    sizes = {row.split("\t", 2)[2]: gwstack.counted_lines(row, project)[0]
+             for row in numstat.splitlines() if row.count("\t") >= 2}
     lines = gwstack.counted_lines(numstat, project)[0]
     for path in new.split("\0"):
         if path:
@@ -404,10 +406,17 @@ def commit(cfg, branch, head, report, rules):
                 raise ship.Stop("Review new links or special files manually.")
             if gwstack.counts_for_size(path, project):
                 with target.open("rb") as stream:
-                    lines += sum(1 for _ in stream)
+                    sizes[path] = sum(1 for _ in stream)
+                    lines += sizes[path]
+            else:
+                sizes[path] = 0
     reasons = gwstack_review.risk_reasons(paths, lines, rules, eval_watch=gwstack_review.eval_watch_globs(repo))
     if reasons:
-        raise ship.Stop("Requires the strict review path. " + reasons[0])
+        stop = ship.Stop("Requires the strict review path. " + reasons[0])
+        limit = int(rules.get("max_auto_lines", 600))
+        if reasons == [f"{lines} changed lines, over max_auto_lines {limit}"]:
+            stop.size_hold = dict(counted=lines, limit=limit, files=sizes)
+        raise stop
     git("add", "--", *paths)
     if ship.feature(cfg, branch)[1] != head or sorted(
             git("diff", "--cached", "--no-renames", "--name-only", "-z").split("\0")[:-1]) != paths:
@@ -526,7 +535,7 @@ failure before editing. Verify new controls on broken and current behavior. The 
 the complete contract at the resulting commit. Do not rerun unrelated suites or create galleries."""
         if "skills/correct/SKILL.md" in text:
             skill += "\n" + (engine / "skills/correct/SKILL.md").read_text(encoding="utf-8")
-        if cfg.get("_escalated"):
+        if cfg.get("_escalated") and not cfg.get("_size_retry"):
             task += """
 Fresh repair after a product rule failed on distinct revisions. Reproduce it independently and test the assumption
 behind the previous approach before editing. Give the new evidence and regression check. Stay within
@@ -664,6 +673,8 @@ def session(cfg, phase, text="", branch="", head=""):
         subtype = "blocked" if held else "success"
     except ship.Stop as exc:
         usage = getattr(exc, "usage", usage)
+        if hasattr(exc, "size_hold"):
+            usage = dict(usage, size_hold=exc.size_hold)
         report = dict(spell=phase, outcome="blocked", summary=str(exc), branch=branch, head=head)
         subtype = "timeout" if getattr(exc, "timed_out", False) else "blocked"
     return dict(spell=phase, ok=subtype == "success", subtype=subtype, report=report, context=telemetry,

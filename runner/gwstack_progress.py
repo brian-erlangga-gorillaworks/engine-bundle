@@ -182,11 +182,12 @@ class Tracker:
         require(all(row[k] == live[k] for k in ("state", "labels", "parent", "children", "team")),
                 "Linear changed during update.")
         self.current()
-        self.save(pending=key)
+        self.save(pending=key, pending_stage="issue-update")
         result = self.query(UPDATE, dict(id=row["id"], input=changes))["issueUpdate"]
         require(result["success"] is True and result["issue"]["id"] == row["id"]
                 and result["issue"]["identifier"] == key, "Unconfirmed Linear update.")
         self.versions[key] = [row["id"], result["issue"]["updatedAt"]]
+        self.save(pending=key, pending_stage="issue-readback")
         after = read_issue(self.query, self.project, self.team, key)
         require(self.versions[key] == [after["id"], after["updatedAt"]]
                 and after["state"]["name"] == (name or row["state"]["name"])
@@ -199,6 +200,7 @@ class Tracker:
             body = (f"Headless run `{run}` stopped at `{self.events[-1]['head']}`. "
                     + REASONS[reason] + " See the run evidence in Runner Desk.")
             self.current()
+            self.save(pending=key, pending_stage="hold-comment", comment_id=ref)
             comment = self.query(COMMENT, {"input": dict(id=ref, issueId=row["id"], body=body)})["commentCreate"]
             require(comment["success"] is True and comment["comment"]["id"] == ref, "Unconfirmed hold reason.")
         self.events[-1]["writes"].append(key)

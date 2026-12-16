@@ -169,6 +169,37 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(self.phases.count("sweep"), 1)
         self.assertEqual(r.spent_today(self.cfg), 8)
 
+    def test_exact_declared_test_driver_only(self):
+        manifest = self.repo / ".engine/golden/golden.yaml"
+        manifest.write_text("checks:\n  - kind: command\n    run: node --test browser-checks/search.cjs\n")
+        options = r.gwstack.size_config(str(self.repo))
+        self.assertFalse(r.gwstack.counts_for_size("browser-checks/search.cjs", options))
+        for other in ("browser-checks/api.cjs", "search.cjs", "index.html"):
+            self.assertTrue(r.gwstack.counts_for_size(other, options))
+        manifest.write_text("checks:\n  - kind: command\n    run: node --test browser-checks/search.cjs && echo pass\n")
+        self.assertTrue(r.gwstack.counts_for_size("browser-checks/search.cjs", r.gwstack.size_config(str(self.repo))))
+
+    def test_size_retry_is_once_in_a_clean_checkout(self):
+        self.use_units()
+        self.cfg["codex"].update(escalate=True)
+        seen = []
+        def invoke(cfg, phase, prompt):
+            first = phase == "ship" and cfg.get("_ticket") == "DEMO-2"
+            if first:
+                self.assertNotIn("# padding", Path(cfg["repo"], "service.py").read_text())
+                seen.append((cfg["repo"], cfg.get("_escalated")))
+            report, usage = factory.scripted(cfg, phase, prompt)
+            if first and len(seen) == 1:
+                with Path(cfg["repo"], "service.py").open("a") as f:
+                    f.write("# padding\n" * 705)
+            return report, usage
+        steps = self.drive(invoke)
+        self.assertTrue(r.completed(steps), self.notes)
+        self.assertEqual([x[1] for x in seen], [False, True])
+        self.assertNotEqual(seen[0][0], seen[1][0])
+        self.assertEqual(len([s for s in steps if s.get("size_hold")]), 1)
+        self.assertEqual(self.phases.count("review"), 3)
+
     def test_risky_unit_never_reaches_integration(self):
         self.use_units()
         self.cfg["codex"]["parallel_builders"] = 1
@@ -178,7 +209,13 @@ class BatchTests(unittest.TestCase):
                 report.update(risk="risky")
             return report, usage
         self.assertFalse(r.completed(self.drive(invoke)))
-        self.assertEqual(self.phases, ["ship", "review"])
+        # The unrelated sibling stays eligible. Neither risky result may land.
+        self.assertEqual(self.phases, ["ship", "review", "ship", "review"])
+        held = list((Path(self.cfg["state_dir"]) / "held-units").glob("*.json"))
+        self.assertEqual(len(held), 2)
+        for item in held:
+            ref = "refs/gwstack/held/" + item.stem
+            self.assertEqual(factory.git(self.repo, "rev-parse", ref), item.stem)
         self.assertIn("risk review", self.notes[-1])
         self.unchanged()
 
