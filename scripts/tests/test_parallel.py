@@ -141,6 +141,10 @@ class BatchTests(unittest.TestCase):
         steps=self.drive(invoke)
         self.assertFalse(r.completed(steps))
         self.assertTrue(started.is_set(), self.notes)
+        status = json.loads((Path(self.cfg["state_dir"]) / "ship.json").read_text())
+        self.assertEqual(status["state"], "stopped")
+        self.assertNotEqual(status["head"], self.start)
+        self.assertEqual(status["head"], factory.git(self.repo, "rev-parse", "HEAD"))
         self.assertIn("risk review", self.notes[-1])
         self.assertEqual(self.plan.read_text().count("| done |"),3)
         self.assertEqual(len(list((Path(self.cfg["state_dir"])/"units").glob("*.json"))),2)
@@ -168,6 +172,21 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(seen, ["ship", "review"] * 2)
         self.assertEqual(self.phases.count("sweep"), 1)
         self.assertEqual(r.spent_today(self.cfg), 8)
+
+    def test_scope_rejection_retains_unreviewed_commits_without_integration(self):
+        self.use_units()
+        def reject(repo):
+            raise ValueError("changed driver")
+        self.cfg["_unit_scope"] = reject
+        self.assertFalse(r.completed(self.drive(factory.scripted)))
+        self.assertIn("scope validation before review", self.notes[-1])
+        self.assertNotIn("review", self.phases)
+        held = list((Path(self.cfg["state_dir"]) / "held-units").glob("*.json"))
+        self.assertEqual(len(held), 2)
+        for item in held:
+            self.assertEqual(factory.git(self.repo, "rev-parse", "refs/gwstack/held/" + item.stem), item.stem)
+        self.assertFalse((Path(self.cfg["state_dir"]) / "units").exists())
+        self.unchanged()
 
     def test_exact_declared_test_driver_only(self):
         manifest = self.repo / ".engine/golden/golden.yaml"

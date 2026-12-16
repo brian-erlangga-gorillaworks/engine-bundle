@@ -13,6 +13,8 @@ Use this during /ticket, adoption, reconciliation and replanning. The planner do
 
 ## Rerunning from a specification
 
+For worker approval, list each frozen test driver and each builder-owned test separately. Resolve direct file arguments relative to the checkout. Check their intersection with every proposed file or directory the builder may write. For example, a command that explicitly runs a future test file will change the approved input fingerprint when the ticket creates it. Prepare that driver independently, review it before approval and exclude it from ticket writes. Keep the original checks and run them against the integrated revision. A rehearsal must exercise the worker's approval checks as well as the scheduler. An absent or mutable driver is a planning error, even if scripted changes would pass the checks later.
+
 The owner can simply say `$gwstack-chat ticket`. On an existing project this is a read-only recut. Use the same approved sources and target branch. Preserve the original plan and approval. No new project, setup, reset or publication. Compare the old graph against genuinely different task boundaries. Merely removing dependency edges from the original tasks misses opportunities and can break integration.
 
 1. Read the PRD, linked decisions, mock interactions and frozen checks for this slice. Identify which outputs can be built today. For example, a page and a service can work separately if both already know the request, result, identity and failure rules. Verify the service with known inputs and the client against a separate fixed response fixture. Keep mutable shared behavior in one unit or propose a prerequisite to settle it. A proposed protocol extension needs approval.

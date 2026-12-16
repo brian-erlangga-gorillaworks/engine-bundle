@@ -221,7 +221,8 @@ def check_edge(rows, key, dep, waits, finished):
 
 
 async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, history,
-                   budget, authorize, check, feedback, activity, progress=None, save=None, planning=None):
+                   budget, authorize, check, feedback, activity, progress=None, save=None, planning=None,
+                   on_integrated=None):
     """One isolated change per checkable unit. A slow lane never delays a sibling review."""
     import json
     import itertools
@@ -307,6 +308,15 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             guard("ship")
             gwstack.save_status(worker["repo"], gwstack.load_status(repo))
             attempts_log = []
+
+            def retain_held(tip, reason):
+                # Local diagnostic ref only. Ineligible for publication or a passed receipt.
+                ref = "refs/gwstack/held/" + tip
+                gwstack.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", worker["repo"], tip + ":" + ref)
+                save(Path(cfg["state_dir"]) / "held-units" / (tip + ".json"),
+                     dict(ticket=key, branch=branch, base=head, head=tip, ref=ref,
+                          rounds=attempts_log, status="held", reason=reason[:400]))
+
             previous_severity = None
             if authorize:
                 worker["_before_commit"] = lambda *_: guard("commit")
@@ -392,7 +402,12 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                 ship.pin(worker, branch, tip)
                 guard("ship")
                 if callable(cfg.get("_unit_scope")):
-                    cfg["_unit_scope"](checkout)
+                    try:
+                        cfg["_unit_scope"](checkout)
+                    except (ship.Stop, ValueError) as exc:
+                        reason = f"{key} failed verification scope validation before review."
+                        retain_held(tip, reason)
+                        raise ship.Stop(reason) from exc
                 try:
                     evidence = await check(worker, branch, tip, fingerprint, mapping[key])
                 except proof.CheckFailed as exc:
@@ -414,12 +429,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                         if verdict["verdict"] != "clean":
                             break
                         if verdict["risk"] != "low" or any(f["priority"] != "blue" for f in verdict["findings"]):
-                            # Retain the exact candidate for risk assessment without landing it.
-                            ref = "refs/gwstack/held/" + tip
-                            gwstack.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", checkout, tip + ":" + ref)
-                            save(Path(cfg["state_dir"]) / "held-units" / (tip + ".json"),
-                                 dict(ticket=key, branch=branch, base=head, head=tip, ref=ref,
-                                      rounds=attempts_log, status="held", reason=verdict["summary"][:400]))
+                            retain_held(tip, verdict["summary"])
                             raise ship.Stop(f"{key} needs separate risk review before integration.")
                     if verdict["verdict"] == "clean":
                         def current():
@@ -443,6 +453,8 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                                           base=head, guard=current)
                         guard("ship")
                         save(path, dict(record, status="integrated", integrated=live, repo=str(Path(repo).resolve())))
+                        if on_integrated:
+                            on_integrated(live)
                         if progress:
                             progress.finish_unit(key, live)
                         finished.append(key)

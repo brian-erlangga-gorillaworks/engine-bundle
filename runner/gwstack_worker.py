@@ -39,6 +39,37 @@ def scope(repo):
     return digest([jobs, hashes, drivers])
 
 
+def validate_ticket_drivers(repo, rows):
+    """A driver passed by path is frozen. It cannot also be a ticket deliverable."""
+    root = Path(repo).resolve()
+    jobs, _, _ = r.proof.recovery_inputs(root)
+    for label, argv, _ in jobs:
+        for arg in argv:
+            if not arg or arg.startswith("-"):
+                continue
+            path = (root / arg).resolve()
+            if path == root or not path.is_relative_to(root):
+                continue
+            if not path.is_file() and not path.suffix and "/" not in arg:
+                continue
+            for row in rows:
+                if row["state"] not in ("ready", "todo"):
+                    continue
+                for raw in row["touches"]:
+                    name = raw.strip().strip(chr(96))
+                    if not name:
+                        continue
+                    target = (root / name).resolve()
+                    if path == target or path.is_relative_to(target):
+                        raise ValueError(f"{row['id']} writes frozen check {label} ({path.relative_to(root)}). "
+                                         "Supply the test before approval and separate writable files.")
+
+
+def confirm_unit_scope(repo, expected):
+    if scope(repo) != expected:
+        raise r.ship.Stop("Ticket changed the approved verification drivers.")
+
+
 def describe(cfg):
     repo = Path(cfg["repo"]).resolve()
     state = Path(cfg["state_dir"])
@@ -61,7 +92,10 @@ def describe(cfg):
     require(identity.get("linear_project") in (None, "", info["project"])
             and identity.get("branch") in (None, "", branch), "Project identity mismatch.")
     plan = (repo / ".engine/plan.md").read_text(encoding="utf-8-sig")
-    require(r.gwstack.plan_tickets(plan, strict=True), "Missing local tickets.")
+    rows = r.gwstack.plan_tickets(plan, strict=True)
+    require(rows, "Missing local tickets.")
+    if opts.get("ticket_checks"):
+        validate_ticket_drivers(repo, rows)
     base = base_revision(cfg)
     require(base != head and r.gwstack.git(repo, "merge-base", base, head).strip() == base,
             "Reconcile the feature with its review base.")
@@ -252,7 +286,7 @@ async def run(config, expected, *, emit=None):
                 raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
 
         def unit_scope(repo):
-            require(scope(repo) == spec["scope"], "Ticket changed the approved verification drivers.")
+            confirm_unit_scope(repo, spec["scope"])
 
         scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit, _unit_scope=unit_scope)
         # Guidance accompanies an approved job. It never participates in ticket selection.

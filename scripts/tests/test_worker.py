@@ -182,6 +182,24 @@ desk:
         self.assertEqual(self.invoke.call_count, 3, (self.f.state / "ship.json").read_text())
         self.assertFalse((self.f.state / "qa-delivery.json").exists())
 
+    def test_missing_or_existing_driver_cannot_be_a_builder_output(self):
+        root = self.f.repo
+        jobs = [("checks.2", ["node", "--test", "ui-checks/customer.cjs"], 0)]
+        with patch.object(w.r.proof, "recovery_inputs", return_value=(jobs, [], [])):
+            pinned = w.scope(root)
+            row = dict(id="T7", state="todo", touches=["ui-checks/customer.cjs"])
+            with self.assertRaisesRegex(ValueError, "T7 writes frozen check checks.2"):
+                w.validate_ticket_drivers(root, [row])
+            (root / "ui-checks").mkdir()
+            (root / "ui-checks/customer.cjs").write_text("test")
+            with self.assertRaises(w.r.ship.Stop):
+                w.confirm_unit_scope(root, pinned)
+            with self.assertRaisesRegex(ValueError, "T7 writes frozen"):
+                w.validate_ticket_drivers(root, [dict(row,touches=["ui-checks"])])
+            w.validate_ticket_drivers(root, [dict(row,touches=["ui-checks/other.cjs"])])
+            w.confirm_unit_scope(root, w.scope(root))
+        self.invoke.assert_not_called()
+
     def test_modified_acceptance_driver_stops_before_sweep(self):
         def change(cfg, phase, prompt):
             report, metrics = self.respond(cfg, phase, prompt)

@@ -613,6 +613,12 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     active_units = {}
     planning_events = []
 
+    def integrated(revision):
+        nonlocal head
+        # A later sibling hold must not attribute completed work to the previous base.
+        head = revision
+        record("ship")
+
     def planning(event):
         planning_events.append(event)
         record("ship")
@@ -918,7 +924,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 try:
                     await parallel.reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused,
                                             history, budget, authorize_phase, unit_check, review_repairs, unit_activity,
-                                            progress=progress, save=atomic_json, planning=planning)
+                                            progress=progress, save=atomic_json, planning=planning, on_integrated=integrated)
                 finally:
                     remaining -= sum(s["sessions"] for s in history[start:])
                     # Unit reviews have their own per-ticket allowance.
