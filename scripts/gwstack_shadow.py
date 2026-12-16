@@ -111,7 +111,7 @@ def github(repo, feature, team):
                                  for v in votes if v["user"]],
                         tickets=tickets(p["title"] + " " + p["head"]["ref"], aliases, team),
                         files=[name for f in files for name in (f.get("previous_filename"), f["filename"]) if name],
-                        lines=sum(f["changes"] for f in files if not gwstack.NOT_COUNTED.search(f["filename"]))))
+                        lines=sum(f["changes"] for f in files if gwstack.counts_for_size(f["filename"], config))))
     ci = checks(head)
     if ref() != head:
         raise ValueError("Feature head changed during collection")
@@ -370,7 +370,7 @@ def build(repo, snapshot, linear=None, state=None, protected=(), base="", simula
     action, risk, reasons = "hold", "unknown", []
     if ahead and not behind:
         paths = git(repo, "diff", "--no-renames", "--name-only", "-z", published, head).strip("\0").split("\0")
-        lines = gwstack.counted_lines(git(repo, "diff", "--no-renames", "--numstat", published, head))[0]
+        lines = gwstack.counted_lines(git(repo, "diff", "--no-renames", "--numstat", published, head), config)[0]
         ids = tickets(git(repo, "log", "--format=%s", f"{published}..{head}"), aliases, team)
         risk, reasons = _risk(paths, lines, policy, watch, qa.get("risk"), high.intersection(ids))
         if cfg.get("project") and (not ids or any(k in hold or states.get(k) not in

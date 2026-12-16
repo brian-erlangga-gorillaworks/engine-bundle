@@ -37,6 +37,12 @@ The service must mirror revocations on the machine and reconcile claims after an
 
 A terminal `held` result needs inspection of the local `ship.json`, current Git checkout and findings. A terminal `qa-ready` result binds to the reviewed head and verification digest. Require the corresponding local evidence, sweep and fresh independent review on that same head before owner acceptance. Publication, merge and deployment stay disabled. Linear stays unchanged unless the operator enables the optional progress channel below. A repaired candidate requires another sweep and independent review.
 
+## Diagnosing a stopped build
+
+Check the private `runs.jsonl` entry for the builder summary and owner question. A blocked builder can leave useful edits behind. The runner keeps the explanation and records `checkout_issue=uncommitted` when the revision matches but there are product edits. The worker stops before staging, committing or advancing to QA. The tracker gets only a fixed category and run reference. Reconcile the checkout and any pending plan rows before authorizing a fresh run.
+
+The automatic review size limit counts product lines. A project that runs a Node script directly under the root `verify/` folder through `commands.e2e` or `commands.e2e_full` designates sibling scripts of that extension as test drivers. Keep product code outside that test directory. Other folders and extensions retain their normal classification. All paths still undergo risk, scope and strict-path checks. The sprint check reads `limits.commit_lines` separately from `review.max_auto_lines`. Passing the automatic review size check alone does not prove sprint compliance. When work needs multiple tested increments, return `progress` and leave the plan row pending until the final increment. Desk keeps the batch claimed and runs the full sweep and independent review after implementation completes. Budget one session per increment plus sweep and review, with room for repairs.
+
 ## Optional Linear progress
 
 On the trusted Desk only, create an external JSON map from every pending local plan ID to its actual Linear leaves. For example, `{"T1":["DEMO-1","DEMO-2"]}` makes both leaves one integrated batch. They move together. Use separate plan tasks if individual progress matters. Claims and review states describe the batch, and give no individual acceptance credit. Exclude sandbox and unrelated issues.

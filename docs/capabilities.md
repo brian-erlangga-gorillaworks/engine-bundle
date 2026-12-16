@@ -89,6 +89,8 @@ When replacing an implementation, keep the behavior and update the test referenc
 | sandbox_preflight | Refuse sandbox setup failures before model launch | `test_worker.Worker.test_sandbox_rejects_loopback_before_model` |
 | feature_dispatch | Require fresh sweep and independent review after a worker repair | `test_worker.Worker.test_feature_worker_repair_and_exact_review` |
 | feature_revoke | Withdraw approval before final QA | `test_worker.Worker.test_revocation_after_review_never_goes_green` |
+| builder_hold | Preserve owner questions and the checkout warning without committing or starting QA | `test_builder_holds.BuilderHoldTest.test_owner_question_survives_dirty_checkout` |
+| browser_size | Count product lines consistently at commit and review while retaining strict path checks | `test_builder_holds.BuilderHoldTest.test_browser_regression_count_at_commit_and_review` |
 | feature_proof | Stop when an approved check driver changes | `test_worker.Worker.test_modified_acceptance_driver_stops_before_sweep` |
 | linear_hold | Preserve a blocked build and its reason without claiming QA | `test_progress.Linear.test_failed_build_stays_open_with_reason` |
 | linear_progress | Follow real commits and repair rounds without closing local work | `test_progress.Linear.test_repair_and_review_do_not_close_unpublished_work` |

@@ -224,14 +224,32 @@ print(json.dumps({"receipt":{"state":"held"}}),flush=True)
         self.assertEqual(len(self.changes), 1)
         self.assertEqual(json.loads(tracker.path.read_text())["pending"], "DEMO-1")
 
-    def run_loop(self, blocked=False):
+    def run_loop(self, blocked=False, staged=False):
         self.dynamic = True
         fixture = test_worker.Worker()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         fixture.grant["linear_progress"] = self.grant["linear_progress"]
         fixture.approval.write_text(json.dumps(fixture.grant))
-        fixture.reject = not blocked
+        fixture.reject = not (blocked or staged)
+        if staged:
+            def increment(cfg, phase, prompt):
+                f = fixture.f
+                if phase != "ship":
+                    return fixture.respond(cfg, phase, prompt)
+                self.assertIn("| todo |", (f.eng / "plan.md").read_text())
+                number = len(f.calls) + 1
+                report, metrics = f.codex_response(cfg, phase, prompt)
+                if number <= 2:
+                    (f.repo / "search.py").rename(f.repo / f"piece{number}.py")
+                    report.update(outcome="progress", changed_files=[f"piece{number}.py"])
+                else:
+                    f.plan("done")
+                    report["changed_files"].append(".engine/plan.md")
+                with (f.repo / report["changed_files"][0]).open("a") as output:
+                    output.write("# synthetic change\n" * 148)
+                return report, metrics
+            fixture.invoke.side_effect = increment
         if blocked:
             def dirty(cfg, phase, prompt):
                 report, metrics = fixture.f.codex_response(cfg, phase, prompt)
@@ -262,6 +280,17 @@ print(json.dumps({"receipt":{"state":"held"}}),flush=True)
         self.assertNotIn("agent-ready", p.labels(self.rows["DEMO-1"]))
         self.assertIn("other", p.labels(self.rows["DEMO-1"]))
         return receipt
+
+    def test_staged_builder_keeps_one_claim_until_all_increments_land(self):
+        receipt = self.run_loop(staged=True)
+        self.assertEqual(receipt["state"], "qa-ready")
+        self.assertEqual(receipt["sessions"], 5)
+        self.assertEqual([e["stage"] for e in self.writer.events],
+                         ["build", "build", "build", "review", "check", "check", "qa-ready"])
+        self.assertEqual(len({e["head"] for e in self.writer.events}), 4)
+        self.assertEqual(self.writer.events[-1]["head"], receipt["head"])
+        self.assertEqual([change["stateId"] for k, change in self.changes if k == "DEMO-1"],
+                         [p.ACTIVE, p.REVIEW])
 
     def test_failed_build_stays_open_with_reason(self):
         receipt = self.run_loop(blocked=True)

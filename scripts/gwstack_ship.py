@@ -14,6 +14,16 @@ class Stop(Exception):
     """Work must stop before the next dispatch."""
 
 
+class DirtyCheckout(Stop):
+    """The expected revision is present, but the product tree has edits."""
+
+
+def blocker_message(report: dict) -> str:
+    """Show the owner's question and builder explanation ahead of host diagnostics."""
+    parts = [str(report.get(k) or "").strip()[:500] for k in ("needs_owner", "summary", "checkout_warning")]
+    return " ".join(dict.fromkeys(filter(None, parts))) or "Needs owner."
+
+
 def feature(cfg: dict, expected: str = "") -> tuple[str, str]:
     repo = cfg["repo"]
     branch = gwstack.git(repo, "branch", "--show-current").strip()
@@ -44,7 +54,7 @@ def pin(cfg: dict, branch: str, head: str) -> None:
     # The dashboard and headless reports are live files. Product changes must be committed.
     dirty = gwstack.git(cfg["repo"], "status", "--porcelain", "--untracked-files=normal", "--", *PRODUCT)
     if dirty.strip():
-        raise Stop("Uncommitted changes outside the live run files. Commit or resolve them before QA.")
+        raise DirtyCheckout("Uncommitted changes outside the live run files. Commit or resolve them before QA.")
 
 
 def work_left(cfg: dict) -> str:
@@ -106,6 +116,8 @@ def result(step: dict, phase: str, branch: str, head: str) -> dict[str, Any]:
     """Only the current phase may attest its result at the pinned commit."""
     report = step.get("report")
     if isinstance(report, dict) and (report.get("needs_owner") or report.get("outcome") in ("blocked", "needs_owner")):
+        if phase == "ship" and report.get("checkout_issue") == "uncommitted":
+            raise DirtyCheckout(blocker_message(report))
         raise Stop(str(report.get("needs_owner") or report.get("summary") or "Needs owner.")[:500])
     if phase == "ship" and step.get("subtype") == "error_max_turns":
         return {"outcome": "progress"}

@@ -148,8 +148,9 @@ class Progress:
     def stopped(self, steps):
         require(not self.failed and not self.closed, "Unknown tracker outcome. Reconcile before retrying.")
         if self.active or self.finished:
-            summary = str(steps[-1].get("report", {}).get("summary", "")) if steps else ""
-            reason = ("uncommitted" if "Uncommitted changes" in summary else
+            report = steps[-1].get("report", {}) if steps else {}
+            summary = str(report.get("summary", ""))
+            reason = ("uncommitted" if report.get("checkout_issue") == "uncommitted" else
                       "budget" if "budget" in summary.lower() else
                       "build" if self.active else "verification")
             self.send("held", self.active or self.finished, reason)

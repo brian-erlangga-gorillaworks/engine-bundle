@@ -563,7 +563,25 @@ NOT_COUNTED = re.compile(
 )
 
 
-def counted_lines(numstat: str) -> tuple[int, int]:
+def counts_for_size(path: str, project: dict | None = None) -> bool:
+    """Exclude test code from size only. All paths still go through risk and scope checks."""
+    path = path.replace("\\", "/")
+    if NOT_COUNTED.search(path):
+        return False
+    # Only treat root-level verify scripts as test drivers when the project
+    # already runs that directory and script type as its browser harness.
+    script = re.fullmatch(r"verify/[\w.-]+\.(cjs|mjs|js)", path)
+    if script:
+        commands = (project or {}).get("commands") or {}
+        for key in ("e2e", "e2e_full"):
+            driver = re.match(r"^node\s+(?:\./)?verify/[\w.-]+\.(cjs|mjs|js)(?:\s|$)",
+                              str(commands.get(key) or "").strip())
+            if driver and driver[1] == script[1]:
+                return False
+    return True
+
+
+def counted_lines(numstat: str, project: dict | None = None) -> tuple[int, int]:
     """Changed lines (added + removed) from `git diff --numstat`: (counted, not counted)."""
     counted = skipped = 0
     for line in numstat.splitlines():
@@ -571,7 +589,7 @@ def counted_lines(numstat: str) -> tuple[int, int]:
         if len(parts) < 3 or parts[0] == "-":
             continue
         n = int(parts[0]) + int(parts[1])
-        if NOT_COUNTED.search(parts[2].replace("\\", "/")):
+        if not counts_for_size(parts[2], project):
             skipped += n
         else:
             counted += n
@@ -718,7 +736,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"gwstack: git diff failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
         cfg = load_config(repo)
-        counted, skipped = counted_lines(numstat)
+        counted, skipped = counted_lines(numstat, cfg)
         target, cap = cfg["limits"]["pr_lines"], cfg["limits"]["pr_max_lines"]
         verdict = "split it" if counted > cap else ("ok" if counted <= target else "over target, under the limit")
         print(f"pr-size: {counted} counted lines (target {target}, limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
@@ -732,8 +750,9 @@ def main(argv: list[str] | None = None) -> int:
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             print(f"gwstack: git show failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
-        counted, skipped = counted_lines(numstat)
-        cap = load_config(repo)["limits"]["commit_lines"]
+        cfg = load_config(repo)
+        counted, skipped = counted_lines(numstat, cfg)
+        cap = cfg["limits"]["commit_lines"]
         verdict = "ok" if counted <= cap else "split it into smaller commits"
         print(f"commit-size: {counted} counted lines (limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
         return 1 if counted > cap else 0

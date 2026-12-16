@@ -113,8 +113,9 @@ def _integrate(cfg, root, branch, head, picks, results, paused):
     paths = list(combined)
     if not combined.pop(".engine/plan.md", None) or combined != expected:
         raise ship.Stop("Combined patch differs from the worker commits.")
-    size = gwstack.counted_lines(gwstack.git(str(stage), "diff", "--no-renames", "--numstat", head, tree))[0]
-    limit = gwstack.load_config(repo)["limits"]["commit_lines"]
+    project = gwstack.load_config(repo)
+    size = gwstack.counted_lines(gwstack.git(str(stage), "diff", "--no-renames", "--numstat", head, tree), project)[0]
+    limit = project["limits"]["commit_lines"]
     if type(limit) is not int or limit < 1 or size > limit:
         raise ship.Stop("Combined commit exceeds limits.commit_lines. Split the batch.")
     if review.risk_reasons(paths, size, review.review_config(repo), eval_watch=review.eval_watch_globs(repo)):

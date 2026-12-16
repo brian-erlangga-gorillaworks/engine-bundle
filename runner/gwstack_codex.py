@@ -364,14 +364,16 @@ def commit(cfg, branch, head, report, rules):
         raise ship.Stop("Index already contains staged changes. Inspect the checkout.")
     # Keep generated files out of the real index until their paths and size are checked.
     numstat = git("diff", "--numstat", "--no-renames", "HEAD", "--", *paths)
-    lines = gwstack.counted_lines(numstat)[0]
+    project = gwstack.load_config(repo)
+    lines = gwstack.counted_lines(numstat, project)[0]
     for path in new.split("\0"):
-        if path and not gwstack.NOT_COUNTED.search(path):
+        if path:
             target = Path(repo, path)
             if target.is_symlink() or not target.is_file():
                 raise ship.Stop("Review new links or special files manually.")
-            with target.open("rb") as stream:
-                lines += sum(1 for _ in stream)
+            if gwstack.counts_for_size(path, project):
+                with target.open("rb") as stream:
+                    lines += sum(1 for _ in stream)
     reasons = gwstack_review.risk_reasons(paths, lines, rules, eval_watch=gwstack_review.eval_watch_globs(repo))
     if reasons:
         raise ship.Stop("Requires the strict review path. " + reasons[0])
@@ -451,7 +453,10 @@ and polish issues incrementally. No production inputs. Block if any required cov
         task = """Build and test the requested local batch in this checkout yourself. Use .engine/plan.md,
 mark proven tickets done there. Edit only status cells, never add repair rows or change plan scope. No PRs or worktrees. Do not change contracts, protected or strict paths.
 List every edited product file including plan.md in changed_files using repo-relative slash paths,
-excluding live .engine reports. Python commits that exact list. Return the starting SHA, no sweep or review."""
+excluding live .engine reports. Python commits that exact list. Return the starting SHA, no sweep or review.
+Use progress for a safe, tested increment when the task still has work. Use blocked for an actual hold.
+On a hold, name the specific failing check or missing decision, what remains uncommitted and why.
+Never claim done while an assigned local plan row remains pending."""
         if cfg.get("_ticket"):
             skill = skill.split("## 2. Verification loops", 1)[0]
             task = f"""Build and test only ticket {cfg['_ticket']} within the supplied paths in this isolated
@@ -565,6 +570,7 @@ def session(cfg, phase, text="", branch="", head=""):
         finally:
             if callable(archive):
                 archive(cfg["repo"], cfg.get("_sweep_folder"))
+        held = False
         if phase == "review":
             if not qa._valid(report, branch, head):
                 raise ship.Stop("Missing independent verdict or evidence at this head.")
@@ -575,14 +581,24 @@ def session(cfg, phase, text="", branch="", head=""):
                 raise ship.Stop("Missing or stale Codex report. Inspect local changes.")
             if report.get("pipeline_eval") is None:
                 report.pop("pipeline_eval", None)
-            if phase == "ship" and not report.get("needs_owner") and report["outcome"] != "blocked":
+            held = phase == "ship" and bool(report.get("needs_owner") or report["outcome"] == "blocked")
+            if held:
+                report["outcome"] = "blocked"
+            elif phase == "ship":
                 if callable(cfg.get("_before_commit")):
                     cfg["_before_commit"](branch, head)
                 report["head"] = head = commit(cfg, branch, head, report, rules)
             if phase == "sweep" and report["outcome"] == "done":
                 ship.sweep_problem(cfg["repo"], report)
-        ship.pin(cfg, branch, head)
-        subtype = "success"
+        try:
+            ship.pin(cfg, branch, head)
+        except ship.DirtyCheckout as exc:
+            if not held:
+                raise
+            # Keep the validated explanation alongside the host warning. A changed
+            # branch or HEAD still invalidates the entire report.
+            report.update(checkout_issue="uncommitted", checkout_warning=str(exc))
+        subtype = "blocked" if held else "success"
     except ship.Stop as exc:
         usage = getattr(exc, "usage", usage)
         report = dict(spell=phase, outcome="blocked", summary=str(exc), branch=branch, head=head)

@@ -856,6 +856,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         notify(f"gwstack stopped: {reason}")
         if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
             stop = stopped(reason)
+            if isinstance(exc, ship.DirtyCheckout):
+                stop["report"]["checkout_issue"] = "uncommitted"
             if local:
                 stop.pop("cost_usd")
                 stop.update(provider="codex", sessions=0)
@@ -884,6 +886,7 @@ def format_result(step: dict) -> str:
     rep = step.get("report") or {}
     outcome = rep.get("outcome") if step.get("ok") or rep.get("outcome") == "needs_owner" else "blocked"
     lines = [f"**gwstack /{step['spell']}**: {outcome or step['subtype']}",
+             ship.blocker_message(rep) if rep.get("checkout_warning") else
              str(rep.get("needs_owner") or rep.get("summary") or step.get("summary", ""))[:1500]]
     if isinstance(rep.get("golden"), dict):
         lines.append(f"Golden {rep['golden'].get('pass')}/{rep['golden'].get('total')}")
