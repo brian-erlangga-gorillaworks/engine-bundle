@@ -35,6 +35,23 @@ Run `python -B scripts/gwstack_recut.py --repo <checkout> --source <path>` with 
 
 Pipe a fresh JSON object to the same command using `--stdin`. Use the following fields.
 
+When multiple independent owners require the same available artifact, classify it in `interfaces`. Use `"reference"` only for an unchanged input such as an existing immutable display asset. For a shared behavior, name the common criteria, success and recovery. Each independent participant names a `regression` file in its own writes and covers all shared criteria. One integration owner requires their outputs and owns the combined repair paths and criteria. Where joint repair cannot be approved, propose a single owner or a genuine prerequisite. The planner prefers a valid alternative even when a blocked proposal looks faster. With no valid choice, revalidate before issuing a draft.
+
+```json
+{
+  "interfaces": {
+    "export-receipt": {
+      "criteria": ["AC07"],
+      "success": "An export returns a stable receipt and the view opens that export.",
+      "recovery": "A lost reply followed by retry resolves to the same export."
+    },
+    "brand-logo": "reference"
+  }
+}
+```
+
+The planner must trace behavior through source and failure examples. The script checks declared interfaces and paths. It cannot discover an omitted interaction from file names. Approval remains separate. During repair the host can bring in newly integrated sibling code in a fresh checkout only if the private diff is unchanged and disjoint. Prior review outcomes stay attached to their original bases. Checks and review run again on the repaired candidate.
+
 - `sources`, `source_digest`, `criteria` (all approved IDs or named outcomes), `available` (stable artifact to citation), `slots` (assumed capacity), `auto` and `costs` as below. Keep gates and capacity assumptions visible.
 - `proposed_checks` maps new names to executable argument lists. No command runs during planning. Preserve every frozen job. Propose checks only for plans that use them and rerun comparison with only the chosen plan's additions before approval.
 - `alternatives` is a list of objects with a unique name and work list. Use the part fields below except for id, needs and merge_after. Each unit adds criteria, provides (unique output names), requires (artifact names), optional integrate_after, oracle (observable expected result), and control (example defect the test catches). For a single milestone use milestone 0. For other shapes declare real gates. The planner derives edges by matching requirements to producers or existing evidence. Reject missing, ambiguous and cyclic dependencies. See `scripts/tests/test_recut.py` for examples.

@@ -50,6 +50,7 @@ checks:
         self.inputs = ["requirements.md", "interface.md", "mock.html", "flow.mjs", ".engine/golden/golden.yaml"]
         self.record = dict(sources=self.inputs, source_digest=recut.inventory(self.root, self.inputs)["source_digest"],
                            criteria=["AC01", "AC02"], available={"protocol": "interface.md"}, slots=3, auto=True,
+                           interfaces={"protocol": "reference"},
                            proposed_checks={"api": ["go", "test", "./export"], "ui": ["pytest", "test_view.py"]},
                            alternatives=[dict(name="independent", work=[
                                self.part("export", "AC01", "api"), self.part("link", "AC02", "ui"),
@@ -74,6 +75,50 @@ checks:
         self.assertFalse(out["approved"] or out["dispatch"])
         self.assertEqual(set(out["final_jobs"]), {"api", "ui", "e2e", "checks.1"})
         self.assertIn("P1, P2", out["draft"])
+
+    def test_parallel_interface_requires_two_regressions_and_combined_repair(self):
+        self.record.pop("interfaces")
+        result = recut.preview(self.root, self.record)
+        self.assertEqual(result["action"], "revalidate")
+        self.assertIn("Classify shared input protocol", result["reason"])
+        self.record["interfaces"] = {"protocol": "reference"}
+        self.assertFalse(recut.compare(self.root, self.record)["gates"])
+        self.record["interfaces"]["protocol"] = dict(criteria=["AC01"], success="Unique export URL",
+                                                      recovery="After a lost response reuse the same export")
+        def rejected(message):
+            result = recut.preview(self.root, self.record)
+            self.assertEqual(result["action"], "revalidate")
+            self.assertIn(message, result["reason"])
+        rejected("writable regression")
+        for i in range(2):
+            path = f"tests/regression{i}.go"
+            self.work[i].update(regression=path)
+            self.work[i]["writes"].append(path)
+        rejected("lacks acceptance coverage")
+        self.work[1]["criteria"].append("AC01")
+        rejected("integration owner")
+        self.work[2]["requires"].append("protocol")
+        for p in self.work[:2]:
+            self.work[2]["writes"].extend(p["writes"])
+        result = recut.compare(self.root, self.record)
+        self.assertEqual(result["first"], ["P1", "P2"])
+        self.assertIn("combined repair P3", result["draft"])
+        self.assertIn("After a lost response", result["draft"])
+        other = self.work[1]
+        with patch.dict(other, regression="Tests/REGRESSION0.go", writes=other["writes"] + ["Tests/REGRESSION0.go"]):
+            rejected("Separate the regression paths")
+        self.work[1].update(regression="flow.mjs")
+        self.work[1]["writes"].append("flow.mjs")
+        rejected("frozen check")
+
+    def test_unresolved_parallel_boundary_yields_to_valid_single_owner(self):
+        self.record.pop("interfaces")
+        one = self.part("all", "AC01", "e2e")
+        one.update(criteria=["AC01", "AC02"], effort=100)
+        self.record["alternatives"].append(dict(name="combined", work=[one]))
+        out = recut.compare(self.root, self.record)
+        self.assertEqual(out["recommendation"], "combined")
+        self.assertTrue(out["alternatives"][0]["interface_gates"])
 
     def test_fresh_unconfigured_project_without_tracker_node_or_numbered_criteria(self):
         other = self.root / "new"

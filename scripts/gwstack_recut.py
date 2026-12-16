@@ -126,6 +126,63 @@ def inventory(repo, sources=()):
                 instruction="Read the approved outcomes and current code. Derive candidate graphs before scoring.")
 
 
+def interfaces(parts, evidence, jobs, selected):
+    """Bind shared artifacts to recovery behavior before comparing schedules."""
+    def canonical(path):
+        return path.replace("\\", "/").removeprefix("./").casefold()
+
+    owner = {s: t["id"] for t in selected["tickets"] for s in t["sources"]}
+    deps = {t["id"]: set(t["requires"]) for t in selected["tickets"]}
+    shared = {}
+    for name in evidence["available"]:
+        users = [p for p in parts if name in p["requires"]]
+        # A dependent combining both implementations can consume the same reference.
+        ids = {owner[p["id"]] for p in users}
+        users = [p for p in users if not (ids & deps[owner[p["id"]]])]
+        if len({owner[p['id']] for p in users}) > 1:
+            shared[name] = users
+    declarations = evidence.get("interfaces", {})
+    require(isinstance(declarations, dict) and declarations.keys() <= evidence["available"].keys(),
+            "Unknown shared interface. Cite an available artifact.")
+    for name, rule in declarations.items():
+        if rule == "reference":
+            continue
+        require(ticket.text(name) and not re.search(r"[\r\n|]", name) and isinstance(rule, dict)
+                and ticket.strings(rule["criteria"]) and rule["criteria"]
+                and set(rule["criteria"]) <= set(evidence["criteria"])
+                and all(not re.search(r"[\r\n|]", c) for c in rule["criteria"])
+                and all(ticket.text(rule[f]) and not re.search(r"[\r\n|]", rule[f])
+                        for f in ("success", "recovery")), f"Missing behavior for {name}")
+    frozen = {canonical(arg) for raw in jobs.values() for arg in cut.command_key(raw)[1:]}
+    holds, details = [], []
+    for name, users in shared.items():
+        rule = declarations.get(name)
+        if rule == "reference":
+            continue
+        if not rule:
+            holds.append(f"Classify shared input {name} as immutable reference or tested interface.")
+            continue
+        required = set(rule["criteria"])
+        regressions = {}
+        for p in users:
+            path = p.get("regression")
+            require(required <= set(p["criteria"]), f"{p['id']} lacks acceptance coverage for {name}")
+            require(ticket.text(path) and path in p["writes"], f"{p['id']} needs writable regression for {name}")
+            require(canonical(path) not in frozen, f"{p['id']} cannot edit a frozen check for {name}")
+            assigned = owner[p["id"]]
+            require(regressions.setdefault(canonical(path), assigned) == assigned,
+                    f"Separate the regression paths for {name}")
+        ids = {owner[p["id"]] for p in users}
+        paths = {w for p in users for w in p["writes"]}
+        joins = [p for p in selected["tickets"] if ids <= p["requires"].keys()
+                 and required <= set(p["criteria"]) and paths <= set(p["writes"])]
+        require(len(joins) == 1, f"Name one dependent integration owner with repair paths for {name}")
+        owners = ", ".join(f"{owner[p['id']]} ({p['regression']})" for p in users)
+        details.append(f"Shared interface {name} · {owners} · combined repair {joins[0]['id']}\n"
+                       f"{', '.join(rule['criteria'])} · {rule['success']}\nRecovery · {rule['recovery']}")
+    return holds, details
+
+
 def graph(option, evidence, jobs):
     """Infer all start dependencies from missing artifacts, independent of the supplied row order."""
     units = option["work"]
@@ -163,8 +220,13 @@ def graph(option, evidence, jobs):
         for key, field in (("criteria","criteria"), ("requires","inputs"), ("provides","provides"),
                            ("oracle","oracles"), ("control","controls")):
             t[field] = sorted({v for p in sources for v in ([p[key]] if isinstance(p[key], str) else p[key])})
+    try:
+        holds, agreements = interfaces(parts, evidence, jobs, selected)
+    except ValueError as exc:
+        holds, agreements = [str(exc)], []
+    draft = result["draft"] + "".join("\n" + item + "\n" for item in agreements)
     return dict(name=option["name"], serial_elapsed=result["candidates"][0]["elapsed"],
-                draft=result["draft"], collisions=result["collisions"], **selected,
+                draft=draft, interface_gates=holds, collisions=result["collisions"], **selected,
                 profile=dict(ticket_checks=result["ticket_checks"], parallel_builders=result["parallel_builders"]))
 
 
@@ -186,7 +248,8 @@ def compare(repo, evidence):
     options = [graph(item, evidence, jobs) for item in evidence["alternatives"]]
     require(options, "Compare at least one valid graph to its serial schedule")
     require(len({item["name"].casefold() for item in options}) == len(options), "Use distinct alternative names")
-    selected = min(options, key=lambda x: (x["elapsed"], x["work"], x["peak"], len(x["tickets"])))
+    selected = min(options, key=lambda x: (bool(x["interface_gates"]), x["elapsed"], x["work"], x["peak"], len(x["tickets"])))
+    require(not selected["interface_gates"], " ".join(selected["interface_gates"]))
     used = {k for t in selected["tickets"] for k in t["checks"]}
     additions = {k: v for k,v in extra.items() if k in used or k.removesuffix(".broken") in used}
     return dict(snapshot, action="proposal_only", approved=False, dispatch=False, live_eligibility="unverified",

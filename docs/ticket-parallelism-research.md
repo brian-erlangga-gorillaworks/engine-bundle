@@ -6,6 +6,18 @@ Plan for **time to an integrated, verified revision**. Use one builder per indep
 
 ## What the sources support
 
+### Who can read, write and repair
+
+Reviewed December 16, 2026. [OpenAI's Codex subagent guidance](https://developers.openai.com/codex/subagents/) cautions that parallel editing can cause conflicts. The [Claude Code team guidance](https://code.claude.com/docs/en/agent-teams) identifies shared files and tightly dependent work as poor fits for parallel sessions. [Cursor's published pstack swarm skill](https://github.com/cursor/plugins/blob/main/pstack/skills/swarm/SKILL.md) assigns separate writable outputs and specifies revisions for verification. None establishes an optimal universal worker count.
+
+OpenAI's [February 11 harness report](https://openai.com/index/harness-engineering/) describes per-worktree application instances. Anthropic's [February 5 compiler experiment](https://www.anthropic.com/research/building-c-compiler) isolated failures with a trusted reference when workers kept addressing the same failure. Our interpretation is to give each independent worker the full approved checkout, a separate writable output and a way to disprove its local result. Reconcile newly integrated sibling changes before another repair. A joining builder can fix both sides only after their owners finish and within explicitly granted paths.
+
+For example, a caller cannot distinguish a timed-out write from a successful write whose response was lost by looking for the same title. [Amazon's Builders' Library](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) explains intent and late requests. [Stripe's idempotency reference](https://docs.stripe.com/api/idempotent_requests) documents one concrete retry protocol. For the in-memory pilot the protocol keeps one caller-generated key per logical operation and checks replay, changed arguments, deletion and distinct identical titles. There is no claim of durable protection across restarts. A persistent service needs atomic state and deduplication at its own transaction boundary.
+
+[Anthropic's January 9 eval guidance](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) distinguishes an agent's report from the resulting state. [GOV.UK's benchmarking guidance](https://www.gov.uk/service-manual/measuring-success/usability-benchmarking-a-website-or-whole-service) includes false completion and user effort. Compare actual stored identities and counts after reload. Record false success, abandoned tasks and time alongside automated checks. Browser fixtures can disprove client behavior, but real service integration and human evaluation remain separate evidence.
+
+### Scheduling and verification evidence
+
 | Source | Useful evidence | Application here |
 |---|---|---|
 | [Lauren Tan's pstack](https://github.com/cursor/plugins/blob/main/pstack/README.md), [autopilot-full](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-full.md) and [swarm](https://github.com/cursor/plugins/blob/main/pstack/skills/swarm/SKILL.md) | The published workflow gives independent PRs their own owners, isolates writable outputs and ties verification to a specific revision. Its verification effort varies with the change. | Give workers separate checkouts, name each outcome and require evidence on the revision under review. PR counts alone do not tell us what happened inside one feature. Our approval, local review and publication gates remain intact. |
