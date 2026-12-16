@@ -523,6 +523,36 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 6)
         self.assertEqual(json.loads((self.state / "review-hold.json").read_text())["head"], self.head)
 
+    def test_continuous_recovery_across_old_session_boundary(self):
+        self.cfg["provider"] = "codex"
+        self.cfg["codex"].update(run_sessions="continuous", daily_sessions="continuous")
+        r.atomic_json(r.spend_file(self.cfg), {"sessions": 2})
+        self.overrides = {
+            2: {"open_bugs": 7, "sweep_clean": False, "summary": "Retry a stalled save"},
+            5: {"verdict": "changes", "summary": "Missing accessible label"},
+        }
+        with patch.object(r.codex, "verification_prefix", return_value=[]):
+            steps = self.drive(runner=self.repair)
+        self.assertTrue(r.completed(steps), self.pings)
+        self.assertEqual([p for p, _, _ in self.calls],
+                         ["ship", "sweep"] + ["ship", "sweep", "review"] * 2)
+        self.assertEqual(r.spent_today(self.cfg), 10)
+        self.assertEqual(json.loads((self.state / "ship.json").read_text())["sessions"], 8)
+
+    def test_continuous_mode_validates_the_ledger_and_honors_finite_overrides(self):
+        self.cfg["provider"] = "codex"
+        path = r.spend_file(self.cfg)
+        r.atomic_json(path, {"sessions": -1})
+        with self.assertRaises(ValueError):
+            r.budget_left(self.cfg)
+        r.atomic_json(path, {"sessions": 40})
+        self.assertEqual(r.budget_left(self.cfg), float("inf"))
+        self.cfg["codex"]["daily_sessions"] = 40
+        self.assertEqual(r.budget_left(self.cfg), 0)
+        self.cfg["codex"]["daily_sessions"] = None
+        with self.assertRaises(ValueError):
+            r.budget_left(self.cfg)
+
     def test_repair_checks_remaining_run_and_daily_sessions(self):
         self.cfg["provider"] = "codex"
         self.overrides = {2: {"open_bugs": 1, "sweep_clean": False}}
@@ -722,6 +752,30 @@ class ShipTest(unittest.TestCase):
                 invoke.assert_not_called()
                 self.assertIn("at least 3 sessions", steps[-1]["report"]["summary"])
         self.assertEqual(r.spent_today(self.cfg), 0)
+
+    def test_check_allows_bound_repair_but_never_accepts_missing_prevention(self):
+        self.cfg["provider"] = "codex"
+        folder = self.eng / "sweep" / "confirmed"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "bugs.json").write_text(json.dumps([
+            {"id": "C1", "title": "Save stalls", "severity": "blocking"},
+            {"id": "C2", "title": "Retry stalls", "severity": "blocking"}]))
+        pending = self.state / "sweep-hold.json"
+        saved = r.findings.collect(self.repo, "feature/search", self.head, "confirmed")
+        r.atomic_json(pending, saved)
+        r.correct.record(self.repo, self.head, [{"kind": "stalled-save", "ticket": case}
+                                                for case in ("C1", "C2")])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            r.check_acceptance(self.cfg)
+        self.assertIn("Repair pending", out.getvalue())
+        with self.assertRaisesRegex(r.ship.Stop, "prevention"):
+            r.proof.plan(self.repo)
+        r.atomic_json(pending, dict(saved, head="0" * 40))
+        with self.assertRaisesRegex(r.ship.Stop, "stale"):
+            r.check_acceptance(self.cfg)
+        pending.unlink()
+        with self.assertRaisesRegex(r.ship.Stop, "prevention"):
+            r.check_acceptance(self.cfg)
 
     def test_check_refuses_invalid_acceptance_and_pause(self):
         with self.config.open("a") as f:

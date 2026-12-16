@@ -17,7 +17,7 @@ def select(cfg, budget):
     cap = cfg["codex"].get("parallel_builders", 1)
     if type(cap) is not int or not 1 <= cap <= 4:
         raise ship.Stop("Set codex.parallel_builders to an integer from 1 to 4.")
-    cap = min(cap, int(budget) - 2)  # keep a sweep and fresh review
+    cap = int(min(cap, budget - 2))  # keep a sweep and fresh review
     if cap < 2:
         return []
     repo = cfg["repo"]

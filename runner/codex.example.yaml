@@ -17,22 +17,17 @@ codex:
   # If you pin a custom builder, explicitly choose its upgrade too.
   # escalation_model: gpt-6.3-astra
   # escalation_effort: high
-  # Optional larger run with one builder at a time: six builds, six sweeps and four
-  # reviews need up to 16 sessions. To opt in, allow 16 run and daily sessions
-  # and set loop.max_cycles to 6. Each repair needs three remaining sessions.
-  # Optional adaptive example. Set run_sessions and daily_sessions to 11 and loop.max_cycles
-  # to 5, then start with seven sessions. The hard limits still apply to every model call.
-  # initial_sessions: 7
-  # compact_sweep: true
-  # focused_repairs: true  # includes compact_sweep, requires triage.json on each completed sweep
-  run_sessions: 5
+  # Count attempts without a session ceiling. To bound a trial, set positive
+  # integer caps instead. Adaptive initial_sessions requires a finite run cap.
+  run_sessions: continuous
+  daily_sessions: continuous
+  # focused_repairs: true  # requires triage.json on each completed sweep
   parallel_builders: 1    # set 2 to 4 for independent tickets in self-contained checkouts
-  daily_sessions: 8
   timeout_seconds: 1800  # hard cap, even during active work
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210
   recover_timeout: false  # opt in only for an exclusively owned local sprint checkout
 loop:
-  max_cycles: 2
+  max_cycles: 6  # protect against repeated non-converging work
 delivery:
   enabled: false
   autonomous: false

@@ -97,6 +97,48 @@ desk:
         with self.assertRaises(ValueError):
             self.dispatch()
 
+    def test_continuous_worker_counts_prior_usage_and_still_repairs(self):
+        cfg = w.r.load_config(self.f.config)
+        self.assertEqual(self.spec["session_limit"], "continuous")
+        w.r.atomic_json(w.r.spend_file(cfg), {"sessions": 125})
+        self.reject = True
+        roles = []
+
+        def observe(cfg, phase, prompt):
+            # Model boundary only. Check the exact state Desk reads during the call.
+            cfg["_cli_activity"](w.r.codex.target(cfg, phase))
+            status = json.loads((self.f.state / "ship.json").read_text())
+            roles.append(status["active_agents"][0]["role"])
+            cfg["_cli_activity"](None)
+            return self.respond(cfg, phase, prompt)
+
+        self.invoke.side_effect = observe
+        receipt = self.dispatch()
+        self.assertEqual(receipt["state"], "qa-ready")
+        self.assertEqual(roles, ["builder", "sweep", "review", "repair", "sweep", "review"])
+        self.assertEqual(receipt["sessions"], 6)
+        self.assertEqual(w.r.spent_today(cfg), 131)
+        status = json.loads((self.f.state / "ship.json").read_text())
+        self.assertEqual(status["sessions"], 6)
+        self.assertEqual(status["active_agents"], [])
+        self.assertEqual(status["checks"], "passed")
+        self.assertEqual(status["checked_head"], receipt["head"])
+        json.dumps(status, allow_nan=False)
+
+    def test_session_policy_is_explicit_and_approval_still_expires(self):
+        self.assertTrue(w.sessions_allowed(20000, "continuous"))
+        self.assertTrue(w.sessions_allowed(2, 2))
+        self.assertFalse(w.sessions_allowed(3, 2))
+        for limit in (0, None, -1, True, 3.0, "6", "disabled"):
+            self.assertFalse(w.sessions_allowed(1, limit))
+        for count in (-1, True, "1", None, 1.5):
+            self.assertFalse(w.sessions_allowed(count, "continuous"))
+        with self.assertRaises(ValueError):
+            w.validate(self.grant, self.grant["expires"])
+        with self.assertRaises(ValueError):
+            w.validate(self.grant, self.grant["expires"] - 86401)
+        self.assertGreater(w.RECEIPT_TIMEOUT, 86400)
+
     def test_plan_and_spending_hold_before_launch(self):
         self.authorize.side_effect = w.r.ship.Stop("no hard stop")
         with self.assertRaises(w.r.ship.Stop):

@@ -99,14 +99,24 @@ def require_chatgpt(exe, repo, env):
         raise ship.Stop("ChatGPT login required on this worker. API keys and unknown logins are refused.")
 
 
+def valid_session_limit(value):
+    return value == "continuous" or (type(value) is int and value > 0)
+
+
 def check(cfg, *, discovery_only=False):
     errors = []
     opts = cfg["codex"]
     if type(opts.get("parallel_builders", 1)) is not int or not 1 <= opts.get("parallel_builders", 1) <= 4:
         errors.append("Set codex.parallel_builders from 1 to 4.")
-    initial = opts.get("initial_sessions", opts.get("run_sessions"))
-    if type(initial) is not int or type(opts.get("run_sessions")) is not int or not 1 <= initial <= opts["run_sessions"]:
-        errors.append("Set codex.initial_sessions between 1 and run_sessions.")
+    run, daily = opts.get("run_sessions"), opts.get("daily_sessions")
+    if not all(map(valid_session_limit, (run, daily))):
+        errors.append("Set each Codex session limit to a positive integer or continuous.")
+    elif type(run) is int and type(daily) is int and run > daily:
+        errors.append("Set run_sessions <= daily_sessions.")
+    if "initial_sessions" in opts:
+        initial = opts["initial_sessions"]
+        if type(initial) is not int or type(run) is not int or not 1 <= initial <= run:
+            errors.append("Adaptive initial_sessions requires a finite run_sessions limit at least as large.")
     if type(opts.get("focused_repairs", False)) is not bool:
         errors.append("Set codex.focused_repairs to true or false.")
     if type(opts.get("compact_sweep", False)) is not bool:
@@ -120,11 +130,11 @@ def check(cfg, *, discovery_only=False):
             errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
         errors.append("Use codex.model, codex.reviewer_model and session limits. Claude settings do not apply.")
-    limits = [opts.get(k) for k in ("run_sessions", "daily_sessions", "timeout_seconds")]
+    limits = [opts.get("timeout_seconds"), cfg["loop"]["max_cycles"]]
     if type(opts.get("idle_seconds", 0)) is not int or opts.get("idle_seconds", 0) < 0:
         errors.append("Set codex.idle_seconds to a nonnegative integer (0 disables idle timeout).")
-    if any(type(n) is not int or n < 1 for n in limits + [cfg["loop"]["max_cycles"]]) or limits[0] > limits[1]:
-        errors.append("Set positive integer limits and run_sessions <= daily_sessions.")
+    if any(type(n) is not int or n < 1 for n in limits):
+        errors.append("Set positive integer timeout_seconds and max_cycles.")
     if cfg["linear"].get("team") or any(cfg["notify"].values()):
         errors.append("Use a local plan and local output only with provider: codex.")
     exe = cli(cfg)
@@ -306,7 +316,10 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
                     [*args, "-"], cwd=cfg["repo"], env=env,
                     stdin=subprocess.PIPE, stdout=events, stderr=subprocess.DEVNULL,
                     start_new_session=os.name != "nt") as proc:
+                activity = cfg.get("_cli_activity")
                 try:
+                    if activity:
+                        activity(requested)
                     monitor.wait(proc, prompt.encode("utf-8"), opts["timeout_seconds"], opts.get("idle_seconds", 0))
                 except (subprocess.TimeoutExpired, KeyboardInterrupt) as cause:
                     reason = ("interrupted" if isinstance(cause, KeyboardInterrupt)
@@ -324,6 +337,9 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
                     message = {"idle": "timed out from inactivity", "timeout": "timed out",
                                "interrupted": "was interrupted"}[reason]
                     raise ship.Stop(f"Codex {message}. Inspect the checkout before retrying.") from None
+                finally:
+                    if activity:
+                        activity(None)
             if proc.returncode or not result.is_file() or result.stat().st_size > 32768:
                 raise ship.Stop(f"Codex exited {proc.returncode} without a usable report. Check CLI login and limits.")
             try:

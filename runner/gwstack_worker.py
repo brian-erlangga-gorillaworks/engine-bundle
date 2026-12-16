@@ -78,12 +78,22 @@ def describe(cfg):
                 engine=desk.engine_digest(), targets=targets, session_limit=opts["run_sessions"])
 
 
+MAX_APPROVAL_SECONDS = 24 * 60 * 60
+# Transport can wait for a terminal receipt. The worker independently checks the grant.
+RECEIPT_TIMEOUT = MAX_APPROVAL_SECONDS + 300
+
+
+def sessions_allowed(count, limit):
+    return (type(count) is int and count >= 0 and r.codex.valid_session_limit(limit)
+            and (limit == "continuous" or count <= limit))
+
+
 def validate(grant, now):
     require(grant["active"] is True and grant["execution"]["action"] == "feature-ship"
             and grant["execution"]["version"] == 1 and grant["execution"]["provider"] == "codex"
             and re.fullmatch("[a-f0-9]{32}", grant["run"])
             and isinstance(grant["approval"], str) and grant["approval"].strip()
-            and type(grant["expires"]) is int and 0 < grant["expires"] - now <= 86400,
+            and type(grant["expires"]) is int and 0 < grant["expires"] - now <= MAX_APPROVAL_SECONDS,
             "Missing or expired feature approval.")
 
 
@@ -183,7 +193,7 @@ async def run(config, expected, *, emit=None):
         for target in spec["targets"].values():
             r.codex.subscription.authorize(cfg, "codex", target)
         opts = cfg["codex"]
-        budget = min(r.budget_left(cfg), opts.get("initial_sessions", opts["run_sessions"]))
+        budget = min(r.budget_left(cfg), opts.get("initial_sessions", r.allowance(cfg, "run")))
         require(budget >= 2 and not r.capacity_problem(cfg, budget), "Insufficient QA budget.")
         plan = repo / ".engine/plan.md"
         original = plan.read_text(encoding="utf-8-sig")
@@ -236,6 +246,7 @@ def dispatch(registry, transport, claims, read, send):
     spec = grant["execution"]
     key = digest(grant)
     host, slot = spec["host"], spec["slot"]
+    require(r.codex.valid_session_limit(spec.get("session_limit")), "Invalid approved session policy.")
 
     def current(*, final=False):
         validate(grant, time.time())
@@ -264,7 +275,7 @@ def dispatch(registry, transport, claims, read, send):
         else:
             response = send(host, key)
         require(response["run"] == grant["run"] and response["grant"] == key
-                and type(response["sessions"]) is int and 0 <= response["sessions"] <= spec["session_limit"]
+                and sessions_allowed(response["sessions"], spec["session_limit"])
                 and (response["state"] == "held" or (response["state"] == "qa-ready"
                      and response["sessions"] >= 2 and re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", response["head"])
                      and re.fullmatch("[0-9a-f]{64}", response["proof"]))), "Uncertain worker response.")

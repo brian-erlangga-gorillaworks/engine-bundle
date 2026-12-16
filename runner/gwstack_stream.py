@@ -73,6 +73,7 @@ def exchange(proc, hello, tracker):
 def launch(client, key, grant, current, group, journal):
     """Fixed Notes stage and operator-selected resource group. No grant-supplied commands."""
     import gwstack_progress as progress
+    import gwstack_worker as worker
     if (not isinstance(group, str) or not re.fullmatch(r"[0-9a-zA-Z][0-9a-zA-Z_-]{0,89}", group)
             or not Path(journal).is_absolute() or key != progress.digest(grant)):
         raise ValueError("Invalid dispatcher settings.")
@@ -88,7 +89,7 @@ def launch(client, key, grant, current, group, journal):
     current()
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8") as proc:
-        timer = threading.Timer(14400, proc.kill)
+        timer = threading.Timer(worker.RECEIPT_TIMEOUT, proc.kill)
         timer.start()
         try:
             receipt = exchange(proc, dict(host=client.host, slot=client.slot, folder=client.folder,

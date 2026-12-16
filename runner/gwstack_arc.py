@@ -66,7 +66,7 @@ class Notes:
     def _exchange(self, grant):
         values = (self.host, self.folder, self.slot, worker.desk.engine_digest(), grant)
         packet = "host,folder,slot,expected,grant=" + repr(values) + "\n" + REMOTE
-        return json.loads(self.arc(packet, timeout=120 if grant is None else 14400))
+        return json.loads(self.arc(packet, timeout=120 if grant is None else worker.RECEIPT_TIMEOUT))
 
     def inspect(self):
         result = self._exchange(None)

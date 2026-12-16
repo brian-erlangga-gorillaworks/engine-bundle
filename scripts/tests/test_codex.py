@@ -55,8 +55,11 @@ class CodexTest(unittest.TestCase):
                 raise codex.subprocess.TimeoutExpired("codex", 1)
 
             proc.communicate.side_effect = timeout
+            observed = []
+            self.cfg["_cli_activity"] = observed.append
             with self.assertRaisesRegex(runner.ship.Stop, "timed out") as caught:
                 codex.invoke(self.cfg, "sweep", "synthetic")
+            self.assertEqual(observed, [codex.target(self.cfg, "sweep"), None])
             self.assertEqual(caught.exception.usage["tokens_in"], 30)
             self.assertTrue(caught.exception.usage["partial_usage"])
             self.assertTrue(caught.exception.usage["launched"])

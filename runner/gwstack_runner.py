@@ -77,7 +77,7 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 
 DEFAULTS: dict[str, Any] = {
     "provider": None,
-    "codex": {"run_sessions": 6, "daily_sessions": 12, "timeout_seconds": 1800, "parallel_builders": 1,
+    "codex": {"run_sessions": "continuous", "daily_sessions": "continuous", "timeout_seconds": 1800, "parallel_builders": 1,
               "idle_seconds": 0, "recover_timeout": False,
               "cli": "", "model": "", "effort": "", "reviewer_model": "", "reviewer_effort": "",
               "escalate": True, "escalation_model": "", "escalation_effort": ""},
@@ -364,13 +364,16 @@ def add_spend(cfg: dict, usd: float) -> float:
 
 def allowance(cfg: dict, period: str) -> float:
     if cfg.get("provider") == "codex":
-        return int(cfg["codex"][period + "_sessions"])
+        value = cfg["codex"][period + "_sessions"]
+        if not codex.valid_session_limit(value):
+            raise ValueError("Invalid Codex session limit.")
+        return math.inf if value == "continuous" else value
     return float(cfg["budget"][period + "_usd"])
 
 
 def budget_left(cfg: dict) -> float:
     left = max(0, allowance(cfg, "daily") - spent_today(cfg))
-    return int(left) if cfg.get("provider") == "codex" else left
+    return int(left) if cfg.get("provider") == "codex" and math.isfinite(left) else left
 
 
 def stopped(reason: str) -> dict:
@@ -445,6 +448,21 @@ def completed(steps: list[dict]) -> bool:
                                                    for row in evidence["checks"]))
 
 
+def check_acceptance(cfg):
+    """Allow a saved, revision-matched repair to create its missing prevention checks."""
+    repo = cfg["repo"]
+    pending = Path(cfg["state_dir"]) / "sweep-hold.json"
+    if pending.is_file() and correct.instruction(repo):
+        branch, head = ship.feature(cfg)
+        saved = json.loads(pending.read_text(encoding="utf-8"))
+        if not findings.instruction(saved, repo, branch, head):
+            raise ship.Stop("Saved sweep findings are stale. Reconcile before repair.")
+        proof.recovery_inputs(repo)
+        print("Repair pending. QA requires prevention checks and a fresh sweep and review.")
+    else:
+        proof.plan(repo)
+
+
 def capacity_problem(cfg, sessions):
     """A focused local plan reserves one session per queue batch plus both QA phases."""
     if (cfg.get("provider") != "codex" or not cfg["codex"].get("focused_repairs")
@@ -491,15 +509,27 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     remaining = reserve.limit if reserve else hard_limit
     evidence = None
 
+    checked_head, check_status = "", "pending"
+    escalated = False
+
     async def verify():
+        nonlocal checked_head, check_status
+        checked_head, check_status = head, "running"
         record("verifying")
+        check_status = "incomplete"
         env = proof.environment([cfg["linear"]["api_key_env"]])
         env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
-        return await asyncio.to_thread(
-            proof.run, cfg, branch, head, fingerprint,
-            prefix=codex.verification_prefix(cfg) if local else (),
-            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
-            **({"priority": sorted(targets)} if targets else {}))
+        try:
+            result = await asyncio.to_thread(
+                proof.run, cfg, branch, head, fingerprint,
+                prefix=codex.verification_prefix(cfg) if local else (),
+                env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
+                **({"priority": sorted(targets)} if targets else {}))
+        except proof.CheckFailed:
+            check_status = "failed"
+            raise
+        check_status = "passed"
+        return result
 
     def remember(report, checkpoint=None):
         patterns = report.get("patterns") or []
@@ -557,12 +587,28 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         if sweeps >= int(limits["hunt_passes"]):
             raise ship.Stop("Sweep limit reached. Resolve the open findings and resume /ship.")
 
-    def record(status, reason=""):
+    def record(status, reason="", active=None):
+        # Count attempts directly. An uncapped allowance cannot be subtracted from itself.
+        usage = ({"sessions": sum(step.get("sessions", 0) for step in history)} if local
+                 else {"cost_usd": round(hard_limit - remaining, 6)})
         atomic_json(state, {"state": status, "branch": branch, "head": head, "reason": reason,
+                            "checks": check_status if checked_head == head else "pending",
+                            "checked_head": checked_head, "cycle": builds,
+                            "repair": bool(status == "ship" and rejected),
+                            "escalated": bool(status == "ship" and escalated),
+                            "active_agents": [active] if active else [],
                             "builds": builds, "sweeps": sweeps, "reviews": reviews,
-                            ("sessions" if local else "cost_usd"): round((reserve.limit if reserve else hard_limit) - remaining, 6),
+                            **usage,
                             **({"session_limit": reserve.limit, "extensions": reserve.grants} if reserve else {}),
                             "updated_at": gwstack.now()})
+
+    def activity(requested):
+        role = ("repair" if rejected else "builder") if phase == "ship" else phase
+        try:
+            record(phase, active=dict(role=role, **requested) if requested else None)
+        except OSError:
+            # Never strand a running CLI if the optional live status update fails.
+            pass
 
     try:
         while True:
@@ -667,6 +713,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                         # Other red commands still need the ordinary diagnostic sweep.
                     if paused(cfg) or budget_left(cfg) < 1:
                         raise ship.Stop("Paused or daily limit reached during verification.")
+            escalated = local and phase == "ship" and repairs.due
             record(phase)
             budget = min(remaining, budget_left(cfg))
             if (local and phase == "ship" and not text and not rejected and not sweeps and not prevention
@@ -678,8 +725,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if not instruction:
                     phase = "sweep"
                 continue
-            escalated = local and phase == "ship" and repairs.due
             scoped = {**cfg, "_phase": phase}
+            if local:
+                scoped["_cli_activity"] = activity
             if local and phase == "sweep":
                 scoped["_prior_rules"] = repairs.rules[:24]
             if phase == "sweep" and compact and evidence:
@@ -694,7 +742,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 instruction += "\n" + repairs.guidance()
                 repairs.consume()
             if phase == "review":
-                job = lambda: reviewer({**cfg, "_proof": evidence, "_scope_review": scope_review}, branch, head, budget)
+                job = lambda: reviewer({**scoped, "_proof": evidence, "_scope_review": scope_review}, branch, head, budget)
             else:
                 mode = "once strict " if cfg.get("_strict") else "once "
                 task = mode + (instruction + "\n" + prevention).strip() if phase == "ship" else f"Check {branch} at {head}."
@@ -1224,19 +1272,25 @@ def main(argv: list[str] | None = None) -> int:
         state = root / "ship.json"
         info = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {"state": "idle"}
         key = "daily_sessions_left" if local else "daily_usd_left"
-        print(json.dumps({**info, "paused": paused(cfg), key: budget_left(cfg)}, indent=2))
+        left = budget_left(cfg)
+        print(json.dumps({**info, "paused": paused(cfg), key: "continuous" if math.isinf(left) else left},
+                         indent=2, allow_nan=False))
         return 0
     if args.cmd == "check":
         problems = check_config(cfg)
         if local and not problems:
             print("Authentication: ChatGPT sign-in (no API-key fallback)")
-            print(f"Codex sessions today: {int(spent_today(cfg))} of {allowance(cfg, 'daily')}")
+            daily = cfg["codex"]["daily_sessions"]
+            suffix = " (no daily cap)" if daily == "continuous" else f" of {daily}"
+            print(f"Codex sessions today: {int(spent_today(cfg))}{suffix}")
             for label, validate in (("Local queue", lambda: codex.preflight(cfg, "ship")),
-                                    ("Acceptance", lambda: proof.plan(cfg["repo"]))):
+                                    ("Acceptance", lambda: check_acceptance(cfg))):
                 try:
                     validate()
                 except ship.Stop as exc:
                     problems.append(f"{label} before /ship: {exc}")
+                except (OSError, ValueError, TypeError, KeyError):
+                    problems.append(f"{label} before /ship: inspect unreadable run inputs.")
             if paused(cfg) or budget_left(cfg) < 1:
                 problems.append("Paused or daily session cap reached.")
             if not problems:
