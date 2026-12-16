@@ -48,73 +48,106 @@ checks:
     run: node flow.mjs
 """)
         self.inputs = ["requirements.md", "interface.md", "mock.html", "flow.mjs", ".engine/golden/golden.yaml"]
-        self.record = dict(project="example", branch="feature/demo", contract="interface.md",
-                           references=["mock.html"], inputs=recut.fingerprint(self.root, self.inputs),
-                           jobs=recut.job_map(self.root), basis="isolated regression controls",
-                           surfaces=[dict(goal="Produce " + k, criteria=["AC0" + str(i)], route="web",
-                                          suite=f"test/{k}.test.mjs", writes=[k + ".js"], resources=[],
-                                          oracle="known response", control="bad URL", reads=[], checks=[], effort=8)
-                                     for i, k in enumerate(("export", "link"), 1)],
-                           integration=dict(goal="Deliver a URL", route="web", writes=["start.js"],
-                                            reads=["export.js", "link.js"], resources=[], effort=1),
-                           single_effort=16, costs=dict(integration=1, coordination=1, final=5, review=1))
+        self.record = dict(sources=self.inputs, source_digest=recut.inventory(self.root, self.inputs)["source_digest"],
+                           criteria=["AC01", "AC02"], available={"protocol": "interface.md"}, slots=3, auto=True,
+                           proposed_checks={"api": ["go", "test", "./export"], "ui": ["pytest", "test_view.py"]},
+                           alternatives=[dict(name="independent", work=[
+                               self.part("export", "AC01", "api"), self.part("link", "AC02", "ui"),
+                               self.part("serve", "AC01", "e2e", ["export","link"])])],
+                           costs=dict(integration=1, coordination=1, final=5, review=1))
+        self.work = self.record["alternatives"][0]["work"]
+
+    def part(self, name, criterion, check, requires=None):
+        return dict(goal="Deliver " + name, outcome="Publish", criteria=[criterion], route="web",
+                    provides=[name], requires=requires or ["protocol"], writes=[name + ".go"], resources=[],
+                    oracle="known response", control="bad URL", reads=[], checks=[check], effort=8)
 
     def write(self, path, body):
         (self.root / path).write_text(body, encoding="utf8")
 
     def test_rerun_derives_independent_work_and_preserves_integration(self):
         out = recut.compare(self.root, self.record)
-        self.assertEqual(out["old_roots"], ["X-6"])
         self.assertEqual(out["existing"][0]["local_state"], "in_progress")
-        self.assertEqual(out["existing"][1]["criteria"], ["AC01", "AC02"])
         self.assertEqual(out["first"], ["P1", "P2"])
         self.assertEqual(out["current_project_cap"], 1)
         self.assertEqual(out["proposed_profile"]["parallel_builders"], "auto")
         self.assertFalse(out["approved"] or out["dispatch"])
-        mapping = out["proposed_profile"]["ticket_checks"]
-        self.assertFalse(set(mapping["P1"]) & set(mapping["P2"]))
-        self.assertEqual(set(mapping["P3"]), {"e2e", "checks.1", "checks.2", "checks.3"})
+        self.assertEqual(set(out["final_jobs"]), {"api", "ui", "e2e", "checks.1"})
         self.assertIn("P1, P2", out["draft"])
 
-    def test_coupled_or_tiny_changes_keep_one_owner(self):
-        for key, value in [("writes", ["EXPORT.js"]), ("reads", ["export.js"]), ("resources", ["db"])]:
-            with self.subTest(key=key), patch.dict(self.record["surfaces"][1], {key: value}), \
-                    patch.dict(self.record["surfaces"][0], resources=["db"]):
-                out = recut.compare(self.root, self.record)
-                self.assertEqual(out["projected_peak"], 1)
-                self.assertTrue(out["collisions"])
-                self.assertEqual(len(out["proposed_profile"]["ticket_checks"]["P1"]), 4)
-        self.record["single_effort"] = 3
-        self.assertEqual(recut.compare(self.root, self.record)["projected_peak"], 1)
+    def test_fresh_unconfigured_project_without_tracker_node_or_numbered_criteria(self):
+        other = self.root / "new"
+        other.mkdir()
+        (other/"story.txt").write_text("Migrate then backfill", encoding="utf8")
+        p = self.part("data", "populate rows", "ui", ["schema"])
+        q = self.part("schema", "new column", "api")
+        q.update(route="database", writes=["001.sql"])
+        data = dict(self.record, sources=["story.txt"], source_digest=recut.inventory(other, ["story.txt"])["source_digest"],
+                    criteria=["new column","populate rows"], alternatives=[dict(name="schema first", work=[p,q])])
+        out = recut.compare(other, data)
+        self.assertEqual(out["first"], ["P2"])
+        self.assertEqual(out["projected_peak"], 1)
+        self.assertTrue(out["gates"])
+        self.assertEqual(out["existing"], [])
 
-    def test_changed_approval_or_missing_proof_is_not_reused(self):
-        for key, value in [("control", ""), ("criteria", ["AC01"]), ("route", "other"), ("suite", "../test")]:
-            with patch.dict(self.record["surfaces"][1], {key: value}):
+    def test_three_independent_outputs_no_forced_join(self):
+        self.work[2].update(requires=[], route="reporting")
+        self.assertEqual(recut.compare(self.root,self.record)["projected_peak"], 3)
+
+    def test_binary_mock_drift_and_no_unused_jobs_or_cross_project_recipe(self):
+        mock = self.root / "design.png"
+        mock.write_bytes(bytes([137,80,78,71,255]))
+        self.inputs.append(mock.name)
+        self.record["source_digest"] = recut.inventory(self.root, self.inputs)["source_digest"]
+        self.record["proposed_checks"]["unrelated"] = ["dotnet", "test"]
+        self.assertNotIn("unrelated", recut.compare(self.root,self.record)["final_jobs"])
+        mock.write_bytes(bytes([137,80,78,71]))
+        self.assertEqual(recut.preview(self.root,self.record)["action"], "revalidate")
+
+    def test_alias_commands_are_not_independent(self):
+        a = recut.cut.command_key
+        self.assertEqual(a("pytest    -k 'new item'"), a('pytest -k "new item"'))
+        self.assertEqual(a("pytest tests"), a('[["pytest", "tests"], 0]'))
+        self.assertNotEqual(a("pytest -k 'new item'"), a("pytest -k new item"))
+        with self.assertRaises(ValueError):
+            a("pytest 'unfinished")
+
+    def test_coupled_or_tiny_changes_keep_one_owner_or_serialize(self):
+        for key, value in [("writes", ["EXPORT.go"]), ("reads", ["export.go"]), ("resources", ["db"])]:
+            with self.subTest(key=key), patch.dict(self.work[1], {key: value}), patch.dict(self.work[0], resources=["db"]):
+                out = recut.compare(self.root,self.record)
+                self.assertEqual(out["projected_peak"], 1)
+                self.assertTrue(out["alternatives"][0]["collisions"])
+        single = dict(self.work[0], criteria=self.record["criteria"], checks=["api","ui","e2e"], effort=5)
+        self.record["alternatives"].append(dict(name="single", work=[single]))
+        self.assertEqual(recut.compare(self.root, self.record)["recommendation"], "single")
+
+    def test_missing_proof_cycles_stale_evidence_and_attempted_job_override(self):
+        for key, value in [("control", ""), ("criteria", ["AC01"]), ("requires", ["serve"]),
+                           ("requires", ["unknown-input"]), ("provides", ["export"]), ("needs", {})]:
+            with patch.dict(self.work[1], {key: value}):
                 self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate", key)
-        for name in self.inputs:
+        for name in self.inputs + [".engine/plan.md", ".engine/config.yaml"]:
             old = recut.read(self.root, name)
-            self.write(name, "changed")
+            self.write(name, old + "\n")
             self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate", name)
             self.write(name, old)
-        self.write("link.js", "previous work")
+        self.record["proposed_checks"]["e2e"] = ["true"]
         self.assertEqual(recut.preview(self.root, self.record)["action"], "revalidate")
 
-    def test_skill_preview_is_read_only_and_invalidates_stale_cache(self):
-        subprocess.run(["git", "init", "-q", "-b", "feature/demo"], cwd=self.root, check=True)
+    def test_skill_preview_ignores_saved_project_recipes(self):
+        subprocess.run(["git","init","-q","-b","feature/demo"], cwd=self.root, check=True)
         path = self.root / ".gwstack-runner/handoffs/ticket-evidence"
         path.mkdir(parents=True)
-        def preview():
-            raw = subprocess.check_output([sys.executable, "-B", str(ROOT / "codex/skills/gwstack-chat/scripts/preview.py"),
-                                          "--repo", str(self.root), "--action", "ticket"],
-                                          env=dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root)))
-            return json.loads(raw)["ticket_recut"]["action"]
+        (path / "example.json").write_text("not even JSON", encoding="utf8")
         plan = self.root / ".engine/plan.md"
         before = plan.read_bytes()
-        self.assertEqual(preview(), "derive")
-        (path / "example.json").write_text(json.dumps([self.record]), encoding="utf8")
-        self.assertEqual(preview(), "proposal_only")
-        self.write("mock.html", "new")
-        self.assertEqual(preview(), "revalidate")
+        raw = subprocess.check_output([sys.executable, "-B", str(ROOT / "codex/skills/gwstack-chat/scripts/preview.py"),
+                                      "--repo", str(self.root), "--action", "ticket"],
+                                      env=dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root)))
+        out = json.loads(raw)["ticket_recut"]
+        self.assertEqual(out["action"], "derive")
+        self.assertNotIn("draft",out)
         self.assertEqual(before, plan.read_bytes())
 
     def test_scoped_test_driver_rejects_missing_empty_skips_and_failures(self):

@@ -41,12 +41,29 @@ def observations(repo):
 
 
 def record(repo):
+    # This file is a controlled experiment. Production planning never imports this scenario.
     data = observations(repo)
-    for s, name in zip(data["surfaces"], replay.WRITES, strict=True):
+    sources = list(data["inputs"])
+    snapshot = recut.inventory(repo, sources)
+    checks = {}
+    outputs = []
+    for i, (s, name) in enumerate(zip(data["surfaces"], replay.WRITES, strict=True), 6):
         product, suite = replay.WRITES[name]
-        s.update(route="web", writes=[product], suite=suite, reads=[], resources=[],
-                 control=replay.MUTANT[name][2])
-    return data
+        label = f"checks.{i}"
+        checks[label] = ["node", "<engine>/evals/checks/node-suite.mjs", "--file=" + suite]
+        s.update(route="web", writes=[product, suite], reads=[], resources=[], outcome="Edit matches",
+                 control=replay.MUTANT[name][2], provides=[name], requires=["contract"])
+        s["checks"].append(label)
+        outputs.append(s)
+    criteria = sorted({c for s in outputs for c in s["criteria"]})
+    join = dict(data["integration"], provides=["journey"], requires=list(replay.WRITES), criteria=criteria,
+                oracle="Real browser and API", control="Wrong survivors", outcome="Edit matches",
+                checks=list(snapshot["frozen_jobs"])+list(checks))
+    single = dict(join, requires=["contract"], effort=data["single_effort"], reads=[],
+                  writes=sorted(set(sum(replay.WRITES.values(), []))))
+    return dict(sources=sources, source_digest=snapshot["source_digest"], criteria=criteria, slots=2, auto=True,
+                proposed_checks=checks, costs=data["costs"], available={"contract": data["contract"]},
+                alternatives=[dict(name="single", work=[single]), dict(name="split", work=outputs+[join])])
 
 
 def exercise(starter):
@@ -63,7 +80,8 @@ def exercise(starter):
         path.write_text(json.dumps(status), encoding="utf8")
         golden = repo / ".engine/golden/golden.yaml"
         with golden.open("a", encoding="utf8") as file:
-            for job in output["supplemental"]:
+            for label, argv in output["proposed_checks"].items():
+                job = dict(check="Isolated proof " + label, run=" ".join(argv))
                 file.write('\n  - check: "' + job["check"] + '"\n    kind: command\n    run: "' + job["run"] + '"\n')
         cfg = dict(repo=str(repo), codex=output["proposed_profile"])
         select = lambda: [k for k, _ in parallel.select(cfg, 10)]
@@ -71,7 +89,7 @@ def exercise(starter):
         assert len(initial) == 2 and initial == output["first"], initial
         scope = worker.scope(repo)
         jobs = {name: argv for name, argv, _ in replay.proof.plan(repo)[0]}
-        assert list(jobs)[:7] == output["frozen_jobs"] and len(jobs) == 9
+        assert list(jobs)[:7] == list(output["frozen_jobs"]) and len(jobs) == 9
         rows = recut.gwstack.plan_tickets(output["draft"], strict=True)
         for i, k in enumerate(initial):
             files = next(r["touches"] for r in rows if r["id"] == k)

@@ -1,4 +1,4 @@
-"""Compare owning a journey together vs working across a stable contract. Read-only."""
+"""Compare fresh outcome graphs against the same project inputs. No cached plans or writes."""
 from __future__ import annotations
 
 import argparse
@@ -13,9 +13,6 @@ import gwstack_cut as cut
 import gwstack_proof as proof
 from gwstack_cut import require, ticket
 
-CACHE = Path.home() / ".gwstack-runner/handoffs/ticket-evidence"
-AC = re.compile(r"\bAC[-_]?\d+\b", re.I)
-
 
 def read(root, name):
     path = (root / name).resolve()
@@ -24,24 +21,16 @@ def read(root, name):
 
 
 def fingerprint(root, names):
-    return {n: hashlib.sha256(read(root, n).encode()).hexdigest() for n in names}
-
-
-def trace(plan, rows):
-    """Use explicit headings only. Links suggest coverage, never completion."""
-    result = {r["id"]: set() for r in rows}
-    current = None
-    for line in plan.splitlines():
-        if line.startswith("#"):
-            m = re.match(r"^###\s+\[?([A-Za-z]+-?\d+)\b", line)
-            current = m[1] if m and m[1] in result else None
-        if current:
-            result[current].update(AC.findall(line))
-            for start, end in re.findall(r"\bAC(\d+)[–-](?:AC)?(\d+)\b", line):
-                if int(start) <= int(end) < int(start) + 100:
-                    result[current].update(f"AC{i:0{len(start)}d}" for i in range(int(start), int(end)+1))
-    return [dict(id=r["id"], local_state=r["state"], blockers=r["blocked_by"],
-                 criteria=sorted(result[r["id"]])) for r in rows]
+    pins = {}
+    for name in names:
+        path = (root / name).resolve()
+        require(path.is_relative_to(root) and path.is_file(), f"Missing or invalid local input {name}")
+        digest = hashlib.sha256()
+        with path.open("rb") as file:
+            for block in iter(lambda: file.read(65536), b""):
+                digest.update(block)
+        pins[name] = digest.hexdigest()
+    return pins
 
 
 def job_map(root):
@@ -50,119 +39,115 @@ def job_map(root):
             for k, argv, expected in frozen}
 
 
-def compare(repo, record, project=None):
+def inventory(repo, sources=()):
+    """Return a current input binding. Never consult a project-specific solution or assume a stack."""
     root = Path(repo).resolve()
-    project = project or gwstack.load_config(str(root))
-    plan = read(root, ".engine/plan.md")
-    rows = gwstack.plan_tickets(plan, strict=True)
-    pins = record["inputs"]
-    require(record["project"] and record["project"] == project["linear"]["project"]
-            and record["branch"] == project["branch"]["feature"], "Project or feature changed")
-    spec = project["spec"]
-    contract = record["contract"]
-    require({spec, contract, ".engine/golden/golden.yaml", *record["references"]} <= pins.keys()
-            and contract != spec, "Pin the spec, separate interface decision, references and checks")
-    require(pins == fingerprint(root, pins), "Planning inputs changed. Revalidate the contract and checks.")
-    criteria = set(AC.findall(read(root, spec)))
-    require(criteria and criteria == set(AC.findall(read(root, ".engine/golden/golden.yaml"))),
-            "Match the acceptance criteria and golden coverage before splitting")
-    jobs = job_map(root)
-    require(record["jobs"] == jobs, "The executable verification contract changed")
+    names = set(sources)
+    cfg, rows, jobs, holds = {}, [], {}, []
+    for name in (".engine/config.yaml", ".engine/plan.md", ".engine/golden/golden.yaml",
+                 ".engine/departments.yaml", ".engine/project.md", ".engine/evals/pipeline.yaml"):
+        if (root / name).is_file():
+            names.add(name)
+    if ".engine/config.yaml" in names:
+        cfg = gwstack.load_config(str(root))
+        spec = cfg.get("spec")
+        if spec and not re.match(r"^\w+://", spec) and (root / spec).is_file():
+            names.add(spec)
+    if ".engine/plan.md" in names:
+        rows = gwstack.plan_tickets(read(root, ".engine/plan.md"), strict=True)
+    if ".engine/golden/golden.yaml" in names and cfg:
+        try:
+            jobs = job_map(root)
+        except cut.ship.Stop as exc:
+            holds.append(str(exc))
+    if not jobs:
+        holds.append("Verify the complete acceptance contract before pickup.")
     for command in jobs.values():
-        args, _ = json.loads(command)
-        for arg in args:
-            if not arg.startswith(("<engine>/", "-")) and (root / arg).is_file():
-                require(arg in pins, "Pin existing local verification drivers")
-    original = list(jobs)
-    index = len(gwstack.read_yaml(root / ".engine/golden/golden.yaml")["checks"])
-    surfaces = record["surfaces"]
-    require(len(surfaces) >= 2, "Need independent outputs for a split")
-    require(len({s["suite"].casefold() for s in surfaces}) == len(surfaces),
-            "Do not alias a shared test suite")
-    supplemental, parts, coverage = [], [], {}
-    for i, s in enumerate(surfaces, 1):
+        argv, _ = json.loads(command)
+        for arg in argv:
+            if (arg and len(arg) < 240 and not arg.startswith(("<engine>/", "-")) and not Path(arg).anchor
+                    and (root / arg).resolve().is_relative_to(root) and (root / arg).is_file()):
+                names.add(arg)
+    inputs = fingerprint(root, sorted(names))
+    return dict(action="derive", source_digest=ticket.digest([inputs, jobs]), sources=sorted(names),
+                existing=[dict(id=r["id"], local_state=r["state"], blockers=r["blocked_by"]) for r in rows],
+                current_project_cap=(cfg.get("swarm") or {}).get("max_agents"), frozen_jobs=jobs, gates=holds,
+                instruction="Read the approved outcomes and current code. Derive candidate graphs before scoring.")
+
+
+def graph(option, evidence, jobs):
+    """Infer all start dependencies from missing artifacts, independent of the supplied row order."""
+    units = option["work"]
+    producers, parts, covered = {}, [], set()
+    require(ticket.text(option["name"]) and units, "Provide a named alternative with work")
+    for i, unit in enumerate(units, 1):
         key = f"P{i}"
-        suite = s["suite"]
-        require(re.fullmatch(r"test/(?:[\w-]+/)*[\w.-]+\.test\.[cm]?js", suite)
-                and suite not in s["writes"], "Supply an independent Node test path")
-        require(s["writes"] and ticket.text(s["control"]) and ticket.text(s["oracle"]) and s["criteria"]
-                and set(s["criteria"]) <= criteria, "Missing isolated proof or unknown acceptance criteria")
-        require(set(s["checks"]) <= set(original), "Unknown frozen check")
-        coverage[key] = sorted(set(s["criteria"]))
-        label = f"checks.{index + i}"
-        command = "node <engine>/evals/checks/node-suite.mjs --file=" + suite
-        supplemental.append(dict(check=s["goal"], run=command))
-        jobs[label] = json.dumps([command.split(), 0])
-        parts.append(dict(id=key, goal=s["goal"], milestone=0, outcome=project["goal"],
-                          route=s["route"], writes=[*s["writes"], suite], reads=s["reads"],
-                          resources=s["resources"], effort=s["effort"], checks=[*s["checks"], label],
-                          needs={}, merge_after={}))
-    require(set().union(*coverage.values()) == criteria, "Incomplete outcome coverage")
-    join = record["integration"]
-    parts.append(dict(id=f"P{len(parts)+1}", goal=join["goal"], milestone=0, outcome=project["goal"],
-                      route=join["route"], writes=join["writes"], reads=join["reads"],
-                      resources=join["resources"], effort=join["effort"], checks=list(jobs),
-                      needs={p["id"]: p["goal"] for p in parts}, merge_after={}))
-    coverage[parts[-1]["id"]] = sorted(criteria)
+        for name in ("provides", "requires", "criteria"):
+            require(ticket.strings(unit[name]), f"Declare {name} for {key}")
+        require(unit["provides"] and unit["criteria"] and ticket.text(unit["oracle"])
+                and ticket.text(unit["control"]), "Missing outcome, observable proof or defect example")
+        covered.update(unit["criteria"])
+        for output in unit["provides"]:
+            require(output not in producers and output not in evidence["available"],
+                    f"Ambiguous producer for {output}")
+            producers[output] = key
+        require(not set(unit).intersection({"needs", "merge_after", "id"}), "Use artifact names for dependencies")
+        parts.append(dict(unit, id=key, milestone=unit.get("milestone", 0), needs={}, merge_after={}))
+    require(covered == set(evidence["criteria"]), "Every alternative must cover the same approved outcomes")
     for p in parts:
-        for path in p["writes"] + p["reads"]:
-            require(path in pins or not (root / path).exists(), "Recheck changed or newly occupied paths")
-    require(ticket.text(record["basis"]), "Describe the source and limits of this experiment")
-    data = dict(slots=len(surfaces), automatic_capacity=True, costs=record["costs"], jobs=jobs, parts=parts)
-    split = cut.propose(data)
-    choice = split["candidates"][split["selected"]]
-    # A single owner can avoid both intermediate reviews and the handoff.
-    single = dict(parts[-1], id="P1", goal=project["goal"], needs={},
-                  effort=cut.number(record["single_effort"], "single owner", 1),
-                  **{k: sorted({v for p in parts for v in p[k]}) for k in ("reads", "writes", "resources")})
-    baseline = cut.propose(dict(data, parts=[single], slots=1, automatic_capacity=False))
-    one = baseline["candidates"][0]
-    select_split = choice["peak"] > 1 and choice["elapsed"] < one["elapsed"]
-    require(len({p["route"] for p in parts}) == 1, "Reconcile ownership before proposing a common owner")
-    result = split if select_split else baseline
-    selected = result["candidates"][result["selected"]]
-    existing = trace(plan, rows)
-    if not select_split:
-        coverage = {"P1": sorted(criteria)}
-    for old in existing:
-        old["outside_scope"] = sorted(set(old["criteria"]) - criteria)
-        old["compare_with"] = [k for k, ids in coverage.items() if set(ids).intersection(old["criteria"])]
-    questions = list(record.get("approval_questions", []))
-    if select_split and project["swarm"]["max_agents"] != "auto":
-        questions.append("Check actual capacity, reserved QA slots and local routes before approving overlap.")
-    return dict(action="proposal_only", approved=False, dispatch=False, source_digest=ticket.digest([record, plan]),
-                contract=contract, references=record["references"], existing=existing, basis=record["basis"],
-                source_plan_digest=ticket.digest(plan), approval_questions=questions,
-                critical_path=selected["critical_path"], live_eligibility="unverified",
-                old_roots=[r["id"] for r in existing if not r["blockers"]],
-                criteria=coverage, draft=result["draft"], first=[t["id"] for t in selected["tickets"] if not t["start"]],
-                projected_peak=selected["peak"], current_project_cap=project["swarm"]["max_agents"],
-                proposed_profile=dict(parallel_builders=result["parallel_builders"], ticket_checks=result["ticket_checks"]),
-                supplemental=supplemental, frozen_jobs=original, collisions=split["collisions"],
-                evidence=[dict(goal=s["goal"], oracle=s["oracle"], control=s["control"]) for s in surfaces],
-                estimates=dict(units="relative, not measured time", single=one["elapsed"], split=choice["elapsed"],
-                               single_work=one["work"], split_work=choice["work"], costs=data["costs"],
-                               split_efforts=[p["effort"] for p in parts], single_effort=single["effort"]),
-                gates=["Reconcile every old row, external prerequisite, partial write and human hold live.",
-                       "Verify the source approval, path ownership, scoped tests, capacity and runner profile.",
-                       "Approve changes before remapping IDs or publishing. Keep every integrated check."])
-
-
-def preview(repo, record=None):
-    try:
-        project = gwstack.load_config(str(repo))
-        if record is None:
-            name = (project.get("linear") or {}).get("project", "")
-            if not isinstance(name, str) or not re.fullmatch(r"[\w-]{1,100}", name) or not (CACHE / (name + ".json")).is_file():
-                return dict(action="derive", reason="Compare cuts from approved journeys and current code in memory.")
-            records = json.loads(read(CACHE.resolve(), name + ".json"))
-            for record in records:
-                try:
-                    return compare(repo, record, project)
-                except (ValueError, OSError, cut.ship.Stop):
+        for kind, refs in (("needs", p["requires"]), ("merge_after", p.get("integrate_after", []))):
+            require(ticket.strings(refs), "Invalid dependencies")
+            for ref in refs:
+                if ref in evidence["available"]:
                     continue
-            raise ValueError("No matching evidence. Re-derive from the current approved inputs.")
-        return compare(repo, record, project)
+                require(ref in producers, f"Missing prerequisite {ref}")
+                dep = producers[ref]
+                p[kind][dep] = ", ".join(filter(None, (p[kind].get(dep), ref)))
+    result = cut.propose(dict(parts=parts, jobs=jobs, costs=evidence["costs"],
+                              slots=evidence["slots"], automatic_capacity=evidence.get("auto") is True))
+    selected = result["candidates"][result["selected"]]
+    by_id = {p["id"]: p for p in parts}
+    for t in selected["tickets"]:
+        sources = [by_id[k] for k in t["sources"]]
+        for key, field in (("criteria","criteria"), ("requires","inputs"), ("provides","provides"),
+                           ("oracle","oracles"), ("control","controls")):
+            t[field] = sorted({v for p in sources for v in ([p[key]] if isinstance(p[key], str) else p[key])})
+    return dict(name=option["name"], serial_elapsed=result["candidates"][0]["elapsed"],
+                draft=result["draft"], collisions=result["collisions"], **selected,
+                profile=dict(ticket_checks=result["ticket_checks"], parallel_builders=result["parallel_builders"]))
+
+
+def compare(repo, evidence):
+    snapshot = inventory(repo, evidence["sources"])
+    require(evidence["sources"] and snapshot["source_digest"] == evidence["source_digest"],
+            "Source changed. Derive the work again.")
+    require(ticket.strings(evidence["criteria"]) and evidence["criteria"], "Supply the approved outcome references")
+    require(isinstance(evidence["available"], dict) and all(ticket.text(k) and ticket.text(v)
+            for k, v in evidence["available"].items()), "Cite evidence for each available artifact")
+    jobs = dict(snapshot["frozen_jobs"])
+    extra = evidence["proposed_checks"]
+    require(isinstance(extra, dict) and not jobs.keys() & extra.keys(), "Cannot replace frozen checks")
+    for key, argv in extra.items():
+        require(ticket.text(key) and isinstance(argv, list) and argv and all(ticket.text(x) for x in argv),
+                "Proposed checks require a name and argument vector")
+        jobs[key] = json.dumps([argv, 0])
+    options = [graph(item, evidence, jobs) for item in evidence["alternatives"]]
+    require(options, "Compare at least one valid graph to its serial schedule")
+    require(len({item["name"].casefold() for item in options}) == len(options), "Use distinct alternative names")
+    selected = min(options, key=lambda x: (x["elapsed"], x["work"], x["peak"], len(x["tickets"])))
+    used = {k for t in selected["tickets"] for k in t["checks"]}
+    additions = {k: v for k,v in extra.items() if k in used or k.removesuffix(".broken") in used}
+    return dict(snapshot, action="proposal_only", approved=False, dispatch=False, live_eligibility="unverified",
+                input_digest=ticket.digest(evidence), alternatives=options, recommendation=selected["name"],
+                proposed_checks=additions, final_jobs=sorted(snapshot["frozen_jobs"].keys() | additions.keys()),
+                costs=evidence["costs"], units="relative effort",
+                first=[t["id"] for t in selected["tickets"] if not t["start"]],
+                projected_peak=selected["peak"], proposed_profile=selected["profile"], draft=selected["draft"])
+
+
+def preview(repo, record=None, sources=()):
+    try:
+        return compare(repo, record) if record is not None else inventory(repo, sources)
     except (TypeError, ValueError, KeyError, AttributeError, OSError, RuntimeError, cut.ship.Stop) as exc:
         return dict(action="revalidate", reason=str(exc))
 
@@ -170,8 +155,9 @@ def preview(repo, record=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, type=Path)
-    parser.add_argument("--stdin", action="store_true", help="Compare an in-memory evidence record")
+    parser.add_argument("--source", action="append", default=[])
+    parser.add_argument("--stdin", action="store_true", help="Score freshly derived alternatives")
     args = parser.parse_args()
-    result = preview(args.repo.resolve(), json.load(sys.stdin) if args.stdin else None)
+    result = preview(args.repo, json.load(sys.stdin) if args.stdin else None, args.source)
     print(json.dumps(result))
-    sys.exit(0 if result["action"] == "proposal_only" else 1)
+    sys.exit(int(result["action"] == "revalidate"))

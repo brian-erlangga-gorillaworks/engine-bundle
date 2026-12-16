@@ -6,6 +6,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import shlex
 import sys
 
 import gwstack
@@ -24,11 +25,26 @@ def number(n, name, minimum=0):
     return n
 
 
+def command_key(raw):
+    """Mirror the verifier's argument parsing. Recognize serialized job vectors too."""
+    if raw.lstrip().startswith("["):
+        args = json.loads(raw)
+        if isinstance(args, list) and len(args) == 2 and isinstance(args[0], list) and type(args[1]) is int:
+            args = args[0]
+    else:
+        args = shlex.split(raw)
+    require(isinstance(args, list) and args and all(isinstance(a, str) for a in args)
+            and args[0].strip(), "Invalid executable check")
+    return tuple(args)
+
+
 def validate(data):
     parts = data["parts"]
     jobs = data["jobs"]
     require(isinstance(parts, list) and parts and isinstance(jobs, dict) and jobs, "Supply outcomes and frozen jobs")
     require(all(ticket.text(k) and ticket.text(v) for k, v in jobs.items()), "Name every check and command")
+    for raw in jobs.values():
+        command_key(raw)
     ids = set()
     for p in parts:
         key = p["id"]
@@ -84,7 +100,7 @@ def conflicts(a, b, jobs):
     def commands(row):
         keys = set(row["checks"])
         keys.update(v + ".broken" for v in row["checks"] if v + ".broken" in jobs)
-        return {jobs[v].strip() for v in keys}
+        return {command_key(jobs[v]) for v in keys}
     if commands(a) & commands(b):
         yield "shared executable check"
 
@@ -207,7 +223,7 @@ def propose(data):
             for slots in sorted({1, limit, *range(2, min(8, limit))}):
                 for prioritize in (False, True):
                     result = schedule(rows, hazards, slots, data["costs"], prioritize)
-                    if not any(x["tickets"] == result["tickets"] for x in candidates):
+                    if not any(x["tickets"] == result["tickets"] and x["slots"] == slots for x in candidates):
                         candidates.append(dict(result, combined=combine,
                                                order="longest downstream first" if prioritize else "source"))
         except ValueError as exc:
@@ -226,8 +242,9 @@ def propose(data):
                 and set(row["blocked_by"]) == planned["requires"].keys() | planned["serialize_after"].keys()
                 and [s.strip() for s in row["touches"]] == planned["writes"], "Draft did not round-trip")
     return dict(action="proposal_only", input_digest=ticket.digest(data), estimates=data["costs"], draft=draft,
-                parallel_builders="auto" if selected["slots"] == min(len(selected["tickets"]), data["slots"])
-                                  and data.get("automatic_capacity") else selected["slots"],
+                parallel_builders="auto" if data.get("automatic_capacity") and any(
+                    x["slots"] == min(len(selected["tickets"]), data["slots"])
+                    and x["tickets"] == selected["tickets"] for x in candidates) else selected["slots"],
                 ticket_checks={t["id"]: t["checks"] for t in selected["tickets"]},
                 assumptions=data.get("assumptions", []), collisions=collisions,
                 final_jobs=sorted(data["jobs"]), selected=best, candidates=candidates, rejected=rejected)

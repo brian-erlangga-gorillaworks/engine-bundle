@@ -27,6 +27,31 @@ To explore genuine overlap in Notes, first test whether the existing API decisio
 
 ## How to measure a real run
 
+### How many tickets should run together?
+
+There is no fixed ratio of tickets to workers in these sources. [Google's small change guide](https://google.github.io/eng-practices/review/developer/small-cls.html) describes both parallel work behind interfaces and vertical slices of user behavior. The standard is a coherent, independently reviewable change. [Anthropic's June 13, 2025 research system](https://www.anthropic.com/engineering/built-multi-agent-research-system) explicitly warns about tasks with extensive dependencies or shared context. Its reported gains concern research. In [Anthropic's compiler experiment, February 5, 2026](https://www.anthropic.com/research/building-c-compiler), task coordination and independent tests mattered when agents converged on the same bug. [OpenAI's February 2, 2026 Codex app article](https://openai.com/index/introducing-the-codex-app/) describes concurrent isolated worktrees. Its [February 11 engineering account](https://openai.com/index/harness-engineering/) describes driving and observing the application separately for each change.
+
+My recommendation is to compare one small change, one assignment per independent outcome and small groups for work sharing one inseparable proof. Start with the outcome option. Choose one change when coordination costs erase the benefit. Require an explicit reason to group, especially if a group would move several tracker items together. Having many reviewed changes in flight is useful only if the review and integration capacity keeps up. [Martin Fowler, January 18, 2024](https://martinfowler.com/articles/continuousIntegration.html) explains the value of frequent integrations to reduce divergence.
+
+### Operational choices for a future connected run
+
+These are proposed responsibilities. No change to publication or tracker policy follows from this comparison.
+
+| Owner | Responsibility |
+|---|---|
+| Planner and scheduler | Maintain approved outcome links, prerequisites and available capacity. Defer conflicting generated files to one writer. Keep independent branches moving. |
+| Builder | Implement one assigned change with tests in isolation. Preserve an untouched checkout when requesting a missing prerequisite. |
+| Independent reviewer | Verify the exact patch and base, record findings locally and repeat on the corrected revision. Recheck changed evidence before acceptance. |
+| Integrator and publisher | Revalidate the combined revision. A local integration and a remote merge are separate events. Publish a reviewed change once and retain its PR identity. Require protected reviews and CI. |
+| Tracker adapter | Record claims, holds, review evidence and acceptance with acknowledgments. No blanket parent completion. Re-read uncertain effects before retrying. |
+| Run controller | On pause prevent new launches, publication and integration. Display any draining work until it exits. On resume compare revisions, review evidence, authority and tracker receipts. |
+
+The local engine already has isolated ticket checkouts, scoped review and integration in `runner/gwstack_parallel.py`. `runner/gwstack_runner.py` calls `publish_verified` at final verification. A passing local ticket is not automatically a separate remote PR at that instant. `runner/gwstack_progress.py` supports grouping leaves, with shared claims and review transitions. The Notes dashboard adapter has separate constraints. Do not assume a new mapping can be launched.
+
+[GitHub's merge queue guide](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) describes testing a candidate against the current base and queued changes. Confirm required merge-group jobs before enabling a queue. [Linear's GitHub guide](https://linear.app/docs/github) documents non-closing references such as `Refs` for partial work. Other configured status changes can still apply. Confirm team behavior before linking any parent. Both are living documents consulted for this comparison.
+
+Compare one-ticket delivery against small dependency groups on matched features. Record time to first verified merge, accepted children per hour, non-test diff size, review and queue time, CI runs per merged child, conflicting files, repair rounds, time from event to confirmed GitHub and Linear updates, and any incorrect closure. A partial acceptance or unconfirmed receipt never counts as done.
+
 Freeze the source revision, approved behavior, model and effort settings, acceptance checks, capacity and starting conditions. Vary the ticket plan only. Alternate serial-first and parallel-first order on repeated trials. Count elapsed time from pickup to integrated proof, total model input, cached input, output, agent seconds, reviews, repairs, holds and owner interventions. Report quality on the same hidden cases. Timeouts and failed runs stay in the results.
 
 For concurrency evidence use actual start and finish intervals of distinct builder calls, with ticket IDs and revisions. A claim, a queue forecast, two concurrent checks or a builder and a reviewer do not prove two simultaneous builders. If intervals are unavailable, record overlap as unknown. Keep final acceptance, CI and release authorization separate from the planner's forecast.
