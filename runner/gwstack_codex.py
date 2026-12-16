@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -28,11 +29,48 @@ def cli(cfg):
     return shutil.which(os.path.expanduser(name))
 
 
+def loopback_permissions(cfg, *, reviewing=False):
+    """Opt-in Linux profile for browser tests in a private loopback namespace."""
+    roots = cfg["codex"].get("loopback_read_roots")
+    if roots is None:
+        return []
+    if (sys.platform != "linux" or not isinstance(roots, list)
+            or any(not isinstance(s, str) for s in roots)):
+        raise ship.Stop("Local browser tests require Linux and a list of runtime directories.")
+    access = '"read"' if reviewing else '{ "."="write", ".git"="read", ".codex"="read", ".agents"="read" }'
+    rules = ['":minimal"="read"', '":workspace_roots"=' + access]
+    if not reviewing:
+        rules.extend(['":tmpdir"="write"', '":slash_tmp"="write"'])
+    home = subscription.profile("codex")
+    state = Path(cfg["state_dir"]).resolve()
+    paths = set()
+    for folder in [cfg["engine"], *roots]:
+        path = Path(folder).resolve()
+        if (not Path(folder).is_absolute() or not path.is_dir()
+                or any(path.is_relative_to(private) or private.is_relative_to(path)
+                       for private in (home, state, subscription.location("codex").parent.resolve()))):
+            raise ship.Stop("Use dedicated, absolute runtime directories outside the worker profile.")
+        paths.add(str(path))
+    rules.extend(json.dumps(s) + '="read"' for s in sorted(paths))
+    rules.append(json.dumps(str(home)) + '="deny"')
+    flags = ["-c", 'default_permissions="local_checks"',
+             "-c", "permissions.local_checks.filesystem={" + ",".join(rules) + "}"]
+    if reviewing:
+        flags += ["-c", "permissions.local_checks.network.enabled=false"]
+    else:
+        flags += ["-c", "features.network_proxy=true", "-c",
+                  "permissions.local_checks.network={enabled=true,allow_local_binding=true,domains={}}"]
+    return flags
+
+
 def verification_prefix(cfg):
     """Keep repository commands inside the Codex sandbox, including on Windows."""
     exe = cli(cfg)
     if not exe:
         raise ship.Stop("Codex sandbox unavailable for verification.")
+    permissions = loopback_permissions(cfg)
+    if permissions:
+        return [exe, "sandbox", *permissions, "--"]
     flags = ["-c", "windows.sandbox=elevated"] if os.name == "nt" else []
     return [exe, "sandbox", *flags, "-c", "sandbox_mode=workspace-write", "--"]
 
@@ -115,6 +153,8 @@ def probe_sandbox(cfg, head, *, discovery_only=False):
     prefix = verification_prefix(cfg)
     for mode in (("read-only",) if discovery_only else ("read-only", "workspace-write")):
         argv = [("sandbox_mode=" + mode if arg == "sandbox_mode=workspace-write" else arg) for arg in prefix]
+        if mode == "read-only" and cfg["codex"].get("loopback_read_roots") is not None:
+            argv = [prefix[0], "sandbox", *loopback_permissions(cfg, reviewing=True), "--"]
         result = subprocess.run([*argv, "git", "rev-parse", "HEAD"], cwd=cfg["repo"],
                                 env=environment(cfg, "check"), capture_output=True,
                                 stdin=subprocess.DEVNULL, timeout=30)
@@ -131,6 +171,31 @@ def probe_sandbox(cfg, head, *, discovery_only=False):
                            stdin=subprocess.DEVNULL, timeout=30)
     if proof.returncode or len(proof.stdout.splitlines()) != len(files):
         raise ship.Stop("Codex sandbox cannot read the installed engine or checks. Verify worker paths.")
+    if not discovery_only and cfg["codex"].get("loopback_read_roots") is not None:
+        probe = subprocess.run([*prefix, "python3", "-I", "-c", LOCAL_CHECK],
+                               cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=30)
+        if probe.returncode or probe.stdout.strip() != b"isolated":
+            raise ship.Stop("Cannot verify isolated loopback and the deny-by-default network proxy.")
+
+
+LOCAL_CHECK = """
+import http.client, os, socket, urllib.parse
+from pathlib import Path
+devices = Path('/proc/net/dev').read_text().splitlines()[2:]
+if ({line.split(':')[0].strip() for line in devices} != {'lo'} or os.access('.git', os.W_OK)
+        or not os.access('.', os.W_OK) or os.access(os.environ['CODEX_HOME'], os.R_OK)):
+    raise SystemExit(1)
+with socket.create_server(('127.0.0.1', 0)) as listener:
+    with socket.create_connection(listener.getsockname(), timeout=3):
+        listener.accept()[0].close()
+proxy = urllib.parse.urlsplit(os.environ['HTTP_PROXY'])
+conn = http.client.HTTPConnection(proxy.hostname, proxy.port, timeout=3)
+conn.request('GET', 'http://test.invalid/')
+response = conn.getresponse()
+if response.status == 403 and response.getheader('x-proxy-error') == 'blocked-by-allowlist':
+    print('isolated')
+"""
 
 
 def preflight(cfg, spell):
@@ -216,6 +281,7 @@ def target(cfg, phase):
 def invoke(cfg, phase, prompt, *, response_schema=None):
     opts = cfg["codex"]
     reviewing = phase in ("review", "spec")
+    permissions = loopback_permissions(cfg, reviewing=reviewing)
     with tempfile.TemporaryDirectory(prefix="gwstack-", ignore_cleanup_errors=True) as folder:
         spec, result = Path(folder, "schema.json"), Path(folder, "result.json")
         spec.write_text(json.dumps(response_schema or schema(phase)), encoding="utf-8")
@@ -224,7 +290,7 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
         args = [exe, "exec", "--ephemeral", "--ignore-user-config", "-c", "approval_policy=never",
                 "-c", "features.apps=false", "-c", "features.plugins=false",
                 "-c", 'forced_login_method="chatgpt"', "-c", 'model_provider="openai"',
-                "--sandbox", "read-only" if reviewing else "workspace-write", "--cd", cfg["repo"],
+                *(permissions or ["--sandbox", "read-only" if reviewing else "workspace-write"]), "--cd", cfg["repo"],
                 "--json", "--color", "never", "--output-schema", str(spec), "--output-last-message", str(result)]
         if os.name == "nt":
             args.extend(["-c", "windows.sandbox=elevated"])

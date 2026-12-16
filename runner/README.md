@@ -82,6 +82,12 @@ Read [Parallel builds and evaluation](../docs/factory.md) for builder limits and
 - [PR verification and controlled delivery](../docs/delivery.md) run separately. Only an explicitly enabled, allowlisted `deliver --apply` or separately delegated `autodeliver --apply` can publish through this Codex runner. Leave these disabled during discovery.
 - For interactive discovery, mock review and ticket decisions, use the matching playbook in chat. The Codex runner supports `ship`, `ship once` (build only), and a report-only `sweep`. Use `ship` for the complete verification loop. A raw slash command in PowerShell has no meaning.
 
+### Linux browser tests on loopback
+
+On Linux workers with a compatible Codex CLI, set `codex.loopback_read_roots` in the external runner YAML to a list of absolute runtime directories. For example, list the dedicated Playwright dependency and browser directories. An empty list enables the profile with only the engine and standard runtime paths. Omit the key to keep the default sandbox. Never list a home directory, profile or state directory.
+
+The build, sweep and verification commands use a private loopback interface and a managed proxy with no external domains allowed. The reviewer has a separate read-only profile. The preflight checks that Git metadata is protected, TCP loopback works and the proxy denies a reserved test domain. Also run a browser smoke test before dispatch. Tested with Codex CLI 0.178.0 on Ubuntu 24.04 using the distribution's [Bubblewrap AppArmor profile](https://learn.chatgpt.com/docs/sandboxing#prerequisites). Keep the host namespace restriction enabled.
+
 ## Claude Code on a dedicated worker
 
 Use a native installation of [Claude Code](https://code.claude.com/docs/en/cli-reference) and a dedicated, isolated account. Sign in interactively on that worker with the subscription account. Run `claude auth status` locally. The runner requires JSON with `loggedIn` true, `authMethod` equal to `claude.ai`, `apiProvider` equal to `firstParty`, an identified plan and no key source. Install a CLI supporting print mode, structured output, effort, turn limits and estimated usage caps. Unknown status, missing capabilities and Console, token, API or third-party routes hold the run. Never transfer login material between workers.

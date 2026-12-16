@@ -138,6 +138,42 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
         with self.assertRaisesRegex(runner.ship.Stop, "working shell"):
             codex.metrics([b'{"type":"turn.completed"}'])
 
+    def test_loopback_requires_a_private_runtime_and_preserves_review(self):
+        self.assertFalse(codex.loopback_permissions(self.cfg))
+        with tempfile.TemporaryDirectory() as folder, patch.object(sys, "platform", "linux"):
+            root = Path(folder)
+            self.cfg.update(engine=folder, state_dir=str(root.parent / "state"))
+            with patch.object(codex.subscription, "profile", return_value=root.parent / "login"):
+                for bad in (True, "all", ["."], [str(root.parent)], [42]):
+                    self.cfg["codex"]["loopback_read_roots"] = bad
+                    with self.assertRaises(runner.ship.Stop):
+                        codex.loopback_permissions(self.cfg)
+                self.cfg["codex"]["loopback_read_roots"] = []
+                build = codex.loopback_permissions(self.cfg)
+                review = codex.loopback_permissions(self.cfg, reviewing=True)
+                self.assertIn("features.network_proxy=true", build)
+                self.assertIn("domains={}", " ".join(build))
+                self.assertIn('".git"="read"', " ".join(build))
+                self.assertNotIn("write", " ".join(review))
+                self.assertIn("permissions.local_checks.network.enabled=false", review)
+                self.assertIn('="deny"', " ".join(review))
+                with patch.object(codex, "cli", return_value="codex"):
+                    self.assertEqual(codex.verification_prefix(self.cfg), ["codex", "sandbox", *build, "--"])
+                with patch.object(sys, "platform", "darwin"), self.assertRaises(runner.ship.Stop):
+                    codex.loopback_permissions(self.cfg)
+
+    def test_missing_proxy_denial_holds_before_launch(self):
+        self.cfg["codex"]["loopback_read_roots"] = []
+        with patch.object(codex, "cli", return_value="codex"), patch.object(
+                codex, "loopback_permissions", return_value=["-c", "profile"]), patch.object(
+                codex.subprocess, "run") as run:
+            result = codex.subprocess.CompletedProcess
+            count = 2 + len(list((Path(self.cfg["engine"]) / "evals/checks").glob("*.mjs")))
+            git = result([], 0, b"head\n", b"")
+            run.side_effect = [git, git, result([], 0, b"hash\n" * count, b""), result([], 0, b"", b"")]
+            with self.assertRaisesRegex(runner.ship.Stop, "isolated loopback"):
+                codex.probe_sandbox(self.cfg, "head")
+
     def test_limits_and_claude_settings(self):
         with patch.object(codex, "cli", return_value=None):
             self.cfg.update(_usd_configured=True)
