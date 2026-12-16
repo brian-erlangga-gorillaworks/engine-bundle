@@ -228,7 +228,8 @@ class BatchTests(unittest.TestCase):
             self.assertFalse(r.completed(self.drive(factory.scripted)))
         self.assertIn("Integration rejected", self.notes[-1])
         publish.assert_not_called()
-        self.assertEqual(self.phases, ["ship", "review", "review"])
+        # Width one serializes two eligible changes. Neither rejection may publish.
+        self.assertEqual(self.phases, ["ship", "review", "review"] * 2)
         self.unchanged()
 
     def test_unknown_ticket_check_spends_nothing(self):
