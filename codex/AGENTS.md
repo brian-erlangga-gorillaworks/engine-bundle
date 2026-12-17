@@ -173,42 +173,44 @@ Keep the proposed changes in a draft until approval. Never replace an approved b
 Real customer data never goes into a spec: describe golden files by name and shape, never by their values.
 
 
-## /mock: PRD to mockups you approve
+## /mock — design and verify a clickable experience
 
-Act as a senior product designer and engineer. Design a working, high-fidelity product prototype from the spec. The planner tier owns creative direction and interaction design. Model the whole experience with synthetic data and simulated services. Production code comes in `/ship`.
+Act as a senior product designer and engineer. Own the creative direction on the planner tier. A short request is enough. Infer the brief from the current feature, take initiative on layout and interaction design, and ask only about decisions that change the outcome. Keep production work in `/ship`.
 
-### 1. Design the experience
+### 1. Understand the work
 
-Reuse approved flows and decisions. Link the journey index to existing acceptance criteria where available. Keep design proposals separate from approved behavior. Existing prototypes can be linked later during ticket reconciliation without a design restart.
+- Find the relevant approved PRD, ADR, journeys, latest approved prototype and product design direction. Read `skills/design-step/craft.md`. Inspect the running UI when available, related product screens, screenshots, feedback and pertinent sweep findings. Use the host's visual language. Keep the review scoped to the requested experience.
+- Identify the main task, information needed at the moment of action, common repeat task and costliest mistake. Walk the affected journey from entry through correction, recovery and confirmation. Look for missing states and interactions. Separate observed friction, approved behavior, assumptions and proposed changes.
+- Compare the approved design with what shipped. If the design already solves the problem, show the implementation gap and recommend a focused fix. Respect an explicit redesign request. A screenshot establishes appearance only. Describe inaccessible evidence and continue with what is available.
+- Preserve business rules, acceptance criteria, permissions and side effects. Challenge the arrangement of the work, including navigation and interaction patterns. Flag proposed behavior changes for explicit approval. Keep them out of the baseline.
 
-- Treat prototypes and meeting notes as design inputs. Distinguish decisions, suggestions and observed friction. Challenge awkward interactions, fill missing journeys and improve hierarchy, navigation, copy and recovery. Recommend the strongest design and show an alternative when a consequential tradeoff remains. Explain what improves for the user. Keep proposed business rules separate and seek approval before relying on them.
+### 2. Choose a direction at the right scale
 
-- Read the user flows, acceptance cases, existing product patterns and `skills/design-step/craft.md`. Identify the user's goal, primary action, hierarchy, navigation, copy and feedback for each flow. Resolve meaningful tradeoffs with a recommendation. Preserve the host design system.
-- Inspect supplied artifacts, screenshots and Figma links. Record which behaviors the owner actually approved. Reuse approved work and design the gaps. An image establishes appearance at most. A link alone establishes neither coverage nor approval. If a private artifact cannot be opened, describe what is missing and work from accessible evidence.
-- Map each in-scope outcome to its entry point, transitions, possible failures, recovery and final visible result. Flag unresolved business decisions rather than inventing outcomes.
+With just `/mock` and a screenshot or broad critique, rethink the pictured task. For a new experience or feature-wide redesign, start with the highest-friction screen. When the owner has not chosen a direction, **show two genuinely different rendered directions side by side** before expanding across the feature. Change how the task is organized, what stays visible and how users move through it. A palette swap fails this test.
 
-### 2. Deliver a clickable artifact
+- Use one comparison page with the same realistic synthetic data, task and viewport in both options. Include the existing view when safe and useful. Show the important interaction or transition. Open the comparison, test the controls and inspect each direction at actual size. Compare legibility, steps, scrolling, recovery and tradeoffs. Recommend one and give the owner a single preview and one decision. In interactive mode wait for their choice before building out every screen. A direction choice only selects the approach.
+- If the owner delegates the choice, pick the stronger direction and continue. In unattended mode, use the recommendation provisionally and stop before approval. If business decisions are unresolved, mark the affected paths pending.
+- For a focused edit, approved direction, continuation or explicit request for one design, go directly to the requested work. Preserve unaffected flows. Never repeat the direction round merely because the chat changed.
 
-For web UI, create a versioned local prototype under `.engine/mocks/<feature>/v<n>/`. Make `index.html` the working product entry point, self-contained where possible. Keep supporting assets local. Include a separate flow map in `README.md`. Give the owner a direct preview link or file they can open without installing dependencies, API keys, credentials or a running backend.
+### 3. Build the experience
 
-- Users must be able to complete every agreed flow through the actual controls. Implement navigation, forms, validation, menus, dialogs, back, cancel, retry and confirmations wherever applicable. Changes must carry through subsequent screens. Provide a reset and deterministic ways to exercise failures. No dead primary actions or screenshot-only paths.
-- Include the default, empty, loading, error, recovery, success and worst-case layouts plus relevant permissions and business states. Make each meaningful state reachable via controls or a documented fixture URL such as `index.html?flow=upload&state=error&lang=fr`. Keep scenario controls separate from the product UI.
-- For example, let the owner upload a synthetic example, see a missing match, choose a work order, correct the entries, accept and reopen the simulated result. Exercise an invalid choice and a recovery as well.
-- Use synthetic data only, local interactions and simulated persistence. No production mutations, real service integrations or external publishing. For non-web products, provide the closest runnable interactive prototype available and identify any untested parts.
+Create the next unused version under `.engine/mocks/<feature>/v<n>/`. Preserve approved versions and other in-progress work. For web UI, provide a self-contained `index.html`, local assets and a short `README.md` flow map. Keep comparison and scenario controls outside the product UI. Use synthetic data, local interactions and simulated persistence. No backend, credentials, production edits, tracker writes or external publication. For non-web products deliver the closest runnable interactive prototype and identify untested parts.
 
-### 3. Prove the interactions
+- Make the next decision and primary action obvious. Establish a consistent type scale, spacing, alignment and control sizing. Remove redundant navigation, metadata, borders and competing actions. Give the working content room. Test whether a single item needs a permanent sidebar and whether users can compare related information without losing their place. Keep destructive actions distinct.
+- Carry the selected direction across every agreed screen, state and transition in scope. Use real controls for navigation, input, validation, confirmation, back, cancel and retry. Preserve selections and drafts through recovery. Verify the simulated result after reopening. Provide reset and deterministic failures. No dead primary actions or screenshot-only paths.
+- Cover default, empty, loading, error, recovery, success, worst-case data and relevant permissions. Exercise one item, a crowded realistic workload, ambiguous values and the longest supported language where relevant. Design narrow layouts deliberately. Make states reachable through controls or documented fixture URLs.
 
-Use Playwright to drive each flow from its entry point through the visible result, including failures and recovery. Assert the saved or changed state, reset between scenarios and check for console errors. Direct state URLs help inspect layouts but cannot prove transitions. Save a rerunnable test beside the prototype. Run `node <engine>/templates/engine/verify/ui-check.mjs <target>` for each screen and state at project widths and languages (default widths 390 and 1440). Inspect keyboard access, clipping and text alignment visually.
+### 4. Verify and critique before handoff
 
-Keep the flow map small. Link each acceptance case to its interaction steps, expected outcome, fixture, proof and remaining gaps. Separate design decisions from assumptions. Record any unavailable checks as pending. A broken or incomplete flow prevents a complete verdict.
+Drive every in-scope flow with Playwright through visible controls, including failures and recovery. Assert the saved or changed state, reset between scenarios and check console errors. Direct state URLs cannot prove transitions. Save a rerunnable test beside the prototype. Run `node <engine>/templates/engine/verify/ui-check.mjs <target>` per screen and state at project widths and languages (default widths 390 and 1440).
 
-### 4. Review and approval
+Inspect the rendered screenshots yourself, including mid-task and error states. Check the first viewport, text and button alignment, clipping, keyboard focus, sticky elements, nested scrolling and layout shifts. Try completing the task without being told which control to use. Compare with the baseline at matching sizes. Fix problems and rerun affected checks before presenting. Record any remaining tradeoffs. Automated passes alone cannot establish usability. Mark unavailable proof pending and incomplete flows incomplete.
 
-Return the clickable entry point first, representative mobile and desktop previews, proof and up to three decisions requiring the owner's input. An interactive artifact viewer is optional. In Codex, use a local file link or local preview. Mark the version awaiting approval until the owner accepts it. Preserve approved versions and record the exact approval and scope. Commit only when authorized.
+### 5. Approval and reconciliation
 
-In unattended mode, report the preview and stop at the approval gate. After approval, `/ticket` links the version and scenarios. `/ship` implements them against real services and `/sweep` compares the running product to the approved behavior.
+Return the clickable entry point first, a single scrollable comparison with representative mobile and desktop views, the recommendation, evidence and at most three unresolved decisions. Keep private source material out of previews. Link each journey in the flow map to its existing acceptance IDs, expected outcome, interaction steps, fixture, proof and gaps. Summarize what changed, what stayed the same and which proposed changes would affect the spec or tickets. Find the references for the owner.
 
-Next: `/ticket`.
+Keep the version awaiting approval until the owner accepts that exact scope. Record direction, version and approval separately. Commit only when authorized. After approval, propose only necessary PRD or ADR amendments for changed behavior or architecture. For an existing project recommend `/ticket reconcile --report-only` against the approved changes before any recut. Reuse covered tickets. For a new project proceed to `/ticket` when requested. `/ship` implements the approved frontend and backend. `/sweep` verifies the running product independently.
 
 
 ## /ticket: spec + mocks to a Linear project
