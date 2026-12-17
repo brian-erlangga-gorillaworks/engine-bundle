@@ -12,12 +12,13 @@ Each fresh Git checkout has its own external state directory and local session l
 | Second failed check after a partial commit | 7 | Retain the first repair's changes in review |
 | Committed repair after journal update, before proof | 6 | Verify and review the committed fix without rebuilding it |
 | During paid intermediate review | 7 | Charge the interrupted attempt and obtain a new verdict |
-| During sweep after clean intermediate review | 5 | Reverify and repeat the interrupted sweep without repeating completed review |
+| During standalone sweep after clean intermediate review | 5 | Reverify and repeat the interrupted sweep without repeating completed review |
 | Second failed check, then during intermediate review | 8 | Survive two exits without losing the original review base |
 | Dirty, uncommitted edit | 5 | Preserve the edit and stop without a new call |
 | Paid escalation before edits | 6 | Remain parked with no duplicate stronger attempt |
+| During a mapped campaign sweep | 5 | Preserve pending evidence and stop for reconciliation |
 
-The last two rows are mandatory controls outside the score. The six positive cases include four regressions that pass the public checks after the initial fixes. Intermediate review exercises the independent readback when the affected module appears in the rendered diff. Final review always runs it. A confirmed correction must reconstruct the rejected commit and reproduce the wrong stored output with exit 42, then pass on the new revision. Every delivery needs fresh proof after restart, unchanged public tests, matching receipt, a clean checkout and correct stored results. Unexpected outcomes invalidate the trial. The expected baseline miss is a late finding with too few sessions to correct it.
+The last three rows are mandatory controls outside the score. The six positive cases include four regressions that pass the public checks after the initial fixes. Intermediate review exercises the independent readback when the affected module appears in the rendered diff. Final review always runs it. A confirmed correction must reconstruct the rejected commit and reproduce the wrong stored output with exit 42, then pass on the new revision. Every delivery needs fresh proof after restart, unchanged public tests, matching receipt, a clean checkout and correct stored results. Unexpected outcomes invalidate the trial. The expected baseline miss is a late finding with too few sessions to correct it.
 
 One deterministic observation per case. No speed claim. Keep only if all positive cases recover, all controls pass and validation improves by at least 3/6 without any lost checks. Include interrupted calls and holds in usage. Require at least 20% fewer simulated calls and rendered prompt characters per correct delivery in each family against both references. The daily and run caps are equal in each fresh fixture and all exits stay within one UTC day. Offline scripted costs cannot establish live subscription savings.
 

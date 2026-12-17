@@ -29,6 +29,7 @@ CASES = [
     (['partial', 'review'], 8, [(1, 2), (2, 4), (4,)]),
     (['dirty'], 5, [(1,), ()]),
     (['escalated'], 6, [(1,), (6,)]),
+    (['sweep'], 5, [(1,), ()]),  # mapped campaign must retain its incomplete evidence
 ]
 
 
@@ -87,7 +88,7 @@ def exercise(root, family, index, iteration):
     cfg = r.load_config(os.devnull)
     cfg.update(repo=str(repo), provider='codex', state_dir=str(state))
     cfg['codex'].update(focused_repairs=True, review_repairs=True, run_sessions=cap, daily_sessions=cap)
-    if family == 'sensors':
+    if index == 8 or (index != 4 and family == 'sensors'):
         cfg['codex']['ticket_checks'] = {'APP-1': [f'checks.{i}' for i in range(1, 4)]}
     data = json.loads(trace.read_bytes()) if iteration else dict(
         calls=[], chars=0, cuts=[], patches=0, findings=[], reruns=[], initial=git(repo, 'rev-parse', 'HEAD'))
@@ -197,6 +198,12 @@ def exercise(root, family, index, iteration):
         require(not ready and roles == ['ship', 'ship'] and data['head'] == final
                 and 'Repair parked' in notes[-1] and json.loads((state/'repair-attempts.json').read_bytes())['parked'],
                 'Escalation was spent twice')
+    elif index == 8:
+        records = list(state.glob('verification-*.json'))
+        require(not ready and roles == ['ship', 'early', 'sweep'] and data['head'] == final
+                and 'Incomplete sweep' in notes[-1] and len(records) == 1
+                and json.loads(records[0].read_bytes())['rounds'][-1]['state'] == 'pending',
+                'Lost incomplete campaign evidence')
     elif ready:
         proof = steps[-1]['report']['verification']
         approved = json.loads(receipt.read_bytes())

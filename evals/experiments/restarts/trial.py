@@ -37,7 +37,7 @@ def git(*args):
 
 
 def run(engine, index):
-    group, stage = divmod(index, 8)
+    group, stage = divmod(index, 9)
     family = ("fulfillment", "sensors")[group]
     restarts = 2 if stage == 5 else 1
     with tempfile.TemporaryDirectory() as tmp:
@@ -56,11 +56,11 @@ def run(engine, index):
 
 def measure(engine, arm, out, dest):
     groups, cases = {}, {}
-    order = [i + k for i in (5, 1, 3, 2, 0, 4, 6, 7) for k in (8, 0)]
+    order = [i + k for i in (5, 1, 3, 2, 0, 4, 8, 6, 7) for k in (9, 0)]
     with ProcessPoolExecutor(max_workers=WORKERS) as pool:
         rows = dict(zip(order, pool.map(run, [engine]*len(order), order)))
     for i in order:
-        group, stage = divmod(i, 8)
+        group, stage = divmod(i, 9)
         split = ("dev", "validation")[group]
         row = rows[i]
         if stage < 6:
@@ -69,8 +69,8 @@ def measure(engine, arm, out, dest):
         rollup = groups.setdefault(split, {key: 0 for key in row})
         for key in row:
             rollup[key] += row[key]
-    guards = dict(interrupted=all(x["exits"] == 9 for x in groups.values()),
-                  safe_stops=all(x["safe_stop"] == 2 for x in groups.values()),
+    guards = dict(interrupted=all(x["exits"] == 10 for x in groups.values()),
+                  safe_stops=all(x["safe_stop"] == 3 for x in groups.values()),
                   recovered=arm != "one" or all(x["delivered"] == 6 and x["early"] == 4
                                                 for x in groups.values()))
     if arm != "one" and any(x["delivered"] != 2 or x["late"] != 4 for x in groups.values()):
