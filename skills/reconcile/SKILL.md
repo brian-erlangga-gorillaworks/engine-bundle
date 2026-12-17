@@ -21,6 +21,10 @@ Act as a senior product designer and delivery engineer. Find where the approved 
 4. For each affected journey compare entry, normal and repeated use, permissions, validation, failure, recovery, saved result and side effects. Link requirement → mock state → ticket → implementation → check. Distinguish prototype, built app with stubs, integrated product and independent readback. Check scope, revision and actual test discovery. A mock pass or Done ticket alone never proves a product outcome.
 5. For project work use the read-only reconciliation and overlap sections of `skills/ticket/SKILL.md` in memory. Do not enter setup, publish, recurse or start a recut. Preserve existing IDs and history. Propose dependency changes only with evidence. Show what can safely overlap.
 
+## Concurrent experiments
+
+Read the ownership section of the current report. When present, follow `docs/experiment-ownership.md`. Preserve the experiment's reserved scope, identify consumers that need its output, and propose a single integration owner using existing tickets where possible. Keep independent design and engineering work moving. Recheck live ownership before any authorized apply. Never infer completion from silence.
+
 ## One decision
 
 Lead with whether the PRD, ADR, mock, tickets or tests need changes. Group unchanged work by count. Show meaningful differences, evidence, recommended action, unresolved questions and the affected IDs.

@@ -11,6 +11,7 @@ import sys
 import gwstack
 import gwstack_cut as cut
 import gwstack_proof as proof
+import gwstack_ownership as owners
 from gwstack_cut import require, ticket
 
 
@@ -118,7 +119,11 @@ def inventory(repo, sources=()):
                     and (root / arg).resolve().is_relative_to(root) and (root / arg).is_file()):
                 names.add(arg)
     inputs = fingerprint(root, sorted(names))
-    return dict(action="derive", source_digest=ticket.digest([inputs, jobs, missing]), sources=sorted(names),
+    claims = owners.summary(root, rows)
+    if claims:
+        holds.append("Respect external ownership and include an integration ticket. Recheck before dispatch.")
+    binding = [inputs, jobs, missing] + ([claims] if claims else [])
+    return dict(action="derive", source_digest=ticket.digest(binding), sources=sorted(names), ownership=claims,
                 declared_jobs=catalog, missing_files=missing, verification_bound=bool(jobs),
                 existing=[dict(id=r["id"], tracker_id=r["tracker_id"], local_state=r["state"],
                                blockers=r["blocked_by"]) for r in rows],
@@ -252,11 +257,13 @@ def compare(repo, evidence):
     require(not selected["interface_gates"], " ".join(selected["interface_gates"]))
     used = {k for t in selected["tickets"] for k in t["checks"]}
     additions = {k: v for k,v in extra.items() if k in used or k.removesuffix(".broken") in used}
-    return dict(snapshot, action="proposal_only", approved=False, dispatch=False, live_eligibility="unverified",
+    deferred = [t["id"] for t in selected["tickets"] if any(
+        owners.conflicts(c, t["id"], t["writes"], t["checks"]) for c in snapshot["ownership"])]
+    return dict(snapshot, reserved=deferred, action="proposal_only", approved=False, dispatch=False, live_eligibility="unverified",
                 input_digest=ticket.digest(evidence), alternatives=options, recommendation=selected["name"],
                 proposed_checks=additions, final_jobs=sorted((snapshot["frozen_jobs"] or snapshot["declared_jobs"]).keys() | additions.keys()),
                 costs=evidence["costs"], units="relative effort",
-                first=[t["id"] for t in selected["tickets"] if not t["start"]],
+                first=[t["id"] for t in selected["tickets"] if not t["start"] and t["id"] not in deferred],
                 projected_peak=selected["peak"], proposed_profile=selected["profile"], draft=selected["draft"])
 
 

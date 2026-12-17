@@ -9,6 +9,7 @@ import time
 from graphlib import TopologicalSorter
 
 import gwstack_queue as queue
+import gwstack_ownership as owners
 import gwstack_review as review
 import gwstack_ticket as ticket
 
@@ -61,11 +62,12 @@ def resolved(item, hold, critical, head, scope):
     return True
 
 
-def reconcile(grant, live, event, *, claim=None, now=time.time):
+def reconcile(grant, live, event, *, claim=None, now=time.time, repo=None):
     """Return conditional, idempotent effects. Apply only through the approved connector session."""
     require(event in EVENTS and (event == "pickup") == bool(claim), "invalid event or pickup")
     stamp = now()
     order = approved_targets(grant, live, stamp)
+    reservations = owners.load(repo) if repo else []
     if event == "timer":
         last, idle = live["last_check"], live["idle_checks"]
         require(type(last) in (float, int) and stamp - last >= 300 and type(idle) is int and 0 <= idle < 3,
@@ -97,6 +99,9 @@ def reconcile(grant, live, event, *, claim=None, now=time.time):
     for key in order:
         goal, rows, outcome = goals[key], items.get(key, []), result(key)
         links = dict(spec=goal["spec"], evidence=facts.get(key, {}).get("link"))
+        if not rows and any(owners.conflicts(c, key, goal["paths"]) for c in reservations):
+            waits.append(dict(criterion=key, reason="reserved for hill-climb integration", plan=True))
+            continue
         if not rows:
             if outcome == "pass":
                 proven.add(key)
@@ -126,6 +131,9 @@ def reconcile(grant, live, event, *, claim=None, now=time.time):
                 continue
             if ticket.held(tags):
                 wait("existing hold requires resolution")
+                continue
+            if any(owners.conflicts(c, uid, row["touches"]) for c in reservations):
+                wait("reserved for hill-climb integration")
                 continue
             if row["state"] == "cancelled":
                 wait("cancelled work requires reconciliation", plan=outcome != "pass")
@@ -202,7 +210,7 @@ def reconcile(grant, live, event, *, claim=None, now=time.time):
     return dict(run=grant["run"], head=head, scope=grant["scope"], changes=changes, waits=waits)
 
 
-def run_event(read, apply, event, *, claim=None, limit=12, now=time.time):
+def run_event(read, apply, event, *, claim=None, limit=12, now=time.time, repo=None):
     """For trusted adapters. No waiting. Re-read authority and state before each conditional write."""
     require(type(limit) is int and 1 <= limit <= 32, "invalid work bound")
     applied, seen = [], set()
@@ -212,7 +220,7 @@ def run_event(read, apply, event, *, claim=None, limit=12, now=time.time):
         if binding is None:
             binding = ticket.digest(grant)
         require(ticket.digest(grant) == binding, "changed run authority")
-        plan = reconcile(grant, live, event, claim=claim, now=now)
+        plan = reconcile(grant, live, event, claim=claim, now=now, repo=repo)
         if not plan["changes"]:
             break
         change = plan["changes"][0]
@@ -222,7 +230,7 @@ def run_event(read, apply, event, *, claim=None, limit=12, now=time.time):
         seen.add(identity)
         # Never use a cached plan, even when an unchanged issue has a newly reopened dependency.
         latest, snapshot = read()
-        fresh = reconcile(latest, snapshot, event, claim=claim, now=now)
+        fresh = reconcile(latest, snapshot, event, claim=claim, now=now, repo=repo)
         if (grant != latest or fresh["head"] != plan["head"] or change not in fresh["changes"]
                 or apply(latest, snapshot, change) is not True):
             break
@@ -236,10 +244,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("event", choices=sorted(EVENTS))
     parser.add_argument("--claim")
+    parser.add_argument("--repo", default=".")
     args = parser.parse_args()
     try:
         data = json.load(sys.stdin)
-        result = reconcile(data["grant"], data["live"], args.event, claim=args.claim)
+        result = reconcile(data["grant"], data["live"], args.event, claim=args.claim, repo=args.repo)
     except (KeyError, TypeError, AttributeError, ValueError, OSError) as exc:
         print(json.dumps(dict(action="hold", changes=[], reason=str(exc)[:160])))
         return 1

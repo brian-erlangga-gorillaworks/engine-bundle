@@ -10,6 +10,7 @@ import re
 
 import gwstack
 import gwstack_ticket as ticket_gate
+import gwstack_ownership as owners
 
 
 def _paths(touches: list[str]) -> list[str]:
@@ -185,7 +186,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int | str, skip=()) ->
     return dict(result, action="blocked", reason=reason or "Resolve milestone 0")
 
 
-def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, forecast: bool = False, skip=()) -> dict:
+def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, forecast: bool = False, skip=(), ticket_checks=None) -> dict:
     """Read the plan or explicit repo-relative Linear snapshot and choose a single safe batch."""
     eng = Path(repo) / ".engine"
     stopped = {"action": "blocked", "dispatch": [], "active": [], "parked": []}
@@ -213,7 +214,20 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, 
             rows = gwstack.plan_tickets((eng / "plan.md").read_text(encoding="utf-8-sig"), strict=True)
         departments = {d["name"]: d for d in deps}
         tickets = _tickets(rows, status, departments, snapshot is not None)
-        result = _select(tickets, status, departments, cap, skip)
+        claims = owners.load(repo)
+        deferred = {k for k, t in tickets.items() if any(
+            owners.conflicts(c, k, t["touches"], (ticket_checks or {}).get(k, ())) for c in claims)}
+        def choose():
+            batch = _select(tickets, status, departments, cap, set(skip) | deferred)
+            if claims:
+                batch["reserved"] = sorted(deferred)
+                if any(c["state"] == "running" for c in claims):
+                    batch["experiment_running"] = True
+                if not batch["dispatch"] and not batch["active"] and not batch["parked"]:
+                    batch.update(action="blocked", reason="Waiting for hill-climb handoff or release: " +
+                                 ", ".join(c["name"] for c in claims))
+            return batch
+        result = choose()
         if forecast and local_plan and snapshot is None:
             # Replay only in memory. Forecasted batches are never authorization to start later work.
             step = result
@@ -222,7 +236,7 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, 
                 batches += 1
                 for item in step["dispatch"]:
                     tickets[item["id"]]["state"] = "done"
-                step = _select(tickets, status, departments, cap)
+                step = choose()
             result.update(batches=batches, forecast_stop="" if step["action"] == "done" else step["reason"])
         return result
     except (OSError, ValueError) as exc:

@@ -10,6 +10,7 @@ import sys
 import gwstack
 import gwstack_context as context
 import gwstack_ship as ship
+import gwstack_ownership as owners
 
 
 def alternatives(root, bound):
@@ -37,6 +38,10 @@ def inspect(repo, *, mock=None, tracker=None):
     result = dict(action="report_only", dispatch=False, approved=False,
                   semantic_review="required", tracker="unverified", holds=[])
     holds = result["holds"]
+    if owners.load(root):
+        rows = gwstack.plan_tickets(context.source(root, context.PLAN), strict=True) if (root / context.PLAN).exists() else []
+        result["ownership"] = owners.summary(root, rows)
+        holds.append("Keep hill-climb scope separate. Require reviewed integration or release before final QA.")
     index = root / context.INDEX
     if index.exists() or index.is_symlink():
         record = json.loads(context.source(root, context.INDEX))

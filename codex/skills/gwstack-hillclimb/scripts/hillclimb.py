@@ -65,6 +65,38 @@ def scores(report, split):
     return [sum(all(v[i] for v in row.values()) for row in rows) / len(rows) for i in range(report["repeat"])]
 
 
+def signal(report):
+    """Conservative feasibility check, not a confidence interval or acceptance test."""
+    validate(report)
+    policy = report["policy"]
+    metric = policy.get("objective", "quality")
+    gain = policy.get("min_gain", 0)
+    reasons = []
+    quality = scores(report, "validation")
+    rows = [row for row in report["cases"].values() if row["split"] == "validation"]
+    unstable = sum(any(len(set(v)) > 1 for v in row["checks"].values()) for row in rows)
+    if metric == "quality":
+        data = quality
+        room = 1 - max(data)
+        required = gain
+        if not room or room + 1e-12 < gain:
+            reasons.append("even perfect quality cannot clear the baseline and required gain")
+    else:
+        data = report[metric]
+        room = min(data)
+        required = gain * room
+        if not room:
+            reasons.append("performance floor reached")
+    span = max(data) - min(data)
+    if span and (span >= room or (required and span >= required)):
+        reasons.append("observed variation competes with headroom or the intended improvement")
+    if unstable and not (max(quality) - min(quality)):
+        reasons.append("stable average hides changing validation outcomes")
+    return dict(objective=metric, repeats=len(data), observed_range=[min(data), max(data)],
+                spread=span, headroom=room, required_gain=required, validation_cases=len(rows),
+                unstable_validation_cases=unstable, action="review" if reasons else "measure", reasons=reasons)
+
+
 def compare(base, candidate):
     for report in (base, candidate):
         validate(report)
@@ -152,6 +184,7 @@ def from_tasks(result, plan):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", action="store_true", help="check feasibility before tuning")
     parser.add_argument("--tasks", type=Path, help="frozen task split for GWStack skill evaluations")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
@@ -160,6 +193,11 @@ def main():
         if args.tasks:
             plan = json.loads(args.tasks.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
             reports = [from_tasks(r, plan) for r in reports]
+        if args.baseline:
+            require(len(reports) == 1, "supply one baseline")
+            out = signal(reports[0])
+            print(json.dumps(out, indent=2))
+            return int(out["action"] != "measure")
         out = trajectory(reports)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         reason = str(exc) if type(exc) is ValueError else "invalid or missing trial report"

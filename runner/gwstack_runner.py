@@ -44,6 +44,7 @@ import gwstack_codex as codex  # noqa: E402
 import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
 import gwstack_feature as feature_gate
+import gwstack_ownership as owners
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
 import gwstack_ticket as ticket_gate  # noqa: E402
@@ -484,7 +485,9 @@ async def run_once(cfg, spell, text):
         return None
     if cfg.get("provider") == "codex":
         codex.preflight(cfg, spell)
-    step = await paid(cfg, budget, lambda: run_spell(cfg, spell, text, budget))
+    with owners.lock(cfg["repo"], "ship"):
+        owners.clear(cfg["repo"])
+        step = await paid(cfg, budget, lambda: run_spell(cfg, spell, text, budget))
     rep = step.get("report") or {}
     step["ok"] = bool(step["ok"] and spell.split()[0] != "spec" and rep.get("spell") == spell.split()[0]
                       and rep.get("outcome") == "done" and not rep.get("needs_owner"))
@@ -563,6 +566,8 @@ def capacity_problem(cfg, sessions):
             or cfg["codex"]["parallel_builders"] != 1):
         return ""
     forecast = ship.gwstack_queue.decide(cfg["repo"], local_plan=True, forecast=True)
+    if "reserved" in forecast and forecast.get("dispatch") and "ticket_checks" in cfg["codex"]:
+        return ""  # Ticket admission reserves actual builder and QA costs.
     if "batches" not in forecast or forecast.get("forecast_stop"):
         return "Cannot finish the current queue. " + (forecast.get("forecast_stop") or forecast["reason"])
     builds = forecast["batches"]
@@ -581,7 +586,12 @@ def capacity_problem(cfg, sessions):
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None, *, authorize_phase=None, progress=None) -> list[dict]:
-    """Drive /ship between events. Only substantive work starts a model session."""
+    """Serialize new ownership declarations with this run. Existing experiments continue independently."""
+    with owners.lock(cfg["repo"], "ship"):
+        return await _loop(cfg, text, notify, runner, reviewer, authorize_phase=authorize_phase, progress=progress)
+
+
+async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progress):
     local = cfg.get("provider") == "codex"
     runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
     notify = notify or (lambda msg: notify_owner(cfg, msg))
@@ -760,6 +770,29 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             **({"session_limit": reserve.limit, "extensions": reserve.grants} if reserve else {}),
                             "updated_at": gwstack.now()})
 
+    async def next_work(revision):
+        # Wait only inside the original approval and never consume a model session to poll.
+        window = cfg["loop"].get("ownership_wait_seconds", cfg.get("codex", {}).get("timeout_seconds", 0))
+        deadline = None
+        while True:
+            try:
+                return ship.work_left(cfg)
+            except ship.OwnershipWait as hold:
+                if not units or type(window) is not int or window <= 0:
+                    raise
+                if deadline is None:
+                    deadline = time.monotonic() + window
+                    record("waiting", str(hold))
+                delay = min(10, deadline - time.monotonic())
+                if delay <= 0:
+                    raise
+                await asyncio.sleep(delay)
+                if paused(cfg) or budget_left(cfg) < 1:
+                    raise ship.Stop("Paused or budget unavailable during ownership wait.")
+                if authorize_phase:
+                    authorize_phase("ship", branch, revision)
+                ship.pin(cfg, branch, revision)
+
     def activity(requested):
         role = ("repair" if rejected else "builder") if phase == "ship" else phase
         try:
@@ -775,6 +808,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             compact = True
             review_changes = focused
         while True:
+            if not units or phase != "ship" or rejected or text or recovered:
+                owners.clear(cfg["repo"])
             if paused(cfg):
                 raise ship.Stop("Paused. Resume when ready.")
             if budget_left(cfg) < 1:
@@ -841,6 +876,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                             last_failure = prior
                             rejected = current
                             instruction += f"\nReproduce and fix failed runner check {label} before the full suite."
+                if rejected:
+                    owners.clear(cfg["repo"])
                 if local and not builds and not rejected:
                     problem = capacity_problem(cfg, min(remaining, budget_left(cfg)))
                     if problem:
@@ -850,7 +887,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     # request or a remote project the builder first reconciles current intent.
                     project = gwstack.load_config(cfg["repo"]).get("linear") or {}
                     if local or not (project.get("project") and os.environ.get(cfg["linear"]["api_key_env"])):
-                        instruction = ship.work_left(cfg)
+                        instruction = await next_work(current)
                         if not instruction:
                             phase, head = "sweep", current
                             continue
@@ -938,7 +975,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 if authorize_phase:
                     authorize_phase("ship", branch, head)
                 rejected = None
-                instruction = ship.work_left(cfg)
+                instruction = await next_work(head)
                 if not instruction:
                     phase = "sweep"
                 continue
@@ -1543,7 +1580,8 @@ def main(argv: list[str] | None = None) -> int:
                 delivery.context(cfg, args)
             else:
                 delivery.scope(cfg, args)
-            with project_lock(cfg):
+            with project_lock(cfg), owners.lock(cfg["repo"], "ship"):
+                owners.clear(cfg["repo"])
                 if args.cmd == "verify-pr":
                     result = asyncio.run(verify_pr(cfg, args))
                 else:

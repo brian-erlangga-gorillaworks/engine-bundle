@@ -231,6 +231,10 @@ Act as a senior product designer and delivery engineer. Find where the approved 
 4. For each affected journey compare entry, normal and repeated use, permissions, validation, failure, recovery, saved result and side effects. Link requirement → mock state → ticket → implementation → check. Distinguish prototype, built app with stubs, integrated product and independent readback. Check scope, revision and actual test discovery. A mock pass or Done ticket alone never proves a product outcome.
 5. For project work use the read-only reconciliation and overlap sections of `skills/ticket/SKILL.md` in memory. Do not enter setup, publish, recurse or start a recut. Preserve existing IDs and history. Propose dependency changes only with evidence. Show what can safely overlap.
 
+### Concurrent experiments
+
+Read the ownership section of the current report. When present, follow `docs/experiment-ownership.md`. Preserve the experiment's reserved scope, identify consumers that need its output, and propose a single integration owner using existing tickets where possible. Keep independent design and engineering work moving. Recheck live ownership before any authorized apply. Never infer completion from silence.
+
 ### One decision
 
 Lead with whether the PRD, ADR, mock, tickets or tests need changes. Group unchanged work by count. Show meaningful differences, evidence, recommended action, unresolved questions and the affected IDs.
@@ -243,6 +247,8 @@ Stop at the proposal. No files, map refresh, tests with side effects, approvals,
 
 
 ## /ticket: spec + mocks to a Linear project
+
+Read the current ownership field in the recut inventory. For each experiment use `docs/experiment-ownership.md`. Keep one integration ticket within approved paths with its own product checks. Mark only genuine consumers dependent. Avoid duplicate tuning work. Recheck the inventory before publishing, tagging or picking up tickets. Pass the trusted feature root with `--repo` to readiness checks.
 
 Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Optimize time to a verified integrated change by default. Look for independent outcomes before imposing an order. Every ticket needs its own observable result.
 
@@ -317,6 +323,8 @@ Show outcomes, blockers, proof, local work and readiness recommendations. Explai
 
 
 ## /ship
+
+At pickup and replanning read `scripts/gwstack_ownership.py --repo FEATURE status` from the installed engine. With reservations use `docs/experiment-ownership.md`. Continue only independent work through the scoped ticket queue. Keep experimental candidates separate until the reviewed integration ticket lands. Never copy a trial into the feature directly, edit its grader or release another session's hold.
 
 At pickup recheck approved intent. If a redesign, changed requirement or material replan affects outcomes, use `skills/reconcile/SKILL.md` on those changes before continuing. During review or sweep, repair defects against existing criteria. Scheduling an existing prerequisite only needs the current scope, dependency and hold checks. Never silently rebaseline a decision. Hold affected work for unresolved changes and report the discrepancy. Keep independent, authorized work moving when safe.
 

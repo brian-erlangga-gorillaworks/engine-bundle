@@ -51,6 +51,9 @@ def preview(repo):
         blockers.append("Confirm the intended feature branch against the project config.")
     queue = gwstack_queue.decide(str(repo), local_plan=True)
     data["local_queue"] = queue["action"]
+    if "reserved" in queue:
+        data["reserved"] = queue["reserved"]
+        blockers.append("Consult the experiment ownership report before pickup or final verification.")
     active = queue.get("active_count", len(queue["active"]))
     if active:
         blockers.append(f"Verify {active} recorded active entries before starting work.")

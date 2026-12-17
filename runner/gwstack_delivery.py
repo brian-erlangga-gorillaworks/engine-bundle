@@ -13,6 +13,7 @@ import gwstack
 import gwstack_context as intent
 import gwstack_shadow as shadow
 import gwstack_ship as ship
+import gwstack_ownership as owners
 
 
 def require(ok, reason):
@@ -48,6 +49,7 @@ def context(cfg, args):
     require(gwstack.load_status(str(repo)).get("run", {}).get("state") not in ("paused", "stopped"),
             "Feature paused or stopped.")
     feature, local = ship.feature(cfg)
+    owners.clear(repo)
     require(project["branch"]["feature"] == feature and feature
             and not shadow._protected(feature, {"never_into": shadow.PROTECTED}),
             "Use the configured feature checkout.")
@@ -254,6 +256,7 @@ def publish_ticket(cfg, record, guard, save):
     if policy.get("publish_tickets") is not True:
         return None
     repo, feature, key = cfg["repo"], record["branch"], record["ticket"]
+    owners.clear(repo)
     parent, tip = record["base"], record["head"]
     remote = shadow.origin(repo)
     require(not cfg.get("desk") and policy.get("enabled") is True and policy.get("autonomous") is True

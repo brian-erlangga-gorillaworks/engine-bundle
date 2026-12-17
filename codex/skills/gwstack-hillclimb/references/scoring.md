@@ -57,6 +57,12 @@ Produce the same per-version format from a trusted test harness. Pin a content d
 }
 ```
 
+## Before comparison
+
+Use `--baseline BASE.json` with one report. Exit 1 asks for investigation, exit 2 means invalid input. The observed spread and available headroom use fractions for quality and native units for cost or time. Individual flips are counted without printing case IDs. A flat mean can conceal swaps. For small samples report uncertainty explicitly. An empirical range cannot establish statistical significance.
+
+The procedure adapts [Anthropic's hill-climb guide](https://github.com/anthropics/skills/blob/main/skills/claude-api/shared/evals/eval-hillclimb.md) for measurement feasibility, [Anthropic's agent evaluation guidance](https://www.anthropic.com/research/demystifying-evals-for-ai-agents) for end-state grading, [OpenAI's evaluation practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) for continuous evaluation, and [Hamel Husain and Shreya Shankar](https://hamel.dev/blog/posts/evals-faq/what-should-i-do-when-my-gold-eval-dataset-becomes-stale.html) for refreshing examples from observed errors. The local comparator and stopping limits are GWStack choices.
+
 ## Compare
 
 ```powershell

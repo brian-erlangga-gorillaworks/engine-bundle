@@ -1,5 +1,7 @@
 # Headless gwstack
 
+For concurrent tuning and implementation see [experiment ownership](../docs/experiment-ownership.md).
+
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md) · [Approved Desk feature runs](../docs/desk-feature.md) · [Linear progress](../docs/desk-feature.md#optional-linear-progress)
 
 ## Ticket checks with private acceptance inputs

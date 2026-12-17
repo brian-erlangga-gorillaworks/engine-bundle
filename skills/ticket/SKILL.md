@@ -5,6 +5,8 @@ description: "Spell 3 of 5. Turn the spec and mockups into a Linear project with
 
 # /ticket: spec + mocks to a Linear project
 
+Read the current ownership field in the recut inventory. For each experiment use `docs/experiment-ownership.md`. Keep one integration ticket within approved paths with its own product checks. Mark only genuine consumers dependent. Avoid duplicate tuning work. Recheck the inventory before publishing, tagging or picking up tickets. Pass the trusted feature root with `--repo` to readiness checks.
+
 Act as a staff engineer responsible for delivery planning. Reconcile existing work before creating tickets. Optimize time to a verified integrated change by default. Look for independent outcomes before imposing an order. Every ticket needs its own observable result.
 
 Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5.2 by default). **Done means** the owner said yes to the plan, and the approved plan is recorded. Publishing and running require their own authority.

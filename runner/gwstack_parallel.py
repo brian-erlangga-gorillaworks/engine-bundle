@@ -9,6 +9,7 @@ import tempfile
 
 import gwstack
 import gwstack_queue as queue
+import gwstack_ownership as owners
 import gwstack_review as review
 import gwstack_ship as ship
 
@@ -29,7 +30,11 @@ def select(cfg, budget, *, skip=()):
     if cap < (1 if scoped else 2):
         return []
     repo = cfg["repo"]
-    batch = queue.decide(repo, local_plan=True, skip=skip)
+    claims = owners.load(repo)
+    if claims and not scoped:
+        return []
+    options = {"ticket_checks": cfg["codex"]["ticket_checks"]} if claims else {}
+    batch = queue.decide(repo, local_plan=True, skip=skip, **options)
     if batch["action"] != "dispatch" or batch["active"] or batch["parked"]:
         return []
     rows = gwstack.plan_tickets(Path(repo, ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
@@ -190,8 +195,11 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
     check_target()
     gwstack.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", str(stage), tip)
     check_target()
+    accepted = [owners.accepted(repo, key, str(stage), tip) for key in keys]
     gwstack.git(repo, "merge", "--ff-only", "--no-edit", "--no-overwrite-ignore", tip)
     ship.pin(cfg, branch, tip)
+    for row in accepted:
+        owners.integrated(repo, row, tip)
     return tip
 
 
@@ -357,6 +365,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             if authorize:
                 worker["_before_commit"] = lambda *_: guard("commit")
             request = f"Only implement and test {key}. Allowed paths: {', '.join(paths)}."
+            request += owners.supply(repo, key, worker["repo"])
             project = gwstack.size_config(repo)
             limit = min(project["limits"]["commit_lines"], review.review_config(repo)["max_auto_lines"])
             counted = [p for p in paths if gwstack.counts_for_size(p, project)]

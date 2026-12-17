@@ -5,6 +5,8 @@ description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual 
 
 # /ship
 
+At pickup and replanning read `scripts/gwstack_ownership.py --repo FEATURE status` from the installed engine. With reservations use `docs/experiment-ownership.md`. Continue only independent work through the scoped ticket queue. Keep experimental candidates separate until the reviewed integration ticket lands. Never copy a trial into the feature directly, edit its grader or release another session's hold.
+
 At pickup recheck approved intent. If a redesign, changed requirement or material replan affects outcomes, use `skills/reconcile/SKILL.md` on those changes before continuing. During review or sweep, repair defects against existing criteria. Scheduling an existing prerequisite only needs the current scope, dependency and hold checks. Never silently rebaseline a decision. Hold affected work for unresolved changes and report the discrepancy. Keep independent, authorized work moving when safe.
 
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.

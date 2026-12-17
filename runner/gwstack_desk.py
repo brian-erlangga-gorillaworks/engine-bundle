@@ -38,6 +38,7 @@ def local_builder(cfg, grant, head, paths, issue):
             and cfg["codex"]["parallel_builders"] == 1, "expected single local Codex worker")
     require(not runner.paused(cfg) and runner.budget_left(cfg) >= 1, "paused or out of sessions")
     require(runner.ship.feature(cfg) == (grant["feature"], head), "assignment revision changed")
+    require(not runner.owners.candidate(cfg["repo"], issue), "Use reviewed ticket integration for candidates.")
     runner.codex.preflight(cfg, "ship once")
     batch = ready.queue.decide(cfg["repo"], local_plan=True)
     require(issue in {i["id"] for i in batch["dispatch"]}, "reconcile assigned issue with local plan")
@@ -61,7 +62,7 @@ async def run_one(cfg, desk, claims, issue, read, apply, probe, *, now=time.time
     trusted, fresh local observation, independent of the ticket or product checkout.
     A lost acknowledgement after a possible write leaves the claim for reconciliation.
     """
-    with runner.project_lock(cfg):
+    with runner.project_lock(cfg), runner.owners.lock(cfg["repo"], "ship"):
         grant, live = deepcopy(read())
         change, row = pickup(grant, live, issue, now)
         assignment = grant["worker"]
@@ -100,7 +101,7 @@ async def run_one(cfg, desk, claims, issue, read, apply, probe, *, now=time.time
                 uncertain = True
                 return apply(latest, snapshot, action)
 
-            require(ready.run_event(fresh, claim, "pickup", claim=issue, limit=1, now=now) == [change],
+            require(ready.run_event(fresh, claim, "pickup", claim=issue, limit=1, now=now, repo=cfg["repo"]) == [change],
                     "claim requires reconciliation")
             latest, snapshot = deepcopy(read())
             require(latest == grant and snapshot["head"] == head, "approval or revision changed")

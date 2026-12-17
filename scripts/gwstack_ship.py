@@ -14,6 +14,10 @@ class Stop(Exception):
     """Work must stop before the next dispatch."""
 
 
+class OwnershipWait(Stop):
+    """No independent work remains until a live experiment updates its reservation."""
+
+
 class DirtyCheckout(Stop):
     """The expected revision is present, but the product tree has edits."""
 
@@ -62,7 +66,11 @@ def work_left(cfg: dict) -> str:
     repo = cfg["repo"]
     linear = (gwstack.load_config(repo).get("linear") or {}).get("project")
     remote = cfg.get("provider") != "codex" and bool(linear and os.environ.get(cfg["linear"]["api_key_env"]))
-    result = gwstack_queue.decide(repo, ".engine/queue.json" if remote else None, local_plan=not remote)
+    result = gwstack_queue.decide(repo, ".engine/queue.json" if remote else None, local_plan=not remote,
+                                  ticket_checks=cfg.get("codex", {}).get("ticket_checks"))
+    if (result.get("experiment_running") and not result["dispatch"] and not result["active"]
+            and not result["parked"]):
+        raise OwnershipWait(result["reason"])
     if result["action"] == "done" and not result["parked"]:
         return ""
     if result["action"] == "dispatch":

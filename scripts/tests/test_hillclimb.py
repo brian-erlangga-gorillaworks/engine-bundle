@@ -25,6 +25,20 @@ def example(name="original", good=False):
 
 
 class Scoring(unittest.TestCase):
+    def test_signal_flags_ceiling_and_masked_variation(self):
+        self.assertEqual(hill.signal(example())["action"], "measure")
+        self.assertEqual(hill.signal(example(good=True))["action"], "review")
+        data = example()
+        data["cases"]["validation"]["checks"]["correct"] = [True, False, True]
+        data["cases"]["other"] = dict(split="validation", group="other", checks=dict(correct=[False, True, False]))
+        result = hill.signal(data)
+        self.assertEqual((result["spread"], result["unstable_validation_cases"]), (0, 2))
+        self.assertEqual(result["action"], "review")
+        data["policy"].update(objective="tokens", min_gain=0.1)
+        data["tokens"] = [100, 112, 109]
+        self.assertEqual(hill.signal(data)["required_gain"], 10)
+        self.assertNotIn("other", str(hill.signal(data)))
+
     def test_training_gain_noise_and_guard_cannot_mask_regressions(self):
         base = example()
         good = example("better", True)
