@@ -643,6 +643,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
     campaign = None
     early_review = False
     checked_repair = None
+    repair_review_base = None
     review_changes = focused and cfg["codex"].get("review_repairs", units) is True
     checked_head, check_status = "", "pending"
 
@@ -902,6 +903,9 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                 if local and rejected and min(remaining, budget_left(cfg)) < 3:
                     raise ship.Stop("Repair paused. Resume /ship with at least 3 available Codex sessions "
                                     "for a fix, full sweep and fresh review.")
+                # A failed verification advances the repair target, but earlier edits still need review.
+                if review_changes and rejected and repair_review_base is None:
+                    repair_review_base = rejected
                 builds += 1
                 head = current
             else:
@@ -969,6 +973,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                     reviews += 1
                     codex.preflight(cfg, phase)
                 else:
+                    repair_review_base = None
                     sweeps += 1
             escalated = local and phase == "ship" and repairs.due
             record(phase)
@@ -1029,7 +1034,8 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                 repairs.consume()
             if phase == "review":
                 if early_review:
-                    scoped["_pr_base"] = rejected
+                    scoped["_pr_base"] = repair_review_base or rejected
+                    repair_review_base = None
                     scoped["_repair_review"] = True
                 job = lambda: reviewer({**scoped, "_proof": evidence, "_scope_review": scope_review}, branch, head, budget)
             else:

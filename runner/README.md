@@ -115,6 +115,12 @@ For a finite cycle limit, optional `loop.progress_repairs: true` earns one addit
 
 In focused mode any failed current check goes straight to repair. The runner stores its label, revision and exit codes in state/verification-hold.json. A failed historical control requires inspection before continuing. The host replays the whole contract on the repaired commit before exploratory testing and fresh review. Only independent checks should use [isolated workers](../docs/factory.md).
 
+#### Reviewing a repair across several commits
+
+With focused repairs and intermediate review enabled, a failed check on a repair updates the next builder's target. The runner keeps the revision that started the unreviewed repair as the base for the intermediate review. Once verification passes, that reviewer sees the combined changes, including edits from earlier attempts that remain in the checkout. If the reviewer requests another correction, the next repair starts a new review range. Final review still covers the whole feature.
+
+This range lasts for one uninterrupted run. A restart uses the existing recovery checkpoints and does not reconstruct earlier review ranges. Session limits, escalation and persistent holds still apply. See the [multi-file recovery experiment](../evals/experiments/repair-chain/README.md).
+
 #### Optional intermediate review deferral for display text
 
 The [offline experiment](../evals/experiments/review-risk/README.md) is disabled by default. For a standalone local run with focused repairs and intermediate reviews enabled, the external runner config can bind an exact repository path to its display check, for example `defer_copy_review: {ui/heading.txt: checks.3}` under `codex`. Use only display text where spacing and Unicode composition have no semantic effect. Exclude identifiers, machine inputs and column-sensitive text.

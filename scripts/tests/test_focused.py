@@ -261,13 +261,25 @@ class FocusedTest(unittest.TestCase):
             self.cfg["codex"].update(parallel_builders=1, review_repairs=True)
             self.repo = Path(self.cfg["repo"])
             received = []
+            repair_heads = []
 
             def handler(scoped, phase, prompt, report):
                 if phase == "ship" and "_repair_targets" in scoped:
+                    repair_heads.append(report["head"])
                     received.append(scoped["_repair_targets"])
                     self.assertIn("Prioritize these runner checks: " + ", ".join(received[-1]), prompt)
-                    (self.repo / "service.py").write_text(f"# revision {len(received)}\n")
-                    report["changed_files"] = ["service.py"]
+                    name = "mapping.py" if len(received) == 1 else "service.py"
+                    (self.repo / name).write_text(f"# revision {len(received)}\n")
+                    report["changed_files"] = [name]
+                if phase == "review" and scoped.get("_repair_review"):
+                    self.assertNotEqual(*repair_heads)
+                    self.assertEqual(scoped["_pr_base"], repair_heads[0])
+                    self.assertIn("diff --git a/mapping.py b/mapping.py", prompt)
+                    self.assertIn("diff --git a/service.py b/service.py", prompt)
+                    self.assertNotIn("diff --git a/index.html b/index.html", prompt)
+                elif phase == "review":
+                    self.assertNotIn("_pr_base", scoped)
+                    self.assertIn("diff --git a/index.html b/index.html", prompt)
 
             def job(argv, repo, env, timeout, label, prefix):
                 failed = ((len(self.phases) == 1 and label in ("checks.1", "checks.2"))
@@ -281,8 +293,10 @@ class FocusedTest(unittest.TestCase):
     def test_review_repair_before_another_full_sweep(self):
         self.cfg["codex"]["review_repairs"] = True
         self.cfg["codex"]["initial_sessions"] = 9
+        repair_heads = []
         def handler(scoped, phase, prompt, report):
             if phase == "ship" and len(self.phases) > 1:
+                repair_heads.append(report["head"])
                 (self.repo / "service.py").write_text("# repair " + str(len(self.phases)))
                 report["changed_files"] = ["service.py"]
                 if "review" in self.phases:
@@ -291,8 +305,10 @@ class FocusedTest(unittest.TestCase):
                     (folder / "rule.json").write_text(json.dumps(dict(cases=["T1"], reason="fixture", layer="test")))
                     (folder / "check.py").write_text("# synthetic regression driver")
                     report["changed_files"] += [f.relative_to(self.repo).as_posix() for f in folder.iterdir()]
-            if phase == "review" and self.phases.count("review") == 1:
+            if phase == "review" and self.phases.count("review") <= 2:
                 self.assertTrue(scoped["_repair_review"])
+                self.assertEqual(scoped["_pr_base"], repair_heads[-1])
+            if phase == "review" and self.phases.count("review") == 1:
                 report.update(verdict="changes", patterns=[dict(kind="retry-proof",ticket="T1")], findings=[
                     dict(priority="yellow", title="Missing assertion", evidence="Retry must preserve ID")])
         def job(argv, repo, env, timeout, label, prefix):
