@@ -31,6 +31,8 @@ codex:
   # product checks with available runtimes, never mocks or private inputs.
   # portable_ticket_checks: [checks.1, checks.2]
   # review_repairs: true  # focused repairs only, also works on a previously built feature
+  # defer_copy_review:  # experimental, single-line display text only, see runner/README.md
+  #   ui/heading.txt: checks.3
   timeout_seconds: 1800  # hard cap, even during active work
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210
   recover_timeout: false  # opt in only for an exclusively owned local sprint checkout

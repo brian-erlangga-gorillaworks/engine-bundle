@@ -115,6 +115,14 @@ For a finite cycle limit, optional `loop.progress_repairs: true` earns one addit
 
 In focused mode any failed current check goes straight to repair. The runner stores its label, revision and exit codes in state/verification-hold.json. A failed historical control requires inspection before continuing. The host replays the whole contract on the repaired commit before exploratory testing and fresh review. Only independent checks should use [isolated workers](../docs/factory.md).
 
+#### Optional intermediate review deferral for display text
+
+The [offline experiment](../evals/experiments/review-risk/README.md) is disabled by default. For a standalone local run with focused repairs and intermediate reviews enabled, the external runner config can bind an exact repository path to its display check, for example `defer_copy_review: {ui/heading.txt: checks.3}` under `codex`. Use only display text where spacing and Unicode composition have no semantic effect. Exclude identifiers, machine inputs and column-sensitive text.
+
+Only a fresh failure of the bound check (expected 0, actual 42) followed by a passing full verification on the same branch and inputs can qualify. The first repair must be one direct commit changing only that regular file, up to 4 KiB. The runner accepts collapsing repeated internal spaces between ASCII words or composing combining accents on ASCII letters into NFC. It rejects mixed transformations, edits to wording, changes to tests, risky paths and ambiguous evidence.
+
+The runner records `deferred-copy-review` in the planning events and proceeds to the integrated sweep. Independent final review can still block delivery. Session preflight still budgets for the intermediate review. Retries, recovery, strict runs and connected delivery retain their usual review path.
+
 See [approved pickup](../docs/approved-run.md#runner-desk) for a single assigned issue. Reserve the full loop for a separately authorized feature checkout.
 
 Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The Claude Code provider runs checks on the host and needs explicit opt-in in its external runner configuration.

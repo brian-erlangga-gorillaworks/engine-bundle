@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 import gwstack_review as review
@@ -23,8 +24,13 @@ def cosmetic_copy(before, after):
     """One short line of display words. Never infer safety from a small diff alone."""
     if before == after or max(len(before), len(after)) > 4096:
         return False
-    return bool(re.fullmatch(r"[A-Za-z]+(?: +[A-Za-z]+)*\n?", before)
-                and re.sub(" +", " ", before) == after)
+    if before.isascii():
+        return bool(re.fullmatch(r"[A-Za-z]+(?: +[A-Za-z]+)*\n?", before)
+                    and re.sub(" +", " ", before) == after)
+    # Only compose combining accents on ASCII letters. No compatibility or case folding.
+    return (bool(re.fullmatch(r"[A-Za-z\u0300-\u036f]+(?: [A-Za-z\u0300-\u036f]+)*\n?", before))
+            and unicodedata.normalize("NFC", before) == after
+            and all(word.isalpha() for word in after.removesuffix("\n").split(" ")))
 
 
 def defer_copy_review(cfg, branch, base, head, failure, proof):

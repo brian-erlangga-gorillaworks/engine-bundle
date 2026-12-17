@@ -109,6 +109,16 @@ class CopyReview(unittest.TestCase):
                           return_value={"strict_paths": ["ui/**"]}):
             self.assertFalse(self.allows())
 
+    def test_only_canonical_composition_of_accents(self):
+        self.assertTrue(repair.cosmetic_copy("Pin\u0303a colada\n", "Pi\u00f1a colada\n"))
+        for before, after in (("Pin\u0303a", "Pina"), ("Pin\u0303a", "pi\u00f1a"),
+                              ("Pin\u0303a  colada", "Pi\u00f1a colada"),
+                              ("Pin\u0303a 2", "Pi\u00f1a 2"), ("A\u0301-B", "\u00c1-B"),
+                              ("A\u0301\nB", "\u00c1\nB"), ("\u212a", "K"), ("\ufb01", "fi"),
+                              ("Stra\u00dfe", "Strasse"), ("A\u0301\u200b", "\u00c1\u200b")):
+            with self.subTest(before=before):
+                self.assertFalse(repair.cosmetic_copy(before, after))
+
     def test_content_boundaries(self):
         self.assertTrue(repair.cosmetic_copy("Open  today\n", "Open today\n"))
         for before, after in (("Open today", "Open today"), ("Open today", "Open  today"),
