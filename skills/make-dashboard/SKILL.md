@@ -41,7 +41,7 @@ departments:
   - name: Gameplay      # room title and check-in --department value
     room: code          # pixel-art room: design, code, art, qa, ops or data
     color: "#83d7c5"    # optional
-    labels: [department:gameplay, mechanics]   # Linear labels that route a ticket here
+    # Optional labels list existing aliases for grouping legacy tickets.
 ```
 
 Unassigned is always added last. Other keys (`owns`, `model`, `commands`) belong to the engine and the page ignores them. With no file the floor shows Frontend, Backend, Design, QA and Coordination. A malformed file stops the page with its error rather than hiding a department.

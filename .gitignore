@@ -1,3 +1,13 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# Local operator state and credentials
+.env
+.env.*
+!.env.example
+.gwstack-runner/
+north-star-local.db*
+*.pem
+*.pfx
+*.key

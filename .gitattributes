@@ -1,0 +1,2 @@
+*.sh text eol=lf
+runner/desk_*.json text eol=lf

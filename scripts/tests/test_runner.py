@@ -1,0 +1,65 @@
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "runner"))
+import gwstack_runner as r  # noqa: E402
+
+PROTECTED = ["main", "master", "release/*"]
+
+
+class GuardTest(unittest.TestCase):
+    def test_denies(self) -> None:
+        for cmd in ["git push origin main", "git push origin HEAD:main", "git push -u origin release/1.2",
+                    "git push --force origin feature/x", "git push origin :feature/x", "git push origin --delete feature/x",
+                    "cd app && git push origin +HEAD:master", "gh pr merge 12 --squash",
+                    "gh api -X PUT repos/o/r/pulls/3/merge", "git branch -D feature/x", "vercel deploy --prod",
+                    "terraform apply -auto-approve", "kubectl apply -f k8s/", "fly deploy"]:
+            self.assertIsNotNone(r.guard_bash(cmd, PROTECTED), cmd)
+
+    def test_allows(self) -> None:
+        for cmd in ["git push origin HEAD:feature/pdf-import", "git push origin feature/x", "git pull --rebase origin main",
+                    "git fetch origin main", "git log main..HEAD", "npm test", "gh api repos/o/r/pulls/3",
+                    "git diff main...HEAD", "git checkout -b fix-x",
+                    "python3 ~/code/engine-bundle/scripts/gwstack_review.py classify --ai low"]:
+            self.assertIsNone(r.guard_bash(cmd, PROTECTED), cmd)
+
+
+class PromptTest(unittest.TestCase):
+    def test_build_prompt(self) -> None:
+        self.assertEqual(r.build_prompt("ship"), "/gwstack:ship")
+        self.assertEqual(r.build_prompt("sweep --fix", "x"), "/gwstack:sweep --fix x")
+        with self.assertRaises(ValueError):
+            r.build_prompt("deploy")
+
+    def test_labels(self) -> None:
+        self.assertEqual(r.spell_for_labels(["bug", "gw:ship"]), "ship")
+        self.assertEqual(r.spell_for_labels(["gw:loop"]), "loop")
+        self.assertIsNone(r.spell_for_labels(["gw:done", "gw:deploy"]))
+
+
+class ModelTest(unittest.TestCase):
+    def test_lead_model_from_project_then_override(self) -> None:
+        import subprocess
+        repo = tempfile.mkdtemp()
+        subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "gwstack.py"), "--repo", repo, "init"], capture_output=True, check=True)
+        cfg = r.load_config(os.devnull)
+        cfg["repo"] = repo
+        self.assertEqual(r.lead_model(cfg), ("claude-sonnet-5-5", "medium"))
+        cfg["model"], cfg["effort"] = "claude-opus-5-5", "high"
+        self.assertEqual(r.lead_model(cfg), ("claude-opus-5-5", "high"))
+
+    def test_sweeper_dispatch_falls_back_to_qa(self) -> None:
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import gwstack
+        cfg = {"mode": "lite", "models": {"lite": {"qa": {"claude": "claude-opus-5-5"}}}}
+        self.assertIn("model=claude-opus-5-5", gwstack.dispatch(cfg, [], "sweeper", None, None, False))
+        cfg["models"]["lite"]["sweeper"] = {"claude": "claude-haiku-5-5", "effort": "low"}
+        self.assertIn("model=claude-haiku-5-5", gwstack.dispatch(cfg, [], "sweeper", None, None, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

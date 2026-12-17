@@ -1,0 +1,1 @@
+# No Python model packages. Install the native subscription CLI on the worker.

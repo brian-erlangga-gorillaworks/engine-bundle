@@ -1,6 +1,7 @@
 ---
 name: "interrogate"
 description: "Have independent reviewers on different models try to break a change, then keep only the findings each can prove with a failing scenario, so the review is adversarial without being noisy. Used inside the high-risk swarm and on request."
+user-invocable: false
 ---
 
 > Optional extra in gwstack v2 (`skills/gwstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.

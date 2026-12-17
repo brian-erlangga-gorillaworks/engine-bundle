@@ -1,0 +1,139 @@
+/* Feature overview uses the studio shell palette and keyboard focus styles. */
+#views {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  border-bottom:1px solid var(--edge); margin:0 0 var(--gap);
+}
+#views > button {
+  display:flex; align-items:center; gap:8px; padding:11px 16px;
+  border-bottom:3px solid transparent; font-size:14px; font-weight:650; color:var(--soft);
+}
+#views > button:hover { background:#ffffff06; color:white }
+#views > button[aria-pressed=true] { color:var(--accent); border-color:currentColor }
+#views svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.6 }
+#viewNote { font-size:12px; margin-inline:10px; color:var(--soft) }
+#projectLinks { margin-left:auto; display:flex; align-items:center; gap:6px 14px; flex-wrap:wrap; padding:0 4px }
+#projectLinks a,#overview a { color:var(--blue); font-size:13px; font-weight:600 }
+.overview-open .metrics { display:none }
+.overview-open #pauseInfo { font-size:12px; margin:0 0 4px; padding:6px 12px }
+.overview-open #pauseInfo strong { font-size:13px }
+#overview { grid-template-columns:repeat(12,minmax(0,1fr)); align-items:stretch }
+#gallery { grid-column:span 7; --accent:#c3a5ff; display:flex; flex-direction:column }
+#ownerCard { grid-column:span 5; --accent:var(--green) }
+#risks,#decisions,#overviewProof { grid-column:span 4 }
+#risks { --accent:var(--red) }
+#decisions { --accent:var(--gold) }
+#overviewProof { --accent:var(--blue) }
+#overview .heading { min-height:48px; gap:6px }
+#overview p { font-size:13px; line-height:1.45 }
+#overview h2 { font-size:17px; font-weight:630 }
+#overview h3 { font-size:15px }
+#overview > section:nth-child(n+3) h2::before {
+  content:""; width:7px; height:7px; border-radius:50%; background:var(--accent);
+}
+.shot-frame {
+  background:radial-gradient(ellipse,#283449,#0a101c 80%); position:relative;
+  border:1px solid #283548; border-radius:8px; display:grid; place-items:center;
+  overflow:hidden; min-width:0; min-height:0; height:clamp(260px,25.5vw,485px);
+}
+#gallery .shot-frame { flex:1 0 auto }
+.shot-frame img {
+  display:block; position:absolute; inset:0; width:100%; height:100%;
+  object-fit:contain; cursor:zoom-in;
+}
+.shot-frame button {
+  position:absolute; z-index:1; top:calc(50% - 18px); display:grid; place-items:center;
+  border:1px solid #ffffff38; color:var(--ink); width:36px; height:36px;
+  background:#0a1224d9; border-radius:50%; padding:0; font:22px var(--mono);
+}
+.shot-frame button:hover { background:#253756; border-color:#fff }
+.shot-prev { left:9px }
+.shot-next { right:9px }
+#galleryEmpty { text-align:center; max-width:36ch; padding:20px }
+#galleryCaption { padding:10px 0 7px }
+#galleryCaption p { margin-top:2px }
+#galleryCaption #galleryMeta { font:12px/1.5 var(--mono); color:#b7c6d9 }
+#galleryStrip { display:flex; gap:7px; overflow:auto; padding:3px 2px; scroll-snap-type:x proximity }
+#galleryStrip button {
+  flex:none; width:84px; height:49px; background:#0a101b; border-radius:6px;
+  border:2px solid #465266; overflow:hidden; position:relative; scroll-snap-align:start;
+}
+#galleryStrip button[aria-pressed=true] { border-color:var(--green) }
+#galleryStrip img { display:block; width:100%; height:100%; object-fit:contain }
+#galleryStrip button:not([aria-pressed=true]):not(:hover) img { opacity:.68 }
+#galleryStrip span { position:absolute; bottom:0; left:0; padding:1px 5px; background:#0c1020eb; font:11px var(--mono); border-top-right-radius:4px }
+#shotDialog { max-width:none; max-height:96dvh; width:min(96vw,2100px); padding:0 16px 14px }
+#shotDialog .shot-frame { height:calc(92dvh - 112px) }
+#shotDialog .shot-frame img { cursor:zoom-out }
+#shotDialog::backdrop { background:#040912ee }
+#shotDetails { padding-top:8px; font-size:13px; color:#d7e2f1 }
+#briefStage { padding-bottom:10px; border-bottom:1px solid var(--edge) }
+#briefStage strong { display:block; font-size:clamp(17px,1.35vw,22px); font-weight:600; letter-spacing:-.02em; margin-bottom:3px }
+#delivery { padding:14px 0 }
+.delivery-total { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin-bottom:5px }
+.delivery-total strong { color:var(--green); font:700 28px/1 var(--mono); font-variant-numeric:tabular-nums }
+.delivery-total span { font-size:15px; font-weight:550 }
+#delivery progress { width:100%; height:8px; appearance:none; display:block; margin:10px 0; border:0; background:var(--edge); border-radius:6px }
+#delivery progress::-webkit-progress-bar { background:var(--edge); border-radius:6px }
+#delivery progress::-webkit-progress-value { background:linear-gradient(90deg,#3bb8a2,var(--green)); border-radius:6px }
+#delivery progress::-moz-progress-bar { background:var(--green); border-radius:6px }
+#overview small,#viewNote,.overview-count { color:var(--soft); font-size:12px }
+#overview small { display:block; margin-top:2px }
+.proof-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:8px 0 }
+.proof-grid > div { padding:8px 10px; border-radius:6px; background:#182435; border:1px solid #2b384a; font-size:12px }
+.proof-grid b { color:var(--tone); display:block; font:650 20px var(--mono) }
+#proofSummary p { color:#d7e1ee }
+#proofSummary strong { color:var(--tone,var(--ink)) }
+#nextActions { margin:13px 0 8px; padding-top:10px; border-top:1px solid var(--edge) }
+#nextActions :is(h3,p) { margin-bottom:4px }
+#ownerCard summary { color:var(--blue); cursor:pointer; font-weight:550; font-size:13px; margin-top:7px }
+#ownerCard #briefStage:has(details) strong { font-size:16px; line-height:1.35 }
+#ownerCard #nextActions strong { color:var(--ink) }
+#ownerCard button:disabled { opacity:.5; cursor:default }
+.milestone { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:5px 0; font-size:13px; border-bottom:1px solid var(--edge) }
+.milestone b { color:var(--blue); flex:none; font:12px var(--mono) }
+#briefText { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font:13px/1.55 "Segoe UI",system-ui,sans-serif; color:#d0dfef; margin:12px 0 0 }
+#overview ul { max-height:275px; overflow:auto; padding-right:4px }
+#overview li { border-top:1px solid var(--edge); padding:10px 3px; font-size:13px }
+#overview li:last-child { padding-bottom:3px }
+#overview li > a,#overview li > strong { line-height:1.45 }
+#overview li small { line-height:1.5 }
+#overview li .state { margin-right:8px }
+#overview li .state::before { display:none }
+#overview :focus-visible { outline-offset:1px }
+#overview #ownerCard:has(details[open]) { align-self:start }
+#overview:has(#fullBrief[open]) #gallery { align-self:start }
+#overview.no-gallery #gallery { display:none }
+#overview.no-gallery #ownerCard { grid-column:span 7; grid-row:span 2 }
+#overview.no-gallery :is(#risks,#decisions) { grid-column:span 5 }
+#overview.no-gallery #overviewProof { grid-column:1/-1 }
+@media(max-width:1050px) {
+  #gallery,#ownerCard { grid-column:span 6 }
+  #overview { gap:12px }
+  #views #viewNote { display:none }
+}
+@media(max-width:820px) {
+  #overview { grid-template-columns:minmax(0,1fr) }
+  #overview > section, #overview.no-gallery > section { grid-column:1 !important; grid-row:auto !important }
+  #gallery .shot-frame { height:clamp(215px,53vw,410px) }
+  #views { gap:0 }
+  #views > button { padding:10px 12px }
+  #projectLinks { padding:3px 4px 5px }
+  #projectLinks:empty { display:none }
+  #shotDialog { width:100vw; padding:0 8px 8px }
+  #shotDialog .shot-frame { height:calc(88dvh - 125px); min-height:140px }
+  #galleryStrip button { width:68px; height:44px }
+  #views button, #overview .tools button { min-height:44px }
+  #overview .tools { gap:4px }
+  #overview .tools button { padding:0 7px }
+  .proof-grid { gap:5px }
+  .proof-grid > div { padding:7px 6px }
+}
+@media(max-width:470px) {
+  #views > button { padding:8px }
+  #projectLinks { margin-left:0; width:100% }
+  #ownerCard .heading:has(#copyState:not(:empty)) { align-items:start }
+  #ownerCard .tools { flex-wrap:wrap; flex-shrink:1 }
+  #overview h2 { font-size:16px }
+  #overview .heading { min-height:46px }
+  #galleryCaption h3 { font-size:14px }
+}

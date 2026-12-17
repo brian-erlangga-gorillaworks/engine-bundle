@@ -85,7 +85,7 @@ The feature that prompted this pilot had a green browser suite while its real-fi
 ## Linear setup for the pilot
 
 1. Keep the existing home team, feature project, root issue where applicable, and vertical milestones. A milestone should deliver a user workflow across departments.
-2. Use one primary department label on a pilot issue. The studio understands `Frontend`, `Backend`, `Design`, `QA` and `Coordination`. Add project-scoped saved views filtered by those labels. An unlabeled or ambiguously labeled issue belongs in Unassigned until its owner classifies it.
+2. Existing department labels can group older issues. Leave ambiguous or unlabelled issues in Unassigned. No retagging is required.
 3. Keep a single issue through design, implementation and independent verification. Show contributors as workers attached to it. Split a child issue when it has its own deliverable, dependency or acceptance criterion. A department handoff by itself needs one assignment change.
 4. Keep readiness, owner decisions, proof owed and release gates in their existing records. Record a business decision once in the project's decision record and link it from affected issues.
 5. Consider a separate Linear team when a department actually needs distinct membership, access, workflow administration or a persistent backlog spanning projects. Team creation is a separate organizational decision. See the Teams and Custom Views pages in Linear's documentation.
@@ -126,6 +126,8 @@ Give the builder and verifier the same `issue` value, such as `DEMO-42` or a rep
 A recorded round, revision or finding count carries its own provenance. Missing counts stay unknown. A saved “verifying” row alone cannot light a desk. An active verifier with no linked ticket appears separately. At the end of the native turn the active indicator clears. The independent review verdict still belongs in the issue or PR.
 
 ## Review evidence
+
+For the optional owner brief, pass `--brief-context path/to/context.json` on the live command or the portable exporter. Supply `version` as the number 1, `objective`, `successCriteria`, `nextEngineering`, and `asOf` as the timestamp when those statements were checked. Add `ownerDecision` only when the owner has a current action. These are short plain strings. Include issue identifiers for traceability and keep private context outside source control. Studio displays this supplied context alongside the run's own evidence.
 
 To display evidence beside a live floor, pass `--proofs path/to/proofs.json`. Each row records a title, kind, revision and status. Add the issue identifier when the receipt concerns a ticket. An optional GitHub or Linear evidence link opens the source. In the example, a UI receipt and a pending saved-result check can share the same revision. Only the first has passed.
 

@@ -298,7 +298,7 @@ class StudioLiveTest(unittest.TestCase):
                     "events": [saved_event], "evidence": []}
         local = [{"id": "local-worker:builder", "name": "builder"}]
         pc = {"workers": [native], "events": [native_event], "evidence": [], "pc": {"workerCount": 1}}
-        args = Namespace(repo=Path("fixture"), run="studio-demo", issues=None, state=None, feature_name=None, paused=False,
+        args = Namespace(repo=Path("fixture"), run="studio-demo", issues=None, state=None, pickup=None, gallery=None, feature_name=None, paused=False,
                          proofs=Path("proofs.json"), codex_root="selected", codex_project=None, codex_pc=False,
                          codex_home=None, codex_assignments=None)
         proof = {"issue": "DEMO-42", "status": "proven"}

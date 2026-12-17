@@ -1,6 +1,7 @@
 ---
 name: "formal-check"
 description: "Opt-in formal checks for V3 tickets: pick the tool from the question being asked (TLA+ by default for orderings and retries, a statechart for UI flows, property tests for data rules), prove the model catches a planted bug, and keep model and code in the same commit."
+user-invocable: false
 ---
 
 > Optional extra in gwstack v2 (`skills/gwstack-extras`). Written for v1: where it names v1 files or roles, read them as that page says.

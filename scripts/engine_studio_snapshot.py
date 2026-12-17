@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 from engine_config import load_yaml
 from engine_studio_departments import label_map, load_departments, public
+from engine_studio_context import load_brief_context
 
 
 SLUG = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", re.I)
@@ -367,7 +368,7 @@ def read_state(path: Path, run: str, repo: str, items: dict, *, now: datetime, s
 
 
 def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: Path | None = None,
-                   now: datetime | None = None) -> dict:
+                   now: datetime | None = None, brief_context: Path | None = None) -> dict:
     """Read the selected local run and explicit optional exports without writing."""
     repo = Path(repo).resolve()
     if now is None:
@@ -417,8 +418,11 @@ def build_snapshot(repo: Path, run: str, *, issues: Path | None = None, state: P
                                           "Unavailable without a saved state document")},
     ])
     events.sort(key=lambda event: (event["at"], event["issue"], event["title"]), reverse=True)
-    return {"repo": repo_name, "feature": run, "asOf": utc(now), "departments": public(departments), "workers": workers,
-            "items": list(items.values()), "events": events[:MAX_EVENTS], "evidence": sources}
+    snapshot = {"repo": repo_name, "feature": run, "asOf": utc(now), "departments": public(departments), "workers": workers,
+                "items": list(items.values()), "events": events[:MAX_EVENTS], "evidence": sources}
+    if brief_context is not None:
+        snapshot["briefContext"] = load_brief_context(brief_context)
+    return snapshot
 
 
 def write_snapshot(path: Path, snapshot: dict) -> None:
@@ -443,12 +447,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--issues", type=Path)
     parser.add_argument("--state", type=Path)
+    parser.add_argument("--brief-context", type=Path, help="Opt-in local owner brief context")
     args = parser.parse_args(argv)
     try:
-        inputs = [path.resolve() for path in (args.issues, args.state) if path is not None]
+        inputs = [path.resolve() for path in (args.issues, args.state, args.brief_context) if path is not None]
         if args.output.suffix.lower() != ".json" or args.output.resolve() in inputs:
             raise ValueError("--output must be a separate .json file")
-        snapshot = build_snapshot(args.repo, args.run, issues=args.issues, state=args.state)
+        snapshot = build_snapshot(args.repo, args.run, issues=args.issues, state=args.state,
+                                  brief_context=args.brief_context)
+        if args.brief_context is not None:
+            from engine_studio_brief import build_brief
+            snapshot["brief"] = build_brief(snapshot)
         write_snapshot(args.output, snapshot)
     except (OSError, ValueError) as error:
         message = error if isinstance(error, ValueError) else "cannot write the requested output JSON"

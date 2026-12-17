@@ -1,0 +1,50 @@
+# .engine/evals/pipeline.yaml: the pipeline eval for a feature whose output comes from an LLM prompt,
+# a model, OCR or reader/parser code. /ship builds it in milestone 0 and gates on it
+# (skills/ship section Pipeline eval). Scored by:
+#   python3 <engine>/scripts/gwstack_pipeline_eval.py run --repo .            # exit 1 on a regression or a missed threshold
+#   python3 <engine>/scripts/gwstack_pipeline_eval.py run --repo . --update-baseline
+#
+# The example is the PDF timesheet import: 25 real PDFs, 6 of them with known answers.
+# Real files stay in .engine/golden/files/ (gitignored). The scorer prints file and field names and
+# pass/fail only, never the values, so its output is safe for logs, PRs and Linear.
+name: pdf-timesheet-import
+
+# Runs the pipeline on ONE input and prints its result as JSON on stdout (the last JSON object printed
+# wins). No UI: call the reader and the extraction step directly. {input} is the absolute path, quoted.
+run: "node scripts/eval-import.mjs {input}"
+timeout_seconds: 180
+
+# Paths that, when a commit touches them, mean this eval must pass before the push (prompts, reader,
+# model config). /ship's departments and QA read this list.
+watch: ["src/import/**", "prompts/**", "config/llm.*"]
+
+# Each case runs this many times; it passes only if every run passes. Use 3 for a model at temperature > 0.
+repeat: 1
+
+# Inputs with known right answers (paths under .engine/golden/). Only the fields listed are compared.
+cases:
+  - input: files/timesheet-01.pdf
+    expect: {worker: "", period_start: "", period_end: "", total_hours: 0}
+  - input: files/timesheet-02.pdf
+    expect: {worker: "", period_start: "", period_end: "", total_hours: 0}
+
+# Every other real input: must run, exit 0, print JSON and have every required field. No answers needed.
+smoke_glob: "files/*.pdf"
+required_fields: [worker, period_start, period_end, total_hours]
+
+# How each field is compared. Types: exact, text (case and spacing ignored), number (with tolerance),
+# date (YYYY-MM-DD after parsing common formats), numbers (a list, compared item by item with tolerance).
+compare:
+  worker: {type: text}
+  period_start: {type: date}
+  period_end: {type: date}
+  total_hours: {type: number, tolerance: 0.01}
+  daily_hours: {type: numbers, tolerance: 0.01}
+
+gate:
+  min_case_pass: 1.0          # share of known-answer cases with every field right
+  min_field_accuracy: 1.0     # share of compared fields right, over all cases and repeats
+  min_smoke_pass: 1.0         # share of smoke inputs that ran and had every required field
+  no_regression: true         # a case, field or smoke input that passed in the baseline must still pass
+
+baseline: baseline.json       # beside this file; committed; holds pass/fail only

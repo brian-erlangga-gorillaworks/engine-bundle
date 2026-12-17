@@ -46,8 +46,9 @@ def run(*args: str) -> tuple[int, str]:
 
 class GwstackTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.repo = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.repo)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = tmp.name
         self.assertEqual(run("--repo", self.repo, "init")[0], 0)
         self.write("plan.md", PLAN)
         self.write("golden/files/sample-01.pdf", "synthetic sample")
@@ -91,7 +92,7 @@ class GwstackTest(unittest.TestCase):
             "900\t900\tpackage-lock.json",
             "10\t0\tsrc/locales/fr.json",
             "-\t-\tdocs/sample.pdf",
-            "5\t5\tFBO.Services/PdfTimesheet/Reader.cs",
+            "5\t5\tExampleApp.Services/PdfTimesheet/Reader.cs",
         ])
         self.assertEqual(gwstack.counted_lines(numstat), (160, 2132))
 
@@ -120,12 +121,12 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("T3 department 'mobile'", out)
         self.assertNotIn("T9", out)
 
-    def test_departments_need_qa_and_own_label(self) -> None:
+    def test_departments_need_qa_but_aliases_are_optional(self) -> None:
         self.edit("departments.yaml", "room: qa", "room: code")
-        self.edit("departments.yaml", "labels: [department:backend]", "labels: [backend]")
+        self.edit("departments.yaml", "name: backend", "name: backend\n    labels: backend")
         out = self.check()[1]
         self.assertIn("QA is always a department", out)
-        self.assertIn("backend labels must include department:backend", out)
+        self.assertIn("backend labels must be a list", out)
 
     def test_lite_mode_caps_building_departments(self) -> None:
         extra = "  - name: data\n    room: data\n    labels: [department:data]\n"
@@ -141,8 +142,8 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("frontend parallel must be 1 to 3", self.check()[1])
 
     def test_review_rounds_capped(self) -> None:
-        self.edit("config.yaml", "review_rounds: 2", "review_rounds: 9")
-        self.assertIn("review_rounds over 3", self.check()[1])
+        self.edit("config.yaml", "review_rounds: 4", "review_rounds: 9")
+        self.assertIn("review_rounds over 6", self.check()[1])
 
     def test_dispatch_lines(self) -> None:
         self.assertIn("model=claude-sonnet-5-5 effort=medium", run("--repo", self.repo, "dispatch", "owner", "--department", "frontend")[1])
@@ -150,7 +151,7 @@ class GwstackTest(unittest.TestCase):
         self.assertIn("model=claude-fable-5-2 effort=high", run("--repo", self.repo, "dispatch", "owner", "--escalate")[1])
         self.edit("config.yaml", "platforms: [claude]", "platforms: [claude, codex]")
         out = run("--repo", self.repo, "dispatch", "qa")[1]
-        self.assertIn("platform=codex model=gpt-6.2-sol", out)
+        self.assertIn("platform=codex model=gpt-6.3-astra effort=high", out)
         self.assertIn("other platform", out)
 
     def test_status_agent_ticket_run(self) -> None:
@@ -206,7 +207,7 @@ class GwstackTest(unittest.TestCase):
         with open(os.path.join(gwstack.TEMPLATES, "departments.yaml"), encoding="utf-8") as fh:
             text = fh.read()
         deps = gwstack._SubsetLoader(text).load()["departments"]
-        self.assertEqual(deps[0]["labels"], ["department:frontend"])
+        self.assertNotIn("labels", deps[0])
         self.assertEqual(deps[0]["color"], "#5b8def")
         with open(os.path.join(gwstack.TEMPLATES, "config.yaml"), encoding="utf-8") as fh:
             cfg = gwstack._SubsetLoader(fh.read()).load()
@@ -218,8 +219,10 @@ class SprintFlowTest(unittest.TestCase):
 
     def setUp(self) -> None:
         import subprocess
-        self.base = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.base)
+        tmp = tempfile.TemporaryDirectory(prefix="gw café ")
+        self.addCleanup(tmp.cleanup)
+        # Git expands Windows 8.3 aliases and resolves symlinks in the temp path.
+        self.base = os.path.realpath(tmp.name)
         self.remote = os.path.join(self.base, "remote.git")
         self.repo = os.path.join(self.base, "app")
         sh = lambda *a, cwd=None: subprocess.run(list(a), cwd=cwd, check=True, capture_output=True)
@@ -270,6 +273,33 @@ class SprintFlowTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             run("--repo", self.repo, "worktree", "ensure", "frontend", "--slot", "2")
 
+    def test_prune_protects_running_and_locked_checkouts(self) -> None:
+        import subprocess
+        from unittest.mock import patch
+        self.git("add", ".engine")
+        self.git("commit", "-qm", "configured")
+        self.git("push", "-q", "origin", "HEAD:feature/demo")
+        active, locked, busy, spare = (os.path.join(self.base, n) for n in ("active", "blocked", "busy", "spare"))
+        for path in (active, locked, busy, spare):
+            self.git("worktree", "add", "-q", "--detach", path, "origin/feature/demo")
+        self.git("worktree", "lock", locked)
+        git = gwstack.git
+        def run_git(repo, *args, **kwargs):
+            if args == ("worktree", "remove", busy):
+                raise subprocess.CalledProcessError(1, args, stderr="busy")
+            return git(repo, *args, **kwargs)
+        with patch.object(gwstack, "git", side_effect=run_git) as calls:
+            self.assertEqual(run("--repo", active, "worktree", "prune")[0], 0)
+            self.assertFalse(any(c.args[1:3] in (("worktree", "prune"), ("worktree", "remove"))
+                                 for c in calls.call_args_list))
+            code, out = run("--repo", active, "worktree", "prune", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("locked worktree", out)
+        self.assertIn("could not remove: busy", out)
+        self.assertFalse(os.path.exists(spare))
+        for path in (active, locked, busy):
+            self.assertTrue(os.path.isdir(path), path)
+
     def test_prune_keeps_work_and_removes_only_on_apply(self) -> None:
         run("--repo", self.repo, "worktree", "ensure", "frontend")
         spare, dirty, unpushed = (os.path.join(self.base, n) for n in ("spare", "dirty", "unpushed"))
@@ -293,7 +323,9 @@ class SprintFlowTest(unittest.TestCase):
 
 
 class ModesTest(unittest.TestCase):
-    MODES = ["/gwstack", "go", "polish", "audit", "fix: ...", "next", "status", "pause", "dashboard", "help"]
+    MODES = ["/spec <idea>", "/mock", "/ticket", "/ticket next", "/ship", "/ship fix: ...", "/sweep",
+             "/sweep --report-only", "/sweep --fix", "/gwstack status", "/gwstack pause", "/gwstack dashboard"]
+    OLD_WORDS = ["go", "audit", "polish", "next"]
 
     def test_help_prints_every_mode(self) -> None:
         code, out = run("help")
@@ -303,21 +335,25 @@ class ModesTest(unittest.TestCase):
 
     def test_help_lists_skills_and_heavy_checks(self) -> None:
         out = run("help")[1]
-        for name in ("verify-harness", "blast-radius", "worktree prune", "interrogate", "formal-check", "independent-audit", "use <check> on"):
+        for name in ("interrogate", "formal-check", "independent-audit", "use <check> on", "pipeline eval"):
             self.assertIn(name, out)
         self.assertLessEqual(len(out.splitlines()), 60)
 
     def test_router_routes_every_mode(self) -> None:
         with open(os.path.join(gwstack.ROOT, "skills", "gwstack", "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
-        for mode in self.MODES:
-            self.assertIn(f"`{mode}`", text)
+        for spell in ("spec", "mock", "ticket", "ship", "sweep"):
+            self.assertIn(f"`skills/{spell}`", text)
+        for word in self.OLD_WORDS + ["/gwstack status", "/gwstack pause", "/gwstack dashboard"]:
+            self.assertIn(f"`{word}`", text)
 
     def test_swarm_size_checked(self) -> None:
         cfg = gwstack.load_config(tempfile.gettempdir() + "/no-such-repo")
         self.assertEqual(cfg["swarm"]["max_agents"], 6)
-        self.assertIn("config: swarm.max_agents must be a whole number from 1 to 12",
-                      gwstack.check_config({**cfg, "swarm": {"max_agents": 40}}))
+        for width in ("auto", 40):
+            self.assertFalse(any("max_agents" in e for e in gwstack.check_config({**cfg, "swarm": {"max_agents": width}})))
+        self.assertIn("config: swarm.max_agents must be auto or a positive integer",
+                      gwstack.check_config({**cfg, "swarm": {"max_agents": 0}}))
 
 
 class ScanV1Test(unittest.TestCase):
@@ -360,7 +396,9 @@ class AliasTest(unittest.TestCase):
 class DocsLinksTest(unittest.TestCase):
     """Every engine path named in backticks or links in the core pages exists."""
 
-    PAGES = ["README.md", "ENGINE.md"] + [f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(gwstack.ROOT, "skills"))) if d.startswith("gwstack")]
+    PAGES = ["README.md", "ENGINE.md", "runner/README.md"] + [
+        f"skills/{d}/SKILL.md" for d in sorted(os.listdir(os.path.join(gwstack.ROOT, "skills")))
+        if d.startswith("gwstack") or d in ("spec", "mock", "ticket", "ship", "sweep", "evals")]
 
     def test_paths_exist(self) -> None:
         import re

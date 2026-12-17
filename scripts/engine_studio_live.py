@@ -17,11 +17,12 @@ import sys
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
+from engine_studio_gallery import ID as SCREENSHOT_ID, read_gallery
 from engine_studio_loops import build_loops
 from engine_studio_pc import ISSUE_REFERENCE
 from engine_studio_departments import label_map, load_departments, public
 from engine_studio_status import read_status
-from engine_studio_snapshot import build_snapshot, read_run, v2_run, repo_file, text, timestamp, utc
+from engine_studio_snapshot import build_snapshot, project_keys, safe_url, read_run, v2_run, repo_file, text, timestamp, utc
 
 
 BOARD = Path(__file__).resolve().parents[1] / "board" / "studio.html"
@@ -170,6 +171,105 @@ def discover_runs(repo: Path) -> list[str]:
     return sorted(runs)
 
 
+def pickup_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate field")
+    return result
+
+
+def pickup_id(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Z][0-9A-Z]{0,15}-[0-9]{1,12}", value, re.ASCII):
+        raise ValueError("invalid issue identifier")
+    return value
+
+
+def pickup_list(value: object) -> list:
+    if not isinstance(value, list):
+        raise ValueError("invalid pickup list")
+    return value
+
+
+def load_pickup(path: Path, run: str, repo: str, branch: object) -> dict:
+    """Verify a saved canonical ledger's run scope and expose only pickup fields."""
+    PICKUP_PREFLIGHT = [
+        "Confirm the plan/adoption gate, current readiness, and complete dependency evidence in Linear.",
+        "Verify current path fences against all claimed work and proposed peers; serialize contract changes.",
+        "Keep a separate independent verifier for each dispatched ticket.",
+    ]
+
+    limit = 1024 * 1024
+    error = "Pickup metadata must be a local Engine Ledger JSON report."
+    try:
+        if str(path).startswith(("//", "\\")) or not path.is_file():
+            raise ValueError()
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError()
+        data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=pickup_object)
+        pickup = data["pickup"]
+        scope = pickup["scope"]
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        raise LiveSourceError(error) from None
+
+    repo_id = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+    if (not isinstance(scope, dict) or scope.get("feature") != run
+            or not isinstance(scope.get("repo"), str) or not repo_id.fullmatch(repo)
+            or scope["repo"].casefold() != repo.casefold()
+            or not isinstance(branch, str) or not branch or scope.get("branch") != branch):
+        raise LiveSourceError("Pickup metadata does not match this Engine run, repository and branch.")
+
+    statuses = {"state-unavailable", "paused", "phase-held", "pull-requests-unavailable", "slots-full", "needs-preflight"}
+    try:
+        status, slots = pickup["status"], pickup["freeSlots"]
+        if (status not in statuses or (slots is not None and (type(slots) is not int or slots < 0))):
+            raise ValueError()
+        ranked = []
+        for row in pickup_list(pickup["ranked"]):
+            rank, basis, state = row["rank"], row["basis"], row["status"]
+            if (type(rank) is not int or rank != len(ranked) + 1 or basis not in {"claimed", "ready-label"}
+                    or state not in {"recorded-hold", "needs-preflight"}):
+                raise ValueError()
+            ranked.append({
+                "id": pickup_id(row["id"]), "rank": rank, "basis": basis, "status": state,
+                "recordedReason": text(row.get("recordedReason")) or None,
+                "openBlockers": [pickup_id(issue) for issue in pickup_list(row["openBlockers"])],
+                "unverifiedBlockers": [pickup_id(issue) for issue in pickup_list(row["unverifiedBlockers"])],
+            })
+        waiting = [
+            {"id": pickup_id(row["id"]), "recordedReason": text(row.get("recordedReason")) or None}
+            for row in pickup_list(pickup["waiting"])
+        ]
+        captured = timestamp(pickup["capturedAt"])
+        if captured is None:
+            raise ValueError()
+        return {
+            "source": "saved-engine-ledger", "run": run, "capturedAt": utc(captured),
+            "status": status, "phase": text(pickup.get("phase"), limit=40) or None, "freeSlots": slots,
+            "runHold": text(pickup.get("runHold")) or None, "ranked": ranked, "waiting": waiting,
+            "foldCandidates": [pickup_id(issue) for issue in pickup_list(pickup["foldCandidates"])],
+            "preflight": [step for step in pickup_list(pickup["preflight"]) if step in PICKUP_PREFLIGHT],
+        }
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise LiveSourceError(error) from None
+
+
+def gallery_manifest(args) -> Path | None:
+    if getattr(args,"gallery",None) is not None:
+        return args.gallery
+    if args.run is not None:
+        return args.repo / ".engine" / "runs" / args.run / "studio" / "screenshots.json"
+    return None
+
+
+def manifest_project_url(config: dict) -> str | None:
+    linear = config.get("linear")
+    project = linear.get("project") if isinstance(linear, dict) else None
+    url = safe_url(project.get("url") if isinstance(project, dict) else project)
+    return url if any(key.startswith("url:") for key in project_keys(url)) else None
+
+
 def live_snapshot(args, database: Path | None) -> dict:
     local_workers, local_events = read_overlay(database) if database is not None else ([], [])
     now = datetime.now(timezone.utc)
@@ -177,7 +277,11 @@ def live_snapshot(args, database: Path | None) -> dict:
     selected_id = args.codex_root or args.codex_project
     if args.run is not None:
         config, primary, stall_minutes = read_run(args.repo, args.run)
-        snapshot = build_snapshot(args.repo, args.run, issues=args.issues, state=args.state, now=now)
+        snapshot = build_snapshot(args.repo, args.run, issues=args.issues, state=args.state, now=now,
+                                  brief_context=getattr(args, "brief_context", None))
+        snapshot["projectUrl"] = manifest_project_url(config)
+        if getattr(args, "pickup", None):
+            snapshot["pickup"] = load_pickup(args.pickup, args.run, snapshot["repo"], primary.get("feature_branch"))
         feature = config["feature"]
         default_title = (feature_label(feature.get("name")) or feature_label(feature.get("label"))
                          or humanize_slug(args.run))
@@ -193,6 +297,7 @@ def live_snapshot(args, database: Path | None) -> dict:
     for row in snapshot["evidence"]:
         if row.get("label") == "Freshness":
             row["value"] = "Live. Re-read every 2 seconds from this checkout's files and every worktree's .engine/status.json."
+    snapshot["dashboardMode"] = "run" if args.run is not None else "pc"
     snapshot["displayName"] = args.feature_name or default_title or "Feature not linked"
     try:
         departments = load_departments(args.repo)
@@ -261,10 +366,18 @@ def live_snapshot(args, database: Path | None) -> dict:
     if args.proofs is not None:
         from engine_studio_proofs import load_proofs
         snapshot["proofs"] = load_proofs(args.proofs)
+    gallery = read_gallery(gallery_manifest(args))
+    snapshot["gallery"] = [entry.metadata for entry in gallery.images.values()]
+    if getattr(args,"gallery",None) is not None and not gallery.available:
+        snapshot["evidence"].append({"label": "Screenshots", "value": "The explicit gallery manifest is unavailable."})
+    if gallery.ignored:
+        snapshot["evidence"].append({"label": "Screenshots", "value": f"{gallery.ignored} gallery entries could not be loaded."})
+    from engine_studio_brief import build_brief
+    snapshot["brief"] = build_brief(snapshot)
     return snapshot
 
 
-def serve(args, database):
+def serve(args, database, *, on_ready=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             port = self.server.server_port
@@ -299,9 +412,15 @@ def serve(args, database):
                             self.respond(200, shot[1], shot[0])
                 elif self.path == "/studio-desk.js":
                     self.respond(200, "text/javascript; charset=utf-8", BOARD.with_name("studio-desk.js").read_bytes())
+                elif self.path == "/studio-overview.js":
+                    self.respond(200, "text/javascript; charset=utf-8", BOARD.with_name("studio-overview.js").read_bytes())
+                elif self.path == "/studio-overview.css":
+                    self.respond(200, "text/css; charset=utf-8", BOARD.with_name("studio-overview.css").read_bytes())
                 elif self.path == "/api/snapshot":
                     snapshot = live_snapshot(args, database)
                     self.respond(200, "application/json; charset=utf-8", json.dumps(snapshot).encode("utf-8"))
+                elif self.path.startswith("/api/screenshots/"):
+                    self.screenshot(self.path.removeprefix("/api/screenshots/"))
                 else:
                     self.respond(404, "text/plain", b"Not found.\n")
             except LiveSourceError as error:
@@ -312,12 +431,27 @@ def serve(args, database):
             except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
                 self.respond(503, "text/plain", b"Studio snapshot or board is unavailable.\n")
 
-        def respond(self, status, content_type, body):
+        def screenshot(self, ident):
+            if SCREENSHOT_ID.fullmatch(ident):
+                entry = read_gallery(gallery_manifest(args)).images.get(ident)
+                if entry is not None:
+                    try:
+                        body = entry.read()
+                    except (OSError, ValueError):
+                        pass
+                    else:
+                        self.respond(200, entry.mime, body, same_origin=True)
+                        return
+            self.respond(404, "text/plain", b"Not found.\n")
+
+        def respond(self, status, content_type, body, *, same_origin=False):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            if same_origin:
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.end_headers()
             self.wfile.write(body)
 
@@ -325,14 +459,17 @@ def serve(args, database):
             pass
 
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        print(f"http://127.0.0.1:{server.server_port}", flush=True)
+        url = f"http://127.0.0.1:{server.server_port}"
+        print(url, flush=True)
+        if on_ready is not None:
+            on_ready(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
 
 
-def main(argv=None):
+def main(argv=None, *, on_ready=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     view = commands.add_parser("serve", help="Serve the board and its read-only snapshot on loopback")
@@ -345,7 +482,10 @@ def main(argv=None):
     view.add_argument("--paused", action="store_true", help="Show this Engine run as paused without changing its state")
     view.add_argument("--issues", type=Path, help="Opt-in local issue export")
     view.add_argument("--state", type=Path, help="Opt-in local Engine state document")
+    view.add_argument("--brief-context", type=Path, help="Opt-in local owner brief context")
     view.add_argument("--proofs", type=Path, help="Opt-in local proof feed")
+    view.add_argument("--gallery", type=Path, help="Local screenshot manifest; a run can discover its own gallery")
+    view.add_argument("--pickup", type=Path, help="Saved Engine Ledger JSON from --explain-pickup --json with matching run scope")
     scope = view.add_mutually_exclusive_group()
     codex_id = identifier(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "use a lowercase UUID")
     scope.add_argument("--codex-root", type=codex_id, help="Read local Codex metadata for this root thread")
@@ -371,8 +511,8 @@ def main(argv=None):
         codex_scope = args.codex_pc or args.codex_root or args.codex_project
         if args.paused and codex_scope:
             parser.error("--paused is a run-only view and cannot be combined with a Codex scope")
-        if (args.issues or args.state) and codex_scope and not args.run:
-            parser.error("--issues and --state require --run")
+        if (args.issues or args.state or args.pickup or args.brief_context) and codex_scope and not args.run:
+            parser.error("--issues, --state, --pickup and --brief-context require --run")
         if (args.codex_home or args.codex_assignments) and not codex_scope:
             parser.error("--codex-home and --codex-assignments require an explicit Codex scope")
     try:
@@ -395,7 +535,7 @@ def main(argv=None):
                 parser.error("--department: choose from " + ", ".join(names.values()))
             args.department = names[args.department.casefold()]
         if args.command == "serve":
-            serve(args, database)
+            serve(args, database, on_ready=on_ready)
         else:
             record_check_in(database, args.worker, args.role, args.department, args.status, args.issue or "")
     except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):

@@ -37,6 +37,46 @@ async function launch(t) {
   }
 }
 
+async function serveStudio(t, snapshot, extraAssets = []) {
+  const assets = new Map(
+    await Promise.all([
+      ["/", "studio.html", "text/html"],
+      ["/studio.css", "studio.css", "text/css"],
+      ["/studio.js", "studio.js", "text/javascript"],
+      ["/studio-loops.js", "studio-loops.js", "text/javascript"],
+      ["/studio-overview.js", "studio-overview.js", "text/javascript"],
+      ["/studio-overview.css", "studio-overview.css", "text/css"],
+    ].map(async ([route, file, type]) => [
+      route, { type, body: await readFile(new URL(file, board)) },
+    ])),
+  );
+  for (const [route, asset] of extraAssets) assets.set(route, asset);
+  const server = createServer((request, response) => {
+    if (request.method !== "GET") {
+      response.writeHead(405, { Allow: "GET" }).end();
+    } else if (request.url === "/api/snapshot") {
+      response.writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      }).end(JSON.stringify(snapshot));
+    } else if (assets.has(request.url)) {
+      const { type, body } = assets.get(request.url);
+      response.writeHead(200, { "Content-Type": type + "; charset=utf-8" }).end(body);
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  t.after(() => new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  return "http://127.0.0.1:" + server.address().port;
+}
+
 test("Studio opens the bundled demo and inspects a desktop desk", { skip: noPlaywright, timeout: 15000 }, async (t) => {
   const browser = await launch(t);
   if (!browser) return;
@@ -113,39 +153,7 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
     proofs: [],
   };
 
-  const assets = new Map(
-    await Promise.all([
-      ["/", "studio.html", "text/html"],
-      ["/studio.css", "studio.css", "text/css"],
-      ["/studio.js", "studio.js", "text/javascript"],
-      ["/studio-loops.js", "studio-loops.js", "text/javascript"],
-    ].map(async ([route, file, type]) => [
-      route, { type, body: await readFile(new URL(file, board)) },
-    ])),
-  );
-  const server = createServer((request, response) => {
-    if (request.method !== "GET") {
-      response.writeHead(405, { Allow: "GET" }).end();
-    } else if (request.url === "/api/snapshot") {
-      response.writeHead(200, {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-store",
-      }).end(JSON.stringify(snapshot));
-    } else if (assets.has(request.url)) {
-      const { type, body } = assets.get(request.url);
-      response.writeHead(200, { "Content-Type": type + "; charset=utf-8" }).end(body);
-    } else {
-      response.writeHead(404).end();
-    }
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  t.after(() => new Promise((resolve) => {
-    server.close(resolve);
-    server.closeAllConnections();
-  }));
+  const origin = await serveStudio(t, snapshot);
 
   const page = await browser.newPage({
     viewport: { width: 390, height: 900 },
@@ -155,7 +163,7 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("http://127.0.0.1:" + server.address().port + "/");
+  await page.goto(origin);
   await page.getByText("Local Codex", { exact: true }).waitFor();
   await page.getByRole("heading", { level: 1, name: "Synthetic Studio" }).waitFor();
   assert.equal(await page.locator("#project").textContent(), "studio-smoke · This chat and its child agents");
@@ -246,4 +254,150 @@ test("Studio separates active desks from the mobile roster and keeps inspection 
   assert.equal(await roster.count(), 0);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
+});
+
+test("Run overview reports issue progress separately from proof and opens local screenshots", { skip: noPlaywright, timeout: 30000 }, async (t) => {
+  const browser = await launch(t);
+  if (!browser) return;
+  t.after(() => browser.close());
+
+  const briefText = [
+    "Feature: Synthetic upload",
+    "Tracked issues: 2 of 2 closed",
+    "Workflow proof: pending",
+  ].join("\n");
+  const snapshot = {
+    dashboardMode: "run",
+    repo: "overview-smoke",
+    feature: "synthetic-upload",
+    displayName: "Synthetic upload",
+    asOf: "2026-01-01T00:00:00Z",
+    pc: { workerCount: 1, activeCount: 1, rootThreadId: "synthetic-overview" },
+    items: [
+      { id: "DEMO-21", title: "Add upload control", status: "done", department: "Frontend" },
+      { id: "DEMO-22", title: "Show imported rows", status: "done", department: "QA" },
+    ],
+    workers: [{ id: "test-verifier", name: "Dana", department: "QA", role: "Verifier", status: "active" }],
+    events: [],
+    proofs: [{ title: "Persist imported rows", issue: "DEMO-22", status: "pending", kind: "persisted-result" }],
+    loops: [{
+      id: "overview-verification", issue: "DEMO-22", status: "verifying", active: true,
+      seats: [{ id: "test-verifier", role: "Verifier", active: true, source: "native-pc" }],
+      provenance: { status: "native-pc", active: "native-pc" },
+    }],
+    brief: {
+      version: 1,
+      text: briefText,
+      stage: { label: "Evidence under review", source: "saved snapshot", capturedAt: "2026-01-01T00:00:00Z" },
+      delivery: {
+        available: true, source: "saved issue inventory", scope: "Synthetic upload", capturedAt: "2026-01-01T00:00:00Z",
+        observed: 2, total: 2, done: 2, open: 0, excluded: 0, percent: 100, byStatus: [{ status: "Done", count: 2 }],
+      },
+      proof: {
+        status: "pending", counts: { proven: 0, pending: 1, failed: 0 },
+        uiWorkflow: "unavailable", persistedResult: "pending", endToEnd: "unavailable",
+        demo: { status: "pending", label: "Demo pending", reason: "Persisted result still pending" },
+        receipts: [{ title: "Persist imported rows", kind: "persisted-result", status: "pending", issue: "DEMO-22" }],
+      },
+      blockers: [], nextActions: [], decisions: [], links: [],
+    },
+    gallery: [
+      {
+        id: "wide-capture", title: "Upload screen", url: "/api/screenshots/wide-capture", caption: "Synthetic overview fixture",
+        issue: "DEMO-21", scope: "Local browser fixture", revision: "123456789012abcdef",
+        capturedAt: "2026-01-01T00:00:00Z", width: 2, height: 2,
+      },
+      {
+        id: "phone-capture", title: "Imported rows", url: "/api/screenshots/phone-capture", caption: "Second synthetic view",
+        issue: "DEMO-22", scope: "Synthetic phone <i>local</i>", revision: "89abcdef0123456789",
+        capturedAt: "2026-01-01T00:00:02Z", width: 2, height: 2,
+      },
+      { id: "external-capture", title: "External image", url: "https://outside.invalid/image.png" },
+    ],
+  };
+
+  // Two generated 2×2 solid-color PNGs, served from the fixture's loopback origin.
+  const screenshots = [
+    ["/api/screenshots/wide-capture", "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNQa74FRAwQCgAnkgYNW3vTrgAAAABJRU5ErkJggg=="],
+    ["/api/screenshots/phone-capture", "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNQPLYSiBggFAAprgZB6VB0sQAAAABJRU5ErkJggg=="],
+  ].map(([route, base64]) => [route, { type: "image/png", body: Buffer.from(base64, "base64") }]);
+  const origin = await serveStudio(t, snapshot, screenshots);
+
+  for (const [width, height] of [[1440, 1000], [390, 900]]) {
+    const mobile = width === 390;
+    const context = await browser.newContext({
+      viewport: { width, height },
+      isMobile: mobile,
+      hasTouch: mobile,
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(6000);
+      const errors = [];
+      const requests = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("request", (request) => requests.push(request.url()));
+      await page.route("**/*", (route) => new URL(route.request().url()).origin === origin
+        ? route.continue()
+        : route.abort());
+      await page.goto(origin);
+      await page.getByRole("heading", { level: 1, name: "Synthetic upload" }).waitFor();
+
+      const overview = page.locator("#overview");
+      await overview.waitFor();
+      assert.equal(await page.locator("#showOverview").getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("#floorView").isVisible(), false);
+
+      const delivery = overview.locator("#delivery");
+      assert.match(await delivery.textContent(), /2\s+of\s+2/i);
+      assert.match(await delivery.textContent(), /100\s*%/);
+      assert.doesNotMatch(await delivery.textContent(), /workflow (?:passed|proven|verified)/i);
+      await overview.getByText("Persist imported rows", { exact: true }).waitFor();
+      const proof = overview.locator("#proofSummary");
+      assert.match(await proof.textContent(), /Saved result pending/i);
+      assert.match(await proof.textContent(), /End-to-end unavailable/i);
+
+      const gallery = overview.locator("#galleryStrip");
+      const image = overview.locator("img#galleryImage, #galleryImage img");
+      await image.waitFor();
+      assert.match(await image.getAttribute("src"), /wide-capture$/);
+      await gallery.getByRole("button", { name: /Imported rows/ }).click();
+      assert.match(await image.getAttribute("src"), /phone-capture$/);
+      await page.waitForFunction(() => {
+        const screenshot = document.querySelector("img#galleryImage, #galleryImage img");
+        return screenshot?.complete && screenshot.naturalWidth === 2 && screenshot.naturalHeight === 2;
+      });
+      const meta = overview.locator("#galleryMeta");
+      assert.match(await meta.textContent(), /Synthetic phone/);
+      assert.match(await meta.textContent(), /89abcdef0123/);
+      assert.equal(await meta.locator("i").count(), 0);
+      assert.equal(await gallery.getByRole("button", { name: /External image/ }).count(), 0);
+
+      await overview.locator("#openShot").click();
+      const dialog = page.locator("#shotDialog");
+      await dialog.waitFor();
+      assert.match(await dialog.locator("img").getAttribute("src"), /phone-capture$/);
+      await page.keyboard.press("ArrowLeft");
+      assert.match(await dialog.locator("img").getAttribute("src"), /wide-capture$/);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+
+      await overview.locator("#copyBrief").click();
+      await page.locator("#copyState").filter({ hasText: /^Copied$/ }).waitFor();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      assert.equal(copied.replace(/\r\n/g, "\n"), briefText);
+
+      await page.locator("#showFloor").click();
+      await page.locator("#floorView").waitFor();
+      await page.locator("#loopStatus").filter({ hasText: /^1 active verification loop$/ }).waitFor();
+      await page.locator("#showOverview").click();
+      await overview.waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.deepEqual(errors, []);
+      assert.ok(requests.every((url) => new URL(url).origin === origin));
+    } finally {
+      await context.close();
+    }
+  }
 });

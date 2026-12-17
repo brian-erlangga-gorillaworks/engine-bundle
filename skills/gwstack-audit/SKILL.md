@@ -1,6 +1,7 @@
 ---
 name: gwstack-audit
 description: "gwstack audit mode: drive every golden check and every screen of the app, run the full UI/UX audit, and hand back one list of bugs and polish findings, without fixing anything. Use when the owner says audit, or as the first and last step of polish."
+user-invocable: false
 ---
 
 # Audit (find everything, fix nothing)

@@ -5,6 +5,6 @@ You are the lead on <feature>.
 
 Linear (<linear project>) is your context, not your script: restructure, skip or add work as you see fit.
 Done means every check in .engine/golden/golden.yaml passes in the real <app or game>, with no glitches on screen.
-Use subagents however you like. Commit to <feature branch>; never to <base branch>.
+Use the scripted queue. Keep building and testing together. Require fresh review. Commit only to <feature branch>.
 Keep Linear roughly up to date, in batches. No agent waits on it.
 Ping me when there is something to test, in one line with what changed. Otherwise only when you are stuck.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "GWStack Hill Climb"
+  short_description: "Improve a workflow against frozen evaluation cases"
+  default_prompt: "Use $gwstack-hillclimb to check this evaluation, measure the baseline and test one change at a time."

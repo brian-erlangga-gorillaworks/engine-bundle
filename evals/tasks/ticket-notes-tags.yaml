@@ -1,0 +1,11 @@
+id: ticket-notes-tags
+spell: ticket
+fixture: notes-app
+setup:
+  - "python3 {evals}/tasks/setup_tags.py"
+  - 'git add -A && git commit -qm "docs: spec tags"'
+input: "Plan tags from docs/prd/tags.md. No Linear: write .engine/plan.md."
+checks:
+  - name: plan.md is valid and starts with a walking skeleton
+    cmd: "python3 {evals}/checks/ticket_check.py {repo} {engine}"
+budget_usd: 8

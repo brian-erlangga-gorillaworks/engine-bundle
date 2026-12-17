@@ -1,6 +1,6 @@
 {
   "name": "gwstack",
-  "version": "2.0.0",
-  "description": "Attach to any repo, answer five questions, and run departments of agents with a coordinator and a QA department until the feature ships end to end.",
+  "version": "2.1.0",
+  "description": "Five spells (/spec, /mock, /ticket, /ship, /sweep): use playbooks, executable checks and independent review, interactively or with native subscription CLIs.",
   "license": "MIT"
 }

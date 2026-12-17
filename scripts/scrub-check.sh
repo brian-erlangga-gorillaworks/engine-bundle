@@ -32,7 +32,14 @@ check() {
   local label="$1" pattern="$2" hits
   # file:line:match, one row per match, minus allowed tokens.
   hits="$(grep -rnoIE --exclude-dir=.git --exclude=scrub-check.sh "$pattern" "$root" \
-          | awk -F: -v allow="$allow" '{ m = $0; sub(/^[^:]*:[^:]*:/, "", m); if (m !~ allow) print }' || true)"
+          | awk -F: -v allow="$allow" '{
+              m = $0; sub(/^[^:]*:[^:]*:/, "", m)
+              # Public references in Markdown, matched per URL so adjacent hits still fail.
+              if ($1 ~ /[.]md$/ && m ~ /^(linear[.]app\/(developers\/(agent-interaction|rate-limiting|webhooks)|docs\/github)|github[.]com\/(openai\/symphony|cursor\/plugins|anthropics\/skills|actions\/(checkout|setup-node))|docs[.]github[.]com\/en\/(actions|codespaces|repositories))$/) next
+              # Exact synthetic routing examples in offline tests only.
+              if ($1 ~ /\/scripts\/tests\/test_(desk_launch|runner_desk|worker|prepare)[.]py$/ && m ~ /^(linear[.]app\/(aaa\/bbb|team\/doc|example\/project)|github[.]com\/(company\/repo|[Tt]eam\/([Ss]hop|other|project[.]git)|org\/project))$/) next
+              if (m !~ allow) print $1 ":" $2
+            }' || true)"
   if [ -n "$hits" ]; then
     echo "== $label"
     echo "$hits"
@@ -44,8 +51,8 @@ check "Tracker ticket ids"        '\b[A-Z][A-Z0-9]{1,5}-[0-9]{1,5}\b'
 check "Personal machine paths"    '([A-Za-z]:\\\\(Users|dev|src|code|work)|/Users/[A-Za-z]|/home/[a-z][a-z0-9_-]*/)'
 check "Email addresses"           '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 check "claude.ai artifact links"  'claude\.ai/(artifact|chat|project)s?/[A-Za-z0-9]'
-check "Linear workspace links"    'linear\.app/[a-z0-9][a-z0-9-]*/'
-check "GitHub org links"          'github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9]'
+check "Linear workspace links"    'linear\.app/[a-z0-9][a-z0-9-]*/[a-zA-Z0-9._-]*'
+check "GitHub org links"          '(docs\.)?github\.com/[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+'
 
 if [ -n "$deny" ]; then
   n=0

@@ -1,0 +1,79 @@
+name: Notes CI
+run-name: "engine-ci/v1 ${{ github.event.action }} ${{ github.event.pull_request.draft }} ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.updated_at }}"
+on:
+  pull_request:
+    branches: ['feature/notes']
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: ['feature/notes']
+permissions:
+  contents: read
+concurrency:
+  group: notes-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  verification:
+    name: notes-verification
+    if: (github.event_name == 'push' && !github.event.created) || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Identify the initial standalone client contract
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! test -f notes.html; then
+            # Bootstrap only from the dependency-only tree, never on an app change.
+            git rev-parse --verify HEAD^1
+            test -z "$(git ls-tree -r --name-only HEAD^1 -- server.mjs notes.html)"
+            test "$(git diff --name-only HEAD^1 HEAD)" = .github/workflows/notes-ci.yml
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          elif ! test -f server.mjs; then
+            # HEAD^1 is the PR base on a merge ref or the previous feature on a squash.
+            git rev-parse --verify HEAD^1
+            test -z "$(git ls-tree -r --name-only HEAD^1 -- server.mjs notes.html)"
+            diff -u <(printf '%s\n' client-checks/notes.cjs client-checks/retries.test.cjs notes.html) <(git diff --name-only HEAD^1 HEAD)
+            echo "client_only=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Prove the browser launches on the empty baseline
+        if: steps.scope.outputs.bootstrap == 'true'
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright'
+          import assert from 'node:assert/strict'
+          const browser = await chromium.launch()
+          try {
+            const page = await browser.newPage()
+            await page.setContent('<button>Check</button>')
+            await page.getByRole('button', {name: 'Check'}).click()
+            assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BUTTON')
+          } finally {
+            await browser.close()
+          }
+          JS
+      - name: Server and integrated regressions
+        if: steps.scope.outputs.bootstrap != 'true' && steps.scope.outputs.client_only != 'true'
+        run: node --test test/notes.test.mjs test/search-smoke.test.cjs test/mutations.test.cjs test/recovery.test.cjs
+      - name: Client contracts and recovery
+        if: steps.scope.outputs.bootstrap != 'true'
+        run: node --test client-checks/notes.cjs client-checks/retries.test.cjs
+      - name: Integrated browser acceptance
+        if: steps.scope.outputs.bootstrap != 'true' && steps.scope.outputs.client_only != 'true'
+        run: |
+          set -eu
+          for flow in search mutations recovery layout; do
+            node verify/search.cjs "$flow"
+          done

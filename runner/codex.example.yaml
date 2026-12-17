@@ -1,0 +1,58 @@
+# Copy outside the product checkout. Use a dedicated checkout and state directory per feature.
+provider: codex  # Native ChatGPT login and external subscription approval required. See runner/README.md
+repo: C:/Projects/notes-search
+base_branch: main
+protected_branches: [main, master, production, release/*]
+state_dir: ~/.gwstack-runner/notes-search
+verification_timeout_seconds: 900  # per command in the Codex workspace sandbox
+codex:
+  # cli: C:/Tools/codex.exe
+  # Defaults come from the bundle. Override these only for a different split.
+  # model: gpt-6.2-sol
+  # effort: high
+  # reviewer_model: gpt-6.3-astra
+  # reviewer_effort: high
+  # One fresh planner-tier repair for the same finding on two revisions.
+  escalate: true
+  # If you pin a custom builder, explicitly choose its upgrade too.
+  # escalation_model: gpt-6.3-astra
+  # escalation_effort: high
+  # Count attempts without a session ceiling. To bound a trial, set positive
+  # integer caps instead. Adaptive initial_sessions requires a finite run cap.
+  run_sessions: continuous
+  daily_sessions: continuous
+  # focused_repairs: true  # requires triage.json on each completed sweep
+  parallel_builders: 1    # auto with ticket_checks + project swarm.max_agents: auto for all eligible work
+  # Opt in using real plan IDs and existing verification command IDs. See docs/review-rounds.md.
+  # ticket_checks:
+  #   DEMO-2: [checks.1]
+  #   DEMO-3: [checks.2]
+  # Optional when private fixtures stay on the host. Use only self-contained
+  # product checks with available runtimes, never mocks or private inputs.
+  # portable_ticket_checks: [checks.1, checks.2]
+  # review_repairs: true  # focused repairs only, also works on a previously built feature
+  # defer_copy_review:  # experimental, single-line display text only, see runner/README.md
+  #   ui/heading.txt: checks.3
+  timeout_seconds: 1800  # hard cap, even during active work
+  idle_seconds: 0  # optional inactivity cutoff, e.g. 210
+  recover_timeout: false  # opt in only for an exclusively owned local sprint checkout
+loop:
+  # verification: feature  # use the approved trace map or ticket_checks
+  max_cycles: 6  # or continuous with focused_repairs for the approved run
+  # progress_repairs: true  # finite cycles only, with focused_repairs
+# Optional for independent, self-contained checks using committed test inputs.
+# verification_lanes:
+#   workers: 3
+#   jobs: [test, e2e, checks.1]
+#   prevention: true
+#   priority: [checks.1]  # run early and require two consecutive passes
+delivery:
+  enabled: false
+  autonomous: false
+  allow: []
+  repository: ""
+  feature: ""
+  reviewer: ""
+  linear_project: ""
+  linear_project_id: ""
+  linear_team: ""

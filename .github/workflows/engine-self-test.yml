@@ -26,12 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2, pinned: this runs on the team's machine
       - name: Script tests
-        run: python3 -m unittest discover -s scripts/tests
+        run: python3 scripts/check_capabilities.py --run
       - name: Script tests without PyYAML
         run: |
           shim="$(mktemp -d)"
           echo 'raise ImportError("PyYAML hidden for this run")' > "$shim/yaml.py"
-          PYTHONPATH="$shim" python3 -m unittest discover -s scripts/tests
+          PYTHONPATH="$shim" python3 scripts/check_capabilities.py --run
       - name: Nothing private in the repo
         run: scripts/scrub-check.sh .
       - name: codex/AGENTS.md is up to date
@@ -65,7 +65,12 @@ jobs:
             fi
             (cd "$deps" && npx playwright install chromium)
           fi
-      - name: ui-check and verify-app tests
+      - name: Studio, ui-check and verify-app tests
         run: |
           cd "$RUNNER_TEMP/engine-deps"
-          NODE_PATH="$RUNNER_TEMP/engine-deps/node_modules" node --test "$GITHUB_WORKSPACE/scripts/tests/ui_check.test.mjs" "$GITHUB_WORKSPACE/scripts/tests/verify_app.test.mjs"
+          NODE_PATH="$RUNNER_TEMP/engine-deps/node_modules" node --test "$GITHUB_WORKSPACE/scripts/tests/studio_board.test.mjs" "$GITHUB_WORKSPACE/scripts/tests/ui_check.test.mjs" "$GITHUB_WORKSPACE/scripts/tests/verify_app.test.mjs"
+      - name: Scripted serial and parallel factory trials
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/engine-deps/node_modules"
+          python3 -B scripts/gwstack_factory.py --builders 1
+          python3 -B scripts/gwstack_factory.py --builders 2

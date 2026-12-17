@@ -1,0 +1,99 @@
+{
+  "checks": {
+    "DEMO-2074": [
+      "test",
+      "checks.1",
+      "checks.2"
+    ],
+    "DEMO-2075": [
+      "test",
+      "checks.2"
+    ],
+    "DEMO-2077": [
+      "test",
+      "checks.3"
+    ],
+    "DEMO-2078": [
+      "test",
+      "checks.3"
+    ],
+    "DEMO-2080": [
+      "test",
+      "checks.4",
+      "checks.5"
+    ],
+    "DEMO-2081": [
+      "test",
+      "checks.1",
+      "checks.2",
+      "checks.3",
+      "checks.4",
+      "checks.5"
+    ]
+  },
+  "files": [
+    "server.mjs",
+    "test/mutations.test.cjs",
+    "test/notes.test.mjs",
+    "test/recovery.test.cjs",
+    "test/search-smoke.test.cjs"
+  ],
+  "jobs": [
+    "test",
+    "e2e",
+    "checks.1",
+    "checks.2",
+    "checks.3",
+    "checks.4",
+    "checks.5"
+  ],
+  "needs": {
+    "DEMO-2074": [],
+    "DEMO-2075": [
+      "DEMO-2074"
+    ],
+    "DEMO-2077": [
+      "DEMO-2075"
+    ],
+    "DEMO-2078": [
+      "DEMO-2077"
+    ],
+    "DEMO-2080": [
+      "DEMO-2078"
+    ],
+    "DEMO-2081": [
+      "DEMO-2080"
+    ]
+  },
+  "project": "f6aed821-5919-5e27-a6b3-1da9eaaffbcd",
+  "rollup": {
+    "DEMO-2074": "DEMO-2073",
+    "DEMO-2075": "DEMO-2073",
+    "DEMO-2077": "DEMO-2076",
+    "DEMO-2078": "DEMO-2076",
+    "DEMO-2080": "DEMO-2079",
+    "DEMO-2081": "DEMO-2079"
+  },
+  "tasks": {
+    "DEMO-2074": [
+      "DEMO-2074"
+    ],
+    "DEMO-2075": [
+      "DEMO-2075"
+    ],
+    "DEMO-2077": [
+      "DEMO-2077"
+    ],
+    "DEMO-2078": [
+      "DEMO-2078"
+    ],
+    "DEMO-2080": [
+      "DEMO-2080"
+    ],
+    "DEMO-2081": [
+      "DEMO-2081"
+    ]
+  },
+  "team": "DEMO",
+  "version": 1
+}

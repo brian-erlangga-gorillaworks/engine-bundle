@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>North Star</title>
+<link rel="stylesheet" href="/desk.css"><script defer src="/desk-orbit.js"></script><script defer src="/desk-build.js"></script><script defer src="/desk.js"></script>
+</head>
+<body>
+<main id="ticket-plan" aria-label="Ticket proposal">
+  <header><a id="proposalBack" href="/">← Back to North Star</a><strong>Read-only preview</strong></header>
+  <div class="proposal">
+<!-- ticket-plan:start -->
+<p class="eyebrow">Proposed work plan · Awaiting your review</p>
+<h1 class="proposalTitle" data-project="f6aed821-5919-5e27-a6b3-1da9eaaffbcd">Notes search</h1>
+<p class="proposalIntro">Keep the six existing Linear issues. Start the API and the screen together. Once both pass review, one available builder connects them and runs the full set of checks.</p>
+<div class="proposalCounts"><div><strong>6</strong>Existing child issues</div><div><strong>0</strong>New Linear issues</div><div><strong>2</strong>Max. builders at once</div></div>
+<p class="proposalTiming">Each assignment can enter independent review as soon as its checks pass. Reviews can overlap with other builds or reviews when capacity allows.</p>
+<div class="proposalFlow proposalPair"><section class="proposalStage"><h2>Start together</h2><p class="proposalCaption">One builder per assignment</p><article class="proposalCard">
+<h3>Build the Notes API</h3>
+
+<div class="proposalIssues" aria-label="Linear issues"><div><strong>DEMO-2074</strong><span>Search by title, add notes and delete only the selected note. Keep the current hold until resolved.</span></div></div>
+<details><summary>How to verify this work</summary>
+<div class="loopGuide" aria-label="Planned review steps">
+<strong>Planned review loop</strong>
+<ol>
+<li><b>Build and test</b><p>Check that searches return the right notes in order, blank titles are rejected and deleting a note leaves its neighbors untouched.</p></li>
+<li><b>Run the assigned checks</b><p>Check this revision in isolation. A failing check goes back to its builder.</p></li>
+<li><b>Independent review</b><p>Compare the change and its tests with the criteria below. Look for an example that breaks each expected result.</p></li>
+<li><b>Repair and recheck</b><p>Resolve red blockers and yellow required fixes. Blue suggestions can wait. Review the changed revision again.</p></li>
+<li><b>Integrate</b><p>Recheck dependencies and conflicts. The combined feature still needs its full checks, sweep and final review.</p></li>
+</ol></div>
+<b>Acceptance criteria</b><ul><li>AC01 · Literal, trimmed, case-insensitive title search. Latest request wins.</li><li>AC02 · Clear, Escape, empty state and no results.</li><li>AC03 · Matching and hidden adds preserve the current query.</li><li>AC04 · Delete only the confirmed ID and preserve other notes.</li></ul><div class="proposalFiles"><code>server.mjs</code><code>support/loopback.cjs</code><code>test/notes.test.mjs</code></div>
+</details></article>
+<article class="proposalCard">
+<h3>Build the search screen</h3>
+
+<div class="proposalIssues" aria-label="Linear issues"><div><strong>DEMO-2075</strong><span>Build the screen against the agreed API responses. This removes the need to wait for DEMO-2074.</span></div></div>
+<details><summary>How to verify this work</summary>
+<div class="loopGuide" aria-label="Planned review steps">
+<strong>Planned review loop</strong>
+<ol>
+<li><b>Build and test</b><p>Test the screen with sample responses while the API is being built. Check keyboard use, failed requests and late search results.</p></li>
+<li><b>Run the assigned checks</b><p>Check this revision in isolation. A failing check goes back to its builder.</p></li>
+<li><b>Independent review</b><p>Compare the change and its tests with the criteria below. Look for an example that breaks each expected result.</p></li>
+<li><b>Repair and recheck</b><p>Resolve red blockers and yellow required fixes. Blue suggestions can wait. Review the changed revision again.</p></li>
+<li><b>Integrate</b><p>Recheck dependencies and conflicts. The combined feature still needs its full checks, sweep and final review.</p></li>
+</ol></div>
+<b>Acceptance criteria</b><ul><li>AC01 · Literal, trimmed, case-insensitive title search. Latest request wins.</li><li>AC02 · Clear, Escape, empty state and no results.</li><li>AC03 · Matching and hidden adds preserve the current query.</li><li>AC04 · Delete only the confirmed ID and preserve other notes.</li><li>AC05 · Retry reads and writes without losing input or duplicating notes.</li><li>AC06 · Keyboard and visible focus at 390 and 1440 px. No horizontal overflow.</li></ul><div class="proposalFiles"><code>client-checks/notes.cjs</code><code>notes.html</code></div>
+</details></article></section><span class="proposalArrow" aria-hidden="true">→</span><section class="proposalStage"><h2>After both pass review</h2><p class="proposalCaption">One available builder takes over. No extra machine is needed.</p><article class="proposalCard">
+<h3>Connect the screen to the API</h3>
+
+<div class="proposalIssues" aria-label="Linear issues"><div><strong>DEMO-2077</strong><span>Connect the real search, add and delete actions. Keep the search text after every edit.</span></div><div><strong>DEMO-2078</strong><span>Verify the other notes survive deletion and hidden additions reappear when the search clears.</span></div><div><strong>DEMO-2080</strong><span>Keep the draft and search text after a failure. Make sure controls fit on a phone.</span></div><div><strong>DEMO-2081</strong><span>Test retry, keyboard focus and layout at both screen sizes.</span></div></div>
+<details><summary>How to verify this work</summary>
+<div class="loopGuide" aria-label="Planned review steps">
+<strong>Planned review loop</strong>
+<ol>
+<li><b>Build and test</b><p>Run the same journeys against the real app on mobile and desktop. Check the combined changes in a final sweep and independent review.</p></li>
+<li><b>Run the assigned checks</b><p>Check this revision in isolation. A failing check goes back to its builder.</p></li>
+<li><b>Independent review</b><p>Compare the change and its tests with the criteria below. Look for an example that breaks each expected result.</p></li>
+<li><b>Repair and recheck</b><p>Resolve red blockers and yellow required fixes. Blue suggestions can wait. Review the changed revision again.</p></li>
+<li><b>Integrate</b><p>Recheck dependencies and conflicts. The combined feature still needs its full checks, sweep and final review.</p></li>
+</ol></div>
+<b>Acceptance criteria</b><ul><li>AC01 · Literal, trimmed, case-insensitive title search. Latest request wins.</li><li>AC02 · Clear, Escape, empty state and no results.</li><li>AC03 · Matching and hidden adds preserve the current query.</li><li>AC04 · Delete only the confirmed ID and preserve other notes.</li><li>AC05 · Retry reads and writes without losing input or duplicating notes.</li><li>AC06 · Keyboard and visible focus at 390 and 1440 px. No horizontal overflow.</li></ul><div class="proposalFiles"><code>server.mjs</code><code>test/mutations.test.cjs</code><code>test/recovery.test.cjs</code><code>test/search-smoke.test.cjs</code></div>
+</details></article></section></div>
+<p class="proposalParents">The 3 parent issues group the work. They do not need builders.</p>
+<details class="reviewLayers"><summary>What does verification cover?</summary>
+<p>This is the review guide. Only recorded results on the Verification page show what ran.</p>
+<ul>
+<li><b>Code structure</b> · Check ownership, boundaries and unexpected changes.</li>
+<li><b>Static analysis</b> · Inspect configured type, lint and build results.</li>
+<li><b>Behavior</b> · Test each expected result and a case that should fail.</li>
+<li><b>Formal methods</b> · Where configured, check invariants such as a retry never creating a second record.</li>
+<li><b>Runtime</b> · Exercise real journeys on the integrated revision.</li>
+<li><b>Feedback</b> · Turn repeat defects into regression checks and run them after repairs.</li>
+<li><b>Independent judgment</b> · Compare the diff and tests with the approved intent. Escalate unresolved risk.</li>
+</ul></details>
+<div class="proposalGrid">
+<section class="proposalGates"><h2>Before proceeding</h2>
+<ol><li>Review this grouping in chat. No tickets have changed.</li><li>Resolve the paused handoff on DEMO-2074 before starting.</li><li>Confirm the new test and file permissions, then verify that the runner follows this order.</li></ol></section>
+<div class="proposalFolds"><details><summary>Why this grouping?</summary><ul><li>For the demo, two builders show real parallel work. They need separate files and tests. The estimated time advantage is small.</li><li>For lowest cost, one builder can own the whole change. The combined review may be harder to diagnose.</li><li>For separate sign-offs, review search, editing and recovery in order. This adds waiting time.</li></ul></details>
+<details><summary>How parent issues are tracked</summary><p>Three parent issues track search, editing and recovery. Each stays open until its own checks pass.</p></details></div>
+</div>
+<p class="proposalRev">Local snapshot · Revision <code>e34b3ca5</code></p>
+<!-- ticket-plan:end -->
+  </div>
+</main>
+<div id="shell">
+<aside>
+  <div class="brand"><svg width="27" height="27" viewBox="0 0 28 28" aria-hidden="true"><path fill="#ffad73" d="M14 0l3 11 11 3-11 3-3 11-3-11-11-3 11-3z"/><path fill="#ffe8b4" d="M14 0v14L0 14l11-3zm0 28V14h14l-11 3z"/><path fill="#ff9872" d="M22 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></svg>North Star</div>
+  <button id="team" aria-label="Switch Linear team">Loading…</button>
+  <nav id="areas" aria-label="Main navigation"></nav>
+  <div class="rail" id="projects"></div>
+  <div class="rail person"><span id="initials"></span><div><b id="name"></b><small>Local workspace</small></div></div>
+</aside>
+<main>
+  <header><div id="sky"></div><button id="context">Opening workspace…</button><div class="flex"><span id="sync"></span><button id="refresh" aria-label="Refresh status"></button></div></header>
+  <div id="proposalNotice" hidden>
+    <div><strong id="proposalName"></strong><span>See which issues go together and what can run in parallel.</span></div>
+    <a id="proposalLink" href="/#ticket-plan">Review ticket plan <span aria-hidden="true">→</span></a>
+  </div>
+  <div id="page"></div>
+</main>
+</div>
+<dialog id="dialog" aria-labelledby="modal-title"><div class="between"><h2 id="modal-title"></h2><button id="close" aria-label="Close">✕</button></div><div id="modal"></div></dialog>
+<div id="message" role="status" hidden></div>
+</body></html>

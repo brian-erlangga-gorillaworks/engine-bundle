@@ -1,6 +1,7 @@
 ---
 name: gwstack-polish
 description: "gwstack polish mode: run the full UI/UX audit, fix every finding with the departments in sprint flow, prove each fix with before and after screenshots, and audit again until it comes back clean. Use when the owner says polish, or wants the UI finished."
+user-invocable: false
 ---
 
 # Polish (audit, fix everything, audit again)

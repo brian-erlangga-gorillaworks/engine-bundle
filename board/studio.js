@@ -522,10 +522,9 @@ function show(raw,source) {
   const reset=mode!==source || source!=='live' || data.pc!==next.pc || data.feature!==next.feature || data.paused!==next.paused;
   if(next.pc) next.workers.sort((a,b)=>Number(active(b))-Number(active(a)));
   if(reset) {
-    manual=false;
+    manual=false; agents=next.pc;
     deskPages.clear();
     department=filter=selected='';
-    agents=next.pc;
   }
   if(!next.items.length || !next.workers.length) agents=next.pc || next.workers.length>0;
   const changed=reset || document.body.classList.contains('disconnected') || JSON.stringify({...data,asOf:''})!==JSON.stringify({...next,asOf:''});
@@ -555,6 +554,7 @@ function show(raw,source) {
   if (data.paused) signal('Paused','review');
   else if (mode==='live') signal(window.studioFeedLabel || (data.pc?'Local Codex':'Live local feed'),'pass');
   else signal(mode==='demo'?'Illustrative snapshot':'Imported snapshot','review');
+  if(typeof renderOverview==='function') renderOverview(raw);
   if (changed) {
     if(typeof renderLoops==='function') renderLoops();
     if(typeof renderDesk==='function') renderDesk();

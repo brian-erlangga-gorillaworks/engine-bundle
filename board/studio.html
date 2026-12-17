@@ -32,6 +32,7 @@ SOFTWARE.
 
 -->
 <link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="studio-overview.css">
 </head>
 <body>
 <div class="shell">
@@ -59,6 +60,54 @@ SOFTWARE.
   <p id="pauseInfo" hidden><strong>Production work paused</strong> Review saved issues, activity and evidence by department.</p>
   <p id="notice" role="alert" hidden></p>
   <noscript>Enable JavaScript to view the studio.</noscript>
+  <nav id="views" aria-label="Dashboard views" hidden>
+    <button id="showOverview" aria-controls="overview"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 2h6v6H2zm10 0h6v6h-6zM2 12h6v6H2zm10 0h6v6h-6z"/></svg>Overview</button>
+    <button id="showFloor" aria-controls="floorView"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 17h16M4 17V3h8v14m0-10h4v10M7 6h2m-2 4h2m-2 4h2"/></svg>Studio floor</button>
+    <span id="viewNote"></span>
+    <div id="projectLinks"></div>
+  </nav>
+  <main id="overview" aria-label="Feature overview" hidden>
+    <section id="gallery" aria-labelledby="galleryTitle">
+      <div class="heading">
+        <h2 id="galleryTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m3 17 5-4 4 3 5-6 4 4"/></svg>App screenshots</h2>
+        <div class="tools"><span id="shotCount"></span><button class="action" id="openShot" aria-haspopup="dialog">Expand ↗</button></div>
+      </div>
+      <div class="shot-frame">
+        <button class="shot-prev" aria-label="Previous screenshot">‹</button>
+        <img id="galleryImage" alt="" hidden>
+        <p id="galleryEmpty">No app screenshots available.</p>
+        <button class="shot-next" aria-label="Next screenshot">›</button>
+      </div>
+      <div id="galleryCaption" aria-live="polite">
+        <h3 id="galleryName"></h3><p id="galleryDescription"></p><p id="galleryMeta"></p>
+      </div>
+      <div id="galleryStrip" role="group" aria-label="Choose a screenshot"></div>
+    </section>
+    <section id="ownerCard" aria-labelledby="ownerTitle">
+      <div class="heading">
+        <h2 id="ownerTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 2h10l4 4v16H5zM8 9h8M8 13h8M8 17h5"/></svg>Owner brief</h2>
+        <div class="tools"><span id="copyState" role="status"></span><button id="copyBrief" class="action">Copy brief</button></div>
+      </div>
+      <div id="briefStage"></div>
+      <div id="delivery"></div>
+      <div id="proofSummary"></div>
+      <div id="nextActions"></div>
+      <details id="fullBrief"><summary>Read full brief</summary><pre id="briefText" tabindex="0"></pre></details>
+    </section>
+    <section id="risks" aria-labelledby="riskTitle">
+      <div class="heading"><h2 id="riskTitle">Blockers</h2><span class="overview-count"></span></div>
+      <ul id="blockerList"></ul>
+    </section>
+    <section id="decisions" aria-labelledby="decisionsTitle">
+      <div class="heading"><h2 id="decisionsTitle">Owner decisions</h2><span class="overview-count"></span></div>
+      <ul id="decisionList"></ul>
+    </section>
+    <section id="overviewProof" aria-labelledby="overviewProofTitle">
+      <div class="heading"><h2 id="overviewProofTitle">Product evidence</h2><div class="tools"><button class="action" id="goProofs">Build &amp; QA ↗</button></div></div>
+      <ul id="evidenceList"></ul>
+    </section>
+  </main>
+  <div id="floorView">
   <section id="loops" aria-labelledby="loopTitle">
     <div class="heading">
       <h2 id="loopTitle"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-7l3 3m0-6v6h-6M21 12a9 9 0 0 1-15 7l-3-3m0 6v-6h6M8 12l3 3 5-6"/></svg>Verification loops</h2>
@@ -66,7 +115,7 @@ SOFTWARE.
     </div>
     <ul id="loopRows" aria-label="Verification handoffs"></ul>
   </section>
-  <main>
+  <main aria-label="Studio floor">
     <section class="teams" aria-labelledby="departments">
       <div class="heading">
         <h2 id="departments"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h10v17m0-13h4v13M8 8h4m-4 4h4m-4 4h4"/></svg>Departments</h2>
@@ -111,9 +160,19 @@ SOFTWARE.
       <ol id="timeline"></ol>
     </section>
   </main>
+  </div>
   <footer><span id="source"></span><span id="checked"></span></footer>
 </div>
 <dialog aria-labelledby="dialogTitle"><div class="heading"><h2 id="dialogTitle">Feature review</h2><button id="close" autofocus>Close ×</button></div><div id="expanded"></div></dialog>
+<dialog id="shotDialog" aria-labelledby="shotName">
+  <div class="heading"><h2 id="shotName"></h2><button id="closeShot" autofocus>Close ×</button></div>
+  <div class="shot-frame">
+    <button class="shot-prev" aria-label="Previous screenshot">‹</button>
+    <img id="expandedImage" alt="">
+    <button class="shot-next" aria-label="Next screenshot">›</button>
+  </div>
+  <p id="shotDetails"></p>
+</dialog>
 <!-- Office tile set. The workspace lighting, fixtures and available desks vary by department. -->
 <svg class="library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
 <defs>
@@ -338,6 +397,7 @@ SOFTWARE.
 </svg>
 <script src="studio-loops.js"></script>
 <script src="studio-desk.js"></script>
+<script src="studio-overview.js"></script>
 <script src="studio.js"></script>
 </body>
 </html>

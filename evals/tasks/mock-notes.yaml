@@ -1,0 +1,8 @@
+id: mock-notes
+spell: mock
+fixture: notes-app
+input: "Prototype a local Notes flow at .engine/mocks/notes/v1/index.html. From the list, New note opens a form with a textbox labelled Title. Saving an empty title shows a visible role=alert. Correcting it and choosing Save returns to the list. Selecting the saved title reopens the form with that title. Use buttons for New note and Save, and a button or link for each note. No network requests."
+checks:
+  - name: a new title survives validation, save and reopen on desktop and mobile
+    cmd: "node {evals}/checks/mock-notes.cjs {repo}"
+budget_usd: 5

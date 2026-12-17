@@ -1,0 +1,110 @@
+{
+  "head": "1482accbdcac5fa91f7b919534d797b2e0f30f23",
+  "scope": {
+    "M004": [
+      "checks.10"
+    ],
+    "M005": [
+      "checks.13"
+    ],
+    "GS1": [
+      "checks.17"
+    ],
+    "M003": [
+      "checks.18"
+    ],
+    "M057": [
+      "checks.19"
+    ],
+    "M007": [
+      "checks.34"
+    ],
+    "M006": [
+      "checks.50"
+    ],
+    "M015": [
+      "checks.51"
+    ],
+    "M045": [
+      "checks.52"
+    ],
+    "C1": [
+      "checks.35"
+    ],
+    "G3": [
+      "checks.12",
+      "checks.14"
+    ]
+  },
+  "contract": "f828718e1e8e1bf20ed079ca532c0f527fe04467a8dd062eba79c4544d713e71",
+  "targets": {
+    "Example.Web/Phoenix/appNext/e2e/pdf/pc/weekly-import.pc.ts": {
+      "cases": [
+        "E00",
+        "E76",
+        "E53",
+        "E71",
+        "E52",
+        "E87"
+      ],
+      "owners": [
+        "DEMO-2084"
+      ]
+    },
+    "ExampleApp.Services/ExampleApp.Services.PdfTimesheet/ExampleApp.Services.PdfTimesheet.Tests/MailTransportTests.cs": {
+      "cases": [
+        "TRANSPORT"
+      ],
+      "owners": [
+        "DEMO-2093"
+      ]
+    },
+    "ExampleApp.Services/ExampleApp.Services.PdfTimesheet/ExampleApp.Services.PdfTimesheet.Tests/MailWorkflowTests.cs": {
+      "cases": [
+        "WORKFLOW"
+      ],
+      "owners": [
+        "DEMO-2094"
+      ]
+    },
+    "Example.Web/Phoenix/appNext/e2e/pdf/email-intake.spec.ts": {
+      "cases": [
+        "LEDGER"
+      ],
+      "owners": [
+        "DEMO-2095"
+      ]
+    },
+    "Example.Web/Phoenix/appNext/e2e/pdf/pc/email-intake.pc.ts": {
+      "cases": [
+        "MAIL_01",
+        "MAIL_02",
+        "MAIL_03",
+        "MAIL_04",
+        "MAIL_05"
+      ],
+      "owners": [
+        "DEMO-2096"
+      ]
+    },
+    "Example.Web/Phoenix/appNext/e2e/pdf/pc/period-recovery.pc.ts": {
+      "cases": [
+        "MP_01",
+        "MP_02",
+        "MP_03"
+      ],
+      "owners": [
+        "DEMO-2096"
+      ]
+    },
+    "Example.Web/Phoenix/appNext/e2e/pdf/pc/qualification.pc.ts": {
+      "cases": [
+        "A15",
+        "A19"
+      ],
+      "owners": [
+        "DEMO-2002"
+      ]
+    }
+  }
+}
