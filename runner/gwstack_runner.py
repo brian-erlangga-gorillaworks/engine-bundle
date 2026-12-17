@@ -716,7 +716,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
         if checkpoint:
             found |= repair.keys(phase, {}, checkpoint, head)
         added = reserve.consider(head, found, cases, evidence, remaining, budget_left(cfg),
-                                 repairs.due and not repairs.variant)
+                                 repairs.due and not repairs.variant, review_changes=review_changes)
         if added:
             remaining += added
             notify(f"Verified earlier fixes at {head[:12]}. Released {added} repair sessions within the {hard_limit}-session cap.")

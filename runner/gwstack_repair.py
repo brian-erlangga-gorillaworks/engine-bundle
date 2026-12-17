@@ -104,11 +104,13 @@ class Reserve:
         self.previous = None
         self.grants = []
 
-    def consider(self, head, findings, pending, evidence, remaining, daily, repeated):
+    def consider(self, head, findings, pending, evidence, remaining, daily, repeated, *, review_changes=False):
         previous = self.previous
         self.previous = (head, findings, pending)
-        needed = 3 - remaining
-        if (not previous or needed <= 0 or daily < 3 or self.limit + needed > self.maximum
+        # Repair, optional change review, sweep and final review must all fit.
+        cycle = 4 if review_changes else 3
+        needed = cycle - remaining
+        if (not previous or needed <= 0 or daily < cycle or self.limit + needed > self.maximum
                 or not evidence or evidence.get("head") != head or repeated or not findings):
             return 0
         old, old_findings, cases = previous

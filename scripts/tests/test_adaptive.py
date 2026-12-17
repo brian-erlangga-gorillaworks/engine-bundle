@@ -14,6 +14,43 @@ r = factory.r
 
 
 class AdaptiveTest(unittest.TestCase):
+    def test_adaptive_budget_covers_the_required_review_without_crossing_caps(self):
+        cases = {("stock", "B1")}
+        checks = [{"id": "prevent.stock.B1.broken", "exit": 42},
+                  {"id": "prevent.stock", "exit": 0}]
+        for review in (False, True):
+            cycle = 4 if review else 3
+            for left in range(6):
+                for daily in (2, 3, 4, 8):
+                    for cap in (7, 8, 11):
+                        with self.subTest(review=review, left=left, daily=daily, cap=cap):
+                            reserve = r.repair.Reserve(cap, 7)
+                            reserve.consider("a", {"first"}, cases, None, 6, daily, False,
+                                             review_changes=review)
+                            added = reserve.consider("b", {"second"}, set(), dict(head="b", checks=checks),
+                                                     left, daily, False, review_changes=review)
+                            need = max(0, cycle - left)
+                            expected = need if daily >= cycle and cap >= 7 + need else 0
+                            self.assertEqual(added, expected)
+                            self.assertEqual(reserve.limit, 7 + expected)
+                            self.assertEqual(len(reserve.grants), int(expected > 0))
+
+    def test_early_review_never_earns_a_session_for_unverified_progress(self):
+        cases = {("stock", "B1")}
+        for scenario in ("stale", "missing", "repeated", "same", "broken", "current"):
+            with self.subTest(scenario=scenario):
+                reserve = r.repair.Reserve(8, 7)
+                reserve.consider("a", {"first"}, cases, None, 6, 8, False, review_changes=True)
+                checks = [{"id": "prevent.stock.B1.broken", "exit": 0 if scenario == "broken" else 42},
+                          {"id": "prevent.stock", "exit": 1 if scenario == "current" else 0}]
+                proof = dict(head="a" if scenario == "stale" else "b", checks=checks)
+                added = reserve.consider("b", {"first" if scenario == "same" else "second"}, set(),
+                                         None if scenario == "missing" else proof, 3, 4, scenario == "repeated",
+                                         review_changes=True)
+                self.assertEqual(added, 0)
+                self.assertEqual(reserve.limit, 7)
+                self.assertFalse(reserve.grants)
+
     def test_exact_controls_and_fresh_head_required(self):
         for scenario in ("daily", "repeat", "stale", "broken", "current", "no-proof", "same", "cap"):
             with self.subTest(scenario=scenario):
