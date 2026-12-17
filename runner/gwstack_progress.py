@@ -343,6 +343,12 @@ def finish(cfg, args, project, snapshot, plan, query, paused, save):
             continue
         result = dict(action="move", ticket=key, target="Done", head=head, feature=feature,
                       repository=snapshot["repository"], status="preview")
+        ci = project.get("ci") or {}
+        if "landed_workflows" in ci:
+            config = dict(project, ci={"required_workflows": ci["landed_workflows"]})
+            result["landed_ci"] = r.shadow.pr_ci.landed_ci(
+                snapshot["repository"], feature, head, config,
+                lambda path: r.delivery.api(snapshot["repository"], path))
         if not args.apply:
             return result
         require(not paused(cfg) and r.delivery.context(cfg, args) == (project, snapshot["repository"], feature, head),

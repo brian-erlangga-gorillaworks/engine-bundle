@@ -174,6 +174,55 @@ def required_ci(repo: str, pr: dict, tested_base: str, spec: list[dict],
     return failed, pending, accepted
 
 
+def landed_ci(repo: str, feature: str, head: str, config: dict, get: Fetch) -> dict:
+    """Require a push run on the actual feature revision, independent of any PR checks."""
+    spec = workload(config)
+    if (not spec or feature != config["branch"]["feature"] or not SHA.fullmatch(head)):
+        raise ValueError("Missing landed CI inventory or invalid destination")
+
+    def inventory():
+        return pages(get, f"actions/runs?event=push&head_sha={head}", "workflow_runs")
+
+    def latest(rows, name):
+        runs = [r for r in rows if r["path"].split("@")[0] == ".github/workflows/" + name
+                and r["event"] == "push" and r["head_branch"] == feature and r["head_sha"] == head
+                and all((r.get(k) or {}).get("full_name", "").casefold() == repo.casefold()
+                        for k in ("repository", "head_repository"))]
+        if not runs:
+            raise ValueError("Missing landed workflow " + name)
+        run = max(runs, key=lambda r: (timestamp(r["created_at"]), r["id"]))
+        if (run["status"] != "completed" or run["conclusion"] != "success"
+                or type(run["id"]) is not int or run["id"] <= 0
+                or type(run["run_attempt"]) is not int or run["run_attempt"] <= 0):
+            raise ValueError("Landed workflow pending or unsuccessful " + name)
+        return run["id"], run["run_attempt"]
+
+    rows, accepted = inventory(), {}
+    for item in spec:
+        name = item["workflow"]
+        run, attempt = latest(rows, name)
+        root = f"repos/{repo}"
+        jobs = workflow_jobs(root, run, attempt, head, lambda path: get(path.removeprefix(root + "/")))
+        required = {}
+        for job in item["jobs"]:
+            matches = jobs.get(job, [])
+            if (len(matches) != 1 or matches[0]["status"] != "completed"
+                    or matches[0]["conclusion"] != "success" or type(matches[0]["id"]) is not int
+                    or matches[0]["id"] <= 0):
+                raise ValueError("Unconfirmed landed job " + job)
+            required[job] = matches[0]["id"]
+        accepted[name] = dict(id=run, attempt=attempt, jobs=required)
+    checks = get(f"commits/{head}/check-runs?per_page=100")
+    statuses = get(f"commits/{head}/status?per_page=100")
+    if (statuses.get("sha") != head or any(row.get("head_sha") != head for row in checks["check_runs"])
+            or summary(checks, statuses) != "green"):
+        raise ValueError("Landed checks stale or incomplete")
+    again = inventory()
+    if any(latest(again, name) != (v["id"], v["attempt"]) for name, v in accepted.items()):
+        raise ValueError("Landed CI changed during verification")
+    return accepted
+
+
 def summary(runs, statuses):
     """A skipped-only check suite or a truncated page cannot establish a passing build."""
     if runs["total_count"] != len(runs["check_runs"]) or statuses["total_count"] != len(statuses["statuses"]):

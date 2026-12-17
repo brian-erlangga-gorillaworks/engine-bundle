@@ -140,6 +140,11 @@ class Linear(unittest.TestCase):
               patch.object(w.r.delivery, "check_ref")):
             self.assertEqual(complete()["status"], "preview")
             args.apply = True
+            with patch.dict(project, ci={"landed_workflows": [{"workflow": "notes.yml"}]}), \
+                    patch.object(w.r.shadow.pr_ci, "landed_ci", side_effect=ValueError("missing push")):
+                with self.assertRaisesRegex(ValueError, "missing push"):
+                    complete()
+            self.assertFalse(self.changes)
             for selection, overrides in [(snapshot, dict(ci="red")), (qa, dict(tickets=[])), (qa, dict(risk="risky")),
                                          (plan["local"], dict(action="hold"))]:
                 with patch.dict(selection, overrides):

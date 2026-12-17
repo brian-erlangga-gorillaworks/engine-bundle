@@ -64,11 +64,12 @@ def tickets(text, aliases, team):
 _ci = pr_ci.summary
 
 
-def github(repo, feature, team):
+def github(repo, feature, team, *, operator_config=None):
     """Only GET. Bound page sizes and refuse to infer absent facts from truncated lists."""
     remote = origin(repo)
     aliases = links(repo)
-    config = gwstack.load_config(repo)
+    # A sanitized export deliberately contains no private .engine directory.
+    config = gwstack.load_config(repo) if operator_config is None else operator_config
 
     def get(path):
         return json.loads(_read(["gh", "api", "--method", "GET", f"repos/{remote}/{path}", "--hostname", "github.com"]))

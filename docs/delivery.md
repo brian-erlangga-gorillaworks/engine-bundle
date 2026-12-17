@@ -46,6 +46,8 @@ ci:
       jobs: ["build", "integration"]
 ```
 
+For Linear completion, add an optional `ci.landed_workflows` inventory with the same entry format for the workflows triggered on feature pushes. The runner checks the latest successful push attempt and required jobs on the landed commit before moving an issue to Done. The freshness field is for PR events only. An explicitly empty landed inventory holds completion. Omit this field for existing installations that use aggregate feature checks. Keep PR-only workflows out of the landed list.
+
 Each listed product workflow must already exist unchanged on the feature and topic commits. Install the following top-level line in the product workflow through the owner's normal CI approval process. Include the applicable pull request triggers in its existing event configuration.
 
 ```yaml

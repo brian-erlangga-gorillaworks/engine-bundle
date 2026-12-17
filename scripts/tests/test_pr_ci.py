@@ -53,6 +53,29 @@ class Workflow(unittest.TestCase):
     def observe(self, get=None):
         return ci.evidence("org/demo", self.pr, self.config, get or self.get)
 
+    def test_landed_requires_push_on_feature_and_same_live_attempt(self):
+        run = dict(self.run, event="push", head_branch="feature")
+        def fetch(path):
+            if path == f"actions/runs?event=push&head_sha={HEAD}&per_page=100":
+                return dict(total_count=1, workflow_runs=[run])
+            return self.get(path)
+
+        def check(get=fetch):
+            return ci.landed_ci("org/demo", "feature", HEAD, self.config, get)
+
+        self.assertEqual(check(), {"ci.yml": dict(id=12, attempt=2, jobs={"test": 100})})
+        for item, change in [(run, dict(event="pull_request")), (run, dict(head_branch="other")),
+                             (run, dict(head_sha=BASE)), (run, dict(path="fake.yml")),
+                             (run, dict(status="queued")), (run, dict(repository={})),
+                             (self.job, dict(head_sha=BASE)), (self.job, dict(conclusion="skipped")),
+                             (self.job, dict(run_attempt=1)), (self.check, dict(conclusion="failure"))]:
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(ValueError):
+                check()
+        inventories = iter([run, dict(run, run_attempt=3)])
+        with self.assertRaises(ValueError):
+            check(lambda path: dict(total_count=1, workflow_runs=[next(inventories)])
+                  if path.startswith("actions/runs?") else self.get(path))
+
     def test_ready_current_attempt_and_explicit_inventory(self):
         self.assertEqual(self.observe(), ("green", dict(ready_event=22, workflow_runs={
             "ci.yml": dict(id=12, attempt=2, jobs={"test": 100})})))
