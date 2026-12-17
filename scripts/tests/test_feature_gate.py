@@ -1,5 +1,6 @@
 """Release qualification without model, tracker or network calls."""
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -30,6 +31,42 @@ class Controls(unittest.TestCase):
     def campaign(self):
         return gate.Campaign(self.cfg, self.branch, r.atomic_json)
 
+    def checkpoint(self, head, run, count=1):
+        rows = [dict(id=f"B{i}", severity="blocking", title=f"Lost state {i}",
+                     invariant="preserve-selection", trigger=f"retry-{i}") for i in range(count)]
+        r.atomic_json(self.repo / ".engine/sweep" / run / "bugs.json", rows)
+        return gate.findings.collect(self.repo, self.branch, head, run)
+
+    def test_targeted_coverage_binds_repeated_ids_and_source_bytes(self):
+        c = self.campaign()
+        for i in (1, 2):
+            head, run = str(i)*40, f"prior-{i}"
+            c.reserve(head)
+            checkpoint = self.checkpoint(head, run, 2)
+            note = gate.findings.instruction(checkpoint, self.repo, self.branch, head)
+            self.assertIn('Shared rule candidates', note)
+            self.assertIn('retry-1', note)
+            c.complete(head, run, checkpoint, "required")
+        c = self.campaign()
+        head = "3"*40
+        meta = c.reserve(head)
+        self.assertEqual(set(meta["cases"]), {"1/B0", "1/B1", "2/B0", "2/B1"})
+        self.assertIn("retry-0", gate.instructions(meta, head))
+        path = self.repo / ".engine/sweep/current/retest.json"
+        obs = {key: "Selection preserved on retry, capture " + key for key in meta["cases"]}
+        for bad in ({}, {"B0": "ok"}, dict(obs, extra="unexpected"), {**obs, "1/B0": " "}):
+            r.atomic_json(path, dict(head=head, basis=meta["basis"], runs=meta["prior"],
+                                     complete=True, evidence="Summary only", observations=bad))
+            with self.assertRaisesRegex(r.ship.Stop, "observation"):
+                c.complete(head, "current", None, None)
+        r.atomic_json(path, dict(head=head, basis=meta["basis"], runs=meta["prior"],
+                                complete=True, evidence="Selection retained", observations=obs))
+        c.complete(head, "current", None, None)
+        c.confirm()
+        self.checkpoint("1"*40, "prior-1", 1)
+        with self.assertRaisesRegex(r.ship.Stop, "changed"):
+            self.campaign().confirm()
+
     def test_campaign_restart_scope_and_evidence(self):
         for i, mode in enumerate(["explore", "confirm", "targeted", "targeted"]):
             c = self.campaign()
@@ -43,12 +80,13 @@ class Controls(unittest.TestCase):
                     c.complete(h, run, None, None)
                 path = self.repo / ".engine/sweep" / run / "retest.json"
                 r.atomic_json(path, dict(head=h, basis=meta["basis"], runs=meta["prior"],
-                                         complete=True, evidence="Keyboard focus recovered"))
+                                         complete=True, evidence="Keyboard focus recovered",
+                                         observations={k: "Control focused" for k in meta["cases"]}))
             if i < 3:
-                c.complete(h, run, {"findings": [1]}, "required")
+                c.complete(h, run, self.checkpoint(h, run), "required")
             else:
                 with self.assertRaisesRegex(r.ship.Stop, "still has defects"):
-                    c.complete(h, run, {"findings": [1]}, "required")
+                    c.complete(h, run, self.checkpoint(h, run), "required")
         self.campaign().confirm()
         with self.assertRaisesRegex(r.ship.Stop, "not converged"):
             self.campaign().reserve("b"*40)
@@ -66,8 +104,9 @@ class Controls(unittest.TestCase):
                 self.assertEqual(meta["kind"], "targeted")
                 path = self.repo / ".engine/sweep" / run / "retest.json"
                 r.atomic_json(path, dict(head=h, basis=meta["basis"], runs=meta["prior"],
-                                         complete=True, evidence="Regression verified"))
-            c.complete(h, run, {"findings": list(range(7-i))}, "required")
+                                         complete=True, evidence="Regression verified",
+                                         observations={k: "Recovery verified" for k in meta["cases"]}))
+            c.complete(h, run, self.checkpoint(h, run, 7-i), "required")
         self.campaign().confirm()
         self.assertEqual(r.parallel.width_for(dict(parallel_builders="auto", ticket_checks=dict.fromkeys(range(17)))), 17)
 
@@ -76,9 +115,30 @@ class Controls(unittest.TestCase):
         c.reserve("abc")
         with self.assertRaisesRegex(r.ship.Stop, "concrete"):
             c.complete("abc", "run", None, "bad")
-        c.complete("abc", "run", {"findings": [1]}, "bad")
+        c.complete("abc", "run", self.checkpoint("abc", "run"), "bad")
         with self.assertRaisesRegex(r.ship.Stop, "new repair"):
             c.reserve("abc")
+
+    def test_long_repair_input_never_slices_json_or_invents_a_common_cause(self):
+        checkpoint = self.checkpoint("abc", "many", 90)
+        note = gate.findings.instruction(checkpoint, self.repo, self.branch, "abc")
+        self.assertIn("Read all entries", note)
+        self.assertIn(".engine/sweep/many/bugs.json", note)
+        self.assertIn("B89", note)
+        self.assertEqual(len(gate.findings.groups({"A": {}, "B": {}})), 2)
+
+    def test_targeted_prompt_batches_retests_and_keeps_independent_checks(self):
+        cfg = r.load_config(os.devnull)
+        cfg.update(repo=str(self.repo), provider="codex", _verified_cases=6,
+                   _sweep_folder=".engine/sweep/current",
+                   _sweep_scope=dict(kind="targeted", prior=["first"], basis="b"*40,
+                                     cases={"1/X": {"title": "Delayed refresh"}}))
+        cfg["codex"]["focused_repairs"] = True
+        prompt = r.codex.prompt(cfg, "sweep", self.branch, "c"*40, "Retest")
+        for phrase in ["Delayed refresh", "1/X", "observations", "browserBatch", "triage.json",
+                       "separate state", "retest.json", "Exercise only the required retest"]:
+            self.assertIn(phrase, prompt)
+        self.assertNotIn("Perform the full exploratory sweep", prompt)
 
     def test_persisted_pause_and_marker_require_current_token(self):
         status = {"run": dict(branch=self.branch, state="paused", stop_reason="owner")}

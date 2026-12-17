@@ -1,0 +1,41 @@
+name: Notes CI
+run-name: "engine-ci/v1 ${{ github.event.action }} ${{ github.event.pull_request.draft }} ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }} ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.base.ref }} ${{ github.event.pull_request.updated_at }}"
+on:
+  pull_request:
+    branches: ['feature/notes']
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: ['feature/notes']
+permissions:
+  contents: read
+concurrency:
+  group: notes-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  verification:
+    name: notes-verification
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Server and integrated regressions
+        run: node --test test/notes.test.mjs test/search-smoke.test.cjs test/mutations.test.cjs test/recovery.test.cjs
+      - name: Client contracts and recovery
+        run: node --test client-checks/notes.cjs client-checks/retries.test.cjs
+      - name: Integrated browser acceptance
+        run: |
+          set -eu
+          for flow in search mutations recovery layout; do
+            node verify/search.cjs "$flow"
+          done

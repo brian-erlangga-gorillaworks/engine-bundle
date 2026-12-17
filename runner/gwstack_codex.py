@@ -131,7 +131,7 @@ def check(cfg, *, discovery_only=False):
         errors.append("Set codex.recover_timeout to true or false.")
     if type(opts.get("escalate", True)) is not bool:
         errors.append("Set codex.escalate to true or false.")
-    for key in ("effort", "reviewer_effort", "escalation_effort"):
+    for key in ("effort", "reviewer_effort", "escalation_effort", "sweep_effort"):
         if opts.get(key) and opts[key] not in ("low", "medium", "high", "xhigh", "max"):
             errors.append(f"Invalid codex.{key}. Choose low, medium, high, xhigh or max.")
     if cfg.get("_usd_configured") or cfg.get("model") or cfg.get("effort"):
@@ -160,7 +160,10 @@ def check(cfg, *, discovery_only=False):
         kwargs = dict(cwd=cfg["repo"], env=environment(cfg, "check"), capture_output=True,
                       stdin=subprocess.DEVNULL, timeout=30)
         require_chatgpt(exe, cfg["repo"], kwargs["env"])
-        for phase in (("spec",) if discovery_only else ("ship", "review")):
+        phases = ["spec"] if discovery_only else ["ship", "review"]
+        if not discovery_only and (opts.get("sweep_model") or opts.get("sweep_effort")):
+            phases.append("sweep")
+        for phase in phases:
             subscription.authorize(cfg, "codex", target(cfg, phase))
         probe_sandbox(cfg, head, discovery_only=discovery_only)
     except ship.Stop as exc:
@@ -283,7 +286,8 @@ def _validated(monitor):
 
 def target(cfg, phase):
     import gwstack_feature
-    if phase == "sweep" and gwstack_feature.enabled(cfg):
+    sweep = phase == "sweep"
+    if sweep and gwstack_feature.enabled(cfg):
         phase = "review"
     preset = gwstack.codex_target(phase, cfg["engine"])
     opts = cfg["codex"]
@@ -300,7 +304,15 @@ def target(cfg, phase):
             raise ship.Stop("No stronger repair tier configured. Inspect the repeated finding.")
         return stronger
     prefix = "reviewer_" if phase == "review" else ""
-    return {key: opts.get(prefix + key) or preset[key] for key in ("model", "effort")}
+    resolved = {key: opts.get(prefix + key) or preset[key] for key in ("model", "effort")}
+    if sweep:
+        for key in ("model", "effort"):
+            value = opts.get("sweep_" + key)
+            if value is not None and value != "":
+                if not isinstance(value, str) or not value.strip():
+                    raise ship.Stop(f"Invalid codex.sweep_{key}.")
+                resolved[key] = value
+    return resolved
 
 
 def invoke(cfg, phase, prompt, *, response_schema=None):
@@ -532,11 +544,13 @@ cover these combinations. Keep previous regressions intact. The host verifies th
             if cfg["_repair_targets"]:
                 task += "\nPrioritize these runner checks: " + ", ".join(cfg["_repair_targets"])[:900]
             task += """
-During repair, identify the rule behind the failure. Fix the mechanism across related paths.
-Test combinations of transitions, including reordered events, before and after the fix.
-Run only the relevant checks and affected end-to-end paths. Reproduce the
-failure before editing. Verify new controls on broken and current behavior. The host runs
-the complete contract at the resulting commit. Do not rerun unrelated suites or create galleries."""
+Group required findings by proven cause. Before editing, build a single failing probe per cause
+covering every reported trigger and a nearby boundary or counterexample. Follow the value through
+all affected callers. For identity or formatting, compare similar inputs through validation, storage,
+display and computed accessible names. For timing, compare focus and hit targets before, during and
+after delayed success, failure and retry. Apply only relevant dimensions within the approved scope.
+Fix the common mechanism. Add rather than replace regression assertions. Run the probe on broken
+and repaired behavior plus affected end-to-end paths. The host runs the complete contract."""
         if "skills/correct/SKILL.md" in text:
             skill += "\n" + (engine / "skills/correct/SKILL.md").read_text(encoding="utf-8")
         if cfg.get("_escalated") and not cfg.get("_size_retry"):
@@ -589,11 +603,21 @@ their own checks. Keep report contents and filenames free of private data."""
     if phase == "sweep" and cfg.get("_sweep_scope"):
         import gwstack_feature
         if cfg["_sweep_scope"]["kind"] == "targeted":
-            skill = "Act as a senior QA engineer verifying the affected paths at the current revision."
+            skill = """Act as a senior QA engineer verifying the affected paths at the current revision.
+Group retests by rule. Collect every trigger's result in one pass, including related boundaries.
+Batch probes with separate state and evidence. Inspect concise summaries and failures. Check
+computed accessibility, focus and layout during transitions where affected. Use all approved widths
+and languages. Preserve captures for each state. Keep dependent steps in sequence."""
             task = "Use the real application with synthetic inputs. No changes. " + task[task.index("Use done for"):]
             task = task.replace("Perform the full exploratory sweep yourself, including the affected flows.",
                                 "Exercise only the required retest scope below.")
         task += gwstack_feature.instructions(cfg["_sweep_scope"], head)
+    if phase == "sweep" and cfg.get("_verified_cases") and (engine / "evals/checks/browser-batch.mjs").is_file():
+        task += """
+For Playwright, reuse existing probes or import browserBatch from the engine's evals/checks/browser-batch.mjs.
+Pass (browser, [{id, options, isolated, run}], {workers}). run(context) must assert outcomes, clean up
+its own fixtures and return true. Default to one worker. Use up to three only for measured gains with
+isolated:true, separate origins, data and evidence. Inspect all failures in error.results."""
     guidance = f"""Read relevant sections of {path} and {engine}/ENGINE.md as needed.
 --- playbook ---
 """

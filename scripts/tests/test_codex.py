@@ -120,6 +120,20 @@ print(json.dumps({'type':'turn.completed','usage':{'input_tokens':53,'cached_inp
         self.cfg["codex"].update(reviewer_model="checker", reviewer_effort="xhigh")
         self.assertEqual(codex.target(self.cfg, "review"), {"model": "checker", "effort": "xhigh"})
 
+    def test_sweep_override_keeps_independent_review_and_escalation_pins(self):
+        self.cfg["loop"]["verification"] = "feature"
+        opts = self.cfg["codex"]
+        opts.update(reviewer_model="gpt-6.2-sol", reviewer_effort="high")
+        self.assertEqual(codex.target(self.cfg, "sweep"), codex.target(self.cfg, "review"))
+        opts.update(sweep_model="gpt-6.3-astra", sweep_effort="medium")
+        self.assertEqual(codex.target(self.cfg, "sweep"), {"model":"gpt-6.3-astra", "effort":"medium"})
+        self.assertEqual(codex.target(self.cfg, "review"), {"model":"gpt-6.2-sol", "effort":"high"})
+        self.assertEqual(codex.target(self.cfg, "ship")["model"], "gpt-6.2-sol")
+        self.assertEqual(codex.target(dict(self.cfg, _escalated=True), "ship")["model"], "gpt-6.3-astra")
+        opts["sweep_model"] = " "
+        with self.assertRaises(runner.ship.Stop):
+            codex.target(self.cfg, "sweep")
+
     def test_escalation_respects_pins_and_is_scoped_to_builder(self):
         self.cfg["_escalated"] = True
         opts = self.cfg["codex"]
