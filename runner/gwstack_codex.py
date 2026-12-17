@@ -125,6 +125,10 @@ def check(cfg, *, discovery_only=False):
         errors.append("Unknown verification policy.")
     if type(opts.get("focused_repairs", False)) is not bool:
         errors.append("Set codex.focused_repairs to true or false.")
+    if "defer_copy_review" in opts:
+        import gwstack_repair
+        if not gwstack_repair.valid_copy_bindings(opts["defer_copy_review"]):
+            errors.append("Map codex.defer_copy_review from exact display .txt paths to checks.N IDs.")
     if type(opts.get("compact_sweep", False)) is not bool:
         errors.append("Set codex.compact_sweep to true or false.")
     if type(opts.get("recover_timeout", False)) is not bool:

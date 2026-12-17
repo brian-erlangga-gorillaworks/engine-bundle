@@ -617,6 +617,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
     targets = set()
     failed_check = state.with_name("verification-hold.json")
     last_failure = None
+    fresh_failure = None
     continuation = repair.Progress() if focused and cfg["loop"].get("progress_repairs") is True else None
     cycle_limit = cycle_allowance(cfg)
     if local and "initial_sessions" in cfg["codex"]:
@@ -909,6 +910,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
             if local:
                 codex.preflight(cfg, phase)
             if phase == "sweep":
+                deferred = False
                 if not local and cfg.get("trusted_verification") is not True:
                     raise ship.Stop("Review the project checks on an isolated test host before setting "
                                     "trusted_verification: true in the CLI runner config.")
@@ -920,6 +922,13 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                 if not evidence and (compact or (reserve and reserve.previous)):
                     try:
                         evidence = await verify()
+                        if (fresh_failure and review_changes and rejected and builds == 1
+                                and not recovered and authorize_phase is None and progress is None
+                                and repair.defer_copy_review(cfg, branch, rejected, head, fresh_failure, evidence)):
+                            deferred = True
+                            planning(dict(event="deferred-copy-review", revision=head, base=rejected,
+                                          check=fresh_failure["label"]))
+                        fresh_failure = None
                         targets.clear()
                         if focused:
                             failed_check.unlink(missing_ok=True)
@@ -932,6 +941,11 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                                                 expected=getattr(failure, "expected", None),
                                                 actual=getattr(failure, "actual", None))
                             atomic_json(failed_check, last_failure)
+                            # Never authorize a deferral from persisted or model-reported evidence.
+                            fresh_failure = None
+                            if (cfg["codex"].get("defer_copy_review") and not builds
+                                    and not rejected and not repairs.data["seen"]):
+                                fresh_failure = dict(last_failure, inputs=fingerprint)
                             targets.add(label)
                             if label.endswith(".broken"):
                                 raise ship.Stop(f"Historical control {label} failed. Inspect the control before repair.")
@@ -946,7 +960,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                             raise  # Unknown verifier errors are never permission to explore.
                     if paused(cfg) or budget_left(cfg) < 1:
                         raise ship.Stop("Paused or daily limit reached during verification.")
-                if review_changes and rejected and checked_repair != head:
+                if review_changes and rejected and checked_repair != head and not deferred:
                     # Review the tested repair before another broad exploratory pass.
                     phase, early_review = "review", True
                     scope_review = "\nReview this repair and affected callers. Integration sweep is still pending."

@@ -4,9 +4,72 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
+import gwstack_review as review
 import gwstack_ship as ship
+
+
+def valid_copy_bindings(bindings):
+    """Only the external runner can designate plain display files and their golden checks."""
+    return isinstance(bindings, dict) and all(
+        isinstance(path, str) and re.fullmatch(r"(?:[\w-]+/)*[\w-]+\.txt", path, re.ASCII)
+        and isinstance(label, str) and re.fullmatch(r"checks\.[1-9][0-9]*", label)
+        for path, label in bindings.items())
+
+
+def cosmetic_copy(before, after):
+    """One short line of display words. Never infer safety from a small diff alone."""
+    if before == after or max(len(before), len(after)) > 4096:
+        return False
+    return bool(re.fullmatch(r"[A-Za-z]+(?: +[A-Za-z]+)*\n?", before)
+                and re.sub(" +", " ", before) == after)
+
+
+def defer_copy_review(cfg, branch, base, head, failure, proof):
+    """Defer only the intermediate review of a verified, single-commit copy repair."""
+    bindings = cfg["codex"].get("defer_copy_review")
+    delivery = cfg.get("delivery") or {}
+    if (not bindings or not valid_copy_bindings(bindings) or cfg.get("_strict")
+            or delivery.get("enabled") or delivery.get("publish_tickets") or not failure or not proof):
+        return False
+    label = failure.get("label")
+    if (failure.get("head") != base or proof.get("head") != head
+            or failure.get("branch") != branch or proof.get("branch") != branch
+            or not failure.get("inputs") or failure["inputs"] != proof.get("inputs")
+            or failure.get("expected") != 0 or failure.get("actual") != 42
+            or label not in bindings.values() or proof.get("scope") == "ticket"):
+        return False
+
+    def git(*args, data=None):
+        return subprocess.run(["git", *args], cwd=cfg["repo"], input=data, timeout=10,
+                              check=True, capture_output=True).stdout
+
+    try:
+        checks = proof["checks"]
+        results = {row["id"]: row["exit"] for row in checks}
+        if (len(results) != len(checks) or results.get(label) != 0
+                or not any(results.get(k) == 0 for k in ("e2e", "e2e_full"))):
+            return False
+        if git("rev-list", "--parents", "-1", head).decode().split() != [head, base]:
+            return False
+        # Inspect all committed changes, including tests, modes and live paths.
+        raw = git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--raw",
+                  "--no-abbrev", "-z", base, head)
+        header, path, end = raw.decode("utf8").split("\0")
+        old_mode, new_mode, old, new, status = header.split()
+        if (end or (old_mode, new_mode, status) != (":100644", "100644", "M")
+                or bindings.get(path) != label
+                or review.risk_reasons([path], 2, review.review_config(cfg["repo"]),
+                                       eval_watch=review.eval_watch_globs(cfg["repo"]))):
+            return False
+        sizes = git("cat-file", "--batch-check=%(objectsize)", data=f"{old}\n{new}\n".encode()).splitlines()
+        if len(sizes) != 2 or any(int(size) > 4096 for size in sizes):
+            return False
+        return cosmetic_copy(*(git("cat-file", "blob", oid).decode("utf8") for oid in (old, new)))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return False
 
 
 def correction_cases(patterns, checkpoint):
