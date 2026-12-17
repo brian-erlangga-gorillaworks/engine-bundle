@@ -511,11 +511,17 @@ and relative PNG links for each viewport. Use only the assigned folder. Record c
 and polish issues incrementally. No production inputs. Block if any required coverage is missing."""
 
     if phase == "ship":
-        # The local runner owns scheduling, remote actions, and QA. Keep the
-        # implementation contract and verification rules, with a path for detail.
+        # Local builders have no tracker or Git authority. Keep pickup safeguards
+        # and the implementation contract, but leave dispatch to the host.
         if "## 1. Build" in skill and "## 2b. Review gate" in skill:
-            skill = skill.split("Handle `/ship status`", 1)[0] + "## 1. Build\n" + (
-                skill.split("## 1. Build", 1)[1].split("## 2b. Review gate", 1)[0])
+            intro, _, build = skill.partition("## 1. Build")
+            intro = intro.partition("Handle `/ship status`")[0].split("# /ship\n", 1)[-1]
+            intro = intro.partition("Inside an explicitly approved connected feature run")[0]
+            build = build.partition("## 2b. Review gate")[0]
+            build = "\n".join(line for line in build.splitlines()
+                              if not line.startswith("`skills/gwstack-run` in the flow"))
+            skill = (intro.strip() + "\nRespect all human holds. Build UI to the approved mockups.\n\n"
+                     "## 1. Build" + build)
         task = """Build and test the requested local batch in this checkout yourself. Use .engine/plan.md,
 mark proven tickets done there. Edit only status cells, never add repair rows or change plan scope. No PRs or worktrees. Do not change contracts, protected or strict paths.
 List every edited product file including plan.md in changed_files using repo-relative slash paths,
