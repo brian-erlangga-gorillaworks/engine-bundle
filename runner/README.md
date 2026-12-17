@@ -119,7 +119,9 @@ In focused mode any failed current check goes straight to repair. The runner sto
 
 With focused repairs and intermediate review enabled, a failed check on a repair updates the next builder's target. The runner keeps the revision that started the unreviewed repair as the base for the intermediate review. Once verification passes, that reviewer sees the combined changes, including edits from earlier attempts that remain in the checkout. If the reviewer requests another correction, the next repair starts a new review range. Final review still covers the whole feature.
 
-This range lasts for one uninterrupted run. A restart uses the existing recovery checkpoints and does not reconstruct earlier review ranges. Session limits, escalation and persistent holds still apply. See the [multi-file recovery experiment](../evals/experiments/repair-chain/README.md).
+After the host records a committed repair in the external `repair-attempts.json` journal, the pending review base survives a process exit. A new invocation on the same checkout, branch and commit checks the saved ancestry and requires clean files. An outstanding failed check still calls for a builder. Otherwise, when the queue is complete, the runner repeats host verification before requesting a fresh repair verdict. It needs room for intermediate review, sweep and final review. A clean verdict or a saved request for changes closes this review range.
+
+The journal does not restart the process itself, refund interrupted sessions or authorize new work. It cannot recover edits that were never committed or a commit lost between Git completion and the journal write. A different revision cannot inherit the saved range. A parked escalation or an incomplete mapped campaign still requires reconciliation. See the [multi-file repair](../evals/experiments/repair-chain/README.md) and [process restart](../evals/experiments/restarts/README.md) experiments.
 
 #### Optional intermediate review deferral for display text
 

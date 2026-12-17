@@ -268,9 +268,29 @@ class Repairs:
         self.data.update(parked=True, due=[])
         self.save(self.path, self.data)
 
-    def advanced(self, head):
-        if self.data["seen"]:
+    def pending_review(self):
+        """Restore a review obligation, never an approval or cached proof."""
+        if "review_base" not in self.data:
+            return None
+        base, head = self.data["review_base"], self.data["head"]
+        if (not isinstance(base, str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", base)
+                or len(base) != len(head) or base == head
+                or ship.gwstack.git(self.data["repo"], "merge-base", base, head, check=False).strip() != base):
+            raise ship.Stop("Invalid pending repair review. Reconcile the saved revision range.")
+        return base
+
+    def advanced(self, head, *, review_base=None):
+        if review_base is not None:
+            self.data["review_base"] = review_base
+        if self.data["seen"] or "review_base" in self.data:
             self.data.update(head=head, parked=False, due=[], summary="", run="")
+            self.save(self.path, self.data)
+
+    def finish_review(self, head):
+        if "review_base" in self.data:
+            if self.data["head"] != head:
+                raise ship.Stop("Repair review belongs to another revision.")
+            del self.data["review_base"]
             self.save(self.path, self.data)
 
     def clear(self):

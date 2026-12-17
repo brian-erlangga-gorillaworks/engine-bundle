@@ -824,6 +824,11 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                 authorize_phase(phase, branch, current)
             if local and repairs is None:
                 repairs = repair.Repairs(cfg, branch, current, atomic_json)
+                repair_review_base = repairs.pending_review()
+                if repair_review_base:
+                    if not review_changes:
+                        raise ship.Stop("Restore focused repair review to finish the interrupted review.")
+                    ship.pin(cfg, branch, current)
             limits = gwstack.load_config(cfg["repo"])["limits"]
             status = gwstack.load_status(cfg["repo"])
             if status.get("run", {}).get("state") == "stopped":
@@ -879,6 +884,15 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                             last_failure = prior
                             rejected = current
                             instruction += f"\nReproduce and fix failed runner check {label} before the full suite."
+                if repair_review_base and not rejected:
+                    # A completed repair can lose the process before proof or a review verdict.
+                    # A matching failure above still takes precedence and needs a builder.
+                    if instruction or prevention or ship.work_left(cfg):
+                        raise ship.Stop("Reconcile outstanding work before resuming the pending repair review.")
+                    if min(remaining, budget_left(cfg)) < 3:
+                        raise ship.Stop("Pending repair review needs three sessions including sweep and final review.")
+                    rejected, phase, head = repair_review_base, "sweep", current
+                    continue
                 if rejected:
                     owners.clear(cfg["repo"])
                 if local and not builds and not rejected:
@@ -973,6 +987,8 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                     reviews += 1
                     codex.preflight(cfg, phase)
                 else:
+                    if deferred:
+                        repairs.finish_review(head)
                     repair_review_base = None
                     sweeps += 1
             escalated = local and phase == "ship" and repairs.due
@@ -1126,7 +1142,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                     authorize_phase(phase, branch, head)
                     progress.committed(head)
                 if local:
-                    repairs.advanced(head)
+                    repairs.advanced(head, review_base=repair_review_base)
                     if recovered:
                         recovery_path.unlink(missing_ok=True)
                 instruction = ship.work_left(cfg)
@@ -1184,6 +1200,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                     if rep.get("verdict") == "clean":
                         if ship.work_left(cfg) or paused(cfg):
                             raise ship.Stop("Queue changed or paused during repair review.")
+                        repairs.finish_review(head)
                         checked_repair, phase, scope_review = head, "sweep", ""
                         continue
                 if rep.get("verdict") == "clean":
@@ -1224,6 +1241,8 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                     remember(rep)
                     atomic_json(hold, {"branch": branch, "head": head, "summary": str(rep.get("summary", ""))[:1000],
                                        "findings": rep.get("findings", [])})
+                    if local:
+                        repairs.finish_review(head)
                 if rep.get("verdict") != "changes":
                     raise ship.Stop(rep.get("summary") or "Independent review blocked.")
                 problem = "Resolve the independent review finding."

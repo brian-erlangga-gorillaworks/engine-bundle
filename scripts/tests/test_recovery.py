@@ -1,8 +1,10 @@
-"""Timeout checkpoints only touch disposable local feature checkouts."""
+"""Recovery checkpoints only touch disposable local feature checkouts."""
+import asyncio
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gwstack_factory as factory
@@ -26,6 +28,63 @@ class RecoveryTest(unittest.TestCase):
             recovery.resume(*self.args, self.snapshot)
         self.assertEqual(factory.git(self.repo, "rev-parse", "HEAD"), self.args[2])
         self.assertFalse(factory.git(self.repo, "diff", "--cached", "--name-only"))
+
+    def review_checkpoint(self):
+        cfg, branch, base = self.args
+        (self.repo / "service.py").write_text("repaired = True\n")
+        self.plan.write_text(factory.PLAN.replace("| ready |", "| done |"))
+        factory.git(self.repo, "commit", "-qam", "Repair product")
+        head = factory.git(self.repo, "rev-parse", "HEAD")
+        r = factory.r
+        journal = r.repair.Repairs(cfg, branch, base, r.atomic_json)
+        journal.advanced(head, review_base=base)
+        return head
+
+    def test_saved_review_range_is_scoped_and_consumed_at_exact_head(self):
+        cfg, branch, base = self.args
+        head = self.review_checkpoint()
+        r = factory.r
+        def load(config=cfg, name=branch, revision=head):
+            return r.repair.Repairs(config, name, revision, r.atomic_json)
+
+        self.assertEqual(load().pending_review(), base)
+        self.assertIsNone(load(name="feature/other").pending_review())
+        self.assertIsNone(load(revision=base).pending_review())
+        self.assertIsNone(load(config=dict(cfg, repo=str(self.repo.parent))).pending_review())
+        with self.assertRaises(r.ship.Stop):
+            load().finish_review(base)
+        self.assertEqual(load().pending_review(), base)
+        load().finish_review(head)
+        self.assertIsNone(load().pending_review())
+
+    def test_invalid_review_range_cannot_trigger_a_session(self):
+        cfg, branch, _ = self.args
+        head = self.review_checkpoint()
+        r = factory.r
+        journal = r.repair.Repairs(cfg, branch, head, r.atomic_json)
+        for base in (None, head, "HEAD^", "0" * 40, [], "--all"):
+            with self.subTest(base=base):
+                journal.data["review_base"] = base
+                with self.assertRaisesRegex(r.ship.Stop, "Invalid pending repair review"):
+                    journal.pending_review()
+
+    def test_pending_review_refuses_disabled_policy_new_scope_or_low_budget(self):
+        cfg, branch, base = self.args
+        head = self.review_checkpoint()
+        r = factory.r
+        for enabled, text, budget, reason in (
+                (False, "", 4, "Restore focused repair review"),
+                (True, "new request", 4, "Reconcile outstanding work"),
+                (True, "", 2, "three sessions")):
+            notes = []
+            cfg["codex"].update(focused_repairs=True, review_repairs=enabled, run_sessions=budget)
+            with self.subTest(reason=reason), patch.object(r.codex, "invoke") as invoke:
+                steps = asyncio.run(r.loop(cfg, text=text, notify=notes.append))
+                self.assertFalse(r.completed(steps))
+                invoke.assert_not_called()
+                self.assertIn(reason, notes[-1])
+                self.assertEqual(r.spent_today(cfg), 0)
+                self.assertEqual(r.repair.Repairs(cfg, branch, head, r.atomic_json).pending_review(), base)
 
     def test_checkpoint_only_local_planned_edits_tests_and_status(self):
         self.plan.write_text(factory.PLAN.replace("| ready |", "| done |", 1))
