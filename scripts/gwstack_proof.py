@@ -416,7 +416,7 @@ def _isolated(cfg, branch, head, jobs, policy, priority, check, guard, first_fai
             index, group = item
             path = paths[index]
             if not Path(path).exists():
-                subprocess.run(["git", "clone", "--quiet", "--no-local", "--single-branch",
+                subprocess.run(["git", "clone", "--quiet", *gwstack.clone_conversion(repo), "--no-local", "--single-branch",
                                 "--branch", branch, "--", str(Path(repo).resolve()), path],
                                check=True, capture_output=True, timeout=90)
                 gwstack.git(path, "remote", "remove", "origin")

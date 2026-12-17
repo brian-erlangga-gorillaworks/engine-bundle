@@ -620,6 +620,15 @@ def counted_lines(numstat: str, project: dict | None = None) -> tuple[int, int]:
 
 # ---------------------------------------------------------------- worktrees
 
+def clone_conversion(repo):
+    """Keep frozen verifier bytes identical when Windows checkouts override the user's Git defaults."""
+    if os.name == "nt":
+        eol = git(repo, "config", "--get", "core.autocrlf", check=False).strip().lower()
+        if eol in ("false", "true", "input"):
+            return ["--config", "core.autocrlf=" + eol]
+    return []
+
+
 def git(repo: str, *args: str, check: bool = True) -> str:
     import subprocess
     return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, encoding="utf-8").stdout

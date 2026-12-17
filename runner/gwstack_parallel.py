@@ -56,7 +56,8 @@ def select(cfg, budget, *, skip=()):
 
 def _clone(repo, branch, head, target):
     # Keep history inside this sandbox. Shared alternates point outside the worker workspace.
-    gwstack.git(repo, "clone", "-q", "--no-local", "--no-tags", "--single-branch", "--branch", branch, repo, str(target))
+    gwstack.git(repo, "clone", "-q", *gwstack.clone_conversion(repo), "--no-local", "--no-tags", "--single-branch",
+                "--branch", branch, repo, str(target))
     gwstack.git(str(target), "remote", "remove", "origin")
     for key in ("user.name", "user.email"):
         value = gwstack.git(repo, "config", "--get", key, check=False).strip()
@@ -124,7 +125,7 @@ def _refresh_repair(cfg, worker, branch, old, tip, live, paths, target):
     return revision
 
 
-def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=None, base=None, guard=None):
+def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=None, base=None, guard=None, repair=False):
     repo = cfg["repo"]
     base = base or head
     keys = [k for k, _ in picks]
@@ -137,7 +138,7 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
         worker = str(root / str(index))
         tip = gwstack.git(worker, "rev-parse", "HEAD").strip()
         report = ship.result(step, "ship", branch, tip)
-        if "ticket_checks" in cfg["codex"]:
+        if "ticket_checks" in cfg["codex"] and not repair:
             if report["outcome"] != "done" or tip == head or step.get("reviewed_head") != tip:
                 raise ship.Stop(f"Worker {key} lacks a fresh review for its current commit.")
         elif (report["outcome"] != "done" or tip == head or
@@ -155,12 +156,13 @@ def _integrate(cfg, root, branch, head, picks, results, paused, *, authorize=Non
                                          "--no-textconv", "--no-renames", base, tip])
         subprocess.run(["git", "-C", str(stage), "apply", "--index", "-"], input=patch,
                        check=True, capture_output=True)
-    _mark(stage / ".engine/plan.md", keys)
-    gwstack.git(str(stage), "add", ".engine/plan.md")
+    if not repair:
+        _mark(stage / ".engine/plan.md", keys)
+        gwstack.git(str(stage), "add", ".engine/plan.md")
     tree = gwstack.git(str(stage), "write-tree").strip()
     combined = _changes(str(stage), head, tree)
     paths = list(combined)
-    if not combined.pop(".engine/plan.md", None) or combined != expected:
+    if (not repair and not combined.pop(".engine/plan.md", None)) or combined != expected:
         raise ship.Stop("Combined patch differs from the worker commits.")
     project = gwstack.size_config(repo)
     size = gwstack.counted_lines(gwstack.git(str(stage), "diff", "--no-renames", "--numstat", head, tree), project)[0]

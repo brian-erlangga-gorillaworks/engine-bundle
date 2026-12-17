@@ -19,6 +19,52 @@ receipts cover only that ticket. Integrated QA still runs all configured command
 private cases on the trusted checkout. Missing private files or executable checks block
 preflight. Never copy client data into a ticket clone or publish it.
 
+## Parallel repairs after integration
+
+Keep ticket feedback with the original ticket builder. Independent tickets already have
+their own build and review loops. To allow parallel feature repairs on a local Codex
+run, enable focused repairs, repair review and mapped ticket checks. In the external
+profile list the isolated resources owned by each eligible completed ticket.
+
+```yaml
+codex:
+  parallel_builders: 2
+  focused_repairs: true
+  review_repairs: true
+  ticket_checks:
+    T1: [checks.1, test]
+    T2: [checks.2, test]
+  repair_owners:
+    T1: [disposable-service]
+    T2: [isolated-browser-stub]
+  repair_checks:
+    T1: [checks.1]
+    T2: [checks.2]
+```
+
+Each resource list describes the state a repair or its tests can touch. Include shared
+databases, ports, generated outputs and fixtures. Only declare independence after testing
+isolation. The optional repair_checks lists must be subsets of the existing ticket checks.
+Shared checks still run at integration. The planner can only select these owners and their
+plan paths, plus the corresponding pending regression folders. It never accepts paths or
+commands from reports. No new ticket is created.
+
+For a complete sweep, associate a finding with an owner only when the fix is local. For
+an integrated low-risk review, put `[owner=T1 case=CASE-7]` at the start of the evidence
+and bind the same case to the cause in patterns. One diagnostic per required finding.
+Missing bindings, repeated causes across owners, overlapping paths, prerequisites, shared
+resources, private inputs, escalation, or insufficient room for all builders plus three
+verification sessions keep the original single repair. A resumed hold also stays serial.
+
+On a split, each builder runs in a clean clone. The runner checks each assigned subset,
+then validates the combined patch, risk and limits before a single local integration.
+A failed lane holds the batch. The full verification suite, independent combined review,
+campaign confirmation and final review are still mandatory. The batch never pushes or
+closes issues. Inspect planning_events, active_agents and repair_owner in the ledger
+to distinguish planned concurrency from actual overlapping sessions. Compare elapsed
+time, uncached input, failed attempts and escapes on the same initial defects before
+expanding this profile. Keep parallel repairs off by omitting repair_owners.
+
 ## Subscription controls
 
 Use a separate OS account for each native CLI login. The runner rejects alternative authentication and checks the exact model and effort before every launch. Login status cannot prove what happens at a usage limit. The operator must confirm a hard stop at the included allowance in [ChatGPT](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan) or [Claude](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans). Rule out existing credits, pooled workspace credits and automatic overages. Disabling auto-recharge alone is insufficient. If the provider cannot enforce this limit or the operator cannot confirm it, leave the worker disabled.

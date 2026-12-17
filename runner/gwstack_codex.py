@@ -485,6 +485,8 @@ git writes, remote operations, deployments or permission changes. Omit personal 
             if (cfg.get("_proof") or {}).get("scope") == "ticket":
                 playbook = playbook.replace("each executable check", "each assigned executable check").replace(
                     "entire change or contract", "entire change or assigned contract")
+            import gwstack_repair_batch
+            playbook += gwstack_repair_batch.hint(cfg, phase)
             return compose(guidance=common, playbook=playbook, requirements=selected,
                            task=qa.evidence(cfg) + cfg.get("_scope_review", ""), review=str(diff))
     engine = Path(cfg["engine"])
@@ -546,6 +548,8 @@ including slow success, failure, retry and overlapping actions when applicable. 
 effects, accessible names, keyboard focus, visible feedback and layout at supported widths.
 Use one batched local probe and concise failures. Reuse existing tests where they already
 cover these combinations. Keep previous regressions intact. The host verifies the full suite."""
+        if cfg.get("_repair_owner"):
+            task += "\nRepair only the provided cause group. The plan stays unchanged. No sibling edits."
         if "_repair_targets" in cfg:
             if cfg["_repair_targets"]:
                 task += "\nPrioritize these runner checks: " + ", ".join(cfg["_repair_targets"])[:900]
@@ -624,6 +628,9 @@ For Playwright, reuse existing probes or import browserBatch from the engine's e
 Pass (browser, [{id, options, isolated, run}], {workers}). run(context) must assert outcomes, clean up
 its own fixtures and return true. Default to one worker. Use up to three only for measured gains with
 isolated:true, separate origins, data and evidence. Inspect all failures in error.results."""
+    if phase == "sweep":
+        import gwstack_repair_batch
+        task += gwstack_repair_batch.hint(cfg, phase)
     guidance = f"""Read relevant sections of {path} and {engine}/ENGINE.md as needed.
 --- playbook ---
 """

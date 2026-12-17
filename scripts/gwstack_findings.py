@@ -51,6 +51,8 @@ def collect(repo, branch, head, run, *, imported=False, required=False):
                 or item.get("severity") not in ("blocking", "polish")):
             raise ship.Stop("Ambiguous sweep findings. Inspect the report.")
         found[item["id"]] = {"severity": item["severity"], "title": " ".join(item["title"].split())[:240]}
+        if isinstance(item.get("owner"), str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", item["owner"]):
+            found[item["id"]]["owner"] = item["owner"]
         if "priority" in item:
             level = item["priority"]
             if level not in ("red", "yellow") or (level == "red" and item["severity"] != "blocking"):

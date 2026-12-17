@@ -458,6 +458,8 @@ async def paid(cfg, budget, job):
             step["coverage"] = cfg["_sweep_scope"]["kind"]
         if cfg.get("_repair_review"):
             step.update(repair_review=True, review_base=cfg["_pr_base"])
+        if cfg.get("_repair_owner"):
+            step.update(repair_owner=cfg["_repair_owner"], repair_base=cfg["_pr_base"])
         if cfg.get("_ticket"):
             step.update(ticket=cfg["_ticket"], review_base=cfg.get("_pr_base"))
         log_step(cfg, step)
@@ -615,6 +617,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     units = local and "ticket_checks" in cfg["codex"]
     active_units = {}
     planning_events = []
+    repair_source = None
 
     def integrated(revision):
         nonlocal head
@@ -978,8 +981,16 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                 mode = "once strict " if cfg.get("_strict") else "once "
                 task = mode + (instruction + "\n" + prevention).strip() if phase == "ship" else f"Check {branch} at {head}."
                 job = lambda: runner(scoped, phase, task, budget)
+            batch = []
+            if (phase == "ship" and rejected and focused and review_changes and repair_source
+                    and not escalated and not recovered and not text and not last_failure
+                    and rejected == head == repair_source[0].get("head")):
+                import gwstack_repair_batch
+                batch = gwstack_repair_batch.plan(scoped, *repair_source, budget)
+                if not batch and scoped["codex"].get("repair_owners"):
+                    planning(dict(event="single-repair", revision=head))
             snapshot = None
-            if (local and phase == "ship" and not recovered and not escalated
+            if (local and phase == "ship" and not recovered and not escalated and not batch
                     and cfg["codex"].get("recover_timeout") is True):
                 import gwstack_recovery as recovery
                 snapshot = recovery.capture(cfg, branch, head)
@@ -988,8 +999,14 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if progress:
                 progress.before(phase, head)
                 authorize_phase(phase, branch, head)
-            step = await paid(scoped, budget, job)
-            history.append(step)
+            if batch:
+                step = await gwstack_repair_batch.run(
+                    scoped, branch, head, batch, repair_source[1], runner, paid, history,
+                    unit_check, paused, authorize_phase, unit_activity, planning)
+            else:
+                step = await paid(scoped, budget, job)
+                history.append(step)
+            repair_source = None
             remaining -= step["sessions" if local else "cost_usd"]
             if remaining < -0.000001 or step.get("cost_unknown"):
                 raise ship.Stop("Run budget exceeded or CLI cost unavailable. Check the spend ledger.")
@@ -1160,6 +1177,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     and rep["golden"]["pass"] == rep["golden"]["total"]
                     and (rep.get("pipeline_eval") or {"passed": True})["passed"])):
                 extend(rep, checkpoint)
+            repair_source = (rep, checkpoint)
             rejected = head
             instruction = f"{problem} At {head}: {str(rep.get('summary', ''))[:1000]}"
             if phase == "review":
