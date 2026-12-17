@@ -617,6 +617,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
     targets = set()
     failed_check = state.with_name("verification-hold.json")
     last_failure = None
+    sibling_checks = ()
     fresh_failure = None
     continuation = repair.Progress() if focused and cfg["loop"].get("progress_repairs") is True else None
     cycle_limit = cycle_allowance(cfg)
@@ -941,9 +942,10 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                                                 expected=getattr(failure, "expected", None),
                                                 actual=getattr(failure, "actual", None))
                             atomic_json(failed_check, last_failure)
+                            sibling_checks = failure.sibling_checks
                             # Never authorize a deferral from persisted or model-reported evidence.
                             fresh_failure = None
-                            if (cfg["codex"].get("defer_copy_review") and not builds
+                            if (not sibling_checks and cfg["codex"].get("defer_copy_review") and not builds
                                     and not rejected and not repairs.data["seen"]):
                                 fresh_failure = dict(last_failure, inputs=fingerprint)
                             targets.add(label)
@@ -1015,7 +1017,9 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
                 scoped["_verified_cases"] = evidence["cases"]
             if phase == "ship" and focused and rejected:
                 pinned = (cfg.get("verification_lanes") or {}).get("priority", [])
-                scoped["_repair_targets"] = list(dict.fromkeys([*pinned, *sorted(targets)]))
+                # Evidence from sibling checks is valid only on the revision that failed.
+                siblings = sibling_checks if last_failure and last_failure["head"] == head else ()
+                scoped["_repair_targets"] = list(dict.fromkeys([*pinned, *sorted(targets), *siblings]))
             if escalated:
                 scoped["_escalated"] = True
                 codex.target(scoped, phase)  # Respect explicit pins before spending a session.

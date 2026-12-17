@@ -221,6 +221,47 @@ elif name in ('first', 'second'):
                           env={"test": "1"}, prefix=["sandbox"])
             self.assertEqual(job.call_count, 2)
 
+    def test_parallel_golden_failures_keep_order_and_only_observed_defects(self):
+        self.config.write_text(self.config.read_text() +
+                               "verification_parallel: [checks.1, checks.2, checks.3, checks.4]\n")
+        self.contract.write_text("checks:\n" + "".join(
+            f"  - kind: command\n    check: item {i}\n    run: python verify.py {i}\n"
+            for i in range(1, 6)))
+        args = self.cfg, "feature/demo", "head", proof.plan(self.repo)[2]
+        for codes, expected in [((42, 0, 42, 42), ("checks.3", "checks.4")),
+                                ((42, 1, 42, 0), ()), ((1, 42, 0, 0), ()), ((42, 0, 0, 0), ())]:
+            finished = threading.Event()
+
+            def job(argv, repo, env, limit, label, prefix):
+                if label == "e2e":
+                    return 0, None
+                if label == "checks.4":
+                    finished.set()
+                if label == "checks.1":
+                    self.assertTrue(finished.wait(5))
+                return codes[int(label[-1])-1], None
+
+            with self.subTest(codes=codes), patch.object(proof.ship, "pin"), \
+                    patch.object(proof, "_job", side_effect=job) as observed:
+                with self.assertRaises(proof.CheckFailed) as caught:
+                    proof.run(*args)
+                self.assertEqual(caught.exception.label, "checks.1")
+                self.assertEqual(caught.exception.actual, codes[0])
+                self.assertEqual(caught.exception.sibling_checks, expected)
+                self.assertCountEqual([c.args[4] for c in observed.call_args_list],
+                                      ["e2e", "checks.1", "checks.2", "checks.3", "checks.4"])
+
+    def test_golden_setup_error_cannot_be_hidden_by_a_parallel_defect(self):
+        def check(job):
+            if job[0] == "checks.1":
+                failure = proof.CheckFailed("red")
+                failure.label, failure.actual = job[0], 42
+                raise failure
+            raise proof.ship.Stop("test host unavailable")
+
+        with self.assertRaisesRegex(proof.ship.Stop, "test host unavailable"):
+            proof._parallel_checks(check, [("checks.1", [], 0), ("checks.2", [], 0)])
+
     def test_missing_or_nested_blank_expectations_and_path_escape(self):
         for expect in ("", "    expect: {x: [null]}\n", "    expect: {x: {y: ''}}\n"):
             self.contract.write_text("files:\n  - scenario: walk\n    path: [go]\n" + expect)

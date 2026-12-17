@@ -26,6 +26,29 @@ PIPELINE = "python3 <engine>/scripts/gwstack_pipeline_eval.py run --repo ."
 class CheckFailed(ship.Stop):
     """A check returned the wrong exit code. Setup errors still stop immediately."""
 
+    sibling_checks: tuple[str, ...] = ()
+
+
+def _parallel_checks(check, batch):
+    """Keep the primary failure in plan order and collect only confirmed sibling defects."""
+    with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+        if not all(label.startswith("checks.") and expected == 0 for label, _, expected in batch):
+            return list(pool.map(check, batch))
+        futures = [pool.submit(check, job) for job in batch]
+        rows, failures = [], []
+        for future in futures:
+            try:
+                rows.append(future.result())
+            except CheckFailed as failure:
+                failures.append(failure)
+    if failures:
+        # Only an explicit product-failure exit qualifies. Never pass command text or output.
+        primary = failures[0]
+        if all(f.actual == 42 for f in failures):
+            primary.sibling_checks = tuple(f.label for f in failures[1:])
+        raise primary
+    return rows
+
 
 def environment(extra=()):
     """Do not pass the runner's model, publishing or tracker credentials to tests."""
@@ -529,9 +552,7 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
             if width == 1:
                 results.append(check(batch[0]))
             else:
-                # map reports results and failures in plan order. Join before checking the shared checkout.
-                with ThreadPoolExecutor(max_workers=width) as pool:
-                    results.extend(pool.map(check, batch))
+                results.extend(_parallel_checks(check, batch))
         finally:
             if callable(archive):
                 archive(repo)

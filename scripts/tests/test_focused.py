@@ -255,6 +255,29 @@ class FocusedTest(unittest.TestCase):
         self.assertFalse((state / "verification-hold.json").exists())
         self.assertEqual(json.loads((state / "ship.json").read_text())["sweeps"], 1)
 
+    def test_parallel_defects_reach_one_builder_and_expire_after_that_revision(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.cfg = factory.setup(Path(temp), 2, False, resilience=True, adaptive=True, qualification=True)
+            self.cfg["codex"].update(parallel_builders=1, review_repairs=True)
+            self.repo = Path(self.cfg["repo"])
+            received = []
+
+            def handler(scoped, phase, prompt, report):
+                if phase == "ship" and "_repair_targets" in scoped:
+                    received.append(scoped["_repair_targets"])
+                    self.assertIn("Prioritize these runner checks: " + ", ".join(received[-1]), prompt)
+                    (self.repo / "service.py").write_text(f"# revision {len(received)}\n")
+                    report["changed_files"] = ["service.py"]
+
+            def job(argv, repo, env, timeout, label, prefix):
+                failed = ((len(self.phases) == 1 and label in ("checks.1", "checks.2"))
+                          or (len(self.phases) == 2 and label == "e2e"))
+                return (42 if failed else 0), None
+
+            self.assertTrue(self.exercise(handler, job), self.notes)
+            self.assertEqual(received, [["checks.1", "checks.2"], ["checks.1", "e2e"]])
+            self.assertEqual(self.phases, ["ship", "ship", "ship", "review", "sweep", "review"])
+
     def test_review_repair_before_another_full_sweep(self):
         self.cfg["codex"]["review_repairs"] = True
         self.cfg["codex"]["initial_sessions"] = 9
