@@ -260,6 +260,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
 
     mapping = cfg["codex"]["ticket_checks"]
     jobs, _, fingerprint = proof.plan(cfg["repo"])
+    proof.ticket_policy(cfg, jobs)
     known = {label for label, _, _ in jobs}
     passes = 2 if (cfg.get("delivery") or {}).get("publish_tickets") is True else 1
     cost = 1 + passes
@@ -270,6 +271,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
         if (not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i in known for i in ids)
                 or len(set(ids)) != len(ids)):
             raise ship.Stop(f"Map {key} to distinct approved check IDs before dispatch.")
+        proof.portable_checks(cfg, ids, jobs)
     if len(picks) > 1 and len({label for key, _ in picks for label in mapping[key]}) != sum(
             len(mapping[key]) for key, _ in picks):
         raise ship.Stop("Shared checks require serial ticket work or a single combined change.")
@@ -308,6 +310,7 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             if (not isinstance(labels, list) or not labels or any(not isinstance(i,str) or i not in known for i in labels)
                     or len(labels) != len(set(labels))):
                 raise ship.Stop(f"Map {key} to distinct approved check IDs before dispatch.")
+            proof.portable_checks(cfg, labels, jobs)
             if any(queue._overlap(queue._paths(paths), queue._paths(p)) or set(labels) & set(mapping[k])
                    for k, (p, _) in running.items()):
                 continue
@@ -332,6 +335,8 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
             guard("ship")
             _clone(repo, branch, head, root / "0")
             worker = dict(cfg, repo=str(root / str(i)), _ticket=key, _allowed_paths=paths, _pr_base=head)
+            if proof.portable_checks(cfg, mapping[key], jobs):
+                worker["_ticket_inputs"] = proof.TicketInputs(repo, key, mapping[key], fingerprint)
             # A tracked starter status can still say paused. Only the guarded parent
             # supplies live run state to a new private checkout.
             guard("ship")
@@ -370,6 +375,8 @@ async def reviewed(cfg, branch, head, picks, runner, reviewer, paid, paused, his
                     raise ship.Stop("Ticket checkout is paused.")
                 worker["_phase"] = phase
                 worker["_cli_activity"] = lambda target: activity(key, phase, target)
+                if "_ticket_inputs" in worker and callable(cfg.get("_unit_scope")):
+                    cfg["_unit_scope"](worker["repo"])
                 codex.preflight(worker, phase)
                 step = await paid(worker, 1, job)
                 step.update(unit=key, unit_phase=phase, unit_base=head)

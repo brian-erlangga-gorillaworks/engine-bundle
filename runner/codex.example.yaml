@@ -27,6 +27,9 @@ codex:
   # ticket_checks:
   #   DEMO-2: [checks.1]
   #   DEMO-3: [checks.2]
+  # Optional when private fixtures stay on the host. Use only self-contained
+  # product checks with available runtimes, never mocks or private inputs.
+  # portable_ticket_checks: [checks.1, checks.2]
   # review_repairs: true  # focused repairs only, also works on a previously built feature
   timeout_seconds: 1800  # hard cap, even during active work
   idle_seconds: 0  # optional inactivity cutoff, e.g. 210

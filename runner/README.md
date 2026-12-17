@@ -2,6 +2,23 @@
 
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md) · [Approved Desk feature runs](../docs/desk-feature.md) · [Linear progress](../docs/desk-feature.md#optional-linear-progress)
 
+## Ticket checks with private acceptance inputs
+
+Keep private inputs untracked on the trusted feature checkout. Before dispatch, install the
+test runtime where a clean clone can use it. For example, verify that Node can resolve
+Playwright from the worker environment and that the matching browser is installed.
+Use the external profile's `codex.portable_ticket_checks` only after testing every listed
+command on a clean clone. Map each active ticket to a subset using `codex.ticket_checks`
+or approved trace links. Choose independent product checks from `checks.N` with no
+dependency on private data, prototype pages or the full scoring pipeline. Check the
+actual scripts and their dependencies. The allowlist is an operator assertion, not a sandbox.
+
+The runner validates the complete contract on the host, compares inputs and driver files
+in the clone, and runs the assigned checks and their negative controls there. Ticket
+receipts cover only that ticket. Integrated QA still runs all configured commands and
+private cases on the trusted checkout. Missing private files or executable checks block
+preflight. Never copy client data into a ticket clone or publish it.
+
 ## Subscription controls
 
 Use a separate OS account for each native CLI login. The runner rejects alternative authentication and checks the exact model and effort before every launch. Login status cannot prove what happens at a usage limit. The operator must confirm a hard stop at the included allowance in [ChatGPT](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan) or [Claude](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans). Rule out existing credits, pooled workspace credits and automatic overages. Disabling auto-recharge alone is insufficient. If the provider cannot enforce this limit or the operator cannot confirm it, leave the worker disabled.

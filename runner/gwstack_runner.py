@@ -535,6 +535,9 @@ def check_acceptance(cfg):
         print("Repair pending. QA requires prevention checks and a fresh sweep and review.")
     else:
         jobs, _, _ = proof.plan(repo)
+        if (cfg.get("codex", {}).get("portable_ticket_checks") is not None or
+                (feature_gate.enabled(cfg) and (Path(repo) / ".engine/golden/files").is_dir())):
+            proof.ticket_policy(feature_gate.automatic(cfg), jobs)
         policy = proof.lane_policy(cfg)
         if policy:
             if gwstack.load_config(repo).get("verification_parallel"):

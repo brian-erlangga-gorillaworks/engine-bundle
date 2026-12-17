@@ -248,7 +248,13 @@ def preflight(cfg, spell):
         if not Path(repo, ".engine", "plan.md").is_file():
             raise ship.Stop("Adopt a local .engine/plan.md before running ship.")
         ship.work_left(cfg)  # Also validate the local queue when a request was passed explicitly.
-        ship.contract_size(repo)
+        if "_ticket_inputs" not in cfg:
+            ship.contract_size(repo)
+    if "_ticket_inputs" in cfg:
+        import gwstack_proof as proof
+        if not cfg.get("_ticket") or not isinstance(cfg["_ticket_inputs"], proof.TicketInputs):
+            raise ship.Stop("Invalid isolated ticket binding.")
+        proof._ticket_plan(cfg)
 
 
 def schema(phase):

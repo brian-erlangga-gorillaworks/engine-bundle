@@ -26,9 +26,9 @@ def base_revision(cfg):
     raise r.ship.Stop("Missing review base.")
 
 
-def scope(repo):
+def scope(repo, *, contract_repo=None):
     # Freeze the approved checks and their local drivers. New prevention cases may accumulate.
-    jobs, hashes, _ = r.proof.recovery_inputs(repo)
+    jobs, hashes, _ = r.proof.recovery_inputs(contract_repo or repo)
     root = Path(repo).resolve()
     drivers = {}
     for _, argv, _ in jobs:
@@ -65,8 +65,8 @@ def validate_ticket_drivers(repo, rows):
                                          "Supply the test before approval and separate writable files.")
 
 
-def confirm_unit_scope(repo, expected):
-    if scope(repo) != expected:
+def confirm_unit_scope(repo, expected, *, contract_repo=None):
+    if scope(repo, contract_repo=contract_repo) != expected:
         raise r.ship.Stop("Ticket changed the approved verification drivers.")
 
 
@@ -94,6 +94,9 @@ def describe(cfg):
     plan = (repo / ".engine/plan.md").read_text(encoding="utf-8-sig")
     rows = r.gwstack.plan_tickets(plan, strict=True)
     require(rows, "Missing local tickets.")
+    if opts.get("portable_ticket_checks") is not None or (opts.get("ticket_checks") and
+                                                          (repo / ".engine/golden/files").is_dir()):
+        r.proof.ticket_policy(cfg, r.proof.recovery_inputs(repo)[0])
     if opts.get("ticket_checks"):
         validate_ticket_drivers(repo, rows)
     base = base_revision(cfg)
@@ -285,8 +288,12 @@ async def run(config, expected, *, emit=None):
             except Exception:
                 raise r.ship.Stop("Approval or proof changed. Inspect uncommitted changes.") from None
 
-        def unit_scope(repo):
-            confirm_unit_scope(repo, spec["scope"])
+        def unit_scope(checkout):
+            if opts.get("portable_ticket_checks") is not None:
+                # Check driver bytes in the clone, while only the host reads private samples.
+                confirm_unit_scope(checkout, spec["scope"], contract_repo=repo)
+            else:
+                confirm_unit_scope(checkout, spec["scope"])
 
         scoped = dict(cfg, _pr_base=spec["base"], _before_commit=before_commit, _unit_scope=unit_scope)
         # Guidance accompanies an approved job. It never participates in ticket selection.

@@ -156,8 +156,120 @@ def recovery_inputs(repo):
     return jobs, hashes, correct.inventory(repo)
 
 
+def portable_checks(cfg, labels, jobs):
+    """External opt-in. Only independently runnable, approved checks may use a private host contract."""
+    allowed = cfg["codex"].get("portable_ticket_checks")
+    if allowed is None:
+        return False
+    known = {name for name, _, _ in jobs if name.startswith("checks.") and name[7:].isdigit()}
+    if (not isinstance(allowed, list) or not allowed
+            or any(type(name) is not str or name not in known for name in allowed)
+            or len(set(allowed)) != len(allowed) or not isinstance(labels, (list, tuple, frozenset))
+            or not labels or any(type(k) is not str or k not in allowed for k in labels)
+            or len(set(labels)) != len(labels)):
+        raise ship.Stop("Map this ticket to approved portable checks before dispatch.")
+    for name, argv, _ in jobs:
+        if name.removesuffix(".broken") in labels:
+            for arg in argv:
+                value = arg.replace("\\", "/").lower()
+                if ("golden/files" in value or "gwstack_pipeline_eval.py" in value
+                        or ".engine/mocks" in value or ".." in value.split("/")
+                        or (Path(arg).is_absolute() and Path(arg).resolve().is_relative_to(Path(cfg["repo"]).resolve()))):
+                    raise ship.Stop(f"{name} requires private or prototype evidence. Choose a portable product check.")
+    return True
+
+
+def ticket_policy(cfg, jobs):
+    """Check the active queue before allocating a builder or claiming a tracker issue."""
+    mapping = cfg["codex"].get("ticket_checks")
+    if cfg["codex"].get("portable_ticket_checks") is None:
+        repo = Path(cfg["repo"])
+        if mapping and (repo / ".engine/golden/files").is_dir():
+            # Ignored files are absent from fresh clones. Check only inputs actually in the contract.
+            tracked = set(gwstack.git(str(repo), "ls-files", "-z", "--", ".engine/golden/files").split("\0"))
+            for name, _ in recovery_inputs(repo)[1]:
+                rel = Path(name).as_posix()
+                if rel.startswith("golden/files/") and ".engine/" + rel not in tracked:
+                    raise ship.Stop("Private inputs stay on the host. Approve portable ticket checks before dispatch.")
+        return
+    if not isinstance(mapping, dict) or not mapping:
+        raise ship.Stop("Portable checks require ticket mappings.")
+    repo = Path(cfg["repo"])
+    if gwstack.git(str(repo), "ls-files", "--", ".engine/golden/files"):
+        raise ship.Stop("Keep private inputs untracked before creating portable clones.")
+    rows = gwstack.plan_tickets((repo / ".engine/plan.md").read_text(encoding="utf-8-sig"), strict=True)
+    for row in rows:
+        if row["state"] in ("ready", "todo"):
+            portable_checks(cfg, mapping.get(row["id"]), jobs)
+
+
+class TicketInputs:
+    """Host-side contract only. The child process receives neither a private path nor fixture bytes."""
+
+    def __init__(self, primary, ticket, labels, fingerprint):
+        self.primary = primary
+        self.ticket = ticket
+        self.labels = frozenset(labels)
+        self.fingerprint = fingerprint
+
+    def inputs(self, repo):
+        # Resolve private samples exclusively from the trusted feature. Never follow candidate
+        # declarations into the host. All materialized inputs and candidate drivers must agree.
+        _, jobs, count, hashes = _inputs(self.primary)
+        root = Path(repo).resolve()
+        eng = root / ".engine"
+        for name, expected in hashes:
+            path = eng / name
+            if name == "context.json":
+                continue
+            if Path(name).parts[:2] == ("golden", "files"):
+                if os.path.lexists(path):
+                    raise ship.Stop("Private fixture paths must be absent from portable ticket clones.")
+                continue
+            if path.resolve() != path or not path.is_file() or _digest(path) != expected:
+                raise ship.Stop("Ticket verification inputs differ from the host.")
+        for name in ("context.json", "evals/pipeline.yaml"):
+            if (eng / name).is_file() != (Path(self.primary) / ".engine" / name).is_file():
+                raise ship.Stop("Ticket verification manifest changed.")
+        if context.fingerprint(repo) != dict(hashes).get("context.json", ""):
+            raise ship.Stop("Ticket intent differs from the host.")
+        return jobs, count, hashes
+
+
+def _ticket_plan(cfg):
+    bound = cfg.get("_ticket_inputs")
+    if not isinstance(bound, TicketInputs):
+        return plan(cfg["repo"])
+    if cfg.get("_ticket") != bound.ticket:
+        raise ship.Stop("Isolated checks belong to a different ticket.")
+    jobs, count, hashes = bound.inputs(cfg["repo"])
+    host, root = Path(bound.primary).resolve(), Path(cfg["repo"]).resolve()
+    if not portable_checks(dict(cfg, repo=str(host)), bound.labels, jobs):
+        raise ship.Stop("Isolated checks require explicit approval.")
+    for name, argv, _ in jobs:
+        if name.removesuffix(".broken") not in bound.labels:
+            continue
+        for arg in argv:
+            if not arg or Path(arg).is_absolute() or arg.startswith("-"):
+                continue
+            source, copy = host / arg, root / arg
+            if (source.is_file() or copy.is_file() or
+                    source.suffix.lower() in (".py", ".cjs", ".js", ".mjs", ".sh", ".ps1", ".cmd")):
+                if (source.resolve() != source or copy.resolve() != copy or not source.is_file()
+                        or not copy.is_file() or _digest(source) != _digest(copy)):
+                    raise ship.Stop(f"Ticket driver changed or missing for {name}.")
+    result = _schedule(cfg["repo"], gwstack.load_config(cfg["repo"]), jobs, count, hashes)
+    if result[2] != bound.fingerprint:
+        raise ship.Stop("Approved ticket inputs changed before verification.")
+    return result
+
+
 def plan(repo, *, project=None):
     project, jobs, count, hashes = _inputs(repo, project)
+    return _schedule(repo, project, jobs, count, hashes)
+
+
+def _schedule(repo, project, jobs, count, hashes):
     prevention, coverage = correct.verification(repo)
     jobs = prevention + jobs
     _validate_parallel(project.get("verification_parallel", []), jobs)
@@ -223,7 +335,7 @@ def _job(argv, repo, env, timeout, label, prefix):
 
 def confirm(cfg, branch, head, fingerprint):
     ship.pin(cfg, branch, head)
-    if plan(cfg["repo"])[2] != fingerprint:
+    if _ticket_plan(cfg)[2] != fingerprint:
         raise ship.Stop("Verification inputs changed. Repeat the sweep at a stable revision.")
 
 
@@ -349,7 +461,13 @@ def run(cfg, branch, head, fingerprint, *, prefix=(), env=None, guard=None, prio
     repo = cfg["repo"]
     ship.pin(cfg, branch, head)
     project = gwstack.load_config(repo)
-    jobs, count, actual = plan(repo, project=project)
+    bound = cfg.get("_ticket_inputs")
+    if isinstance(bound, TicketInputs):
+        if not subset or frozenset(subset) != bound.labels or not cfg.get("_ticket"):
+            raise ship.Stop("Isolated ticket evidence cannot satisfy a feature or another ticket.")
+        jobs, count, actual = _ticket_plan(cfg)
+    else:
+        jobs, count, actual = plan(repo, project=project)
     parallel = project.get("verification_parallel", [])
     if actual != fingerprint:
         raise ship.Stop("Verification inputs changed during the sweep.")
