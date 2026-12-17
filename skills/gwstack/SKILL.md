@@ -13,6 +13,7 @@ The owner's whole surface is five spells plus three small words. Each spell is i
 | The owner says | Do |
 |---|---|
 | `/spec <idea>` | `skills/spec`: idea to ADR + PRD |
+| `/reconcile` | `skills/reconcile` compares requirements, designs, tickets and evidence. Read-only on its own or between phases. |
 | `/mock` | `skills/mock`: PRD to approved mockups |
 | `/ticket` (`/ticket next` for the next milestone) | `skills/ticket`: the Linear project, or adopt one; attaches gwstack (`skills/gwstack-setup`) when needed |
 | `/ship` | `skills/ship`: the queue selects work, builders test their changes, QA sweeps, then a fresh reviewer checks the final head before manual QA |

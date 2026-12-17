@@ -2,6 +2,16 @@
 
 The owner can ask for `$gwstack-chat context prevent duplicate imports` or `$gwstack-chat ticket reconcile --report-only`. Codex runs the commands below. No memorized IDs or new spec or mock cycle is required.
 
+## Run a reconciliation
+
+Use `$gwstack-chat reconcile` for a redesign or scope change. The chat compares the selected version, approved baseline, live issues, Git and product evidence. It reports proposed changes, including a ticket cut when needed. Final mock approval and material replanning also invoke this comparison in the playbooks. A dependency wait or an ordinary review fix reuses the existing agreement.
+
+For automated diagnostics use `python -B runner/gwstack_runner.py reconcile --config <external.yaml>`. It does not require a model session or clear pauses. The local report is only a structural check. It leaves semantic review and live tracker verification pending. Use `--mock <repo-relative-path>` to compare a specified alternative. Unbound newer sibling versions are candidates, never implicit approvals. External prototypes must be reviewed separately.
+
+For a scoped tracker comparison, pipe a read-only JSON snapshot to `python -B scripts/gwstack_reconcile.py --repo <checkout> --tracker`. Use the exact configured project reference in `project` and each issue, with `issues` containing `id`, `project` and `state`. Confirm the live project identity and completeness in the connector. A state mismatch requires investigation. Multiple workflow conventions exist. Exit 0 indicates no reported structural holds, 1 indicates differences or pending evidence, 2 indicates unavailable inputs. No exit code authorizes writes or dispatch.
+
+New context drafts bind the local-to-Linear IDs through `tracker_hash`. Existing approved maps remain readable. To migrate, compare live links and include this field from the next reviewed draft. Do not blindly replace curated links with draft suggestions. Ordinary status changes do not invalidate the identity binding.
+
 ## Recover an existing feature
 
 1. Locate the approved PRD and decisions, approved mock journeys, checkout and branch. Use the existing handoff if the documents have yet to land in Git. Keep draft material separate. Never copy client inputs, answer keys, transcripts or private logs into the map.

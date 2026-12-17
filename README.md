@@ -70,6 +70,7 @@ Five spells, and three small words. Every spell knows its own behaviour and when
 | `/spec <idea>` | ADR + PRD, workflows tested against examples, open decisions resolved | you approve the spec and acceptance criteria |
 | `/mock` | clickable HTML mockups for every screen and state | you approve a version |
 | `/ticket` | attaches gwstack if needed, reality check, the Linear plan (or adopts the existing project) | you say yes to the plan |
+| `/reconcile` | compare requirements, the selected mock, tickets and proof after design approval or a material replan | one read-only proposal, with any missing evidence clearly marked |
 | `/ticket next` | plans the next milestone or version | you say yes |
 | `/ship` | the queue selects work, builders test their changes, then QA sweeps and routes fixes | golden flows and pipeline eval pass, e2e green, sweep clean, fresh review at the same commit |
 | `/ship once` | build the plan to green, no sweep rounds | every loop green |

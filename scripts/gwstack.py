@@ -4,6 +4,7 @@
   gwstack.py help                                         the spells and commands, and what done means for each
   gwstack.py init     [--repo PATH]                       copy the templates into PATH/.engine/ (never overwrites)
   gwstack.py check    [--repo PATH]                       validate config, departments, plan and status
+  gwstack.py --repo PATH reconcile [--mock ENTRY]         local read-only comparison of the approved map and current inputs
   gwstack.py --repo PATH queue [--snapshot FILE]          next safe ticket batch as JSON, without changing the run
   gwstack.py dispatch ROLE|sweeper [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
   gwstack.py status   agent ID --role R [--department D] [--ticket T] [--model M] [--state S] [--note N]
@@ -483,7 +484,7 @@ def run_check(repo: str) -> list[str]:
 
 # ---------------------------------------------------------------- dispatch
 
-CODEX_ACTIONS = {"spec": "planner", "mock": "planner", "ticket": "planner",
+CODEX_ACTIONS = {"spec": "planner", "mock": "planner", "reconcile": "planner", "ticket": "planner",
                  "fix": "owner", "ship": "owner", "sweep": "sweeper", "review": "qa"}
 
 
@@ -687,6 +688,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("help")
     sub.add_parser("init")
     sub.add_parser("check")
+    comparison = sub.add_parser("reconcile")
+    comparison.add_argument("--mock")
+    comparison.add_argument("--report-only", action="store_true", help="Always read-only")
     sub.add_parser("queue").add_argument("--snapshot", help="repo-relative JSON list of Linear tickets")
     sub.add_parser("hours")
     sub.add_parser("scan-v1")
@@ -716,6 +720,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "help":
         print(modes_text())
         return 0
+
+    if args.cmd == "reconcile":
+        import gwstack_reconcile
+        return gwstack_reconcile.emit(repo, mock=args.mock)
 
     if args.cmd == "init":
         os.makedirs(os.path.join(engine_dir(repo), "golden", "files"), exist_ok=True)

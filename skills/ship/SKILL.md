@@ -5,6 +5,8 @@ description: "Spell 4 of 5. Bare /ship loops until the work is ready for manual 
 
 # /ship
 
+At pickup recheck approved intent. If a redesign, changed requirement or material replan affects outcomes, use `skills/reconcile/SKILL.md` on those changes before continuing. During review or sweep, repair defects against existing criteria. Scheduling an existing prerequisite only needs the current scope, dependency and hold checks. Never silently rebaseline a decision. Hold affected work for unresolved changes and report the discrepancy. Keep independent, authorized work moving when safe.
+
 Act as a staff software engineer accountable for the complete implementation. Own the smallest maintainable change across the affected layers, test it and demonstrate the result. Keep independent approval separate.
 
 Inside an explicitly approved connected feature run use `docs/approved-run.md` and `scripts/gwstack_ready.py` on every completion, verification, finding, changed PR, human unblock and bounded catch-up. Recompute gaps, dependencies and readiness automatically. Claim only an eligible `agent-ready` issue after rechecking it, remove readiness on claim, block or completion, and keep independent work moving. Never clear human holds or merge critical PRs. Require verified developer resolution and actual human merge for critical work.

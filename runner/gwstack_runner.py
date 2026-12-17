@@ -1487,8 +1487,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="gwstack_runner.py", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("spell")
-    s.add_argument("spell", help="spec, mock, ticket, ship, sweep (quote extra words: 'sweep --fix')")
+    s.add_argument("spell", help="spec, mock, reconcile, ticket, ship, sweep (quote extra words: 'sweep --fix')")
     s.add_argument("input", nargs="?", default="")
+    s.add_argument("--report-only", action="store_true", help="Only with the read-only reconcile spelling")
     s.add_argument("--post", help="github:OWNER/REPO#N or linear:ISSUE")
     for name in ("loop", "watch", "check", "status", "pause", "resume"):
         c = sub.add_parser(name)
@@ -1496,12 +1497,23 @@ def main(argv: list[str] | None = None) -> int:
             c.add_argument("--resume-token")
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
+    compare = sub.add_parser("reconcile", help="Local read-only product and ticket comparison")
+    compare.add_argument("--mock", help="Candidate entry relative to the configured checkout")
+    compare.add_argument("--report-only", action="store_true", help="Always read-only")
     shadow.arguments(sub.add_parser("shadow"))
     delivery.arguments(sub)
     for c in sub.choices.values():
         c.add_argument("--config", required=True)
     args = p.parse_args(argv)
     cfg = load_config(args.config)
+    comparison = args.cmd == "spell" and args.spell.split()[:1] in (["reconcile"], ["/reconcile"])
+    if args.cmd == "spell" and args.report_only and not comparison:
+        p.error("Use --report-only here only with reconcile. Quote other spells and their arguments.")
+    if args.cmd == "reconcile" or comparison:
+        import gwstack_reconcile
+        if args.cmd == "spell" and (args.spell.split()[1:] not in ([], ["--report-only"]) or args.input or args.post):
+            p.error("Reconcile is read-only. Use reconcile --config FILE [--mock ENTRY].")
+        return gwstack_reconcile.emit(cfg["repo"], mock=getattr(args, "mock", None))
     if args.cmd == "shadow":
         return shadow.run(args, cfg["repo"], cfg["state_dir"], cfg["protected_branches"], cfg["base_branch"])
     if args.cmd in ("verify-pr", "deliver", "autodeliver"):

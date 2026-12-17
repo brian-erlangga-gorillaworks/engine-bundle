@@ -74,7 +74,7 @@ def discover(root, folders, pattern):
                   if p.is_file() and not p.is_symlink())
 
 
-def tickets(root):
+def tickets(root, *, with_tracker=False):
     if not (root / PLAN).exists():
         return {}
     text = source(root, PLAN)
@@ -84,12 +84,14 @@ def tickets(root):
         if m:
             titles[m[1]] = line.split("|")[2].strip()
     rows = {}
-    for row in gwstack.plan_tickets(text):
+    for row in gwstack.plan_tickets(text, include_tracker=with_tracker):
         key = row["id"]
         if key in rows:
             raise ship.Stop("Ambiguous ticket ID in plan: " + key)
         rows[key] = dict(title=titles[key], paths=row["touches"], blocked_by=row["blocked_by"],
                          department=row["department"], milestone=row["milestone"])
+        if with_tracker:
+            rows[key]["tracker_id"] = row["tracker_id"]
     return rows
 
 
@@ -119,7 +121,10 @@ def catalog(repo, paths=None, *, docs=None):
                     if key in requirements:
                         raise ship.Stop("Duplicate acceptance ID. Resolve before building: " + key)
                     requirements[key] = dict(source=name, text=body)
-    rows = tickets(root)
+    rows = tickets(root, with_tracker=True)
+    # Older maps bind titles, paths and blockers only. Keep that digest stable.
+    tracker_ids = {key: row.pop("tracker_id") for key, row in rows.items()}
+    tracker_hash = digest(json.dumps(tracker_ids, sort_keys=True))
     hashes[PLAN] = digest(json.dumps(rows, sort_keys=True))
     cases = {}
     if (root / GOLDEN).is_file():
@@ -131,7 +136,7 @@ def catalog(repo, paths=None, *, docs=None):
             if key in cases:
                 raise ship.Stop("Duplicate golden check. Give each check a distinct ID.")
             cases[key] = dict(title=label, ticket=case.get("accepts_ticket"), run=case.get("run"))
-    return dict(paths=paths, hashes=hashes, requirements=requirements, decisions=decisions,
+    return dict(paths=paths, hashes=hashes, tracker_hash=tracker_hash, requirements=requirements, decisions=decisions,
                 tickets=rows, checks=cases)
 
 
@@ -156,7 +161,8 @@ def propose(data):
         links[key] = dict(tickets=ids, checks=checks or rank(q, {k: v["title"] for k, v in data["checks"].items()})[:1],
                           adr=rank(q, data["decisions"])[:2],
                           mock=data["paths"]["mock"] if len(data["paths"]["mock"]) == 1 else [])
-    return dict(version=1, approved=False, sources=data["paths"], hashes=data["hashes"], links=links)
+    return dict(version=1, approved=False, sources=data["paths"], hashes=data["hashes"],
+                tracker_hash=data["tracker_hash"], links=links)
 
 
 def load(repo):
@@ -175,6 +181,8 @@ def load(repo):
             changed = [p for p in set(data["hashes"]) | set(record["hashes"])
                        if data["hashes"].get(p) != record["hashes"].get(p)]
             raise ship.Stop("Context drift. Reconcile changed sources: " + ", ".join(sorted(changed)[:5]))
+        if "tracker_hash" in record and record["tracker_hash"] != data["tracker_hash"]:
+            raise ship.Stop("Tracker identity drift. Run /reconcile before building.")
         links = record["links"]
         if not links or set(links) != set(data["requirements"]):
             raise ship.Stop("Missing or stale requirement links.")

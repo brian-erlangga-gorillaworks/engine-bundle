@@ -18,6 +18,10 @@ Third spell, on the planner tier (`scripts/gwstack.py dispatch planner`, Fable 5
 | `/ticket next` | plan the next milestone or version: `skills/gwstack-next` (was `next`) |
 | `/ticket <Linear project>` that already has issues | Recut from approved inputs in the same project |
 
+## Check intent before changing the plan
+
+Use `skills/reconcile/SKILL.md` on an existing project before a recut and on the affected outcomes after a material replan. Reuse a current comparison. Include the proposed graph in the same report. For `/ticket reconcile --report-only`, include that comparison and the read-only ticket review below, then stop. Do not call back into the ticket entry point from the comparison. Preserve pending decisions for approval.
+
 ## Recut from approved inputs
 
 Before proposing parallel work, trace each cross-ticket failure and retry through every owner. Record shared behavior on both sides, separate writable regression paths from frozen tests and name who can repair the combined revision. Paths govern edits. Read dependencies across the approved checkout.

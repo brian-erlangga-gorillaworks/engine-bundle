@@ -95,6 +95,9 @@ if __name__ == "__main__":
         result = preview(args.repo.resolve())
         if args.action:
             result["target"] = gwstack.codex_target(args.action)
+            if args.action == "reconcile":
+                import gwstack_reconcile
+                result["reconciliation"] = gwstack_reconcile.report(args.repo)
             if args.action == "ticket" and (args.repo / ".engine/plan.md").is_file():
                 import gwstack_recut
                 result["ticket_recut"] = (gwstack_recut.preview(args.repo.resolve())
