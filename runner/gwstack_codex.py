@@ -595,13 +595,15 @@ max 300 characters each. Conflicting requirements need owner resolution. Suggest
 clearly outside the approved scope and subject to independent review. Missing evidence blocks.
 Never use these categories to discard a failed test, a regression or a demonstrated usability defect."""
         if cfg.get("_sweep_folder"):
+            priority = ("Prioritize reproducing bugs." if cfg.get("_verified_cases") else
+                        "Prioritize running existing checks and reproducing bugs.")
             task += f"""
 Use only {cfg['_sweep_folder']}/ for output. Save confirmed findings incrementally as a JSON array in
 bugs.json, one object per issue with unique id, title, screen, department, severity (blocking or polish)
 and screenshot. Add priority red for blocking core failures, yellow for required fixes including
 in-scope polish. Never count optional nitpicks as bugs. Put optional blue suggestions in triage.json
 when using focused repairs. Include the full HEAD in report.md. Do not render a gallery or duplicate reports.
-Python assembles the gallery. Prioritize running existing checks and reproducing bugs. Return structured
+Python assembles the gallery. {priority} Return structured
 results before the {cfg['codex']['timeout_seconds']} second limit. Reserve time to report incomplete work as blocked."""
         task += """
 For each bug add invariant, a stable lower-case hyphenated ID (at most 64 characters) for
