@@ -347,6 +347,13 @@ def project_lock(cfg: dict):
         yield
 
 
+def halted(cfg: dict) -> None:
+    """A stopped run is also paused. Report its own reason before the generic pause message."""
+    run = gwstack.load_status(cfg["repo"]).get("run", {})
+    if run.get("state") == "stopped":
+        raise ship.Stop(run.get("stop_reason") or "Run stopped.")
+
+
 def paused(cfg: dict) -> bool:
     return (Path(cfg["state_dir"]) / "paused").exists() or (
         gwstack.load_status(cfg["repo"]).get("run", {}).get("state") in ("paused", "stopped"))
@@ -481,6 +488,7 @@ async def paid(cfg, budget, job):
 
 async def run_once(cfg, spell, text):
     budget = min(budget_left(cfg), allowance(cfg, "run"))
+    halted(cfg)
     if paused(cfg) or budget < 1:
         return None
     if cfg.get("provider") == "codex":
@@ -813,6 +821,7 @@ async def _loop(cfg, text, notify, runner, reviewer, *, authorize_phase, progres
         while True:
             if not units or phase != "ship" or rejected or text or recovered:
                 owners.clear(cfg["repo"])
+            halted(cfg)
             if paused(cfg):
                 raise ship.Stop("Paused. Resume when ready.")
             if budget_left(cfg) < 1:
