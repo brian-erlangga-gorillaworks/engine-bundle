@@ -492,23 +492,64 @@ async def run_gate(cfg: dict, stop: asyncio.Event, reviewer, notify) -> None:
         return
 
 
-class UsageLimit(ship.Stop):
-    """A subscription session failed on the plan's usage window. Nothing is wrong with the work."""
+class Wait(ship.Stop):
+    """Nothing is wrong with the work: the run waits, then starts the build loop again."""
+
+
+class UsageLimit(Wait):
+    """A subscription session failed on the plan's usage window."""
+
+
+class AgentHours(Wait):
+    """limits.daily_agent_hours is used up. It resets at midnight UTC."""
+
+
+class Blocked(Wait):
+    """The build pass reported a block. The gate keeps working meanwhile, so most blocks clear on their own."""
+
+
+def until_reset(at: dt.datetime | None = None) -> int:
+    at = at or dt.datetime.now(dt.timezone.utc)
+    midnight = (at + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int((midnight - at).total_seconds()) + 300
 
 
 async def resuming(cfg, notify, attempt):
-    """Run the build loop again after the plan's usage window resets, instead of stopping the run."""
-    waits = cfg["loop"].get("usage_wait_minutes") or [15, 30, 60]
-    retries = int(cfg["loop"].get("usage_retries", 12))
-    for tries in range(retries + 1):
+    """Run the build loop again after a wait, instead of stopping the run, when the stop is not about the work."""
+    conf = cfg["loop"]
+    waits = conf.get("usage_wait_minutes") or [15, 30, 60]
+    limit = {UsageLimit: int(conf.get("usage_retries", 12)),
+             AgentHours: int(conf.get("daily_resets", 7)),
+             Blocked: int(conf.get("blocked_retries", 4 if prgate.settings(cfg) else 0))}
+    tries = dict.fromkeys(limit, 0)
+    note = ""
+    while True:
         try:
-            return await attempt()
-        except UsageLimit as exc:
-            if tries == retries or paused(cfg):
-                raise
-            minutes = int(waits[min(tries, len(waits) - 1)])
-            notify(f"{exc} Resuming in {minutes} min (try {tries + 1} of {retries}).")
-            await asyncio.sleep(minutes * 60)
+            return await attempt(note)
+        except Wait as exc:
+            kind = type(exc)
+            if tries[kind] >= limit[kind] or paused(cfg):
+                if kind is UsageLimit:
+                    raise
+                notify(f"gwstack stopped: {exc}")
+                return [*getattr(exc, "history", []), stopped(str(exc))]
+            tries[kind] += 1
+            if kind is AgentHours:
+                seconds = until_reset()
+                notify(f"{exc} Waiting for the UTC reset, resuming in {seconds // 60} min.")
+            elif kind is Blocked:
+                seconds = int(conf.get("blocked_wait_minutes", 30)) * 60
+                # The builder reads Git, the queue and status.json for the work itself.
+                note = ("Resume from Git, the queue and status.json. The last build pass stopped blocked: "
+                        f"{str(exc)[:600]} Recheck each block: the engine may have fixed it since. "
+                        "Leave only tickets that truly need the owner parked, say why in the queue, "
+                        "and keep every other ticket moving.")
+                notify(f"Build pass blocked: {str(exc)[:300]} Retrying in {seconds // 60} min "
+                       f"(try {tries[kind]} of {limit[kind]}) with owner-only items parked.")
+            else:
+                seconds = int(waits[min(tries[kind] - 1, len(waits) - 1)]) * 60
+                notify(f"{exc} Resuming in {seconds // 60} min (try {tries[kind]} of {limit[kind]}).")
+            await asyncio.sleep(seconds)
 
 
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
@@ -516,13 +557,13 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     """Drive /ship. With delivery.gate: sprint, Python merges reviewed, green run PRs meanwhile."""
     if not prgate.settings(cfg):
         notify = notify or (lambda msg: notify_owner(cfg, msg))
-        return await resuming(cfg, notify, lambda: ship_loop(cfg, text, notify, runner, reviewer))
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, note or text, notify, runner, reviewer))
     local = cfg.get("provider") == "codex"
     notify = notify or (lambda msg: notify_owner(cfg, msg))
     stop = asyncio.Event()
     gate = asyncio.create_task(run_gate(cfg, stop, reviewer or (codex.review if local else review), notify))
     try:
-        return await resuming(cfg, notify, lambda: ship_loop(cfg, text, notify, runner, reviewer))
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, note or text, notify, runner, reviewer))
     finally:
         stop.set()
         try:
@@ -650,7 +691,7 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
             if status.get("run", {}).get("state") == "stopped":
                 raise ship.Stop(status["run"].get("stop_reason") or "Run stopped.")
             if gwstack.agent_hours_today(status) >= limits["daily_agent_hours"]:
-                raise ship.Stop("Daily agent hours exhausted.")
+                raise AgentHours("Daily agent hours exhausted.")
             if phase == "ship":
                 if local and not builds and recovery_path.exists():
                     saved = json.loads(recovery_path.read_text(encoding="utf-8"))
@@ -805,7 +846,14 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
                     instruction = findings.instruction(checkpoint, cfg["repo"], branch, head)
                     rejected, phase = head, "ship"
                     continue
-            rep = ship.result(step, phase, branch, head)
+            try:
+                rep = ship.result(step, phase, branch, head)
+            except ship.Stop as exc:
+                said = step.get("report") if step.get("ok") else None
+                if phase == "ship" and isinstance(said, dict) and (
+                        said.get("needs_owner") or said.get("outcome") in ("blocked", "needs_owner")):
+                    raise Blocked(str(exc)) from None
+                raise
             if phase == "ship":
                 if rep["outcome"] == "progress":
                     if escalated:
@@ -904,8 +952,9 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
             AttributeError, getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
         reason = str(exc) if isinstance(exc, ship.Stop) else f"Cannot validate run state ({type(exc).__name__})."
         record("stopped", reason)
-        if isinstance(exc, UsageLimit):
-            raise  # loop() waits for the plan window and starts the build loop again
+        if isinstance(exc, Wait):
+            exc.history = history
+            raise  # loop() waits (plan window, UTC reset or a block clearing) and starts the build loop again
         notify(f"gwstack stopped: {reason}")
         if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
             stop = stopped(reason)

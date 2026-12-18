@@ -16,6 +16,11 @@ budget:
 
 loop:
   max_cycles: 6                    # maximum build sessions, including fixes and progress retries
+  # Stops that are not about the work wait and resume instead of ending the run:
+  # usage_wait_minutes: [15, 30, 60] # plan usage limit, up to usage_retries (12) tries
+  # daily_resets: 7                  # limits.daily_agent_hours used up: wait for midnight UTC
+  # blocked_retries: 4               # a blocked build pass (gated runs; 0 otherwise) retries,
+  # blocked_wait_minutes: 30         #   parking only tickets that need the owner
 
 linear:
   team: ENG                        # team key whose gw:<spell> labels this machine watches
