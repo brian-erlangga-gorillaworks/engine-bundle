@@ -18,7 +18,8 @@ short reason in resolved, e.g. 'B1: duplicate column removed'. Carry anything st
 the corresponding color. No deferrals or unexamined findings count as resolved. Use changes
 when red or yellow has any finding. Blue findings do not hold the change: list them (carry open
 ones forward) and they become follow-ups. Clean requires red and yellow empty, every prior red or
-yellow finding resolved, every prior blue finding resolved or still listed, and adequate test
+yellow finding resolved (earlier blue findings may be resolved, repeated or left out; open
+ones are carried forward for you), and adequate test
 evidence for this exact change. If proof is missing, return blocked.
 Keep each item under 220 characters. Summarize the decisive check in one short sentence.
 """
@@ -63,15 +64,25 @@ def valid(row, prior):
     if (len(set(resolved)) != len(resolved) or not set(resolved) <= prior.keys()
             or any(not s.partition(":")[2].strip() for s in row["resolved"])):
         return False
-    # A reviewer cannot silently drop an earlier finding: each is resolved or still listed.
-    accounted = all(k in resolved or v in issues(row).values() for k, v in prior.items())
+    # A reviewer cannot silently drop an earlier red or yellow finding: each is resolved or still listed.
+    # Earlier blue findings need no wording match; the gate carries open ones forward (carry_blue).
+    held = {k: v for k, v in prior.items() if k[0] in {c[0].upper() for c in BLOCKING}}
+    accounted = all(k in resolved or v in issues(row).values() for k, v in held.items())
     if row.get("verdict") == "clean":
-        held = {k for k in prior if k[0] in {c[0].upper() for c in BLOCKING}}
-        return (not blocking(row) and held <= set(resolved) and accounted and row.get("risk") in ("low", "risky")
+        return (not blocking(row) and set(held) <= set(resolved) and accounted and row.get("risk") in ("low", "risky")
                 and isinstance(row.get("summary"), str) and bool(row["summary"].strip()))
     if row.get("verdict") == "changes":
         return bool(blocking(row)) and accounted
     return False
+
+
+def carry_blue(row, prior):
+    """Keep earlier follow-ups the reviewer neither resolved nor repeated, so none silently vanish."""
+    resolved = {s.partition(":")[0] for s in row.get("resolved", [])}
+    listed = set(issues(row).values())
+    row["blue"] = [*row.get("blue", []), *(v for k, v in prior.items()
+                                            if k.startswith("B") and k not in resolved and v not in listed)]
+    return row
 
 
 def approved(history, branch, head, stage):

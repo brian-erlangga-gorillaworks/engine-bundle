@@ -33,11 +33,17 @@ class Policy(unittest.TestCase):
         self.assertFalse(qa.valid({"verdict": "clean"}, {}))
 
     def test_no_silent_disappearance(self):
-        rows = [clean(verdict="changes", blue=["bad label"])]
+        rows = [clean(verdict="changes", yellow=["bad label"])]
         self.assertFalse(qa.valid(clean(), qa.previous(rows)))
-        self.assertFalse(qa.valid(clean(resolved=["B2: fixed"]), qa.previous(rows)))
-        self.assertTrue(qa.valid(clean(resolved=["B1: label corrected"]), qa.previous(rows)))
+        self.assertFalse(qa.valid(clean(resolved=["Y2: fixed"]), qa.previous(rows)))
+        self.assertTrue(qa.valid(clean(resolved=["Y1: label corrected"]), qa.previous(rows)))
         self.assertFalse(qa.valid(clean(verdict="changes", red=["new issue"]), qa.previous(rows)))
+
+    def test_old_blue_needs_no_wording_match_and_is_carried_forward(self):
+        prior = qa.previous([clean(blue=["rename helper", "tidy log text"])])
+        row = clean(blue=["Rename the helper"], resolved=["B2: log text tidied"])
+        self.assertTrue(qa.valid(row, prior))
+        self.assertEqual(qa.carry_blue(row, prior)["blue"], ["Rename the helper", "rename helper"])
 
     def test_one_summary_no_phantom_zero(self):
         body = qa.render([], "a"*40, "pending", "Not verified yet")

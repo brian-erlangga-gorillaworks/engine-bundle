@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 
 import gwstack
 import gwstack_delivery as delivery
@@ -74,6 +75,7 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
         row["usage_limit"] = True
     if ok:
         row.update({field: report[field] for field in qa.FIELDS})
+        qa.carry_blue(row, prior)
     if rows and rows[-1]["verdict"] == "blocked" and rows[-1]["head"] == head:
         rows.pop()
     rows.append(row)
@@ -121,7 +123,12 @@ def publish(cfg, remote, req, rows, base, existing, api, paused):
     delivery.check_ref(remote, feature, base)
     require(not paused(cfg), "Paused before draft.")
     if existing:
-        pr = api(remote, f"pulls/{existing['number']}")
+        # GitHub updates a PR's head a few seconds after the push lands; wait for it before confirming.
+        for wait in (0, 2, 4, 8, 16):
+            time.sleep(wait)
+            pr = api(remote, f"pulls/{existing['number']}")
+            if pr["head"]["sha"] == head:
+                break
     else:
         pr = api(remote, "pulls", "POST", dict(head=branch, base=feature, draft=True,
                                                title=req["title"], body=req["body"]))
