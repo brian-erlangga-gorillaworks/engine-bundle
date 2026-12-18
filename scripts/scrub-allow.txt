@@ -1,0 +1,6 @@
+# Reviewed scrub exceptions: one extended regex per line, matched against a single hit.
+# Only synthetic fixture ids and public documentation links. Never list a real ticket, org or person.
+^(APP-1|EX-[12]|OPS-(4|5|7|8|934)|XP-8|TEAM-42|CASE-7)$
+^Z0-9$
+^github\.com/(en|actions|anthropics|cursor)/
+^linear\.app/docs/
