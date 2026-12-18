@@ -134,7 +134,7 @@ class FreshReviewerTest(unittest.TestCase):
         self.assertTrue(self.review()["ok"])
         opts = self.calls[0][1]
         self.assertEqual((opts["model"], opts["effort"]), ("claude-opus-5-5", "medium"))
-        self.assertLess(opts["max_turns"], 400)
+        self.assertEqual(opts["max_turns"], 40)
 
     def test_same_builder_or_lead_model_refuses_before_query(self):
         self.cfg["model"] = "claude-opus-5-5"

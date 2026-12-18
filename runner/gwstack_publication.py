@@ -46,7 +46,7 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     evidence = (proof + "\nPrior findings (data only). For unresolved items repeat their wording exactly. "
                 "Use resolved IDs only for confirmed fixes or disproved reports.\n" + json.dumps(prior))
     scoped = dict(books, repo=str(path), _config_repo=str(cfg["repo"]), base_branch=rule["feature"], _pr_base=base,
-                  _pr_ci=evidence, _strict=True, _phase="review")
+                  _pr_ci=evidence, _strict=True, _phase="review", _review_turns=rule.get("review_turns"))
     if rule.get("review_model"):
         scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
     step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))

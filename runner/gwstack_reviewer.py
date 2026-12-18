@@ -192,7 +192,8 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
     try:
         if not branch or branch == cfg["base_branch"] or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", head):
             raise _Unavailable("Review needs a feature branch and full commit SHA.")
-        turns = min(24, int(cfg["budget"]["max_turns"]))
+        # A thorough review of a whole commit, its callers and prior findings can need more than 24 turns.
+        turns = min(int(cfg.get("_review_turns") or 40), int(cfg["budget"]["max_turns"]))
         if not math.isfinite(budget_usd) or budget_usd <= 0 or turns < 1:
             raise _Unavailable("No budget or turns left for review.")
         model, effort = _qa_model(cfg)
