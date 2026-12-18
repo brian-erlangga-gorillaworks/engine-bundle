@@ -20,39 +20,99 @@ BRIEF = ('Run the full PDF Timesheet Import plan. Owner answers already given: m
 
 STATUS = r'''
 import json,os,subprocess,time
-h=os.path.expanduser('~/pdf-run')
+h=os.path.expanduser('~/pdf-run');lead=h+'/FBO-lead';st=h+'/state-lead'
 def read(p):
     try:return json.load(open(p))
     except Exception:return None
-procs=subprocess.run(['pgrep','-af','gwstack_runner.py'],capture_output=True,text=True).stdout.splitlines()
-procs=[p for p in procs if 'pgrep' not in p and 'python' in p]
-logs=sorted((os.path.join(h,'logs',f) for f in os.listdir(os.path.join(h,'logs'))),key=os.path.getmtime) if os.path.isdir(os.path.join(h,'logs')) else []
+procs=subprocess.run(['pgrep','-af','gwstack_runner.py spell ship'],capture_output=True,text=True).stdout.splitlines()
+procs=[p for p in procs if 'pgrep' not in p and 'python' in p and 'ship once' not in p]
+ld=os.path.join(h,'logs')
+logs=sorted((os.path.join(ld,f) for f in os.listdir(ld) if f.startswith('ship-')),key=os.path.getmtime) if os.path.isdir(ld) else []
 tail=''
 if logs:
     with open(logs[-1],'rb') as f:
         f.seek(0,2);f.seek(max(0,f.tell()-1500));tail=f.read().decode('utf8','replace')
-head=subprocess.run(['git','-C',h+'/FBO','log','-1','--format=%H %s'],capture_output=True,text=True).stdout.strip()
+head=subprocess.run(['git','-C',lead,'log','-1','--format=%H %s'],capture_output=True,text=True).stdout.strip()
+status=read(lead+'/.engine/status.json') or {}
+agents=[dict(id=a.get('id'),role=a.get('role'),department=a.get('department'),ticket=a.get('ticket'),state=a.get('state'),note=(a.get('note') or '')[:160],updated=a.get('updated_at'))
+        for a in status.get('agents') or [] if a.get('state') not in ('done','cancelled','canceled','failed','ended')]
+trees=sorted(os.listdir(h+'/FBO-gw')) if os.path.isdir(h+'/FBO-gw') else []
+merged=subprocess.run(['git','-C',lead,'log','--oneline','8acd538f37..origin/feature/mar-581','--grep=MAR-'],capture_output=True,text=True).stdout.strip().splitlines()
+# Agent activity snapshot in the shape North Star's orbit renderer reads (desk-orbit.js).
+ids={}
+try:
+    for line in open(lead+'/.engine/plan.md',encoding='utf8'):
+        c=[x.strip() for x in line.strip().strip('|').split('|')]
+        if line.startswith('|') and len(c)>=7 and c[6].startswith('MAR-'):ids[c[0]]=c[6]
+except OSError:pass
+start=logs[-1][-20:-4] if logs else ''
+mine=[a for a in status.get('agents') or [] if (a.get('started_at') or '')>=(status.get('run',{}).get('resumed_at') or '2026-12-18T04:48')]
+def mar(t):return ids.get(t,t if str(t).startswith('MAR-') else None)
+run_id='pdf-'+(os.path.basename(logs[-1])[5:-4] if logs else 'run')
+live=[a for a in mine if a.get('state') not in ('done','cancelled','canceled','failed','ended') and mar(a.get('ticket'))]
+ledger=[dict(launched=True,spell='review' if a.get('role')=='qa' else 'ship',ticket=mar(a.get('ticket')),run=run_id,
+             at=a.get('started_at'),model=a.get('model',''),outcome=('done' if a.get('state')=='done' else 'failed' if a.get('state') in ('failed','blocked') else None),
+             verdict=None,head=None) for a in mine if mar(a.get('ticket'))]
+# PRs this run opened into feature/mar-581: real review verdicts, CI results and merges.
+import re as _re
+prs=[]
+try:
+    out=subprocess.run(['gh','pr','list','-R','Gorilla-Works/FBO','--base','feature/mar-581','--state','all','--limit','60',
+        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup'],
+        capture_output=True,text=True,timeout=40).stdout
+    prs=json.loads(out or '[]')
+except Exception:pass
+since=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(os.path.getctime(logs[-1]))) if logs else ''
+prs=[pr for pr in prs if (pr.get('createdAt') or '')>=since]
+reviews=[];checks_all=[]
+for pr in prs:
+    m=_re.search(r'MAR-\d+',pr.get('title',''))
+    t=m.group(0) if m else None
+    if not t:continue
+    ledger.append(dict(launched=True,spell='ship',ticket=t,run=run_id,at=pr.get('createdAt'),head=pr.get('headRefOid'),
+                       outcome='progress' if pr.get('isDraft') else 'done',verdict=None,model='claude-opus-5-5',pr=pr.get('number')))
+    for rv in pr.get('reviews') or []:
+        v={'APPROVED':'clean','CHANGES_REQUESTED':'changes'}.get(rv.get('state'))
+        if v:ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=rv.get('submittedAt'),head=pr.get('headRefOid'),
+                                outcome='done',verdict=v,model='claude-opus-5-5',pr=pr.get('number')))
+    roll=pr.get('statusCheckRollup') or []
+    states=[(c.get('conclusion') or c.get('state') or '').upper() for c in roll]
+    ci='failed' if any(x in ('FAILURE','ERROR','CANCELLED','TIMED_OUT') for x in states) else 'passed' if states and all(x in ('SUCCESS','NEUTRAL','SKIPPED') for x in states) else 'running' if states else 'unknown'
+    checks_all.append(ci)
+    if pr.get('state')=='MERGED':
+        reviews.append(dict(ticket=t,run=run_id,head=pr.get('headRefOid'),integrated=pr.get('mergedAt'),verdict='clean',pr=pr.get('number')))
+ledger.sort(key=lambda x:x.get('at') or '')
+tickets=sorted({x['ticket'] for x in ledger})
+orbit=dict(job=dict(run=run_id,state='running' if procs else 'stopped'),
+  tracker=dict(run=run_id,assignments={t:[t] for t in tickets},tasks=tickets,needs={}),
+  info=dict(checked=time.time(),active=run_id if procs else None,paused=os.path.exists(st+'/paused'),head=head.split(' ')[0],
+    phase='ship',history=[dict(run=run_id)],ledger=ledger,ticketRounds=[],ticketReviews=reviews,engine='',prs=len(prs),
+    activity=dict(agents=[dict(role='review' if a.get('role')=='qa' else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
+                  cycle=len(ledger),checks=('failed' if 'failed' in checks_all else 'running' if 'running' in checks_all else 'passed' if checks_all else 'unknown'),findings=[],findingsCurrent=False)))
+followups=[f.get('text','')[:200] for f in (status.get('followups') or [])][-6:]
 print(json.dumps(dict(running=bool(procs),log=os.path.basename(logs[-1]) if logs else '',tail=tail[-1200:],
-    ship=read(h+'/state/ship.json'),paused=os.path.exists(h+'/state/paused'),head=head,checked=time.time())))
+    ship=read(st+'/ship.json'),paused=os.path.exists(st+'/paused'),head=head,checked=time.time(),
+    agents=agents,slots=trees,merged=len(merged),orbit=orbit,followups=followups,run=status.get('run',{}).get('state'),updated=status.get('updated_at'))))
 '''
 
 START = r'''
 import os,subprocess,json,time
 h=os.path.expanduser('~/pdf-run')
-running=subprocess.run(['pgrep','-f','gwstack_runner.py spell ship'],capture_output=True,text=True).stdout.strip()
+running=[p for p in subprocess.run(['pgrep','-af','gwstack_runner.py spell ship'],capture_output=True,text=True).stdout.splitlines() if 'pgrep' not in p and 'ship once' not in p]
 if running:
     print(json.dumps(dict(started=False,reason='already running')));raise SystemExit
-try:os.remove(h+'/state/paused')
+try:os.remove(h+'/state-lead/paused')
 except FileNotFoundError:pass
 name='ship-'+time.strftime('%Y%m%d-%H%M%S')
-subprocess.Popen(['setsid','nohup',h+'/run.sh',name,'spell','ship',BRIEF],cwd=h,stdin=subprocess.DEVNULL,
+brief=open(h+'/state-lead/brief.txt').read() if os.path.exists(h+'/state-lead/brief.txt') else BRIEF
+subprocess.Popen(['setsid','nohup',h+'/run.sh',name,'spell','ship',brief],cwd=h,stdin=subprocess.DEVNULL,env=dict(os.environ,RUNNER_CONFIG='runner-lead.yaml'),
                  stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
 print(json.dumps(dict(started=True,log=name)))
 '''
 
 PAUSE = r'''
 import os,json
-p=os.path.expanduser('~/pdf-run/state');os.makedirs(p,exist_ok=True)
+p=os.path.expanduser('~/pdf-run/state-lead');os.makedirs(p,exist_ok=True)
 open(p+'/paused','w').close()
 print(json.dumps(dict(paused=True)))
 '''
@@ -76,15 +136,26 @@ class Run:
                 except Exception:
                     return dict(host=HOST, state='unknown', reason='Could not reach minisforum4. Check the Arc connection.')
             data = self.cache['data']
+        return self._shape(data)
+
+    def _shape(self, data):
         ship = data.get('ship') or {}
         if data.get('running'):
-            state, reason = 'running', 'Full run working on ' + HOST + ': ' + str(ship.get('state') or 'starting') + '.'
+            state, reason = 'running', 'Full run working on ' + HOST + ' · ' + str(len(data.get('agents') or [])) + ' agents active · ' + str(data.get('merged', 0)) + ' ticket commits on feature/mar-581 since the start.'
         elif data.get('paused'):
             state, reason = 'paused', 'Run paused. Start resumes it.'
         else:
             state, reason = 'idle', ('Last run: ' + str(ship.get('state')) + '. ' + str(ship.get('reason') or '')).strip() if ship else 'Ready to start.'
         return dict(host=HOST, state=state, reason=reason, ship=ship, head=data.get('head', ''), log=data.get('log', ''),
-                    tail=data.get('tail', ''), checked=data.get('checked'))
+                    tail=data.get('tail', ''), checked=data.get('checked'), agents=data.get('agents') or [],
+                    slots=data.get('slots') or [], merged=data.get('merged', 0), updated=data.get('updated'),
+                    orbit=data.get('orbit'), followups=data.get('followups') or [])
+
+    def peek(self):
+        # Never blocks a page load on SSH: returns the last view and refreshes in the background.
+        if not self.cache or time.time() - self.cache['at'] > 20:
+            threading.Thread(target=self.view, daemon=True).start()
+        return self._shape(self.cache['data']) if self.cache else None
 
     def start(self):
         reply = self._call('BRIEF=' + repr(BRIEF) + '\n' + START)

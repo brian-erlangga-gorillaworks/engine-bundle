@@ -1252,15 +1252,32 @@ function preparationPanel(v,lastCheck){
    (q?'<p>'+p.worker_proposals+' mapped to a worker · '+p.host_proposals.length+' mapped to this PC. Mapping does not start work.</p>':'')+
    '<p>'+tracked.length+' open PRs into '+esc(a.feature)+' '+tracked.map(pr).join(', ')+'</p><small>PRs and commits still need verification.</small></details></div>';
 }
+let pdfOrbit=null,lastPdfRun=null;
+// The PDF full run reuses the Notes Agent activity renderer; desk_pdf_run.py builds the same snapshot shape.
+function pdfOrbitPanel(r){
+ if(!r?.orbit||typeof agentOrbit!=='function')return '';
+ pdfOrbit??=agentOrbit({a,esc,ic,modelTitles,when});
+ try{return pdfOrbit(r.orbit)}catch{return ''}
+}
+// Trust ladder and review rounds for the PDF run, from the same snapshot (PR reviews, CI and merges).
+function pdfEvidencePanels(r){
+ const b=r?.orbit;lastPdfRun=r;if(!b?.info)return '';
+ let html='';
+ try{html+=roundChart(b.info,esc,b.tracker?.assignments)}catch{}
+ try{html+=verificationPanel({build:b,report:null,trust:null,esc,ic,selected:proofSelection.scope===pdf?proofSelection.key:'',canSteer:false,hasNote:false,repairAction:null})}catch{}
+ return html;
+}
 function pdfRunPanel(v){
  const r=v.run||{state:'unknown',reason:'Status not read yet.'},ship=r.ship||{};
  const running=r.state==='running';
  const counts=ship.state?'<p class="sub">Runner '+esc(ship.state)+(ship.builds!==undefined?' · builds '+esc(ship.builds)+' · sweeps '+esc(ship.sweeps)+' · reviews '+esc(ship.reviews):'')+(ship.head?' · head '+esc(String(ship.head).slice(0,8)):'')+'</p>':'';
- return '<section class="envPanel" id="pdfRunPanel"><p class="eyebrow">'+esc(r.host||'minisforum4')+' · Full run</p><h2 role="status">'+
-  (running?'Full PDF run is working':r.state==='paused'?'Full PDF run paused':'Full PDF run')+'</h2><p>'+esc(r.reason||'')+'</p>'+counts+
+ return pdfOrbitPanel(r)+pdfEvidencePanels(r)+'<section class="envPanel" id="pdfRunPanel"><p class="eyebrow">'+esc(r.host||'minisforum4')+' · Full run</p><h2 role="status">'+
+  (running?'Full PDF run is working · '+(r.agents||[]).length+' agents':r.state==='paused'?'Full PDF run paused':'Full PDF run')+'</h2><p>'+esc(r.reason||'')+'</p>'+counts+
   '<p class="envNote">Claude Opus 5.5 on '+esc(r.host||'minisforum4')+'. Merges ticket work into feature/mar-581 and updates Linear. Never touches main or sprint.</p>'+
-  '<div class="flex">'+(running?'<button data-pdf-run="run-pause">Pause after current step</button>':'<button class="primary" data-pdf-run="run-start">Start full run</button>')+
+  '<div class="flex">'+(running?'<button data-pdf-run="run-pause">Pause after current step</button>':r.state==='unknown'?'':'<button class="primary" data-pdf-run="run-start">Start full run</button>')+
   '<button class="link" data-pdf-run="run-status">Refresh run status</button></div>'+
+  ((r.followups||[]).length?'<details><summary>Follow-ups the run recorded · '+r.followups.length+'</summary><ul>'+r.followups.map(f=>'<li>'+esc(f)+'</li>').join('')+'</ul></details>':'')+
+  ((r.agents||[]).length?'<ul class="runAgents">'+r.agents.map(x=>'<li><b>'+esc(x.ticket||x.id||'')+'</b> '+esc(x.department||x.role||'')+' · '+esc(x.state||'')+(x.note?' · '+esc(x.note):'')+'</li>').join('')+'</ul>':'')+
   (r.tail?'<details><summary>Latest runner output'+(r.log?' · '+esc(r.log):'')+'</summary><pre class="runTail">'+esc(r.tail)+'</pre></details>':'')+
   '<div role="status" id="pdfRunFeedback"></div></section>';
 }
@@ -1304,16 +1321,16 @@ function claudeSetup(v,e,disabled){
  const ok=e.claude?.state==='passed',sample=e.sample?.state==='passed';
  const issue=x=>({held:'Check Claude sign-in, usage controls and the worker package.',uncertain:'No confirmed response. Check the VPN and machine before retrying.',busy:'Machine reserved. Wait for the active check to finish.'})[x?.state];
  const time=x=>esc(new Date(x.checked).toLocaleString());
- const off=disabled?'disabled':'';
+ const off=disabled?'disabled':'',live=v.run?.state==='running';
  return '<section class="envBox" aria-label="Claude worker"><div class="envTop"><div><small>MINISFORUM4 · PRIMARY</small><h2>Claude Opus 5.5 · High</h2></div>'+
  '<button class="outline" id="claudeCheck" '+off+'>'+(checking?'Checking…':'Check worker')+'</button></div>'+
  '<ul><li><span><b>PDF worker</b><small>'+(checking?'Checking subscription, sandbox and ticket scope…':issue(e.claude)||
  (ok?'Last check '+time(e.claude)+' · '+esc(e.claude.revision)+' · '+esc(e.claude.tickets)+' eligible tickets':'Verify Claude, the sandbox and the staged PDF files.'))+'</small></span>'+
- '<strong class="'+(ok&&!checking?'good':'')+'">'+(checking?'Checking':ok?'Verified':'Paused')+'</strong></li>'+
+ '<strong class="'+((ok||live)&&!checking?'good':'')+'">'+(checking?'Checking':live?'Running':ok?'Verified':'Paused')+'</strong></li>'+
  '<li><span><b>Sample build and review</b><small>'+(testing?'Claude is editing a disposable file and checking the result…':issue(e.sample)||
  (sample?'Failed before the fix, passed after it. Separate review clean · '+time(e.sample):'Tests the connection using a disposable task. Uses two Claude sessions.'))+
  '</small></span><button class="outline" id="claudeTest" '+off+'>'+(testing?'Testing…':sample?'Test again':'Test Claude')+'</button></li></ul>'+
- '<p class="envNote">PDF Import is paused. Full delivery still needs the controller and final QA environment verified. The sample leaves GitHub and Linear untouched.</p></section>';
+ '<p class="envNote">'+(live?'Full PDF run is working on minisforum4. Progress is under Full run above and in Tickets and Progress.':'PDF Import is paused. Start the full run above. The sample leaves GitHub and Linear untouched.')+'</p></section>';
 }
 function pdfSetup(v){
  const e=v.environment;
@@ -2099,6 +2116,8 @@ function recoveryFor(host,runs=a.runs){
 function occupancy(host){
  const recovery=recoveryFor(host);
  if(recovery)return '<strong class="load hold">'+(recovery.op==='check-offline'?'Offline hold':'Launch interrupted')+'</strong>';
+ const pr=a.runs?.pdfRun;
+ if(pr&&host===pr.host&&pr.state==='running')return '<strong class="load used">Occupied · PDF full run · '+(pr.agents||[]).length+' agents</strong>';
  if(host===a.runs?.build?.host&&pendingRelease(a.runs?.build))return '<strong class="load hold">Release pending</strong>';
  const until=a.runs?.reserved[host];
  if(host===a.runs?.build?.host&&a.runs?.build?.job)return '<strong class="load used">Occupied · Notes /ship</strong>';
@@ -2672,7 +2691,7 @@ document.addEventListener('click',e=>{
  if(k==='commitHistory'||k==='backToHistory')return commitHistory();
  if(d.shot)return openShot(d.shot,d.frame==='1'?1:0);
  if(d.revision)return inspectRevision(d.revision);
- if(d.round!==undefined)return modal('App checks and independent reviews',roundDetails(a.runs?.build?.info||{},Number(d.round),esc),'wide');
+ if(d.round!==undefined)return modal('App checks and independent reviews',roundDetails((a.scope===pdf?lastPdfRun?.orbit?.info:a.runs?.build?.info)||{},Number(d.round),esc),'wide');
  if(k==='steerFeature')return steerFeature();
  if(d.proofView!==undefined){
   const id=d.proofView,box=b.closest('.proofMap');

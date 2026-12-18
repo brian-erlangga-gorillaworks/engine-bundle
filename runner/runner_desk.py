@@ -221,7 +221,7 @@ class Desk:
                         report['verification']=self.pdf_loop.view()
                         report['environment']=self.environment.view()
                         report['pulls']=self.pr_status.view()
-                        report['run']=self.pdf_run.view()
+                        report['run']=self.pdf_run.peek() or dict(host='minisforum4',state='unknown',reason='Reading minisforum4… refresh in a few seconds.')
                         if (report["state"]=="uncertain" and report["environment"].get("busy")
                                 and report["environment"].get("phase") in ("check-claude","test-claude")):
                             report.update(state="checking",reason="Claude check in progress. PDF Import is paused.")
@@ -242,7 +242,7 @@ class Desk:
                 build=self.notes_setups.worker(route['release']).view(db,include_identity=True)
                 build['host']=route['release']
                 build['previewAvailable']=bool(registered(db,build.pop('_identity'),self.registry.path.parent))
-            return dict(summary,deliveries=deliveries,build=build,notesRoute=route)
+            return dict(summary,deliveries=deliveries,build=build,notesRoute=route,pdfRun=self.pdf_run.peek())
         if path in ('limits/'+tracker.PDF,'limits/'+tracker.NOTES):
             try:
                 return desk_limits.settings(self.notes_setups.current(),path[7:])
