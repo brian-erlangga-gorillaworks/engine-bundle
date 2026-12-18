@@ -110,6 +110,24 @@ for pr in prs:
         ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=c.get('createdAt'),head=pr.get('headRefOid'),model=source,
             outcome='done' if kind!='INCONCLUSIVE' else None,verdict={'PASS':'clean','FAIL':'changes'}.get(kind),
             roundFindings=items(nb,nf,why or source+' failed',source) if kind!='INCONCLUSIVE' else None,pr=pr.get('number')))
+# QA round comments on the run's PRs: "QA round N at <sha>: clean|not clean", findings marked blocking or follow-up.
+qa_tickets=set()
+for pr in prs:
+    t=prticket.get(str(pr.get('number')))
+    if not t:continue
+    for c in pr.get('comments') or []:
+        b=c.get('body') or ''
+        m=_re.match(r'\s*QA round (\d+) at ([0-9a-f]{7,40}):\s*(not clean|clean)',b)
+        if not m:continue
+        qa_tickets.add(t)
+        red=[x.strip() for x in _re.findall(r'(?im)^\s*(?:[-*]\s*)?(?:\*\*)?blocking(?: finding)?(?:\*\*)?:\s*(.+)$',b)]
+        blue=[x.strip() for x in _re.findall(r'(?im)^\s*(?:[-*]\s*)?(?:\*\*)?(?:non-blocking )?follow-?up(?:\*\*)?:\s*(.+)$',b)]
+        clean=m.group(3)=='clean'
+        if not clean and not red:red=['Not clean (see the QA comment)']
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=c.get('createdAt'),head=m.group(2),model='QA review',
+            outcome='done',verdict='clean' if clean else 'changes',pr=pr.get('number'),
+            roundFindings=[dict(level='red',title=x[:200],evidence='QA round '+m.group(1)) for x in red]+
+                          [dict(level='blue',title=x[:200],evidence='QA round '+m.group(1)+', non-blocking follow-up') for x in blue]))
 # Independent reviewer agents: one round per ticket they name.
 for a in mine:
     if not reviewer(a):continue
@@ -122,6 +140,7 @@ for a in mine:
     low=note.lower();nb,nf=counts_from(note)
     clean=done and not nb and bool(_re.search(r'no findings|\bclean\b|all green',low))
     for t in seen:
+        if done and t in qa_tickets:continue  # its QA round comment on the PR is the record
         ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),live=a.get('state')=='working',
             outcome='done' if done else None,verdict=('clean' if clean else 'changes' if done and nb else None),
             roundFindings=(items(nb,nf,note[:200],'Reviewer note') if done and (clean or nb) else None)))
