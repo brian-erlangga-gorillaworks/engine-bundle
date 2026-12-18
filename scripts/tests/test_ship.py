@@ -673,11 +673,18 @@ class ShipTest(unittest.TestCase):
             return {**await self.build(*args), "cost_unknown": True}
         self.assertFalse(r.completed(self.drive(runner=unknown)))
         self.assertEqual(r.spent_today(self.cfg), 12)
-        # On a claude.ai subscription a failed session (the usage limit) books only what it reported.
-        with patch.dict(os.environ, {"GWSTACK_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_API_KEY": ""}):
-            self.assertFalse(r.completed(self.drive(runner=unknown)))
-        self.assertEqual(r.spent_today(self.cfg), 15)
-        r.add_spend(self.cfg, 84.5)
+        # On a claude.ai subscription a failed session (the usage limit) books only what it reported,
+        # and the run waits for the plan window and resumes instead of stopping.
+        self.cfg["loop"]["usage_retries"] = 1
+        waits = AsyncMock()
+        with patch.dict(os.environ, {"GWSTACK_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_API_KEY": ""}), \
+                patch.object(r.asyncio, "sleep", waits):
+            with self.assertRaises(r.UsageLimit):
+                self.drive(runner=unknown)
+        waits.assert_awaited_once_with(15 * 60)
+        self.assertIn("Resuming in 15 min", self.pings[-1])
+        self.assertEqual(r.spent_today(self.cfg), 18)
+        r.add_spend(self.cfg, 81.5)
         self.assertEqual(self.drive(), [])
         self.assertIn("daily spend cap", self.pings[-1])
 

@@ -38,6 +38,10 @@ def save(cfg, branch, number, rows):
                                                    feature=rule["feature"], rounds=rows))
 
 
+# Tried in order when the configured gate reviewer matches the builders' or lead's model.
+REVIEW_FALLBACKS = ("claude-opus-5", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5")
+
+
 async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewer, paid, budget_left):
     books = gate.ledger(cfg, rule)
     cap = min(float(rule.get("review_usd", 15)), budget_left(books))
@@ -49,7 +53,14 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
                   _pr_ci=evidence, _strict=True, _phase="review", _review_turns=rule.get("review_turns"))
     if rule.get("review_model"):
         scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
+    scoped["_review_fallbacks"] = list(rule.get("review_fallbacks") or REVIEW_FALLBACKS)
     step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))
+    if step.get("subtype") == "error_max_turns":
+        # A thorough review ran out of turns, not out of ideas: retry once with twice the turns.
+        left = min(float(rule.get("review_usd", 15)), budget_left(books))
+        if left >= 1:
+            scoped["_review_turns"] = 2 * int(scoped.get("_review_turns") or 40)
+            step = await paid(scoped, left, lambda: reviewer(scoped, branch, head, left))
     report = step.get("report") or {}
     ok = (step.get("ok") is True and report.get("head") == head and report.get("branch") == branch
           and qa.valid(report, prior) and not (report.get("verdict") == "clean" and report.get("patterns")))
@@ -59,6 +70,8 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     row = dict(branch=branch, head=head, merge_base=base, stage=stage, reviewed_at=gwstack.now(),
                summary=summary[:1000], verdict=report["verdict"] if ok else "blocked",
                risk=report.get("risk", "unknown") if ok else "unknown", cost_usd=step.get("cost_usd", 0))
+    if step.get("usage_limit"):
+        row["usage_limit"] = True
     if ok:
         row.update({field: report[field] for field in qa.FIELDS})
     if rows and rows[-1]["verdict"] == "blocked" and rows[-1]["head"] == head:

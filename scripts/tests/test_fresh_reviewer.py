@@ -156,6 +156,9 @@ class FreshReviewerTest(unittest.TestCase):
         self.cfg["_review_model"] = ("sonnet-builder", "high")
         with self.assertRaises(reviewer._Unavailable):
             reviewer._qa_model(self.cfg)
+        # With fallbacks the gate stays independent instead of stopping.
+        self.cfg["_review_fallbacks"] = ["sonnet-builder", "claude-opus-5"]
+        self.assertEqual(reviewer._qa_model(self.cfg), ("claude-opus-5", "high"))
 
     def test_large_diff_is_complete_private_and_removed_on_success_or_failure(self):
         self.branch = "feature/large"

@@ -432,7 +432,7 @@ async def paid(cfg, budget, job):
         # A claude.ai login bills no dollars: a failed session (most often the plan's usage limit) must not
         # book the whole allowance, or every later start stops on a budget it never spent.
         cost = float(step.get("cost_usd") or 0)
-        step.update(ok=False, cost_usd=cost, subtype="cost_unknown")
+        step.update(ok=False, cost_usd=cost, subtype="cost_unknown", usage_limit=True)
         step["report"] = {"outcome": "blocked", "summary": "Claude session failed on the subscription (often the "
                           "usage limit). Nothing billed; wait for the limit to reset, then resume."}
         atomic_json(spend_file(cfg, day), {"usd": before + cost})
@@ -492,17 +492,37 @@ async def run_gate(cfg: dict, stop: asyncio.Event, reviewer, notify) -> None:
         return
 
 
+class UsageLimit(ship.Stop):
+    """A subscription session failed on the plan's usage window. Nothing is wrong with the work."""
+
+
+async def resuming(cfg, notify, attempt):
+    """Run the build loop again after the plan's usage window resets, instead of stopping the run."""
+    waits = cfg["loop"].get("usage_wait_minutes") or [15, 30, 60]
+    retries = int(cfg["loop"].get("usage_retries", 12))
+    for tries in range(retries + 1):
+        try:
+            return await attempt()
+        except UsageLimit as exc:
+            if tries == retries or paused(cfg):
+                raise
+            minutes = int(waits[min(tries, len(waits) - 1)])
+            notify(f"{exc} Resuming in {minutes} min (try {tries + 1} of {retries}).")
+            await asyncio.sleep(minutes * 60)
+
+
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None) -> list[dict]:
     """Drive /ship. With delivery.gate: sprint, Python merges reviewed, green run PRs meanwhile."""
     if not prgate.settings(cfg):
-        return await ship_loop(cfg, text, notify, runner, reviewer)
+        notify = notify or (lambda msg: notify_owner(cfg, msg))
+        return await resuming(cfg, notify, lambda: ship_loop(cfg, text, notify, runner, reviewer))
     local = cfg.get("provider") == "codex"
     notify = notify or (lambda msg: notify_owner(cfg, msg))
     stop = asyncio.Event()
     gate = asyncio.create_task(run_gate(cfg, stop, reviewer or (codex.review if local else review), notify))
     try:
-        return await ship_loop(cfg, text, notify, runner, reviewer)
+        return await resuming(cfg, notify, lambda: ship_loop(cfg, text, notify, runner, reviewer))
     finally:
         stop.set()
         try:
@@ -749,6 +769,8 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
             step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
+            if step.get("usage_limit"):
+                raise UsageLimit("Claude usage limit reached. Waiting for the plan window to reset.")
             if remaining < -0.000001 or step.get("cost_unknown"):
                 raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
             if phase == "ship":
@@ -882,6 +904,8 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
             AttributeError, getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
         reason = str(exc) if isinstance(exc, ship.Stop) else f"Cannot validate run state ({type(exc).__name__})."
         record("stopped", reason)
+        if isinstance(exc, UsageLimit):
+            raise  # loop() waits for the plan window and starts the build loop again
         notify(f"gwstack stopped: {reason}")
         if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
             stop = stopped(reason)

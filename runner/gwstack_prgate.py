@@ -214,7 +214,7 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
                                       reviewer, paid, budget_left)
     publication.save(cfg, branch, number, rows)
     saved = dict(receipt, number=number)
-    if receipt["verdict"] == "blocked":
+    if receipt["verdict"] == "blocked" and not receipt.get("usage_limit"):
         # Missing evidence or a failed session is not a finding: try again on a later pass, but stop paying
         # for the same head after MAX_FAILED_REVIEWS failures. A new commit resets the count.
         before = load_receipt(cfg, number)

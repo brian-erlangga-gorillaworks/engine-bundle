@@ -75,6 +75,28 @@ class Recovery(unittest.TestCase):
         pub.recover(folder / "missing")
 
 
+class Turns(unittest.TestCase):
+    def test_a_review_out_of_turns_retries_once_with_more_turns(self):
+        tmp = Path(tempfile.mkdtemp())
+        cfg = dict(repo=str(tmp), state_dir=str(tmp / "state"),
+                   delivery=dict(feature="feature", repository="org/repo"))
+        seen = []
+
+        async def paid(scoped, cap, job):
+            return await job()
+
+        async def reviewer(scoped, branch, head, cap):
+            seen.append(scoped.get("_review_turns"))
+            if len(seen) == 1:
+                return dict(ok=False, subtype="error_max_turns", summary="out of turns", cost_usd=2.5)
+            return dict(ok=True, subtype="success", cost_usd=3, report=clean(head=head, branch=branch))
+
+        row = asyncio.run(pub.check(cfg, dict(feature="feature"), tmp, "gw/test", "a"*40, "b"*40, "proof",
+                                    [], "Local", reviewer, paid, lambda books: 50))
+        self.assertEqual(seen, [None, 80])
+        self.assertEqual(row["verdict"], "clean")
+
+
 class Pipeline(unittest.TestCase):
     def test_local_failure_repair_and_single_draft(self):
         with tempfile.TemporaryDirectory() as tmp:
