@@ -118,11 +118,61 @@ print(json.dumps(dict(paused=True)))
 '''
 
 
+
+# Run limits on minisforum4: per-department parallel and swarm.max_agents in the lead checkout
+# (local, skip-worktree). The lead reads them on its next queue call. Values arrive as validated ints.
+LIMITS = r"""
+import json,os,re,shutil,time
+L=os.path.expanduser('~/pdf-run/FBO-lead');E=L+'/.engine'
+d=open(E+'/departments.yaml').read();c=open(E+'/config.yaml').read()
+want=WANT
+if want:
+    stamp=time.strftime('%Y%m%d-%H%M%S')
+    shutil.copy(E+'/departments.yaml',os.path.expanduser('~/pdf-run/departments.yaml.bak-'+stamp))
+    shutil.copy(E+'/config.yaml',os.path.expanduser('~/pdf-run/config.yaml.bak-'+stamp))
+    for name,n in want['departments'].items():
+        d=re.sub(r'(name:\s*'+re.escape(name)+r'\b[\s\S]*?parallel:\s*)\d+',lambda m:m.group(1)+str(n),d,count=1)
+    c=re.sub(r'(max_agents:\s*)\d+',lambda m:m.group(1)+str(want['max_agents']),c,count=1)
+    open(E+'/departments.yaml','w').write(d);open(E+'/config.yaml','w').write(c)
+cap=8
+try:
+    cap=int(re.search(r'^MAX_PARALLEL\s*=\s*(\d+)',open(os.path.expanduser('~/pdf-run/engine/scripts/gwstack.py')).read(),re.M).group(1))
+except Exception:pass
+deps={n:int(v) for n,v in re.findall(r'name:\s*(\w+)[\s\S]*?parallel:\s*(\d+)',d)}
+m=re.search(r'max_agents:\s*(\d+)',c)
+print(json.dumps(dict(departments=deps,max_agents=int(m.group(1)) if m else None,department_cap=cap,agent_cap=12)))
+"""
+DEPARTMENTS = ('reader', 'service', 'web', 'qa')
+
+
+def limits_code(want=None):
+    if want is not None:
+        deps = want.get('departments')
+        if set(want) != {'departments', 'max_agents'} or not isinstance(deps, dict) or set(deps) - set(DEPARTMENTS):
+            raise ValueError('limits')
+        for v in [*deps.values(), want['max_agents']]:
+            if type(v) is not int:
+                raise ValueError('limits')
+        if not all(1 <= v <= 8 for v in deps.values()) or not 1 <= want['max_agents'] <= 12:
+            raise ValueError('limits')
+        want = dict(departments={k: int(v) for k, v in deps.items()}, max_agents=int(want['max_agents']))
+    return LIMITS.replace('WANT', json.dumps(want) if want else 'None')
+
+
+CACHE = __import__('pathlib').Path.home() / '.gwstack-runner' / 'desk' / 'pdf-run-cache.json'
+
+
 class Run:
     def __init__(self, arc=desk_stage_notes.arc):
         self.arc = arc
         self.lock = threading.Lock()
         self.cache = None
+        # Last good snapshot survives dashboard restarts, so the page never starts blank.
+        try:
+            self.cache = json.loads(CACHE.read_text(encoding='utf8'))
+        except Exception:
+            pass
+        threading.Thread(target=self.view, kwargs=dict(fresh=True), daemon=True).start()
 
     def _call(self, code):
         return json.loads(self.arc(code, timeout=120, file_stdio=True, host=HOST))
@@ -133,7 +183,17 @@ class Run:
                 try:
                     data = self._call(STATUS)
                     self.cache = dict(at=time.time(), data=data)
+                    try:
+                        CACHE.parent.mkdir(parents=True, exist_ok=True)
+                        CACHE.write_text(json.dumps(self.cache), encoding='utf8')
+                    except Exception:
+                        pass
                 except Exception:
+                    try:
+                        import traceback
+                        CACHE.with_name('pdf-run-error.txt').write_text(time.ctime() + '\n' + traceback.format_exc(), encoding='utf8')
+                    except Exception:
+                        pass
                     return dict(host=HOST, state='unknown', reason='Could not reach minisforum4. Check the Arc connection.')
             data = self.cache['data']
         return self._shape(data)
@@ -161,6 +221,9 @@ class Run:
         reply = self._call('BRIEF=' + repr(BRIEF) + '\n' + START)
         self.cache = None
         return dict(self.view(fresh=True), started=reply.get('started'))
+
+    def limits(self, want=None):
+        return dict(host=HOST, **self._call(limits_code(want)))
 
     def pause(self):
         self._call(PAUSE)

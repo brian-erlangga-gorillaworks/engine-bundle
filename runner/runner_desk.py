@@ -183,6 +183,15 @@ class Desk:
     def project_action(self,packet):
         key=self.selected_project(packet.get('project'))
         op=packet.get('op')
+        if key==readiness.PDF and op in ('run-limits','run-limits-set'):
+            if op=='run-limits' and set(packet)!={'op','project'} or op=='run-limits-set' and set(packet)!={'op','project','limits'}:
+                raise ValueError()
+            try:
+                return dict(project=key,limits=self.pdf_run.limits(packet.get('limits')))
+            except ValueError:
+                raise
+            except Exception:
+                return dict(project=key,limits=None,error='minisforum4 did not answer. Try again.')
         if key==readiness.PDF and op in ('run-start','run-pause','run-status'):
             # Owner-approved full run on minisforum4 (2026-12-18). Fixed scripts only, see desk_pdf_run.
             if set(packet)!={'op','project'}:

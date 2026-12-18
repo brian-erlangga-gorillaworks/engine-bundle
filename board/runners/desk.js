@@ -261,7 +261,7 @@ function projectActions(){
  return '<div class="projectActions">'+(a.scope===notes&&a.area==='work'?'<button class="primary" id="gotoNotes">'+ic('play')+'Open build</button>':'')+(a.scope===notes?'<button class="outline" id="handoff">'+ic('fleet')+'Rehearse handoff</button>':'')+
  (a.scope!==notes&&project()&&a.area==='work'?'<button class="primary" id="verifyProject">View build and tests</button>':'')+
  (a.scope===pdf?'<button class="outline" id="local">Check local services</button>':'')+
- '<button class="outline" id="'+(a.scope===notes?'local':'runRepo')+'">'+ic('play')+'Run locally</button>'+
+ (a.scope===pdf&&a.runs?.pdfRun?.state==='running'?'':'<button class="outline" id="'+(a.scope===notes?'local':'runRepo')+'">'+ic('play')+'Run locally</button>')+
  (a.scope===notes?'<button class="link" id="runRepo">Run from GitHub</button>':'')+
  (sample?'<button class="outline" id="teamDemo">'+ic('preview')+'Team prototype</button>':'')+
  '</div>'+designLinks(info,a.scope===pdf);
@@ -277,7 +277,7 @@ function teamDemo(){
 }
 async function runRepo(){
  const target=a.scope,info=a.data.catalog||{},fallback=info.defaults?.[0],url=project().url;
- const saved=get('repo/'+target,''),choices=[...new Set([...(info.repos||[]),saved,fallback?.repo].filter(Boolean))];
+ const saved=get('repo/'+target,''),choices=[...new Set([...(info.repos||[]),saved,target===pdf?'Gorilla-Works/FBO':'',fallback?.repo].filter(Boolean))];
  const n=modal('Run locally · '+scopeName(),'<p>Checking this computer…</p>');
  const current=()=>n===modalSeq&&$('dialog').open;
  async function act(op,repo='',sha=''){
@@ -2193,12 +2193,38 @@ function settingsProject(){
  if(a.area==='fleet'&&[notes,pdf].some(p=>'project/'+p===assigned))return assigned.slice(8);
  return a.scope===notes?notes:pdf;
 }
+async function runLimitsPanel(seq){
+ const box=()=>seq===modalSeq?$('runLimits'):null;
+ const names={reader:'Reader',service:'Service',web:'Web',qa:'QA'};
+ async function load(op,body){
+  const r=await api('project-build',{op,project:pdf,...body}).catch(()=>null);
+  const el=box();if(!el)return;
+  const l=r?.limits;
+  if(!l){el.querySelector('[role=status]').textContent=r?.error||'minisforum4 did not answer. Try again.';return}
+  const cap=l.department_cap||8,max=l.agent_cap||12;
+  el.innerHTML='<strong>Live run on '+esc(l.host)+'</strong><p class="sub">Applies at the run’s next dispatch, when an agent finishes. Running agents are not stopped.</p>'+
+   '<div class="sessionLimits">'+Object.keys(names).filter(k=>k in l.departments).map(k=>'<label>'+names[k]+' at once<input type="number" min="1" max="'+cap+'" step="1" data-dept="'+k+'" value="'+Number(l.departments[k])+'"></label>').join('')+
+   '<label>Agents in total<input type="number" min="1" max="'+max+'" step="1" id="runMax" value="'+Number(l.max_agents)+'"></label></div>'+
+   '<div class="limitActions"><span role="status" id="runLimitsMsg">'+(op==='run-limits-set'?'Saved on '+esc(l.host)+'.':'')+'</span><button class="primary" id="runLimitsSave">Save run limits</button></div>';
+  const msg=$('runLimitsMsg');
+  $('runLimitsSave').onclick=()=>{
+   const departments={};let bad=false;
+   for(const i of el.querySelectorAll('[data-dept]')){const v=i.valueAsNumber;if(!Number.isInteger(v)||v<1||v>cap)bad=true;departments[i.dataset.dept]=v}
+   const total=$('runMax').valueAsNumber;if(!Number.isInteger(total)||total<1||total>max)bad=true;
+   if(bad){msg.textContent='Use whole numbers: 1–'+cap+' per department, 1–'+max+' in total.';return}
+   $('runLimitsSave').disabled=true;msg.textContent='Saving on '+l.host+'…';
+   load('run-limits-set',{limits:{departments,max_agents:total}});
+  };
+ }
+ load('run-limits',{});
+}
 async function agentLimits(project=settingsProject(),message='',advanced=false){
  const local=project===pdf;
  const seq=modal('Agent limits and models','<label>Runner<select id="limitProject">'+
-  opt(pdf,'PDF Timesheet Import · This PC',project)+opt(notes,'Notes search · '+(notesRoute()?.targets.map(m=>m.host).join(', ')||'Unassigned'),project)+'</select></label>'+
-  '<div id="limitFields" role="status">Reading limits…</div>','limitDialog');
+  opt(pdf,'PDF Timesheet Import · This PC (local /ship only)',project)+opt(notes,'Notes search · '+(notesRoute()?.targets.map(m=>m.host).join(', ')||'Unassigned'),project)+'</select></label>'+
+  (local&&a.runs?.pdfRun?.state==='running'?'<section class="runLimits" id="runLimits"><strong>Live run on '+esc(a.runs.pdfRun.host||'minisforum4')+'</strong><p class="sub" role="status">Reading the run’s limits…</p></section><h3 class="sub">This PC · local /ship</h3>':'')+'<div id="limitFields" role="status">Reading limits…</div>','limitDialog');
  $('limitProject').onchange=e=>agentLimits(e.target.value,'',advanced);
+ if(local&&a.runs?.pdfRun?.state==='running')runLimitsPanel(seq);
  if(!local&&setupNotes()){
   $('limitFields').innerHTML=notesSetupPanel(notesRoute());
   return;
