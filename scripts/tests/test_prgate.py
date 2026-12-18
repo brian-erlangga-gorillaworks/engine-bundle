@@ -171,6 +171,13 @@ class Pass(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
 
+class Errors(unittest.TestCase):
+    def test_a_failed_command_names_itself_and_its_stderr(self):
+        exc = subprocess.CalledProcessError(128, ["git", "clone", "--quiet", "x"], stderr="fatal: could not read Username")
+        self.assertEqual(g.why(exc), "CalledProcessError in git clone --quiet: fatal: could not read Username")
+        self.assertEqual(g.why(KeyError("x")), "KeyError")
+
+
 class Delivery(unittest.TestCase):
     def test_claude_runner_may_use_the_delivery_gate(self):
         cfg = dict(provider="claude", repo="/nonexistent", state_dir="/tmp/x")

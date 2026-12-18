@@ -161,9 +161,15 @@ def checkout(cfg: dict, rule: dict, remote: str) -> Path:
     require(not path.is_relative_to(repo) and not repo.is_relative_to(path), "Keep the gate checkout separate.")
     if not (path / ".git").exists():
         url = git(repo, "remote", "get-url", "origin")
-        subprocess.run(["git", "clone", "--quiet", "--no-checkout", "--reference-if-able", str(repo), url, str(path)],
+        # The first clone of a large product repository can take minutes; later passes reuse it.
+        partial = path.with_name(path.name + ".partial")
+        if partial.exists():
+            subprocess.run(["rm", "-rf", str(partial)] if os.name != "nt" else ["cmd", "/c", "rmdir", "/s", "/q", str(partial)],
+                           check=False, capture_output=True, timeout=600)
+        subprocess.run(["git", "clone", "--quiet", "--no-checkout", "--reference-if-able", str(repo), url, str(partial)],
                        check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=3600,
                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        os.replace(partial, path)
     require(shadow.origin(str(path)) == remote, "The gate checkout points at another repository.")
     return path
 
@@ -274,6 +280,17 @@ def merge(cfg, remote, feature, decision, api=None) -> dict:
 
 # ---------------------------------------------------------------- one pass and the watcher
 
+def why(exc: Exception) -> str:
+    """Name the failure, with the tail of a command's stderr so a hold is actionable."""
+    detail = getattr(exc, "stderr", None)
+    if isinstance(detail, bytes):
+        detail = detail.decode("utf-8", "replace")
+    tail = " ".join(str(detail or "").split())[-300:]
+    command = getattr(exc, "cmd", None)
+    name = " ".join(map(str, command[:3])) if isinstance(command, (list, tuple)) else ""
+    return type(exc).__name__ + (f" in {name}" if name else "") + (f": {tail}" if tail else "")
+
+
 async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: Callable,
                    notify: Callable[[str], None] = lambda message: None, api=None, mark=None) -> dict:
     api = api or delivery.api
@@ -317,7 +334,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
         except ship.Stop as exc:
             decision = dict(number=number, action="hold", blocks=[str(exc)])
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
-            decision = dict(number=number, action="hold", blocks=[f"could not read or merge ({type(exc).__name__})"])
+            decision = dict(number=number, action="hold", blocks=[f"could not read or merge ({why(exc)})"])
         decisions.append(decision)
     result = dict(at=gwstack.now(), repository=remote, feature=feature, merged=merged, decisions=decisions)
     delivery_save(state(cfg) / "last-pass.json", result)
@@ -334,7 +351,7 @@ async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event 
         except ship.Stop as exc:
             delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=str(exc)))
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
-            delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=type(exc).__name__))
+            delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=why(exc)))
         try:
             await asyncio.wait_for(stop.wait(), timeout=delay)
         except asyncio.TimeoutError:
