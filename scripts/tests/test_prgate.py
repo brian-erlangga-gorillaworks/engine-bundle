@@ -1,0 +1,177 @@
+"""The sprint PR gate: decisions offline, one pass against fake GitHub and a fake reviewer."""
+import argparse
+import asyncio
+import contextlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
+import gwstack_runner as runner  # noqa: E402
+
+g = runner.prgate
+HEAD = "a" * 40
+BASE = "b" * 40
+
+
+def pr(**over):
+    data = dict(number=7, state="open", draft=False, mergeable=True, mergeable_state="clean", changed_files=1,
+                head=dict(sha=HEAD, ref="gw/service-2", repo=dict(id=1)), base=dict(ref="feature", sha=BASE, repo=dict(id=1)))
+    data.update(over)
+    return data
+
+
+FILES = [dict(filename="app.py", changes=4)]
+POLICY = dict(risky_paths=[], strict_paths=[], max_auto_lines=600, human_reviewer="", never_into=["main"])
+
+
+def assess(p=None, files=FILES, ci="green", votes=(), receipt=None, waived=False, policy=None):
+    return g.assess(p or pr(), list(files), ci, list(votes), receipt or {}, policy=policy or POLICY, watch=[],
+                    feature="feature", protected=["main", "sprint"], branches=["gw/*"], waived=waived)
+
+
+class Decisions(unittest.TestCase):
+    def test_new_head_is_reviewed_then_merged(self):
+        self.assertEqual(assess()["action"], "review")
+        clean = dict(head=HEAD, verdict="clean", risk="low")
+        self.assertEqual(assess(receipt=clean)["action"], "merge")
+
+    def test_a_receipt_for_an_older_head_means_a_new_review(self):
+        self.assertEqual(assess(receipt=dict(head="c" * 40, verdict="clean", risk="low"))["action"], "review")
+
+    def test_findings_at_this_head_hold_until_a_new_commit(self):
+        d = assess(receipt=dict(head=HEAD, verdict="changes", risk="low", summary="loses a row"))
+        self.assertEqual(d["action"], "hold")
+        self.assertIn("loses a row", d["blocks"][0])
+
+    def test_holds_without_spending_a_review(self):
+        cases = [dict(ci="failed ci.yml"), dict(ci="pending"),
+                 dict(p=pr(draft=True)), dict(p=pr(mergeable_state="dirty")), dict(p=pr(mergeable=None)),
+                 dict(p=pr(base=dict(ref="sprint", sha=BASE, repo=dict(id=1)))),
+                 dict(p=pr(head=dict(sha=HEAD, ref="brianerlangga/mar-1", repo=dict(id=1)))),
+                 dict(p=pr(head=dict(sha=HEAD, ref="gw/x", repo=dict(id=2)))),
+                 dict(files=[dict(filename=".engine/config.yaml", changes=1)]),
+                 dict(files=[]), dict(p=pr(changed_files=3)),
+                 dict(votes=[dict(user=dict(login="Dev"), state="CHANGES_REQUESTED", commit_id=HEAD)])]
+        for case in cases:
+            with self.subTest(case=case):
+                self.assertEqual(assess(**case)["action"], "hold")
+
+    def test_risky_needs_one_human_unless_the_owner_waived_it(self):
+        clean = dict(head=HEAD, verdict="clean", risk="risky")
+        held = assess(receipt=clean)
+        self.assertEqual((held["action"], held["risk"]), ("hold", "risky"))
+        policy = dict(POLICY, human_reviewer="owner")
+        vote = dict(user=dict(login="Owner"), state="APPROVED", commit_id=HEAD)
+        self.assertEqual(assess(receipt=clean, policy=policy, votes=[vote])["action"], "merge")
+        stale = dict(vote, commit_id="c" * 40)
+        self.assertEqual(assess(receipt=clean, policy=policy, votes=[stale])["action"], "hold")
+        waived = assess(receipt=clean, waived=True)
+        self.assertEqual((waived["action"], waived["waived"]), ("merge", True))
+
+
+class Pass(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.repo = root / "project"
+        (self.repo / ".engine").mkdir(parents=True)
+        (self.repo / ".engine/config.yaml").write_text("branch:\n  base: main\n  feature: feature\nflow: sprint\n")
+        subprocess.run(["git", "init", "-q", "-b", "feature", str(self.repo)], check=True)
+        subprocess.run(["git", "-C", str(self.repo), "remote", "add", "origin", "https://github.com/org/demo.git"], check=True)
+        self.rule = dict(repository="org/demo", feature="feature", enabled=True, autonomous=True,
+                         allow=["merge"], gate="sprint")
+        self.cfg = dict(provider="claude", repo=str(self.repo), state_dir=str(root / "state"), base_branch="main",
+                        protected_branches=["main"], delivery=self.rule, poll_minutes=5)
+        self.writes, self.reviews = [], []
+        self.pr = pr()
+        stack.enter_context(patch.object(g, "review_pr", self.fake_review))
+
+    def api(self, remote, path, method="GET", data=None):
+        self.assertEqual(remote, "org/demo")
+        if method != "GET":
+            self.writes.append((method, path, data))
+            if path.endswith("/merge"):
+                return dict(merged=True, sha="d" * 40)
+            return {}
+        if path.startswith("pulls?"):
+            return [self.pr]
+        if path == "pulls/7":
+            return self.pr
+        if path.startswith("pulls/7/files"):
+            return FILES
+        if path.startswith("pulls/7/reviews"):
+            return []
+        if path.endswith("check-runs?per_page=100"):
+            return dict(total_count=1, check_runs=[dict(name="ci", status="completed", conclusion="success")])
+        if path.endswith("status?per_page=100"):
+            return dict(total_count=0, statuses=[])
+        if path == "commits/" + "d" * 40:
+            return dict(sha="d" * 40, parents=[dict(sha=BASE)])
+        raise AssertionError(path)
+
+    async def fake_review(self, cfg, rule, remote, feature, p, runs, reviewer, paid, budget_left, api=None):
+        self.reviews.append(p["number"])
+        receipt = dict(number=p["number"], head=p["head"]["sha"], verdict=self.verdict, risk="low", summary="ok")
+        g.delivery_save(g.state(cfg) / f"pr-{p['number']}.json", receipt)
+        return receipt
+
+    def run_pass(self):
+        return asyncio.run(g.run_pass(self.cfg, reviewer=None, paid=None, budget_left=lambda c: 100,
+                                      paused=lambda c: False, api=self.api))
+
+    def test_reviews_once_then_squashes_the_exact_head(self):
+        self.verdict = "clean"
+        result = self.run_pass()
+        self.assertEqual(self.reviews, [7])
+        self.assertEqual(result["merged"][0]["merged"], "d" * 40)
+        self.assertIn(("PUT", "pulls/7/merge", dict(sha=HEAD, merge_method="squash")), self.writes)
+        outcome = (self.repo / ".engine/review/outcomes.jsonl").read_text()
+        self.assertIn("PR gate", outcome)
+
+    def test_findings_hold_and_are_not_reviewed_again(self):
+        self.verdict = "changes"
+        self.assertEqual(self.run_pass()["merged"], [])
+        self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
+        self.assertEqual(self.reviews, [7])
+        self.assertFalse([w for w in self.writes if w[1].endswith("/merge")])
+
+    def test_off_unless_the_owner_config_turns_it_on(self):
+        for change in (dict(gate=None), dict(autonomous=False), dict(allow=["push"]), dict(enabled=False)):
+            with self.subTest(change=change):
+                self.cfg["delivery"] = dict(self.rule, **change)
+                with self.assertRaises(runner.ship.Stop):
+                    self.run_pass()
+        self.cfg["delivery"] = dict(self.rule, feature="other")
+        with self.assertRaises(runner.ship.Stop):
+            self.run_pass()
+
+    def test_merge_refuses_a_moved_head(self):
+        self.verdict = "clean"
+        decision = dict(number=7, head="c" * 40, risk="low", reasons=[], waived=False)
+        with self.assertRaises(runner.ship.Stop):
+            g.merge(self.cfg, "org/demo", "feature", decision, self.api)
+        self.assertEqual(self.writes, [])
+
+
+class Delivery(unittest.TestCase):
+    def test_claude_runner_may_use_the_delivery_gate(self):
+        cfg = dict(provider="claude", repo="/nonexistent", state_dir="/tmp/x")
+        args = argparse.Namespace(config="/tmp/x.yaml", cmd="autodeliver", apply=False)
+        with self.assertRaises(Exception) as caught:
+            runner.delivery.context(cfg, args)
+        self.assertNotIn("Codex runner", str(caught.exception))
+
+    def test_waiver_is_only_the_explicit_owner_setting(self):
+        self.assertFalse(runner.delivery.waived({}))
+        self.assertFalse(runner.delivery.waived(dict(delivery=dict(waive_human_review="yes"))))
+        self.assertTrue(runner.delivery.waived(dict(delivery=dict(waive_human_review=True))))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -44,6 +44,7 @@ import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
+import gwstack_prgate as prgate  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
@@ -55,7 +56,9 @@ HEADLESS_PROMPT = """You are running headless on a CI machine for the owner. No 
   the run report, and go on. Stop only for what ENGINE.md section 5 reserves for the owner's own yes.
 - Never push, merge or open a PR into {base} or any of: {protected}. Everything goes to the feature branch.
 - Before you finish, write .engine/report.json exactly as ENGINE.md section 7 (the headless report) says.
-- The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers."""
+- The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers.
+- You post as the owner's account. End every PR body, comment and review you post on GitHub or Linear,
+  and tell every agent you dispatch to do the same, with a line --- and then: _Generated with [Claude Code](https://claude.ai/code)_"""
 
 PHASES = {
     "ship": """Run the build pass only. Use /ship once and the scripted queue. Implement and test in the
@@ -68,6 +71,14 @@ Record findings in .engine/sweep/. Write spell=sweep and the actual branch and f
 Include golden.pass and total (files plus checks), e2e_passed and sweep_clean booleans, open_bugs
 including polish, and pipeline_eval.passed when applicable. Done means the sweep ran, even on red.""" + "\n" + correct.PROMPT,
 }
+
+
+GATE_NOTE = """
+- The runner's PR gate is on. Python merges each open PR from a run branch (gw/*) into the feature
+  once CI is green, GitHub reports it clean and a fresh read-only reviewer passes its exact head.
+  Never merge, never wait for a merge and never stop as blocked on a review or a merge: open the
+  PR, keep it green and conflict-free, and take the next item. A PR comment starting "PR gate review
+  at <sha>: changes" is a finding on that head: fix it with a new commit on the same PR."""
 
 
 # ---------------------------------------------------------------- config
@@ -267,7 +278,7 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         setting_sources=["project"],          # the product repo's CLAUDE.md and .claude/ settings
         system_prompt={"type": "preset", "preset": "claude_code",
                        "append": HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
-                                 + "\n" + PHASES.get(phase, "")},
+                                 + "\n" + PHASES.get(phase, "") + (GATE_NOTE if prgate.settings(cfg) else "")},
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
         allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
                        "WebFetch", "WebSearch", "mcp__linear__*"],
@@ -316,7 +327,7 @@ def project_lock(cfg: dict):
     """Serialize watch, workflow and manual runs. The OS releases the lock after a crash."""
     folder = Path(cfg["state_dir"])
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "runner.lock").open("a+b") as fh:
+    with (folder / cfg.get("_lock", "runner.lock")).open("a+b") as fh:
         if os.name == "nt":
             import msvcrt
             fh.seek(0)
@@ -327,6 +338,13 @@ def project_lock(cfg: dict):
         else:
             import fcntl
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+@contextmanager
+def gate_lock(cfg: dict):
+    """One PR gate per project, whether it runs inside the loop or on its own."""
+    with project_lock({**cfg, "_lock": "pr-gate.lock"}):
         yield
 
 
@@ -435,8 +453,37 @@ def completed(steps: list[dict]) -> bool:
                                                    for row in evidence["checks"]))
 
 
+async def run_gate(cfg: dict, stop: asyncio.Event, reviewer, notify) -> None:
+    """The sprint PR gate beside the build pass. A standalone gate holding the lock wins."""
+    try:
+        with gate_lock(cfg):
+            await prgate.watch(cfg, stop=stop, reviewer=reviewer, paid=paid, budget_left=budget_left,
+                               paused=paused, notify=notify)
+    except BlockingIOError:
+        return
+
+
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None) -> list[dict]:
+    """Drive /ship. With delivery.gate: sprint, Python merges reviewed, green run PRs meanwhile."""
+    if not prgate.settings(cfg):
+        return await ship_loop(cfg, text, notify, runner, reviewer)
+    local = cfg.get("provider") == "codex"
+    notify = notify or (lambda msg: notify_owner(cfg, msg))
+    stop = asyncio.Event()
+    gate = asyncio.create_task(run_gate(cfg, stop, reviewer or (codex.review if local else review), notify))
+    try:
+        return await ship_loop(cfg, text, notify, runner, reviewer)
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(gate, timeout=120)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+
+
+async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
+                    runner=None, reviewer=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
     local = cfg.get("provider") == "codex"
     runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
@@ -1044,19 +1091,30 @@ async def watch(cfg: dict) -> None:
 
 # ---------------------------------------------------------------- CLI
 
+VERIFY_SESSION_USD = 15.0  # Agent SDK cap for each PR sweep and each PR review
+
 async def verify_pr(cfg, args):
     _, remote, feature = delivery.scope(cfg, args)
     scoped, branch = delivery.topic_config(cfg, args, remote, feature)
     head = args.head
+    local = cfg.get("provider") == "codex"
     receipt = Path(cfg["state_dir"]) / f"qa-pr-{args.pr}.json"
     atomic_json(receipt, {"approved": False, "number": args.pr})
-    if paused(cfg) or paused(scoped) or min(allowance(cfg, "run"), budget_left(cfg)) < 2:
-        raise ship.Stop("Resume and reserve two Codex sessions for sweep and independent review.")
+    # Codex counts sessions; the Agent SDK counts dollars. Either way, reserve a sweep and a review.
+    need = 2 if local else 2 * VERIFY_SESSION_USD
+    if paused(cfg) or paused(scoped) or min(allowance(cfg, "run"), budget_left(cfg)) < need:
+        raise ship.Stop("Resume and reserve budget for a PR sweep and an independent review.")
     errors = check_config(scoped)
     if errors:
         raise ship.Stop(" ".join(errors))
     fingerprint = proof.plan(scoped["repo"])[2]
-    step = await paid(scoped, 1, lambda: codex.run_spell(scoped, "sweep", f"Check {branch} at {head}."))
+    text = f"Check {branch} at {head}."
+    sweep_scope = {**scoped, "_phase": "sweep"}
+    if local:
+        step = await paid(scoped, 1, lambda: codex.run_spell(scoped, "sweep", text))
+    else:
+        cap = min(VERIFY_SESSION_USD, budget_left(cfg))
+        step = await paid(sweep_scope, cap, lambda: run_spell(sweep_scope, "sweep", text, cap))
     sweep = ship.result(step, "sweep", branch, head)
     if sweep.get("outcome") != "done" or ship.sweep_problem(scoped["repo"], sweep) or sweep.get("patterns"):
         raise ship.Stop("PR sweep failed. Resolve findings on a new commit before another pass.")
@@ -1065,13 +1123,17 @@ async def verify_pr(cfg, args):
     env = proof.environment([cfg["linear"]["api_key_env"]])
     env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
     evidence = await asyncio.to_thread(proof.run, scoped, branch, head, fingerprint,
-        prefix=codex.verification_prefix(scoped), env=env,
+        prefix=codex.verification_prefix(scoped) if local else (), env=env,
         guard=lambda command: guard_bash(command, cfg["protected_branches"]))
-    if paused(cfg) or paused(scoped) or budget_left(cfg) < 1:
+    if paused(cfg) or paused(scoped) or budget_left(cfg) < (1 if local else VERIFY_SESSION_USD / 2):
         raise ship.Stop("Paused or review session unavailable.")
     delivery.current_pr(remote, feature, args)
-    codex.preflight(scoped, "review")
-    step = await paid(scoped, 1, lambda: codex.review(dict(scoped, _proof=evidence), branch, head, 1))
+    if local:
+        codex.preflight(scoped, "review")
+        step = await paid(scoped, 1, lambda: codex.review(dict(scoped, _proof=evidence), branch, head, 1))
+    else:
+        cap = min(VERIFY_SESSION_USD, budget_left(cfg))
+        step = await paid(scoped, cap, lambda: review(dict(scoped, _proof=evidence), branch, head, cap))
     verdict = ship.result(step, "review", branch, head)
     if verdict["verdict"] != "clean" or verdict.get("risk") not in ("low", "risky"):
         raise ship.Stop("PR held by fresh reviewer. " + str(verdict.get("summary", ""))[:500])
@@ -1098,6 +1160,8 @@ def main(argv: list[str] | None = None) -> int:
         c = sub.add_parser(name)
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
+    gate = sub.add_parser("pr-gate", help="merge reviewed, green run PRs into the feature (delivery.gate: sprint)")
+    gate.add_argument("--watch", action="store_true", help="keep running passes every delivery.poll_minutes")
     shadow.arguments(sub.add_parser("shadow"))
     delivery.arguments(sub)
     for c in sub.choices.values():
@@ -1131,6 +1195,26 @@ def main(argv: list[str] | None = None) -> int:
                               "reason": "Inspect checkout, remote state and configuration before retrying."}))
         return 1
     local = cfg.get("provider") == "codex"
+    if args.cmd == "pr-gate":
+        problems = check_config(cfg)
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 2
+        hooks = dict(reviewer=codex.review if local else review, paid=paid, budget_left=budget_left,
+                     paused=paused, notify=lambda message: notify_owner(cfg, message))
+        try:
+            with gate_lock(cfg):
+                if args.watch:
+                    asyncio.run(prgate.watch(cfg, **hooks))
+                    return 0
+                print(json.dumps(asyncio.run(prgate.run_pass(cfg, **hooks)), indent=2))
+                return 0
+        except ship.Stop as exc:
+            print(json.dumps({"status": "held", "reason": str(exc)}))
+            return 1
+        except BlockingIOError:
+            print("The PR gate is already running for this project.", file=sys.stderr)
+            return 2
     if args.cmd == "spell":
         words = (args.spell + " " + args.input).split()
         if len(words) == 2 and words[0] == "ship" and words[1] in ("status", "pause", "resume", "help"):

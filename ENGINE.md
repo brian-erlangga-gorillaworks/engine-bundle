@@ -84,6 +84,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
 - **Block only on what you can show.** A failing command, a failing test, or a step-by-step run that gives the wrong result. A worry with no failing run is a follow-up, not a block.
 - **Report in two lines** to the coordinator: the outcome and the head sha, then what it unblocks or what is open.
+- **Sign what you post.** Agents post with the owner's GitHub and Linear accounts, so every PR body, PR or issue comment, review and Linear comment an agent writes ends with a line `---` and then `_Generated with [Claude Code](https://claude.ai/code)_` (or `Generated with Codex` for Codex). Readers must never mistake an agent's post for the owner's own words.
 - **Unavailable steps** go into the report. Missing required evidence or a missing reviewer blocks readiness. Continue other independent work.
 - The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules decide code style and commands. They win over this file there, and never over section 5.
 

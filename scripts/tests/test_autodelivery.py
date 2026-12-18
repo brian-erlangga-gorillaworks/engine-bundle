@@ -105,6 +105,15 @@ class AutomaticDelivery(unittest.TestCase):
         self.route.assert_not_called()
         self.save.assert_not_called()
 
+    def test_owner_waiver_lets_a_verified_risky_pr_merge(self):
+        self.snap["prs"][:] = [dict(self.pr, number=2, files=["db/migrations/new.sql"])]
+        self.assertEqual(self.run_once()["decisions"][0]["action"], "human_review")
+        self.route.assert_not_called()
+        self.rule["waive_human_review"] = True
+        result = self.run_once()
+        self.assertEqual((result["status"], result["pr"], result["risk"]), ("confirmed", 2, "risky"))
+        self.route.assert_called_once()
+
     def test_rechecks_linked_issue_without_sending_messages(self):
         project = d.gwstack.load_config(str(self.repo))
         project["linear"] = {"team": "DEMO", "project": "sample"}

@@ -149,7 +149,7 @@ def _protected(name, policy):
     return not name or any(fnmatch.fnmatchcase(name, pat) for pat in policy["never_into"])
 
 
-def assess_pr(pr, policy, watch, high, evidence):
+def assess_pr(pr, policy, watch, high, evidence, waive_human=False):
     sha, branch = pr["head_sha"], pr["branch"]
     if not SHA.fullmatch(sha) or type(pr["number"]) is not int or pr["number"] <= 0:
         raise ValueError("Missing PR identity")
@@ -186,30 +186,32 @@ def assess_pr(pr, policy, watch, high, evidence):
     target = str(policy.get("human_reviewer") or "").strip().casefold()
     requested = {u.casefold() for u in pr["requested"]}
     action = "hold"
-    if risk == "risky" and (policy["max_humans"] != 1 or not target
-                            or target in (pr["author"].casefold(), policy["organization"])
-                            or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,38}", target)):
+    human = risk == "risky" and not waive_human
+    if human and (policy["max_humans"] != 1 or not target
+                  or target in (pr["author"].casefold(), policy["organization"])
+                  or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,38}", target)):
         blocks.append("configure one independent human reviewer")
-    if pr["teams"] or requested - ({target} if risk == "risky" else set()):
+    if pr["teams"] or requested - ({target} if human else set()):
         blocks.append("existing review requests need reconciliation")
     if not blocks:
         current = votes.get(target, {})
-        if risk == "risky" and (current.get("state") != "APPROVED" or current.get("commit_id") != sha):
+        if human and (current.get("state") != "APPROVED" or current.get("commit_id") != sha):
             action = "await_review" if target in requested else "would_request_review"
         elif policy["auto_merge"] is not True:
             blocks.append("auto_merge disabled")
         elif pr["merge_state"] != "clean":
             blocks.append("GitHub merge policy not clear")
         else:
+            # The owner's waiver lets a risky PR take the low-risk merge path. Its reasons stay on record.
             ok, why = review.merge_decision(pr, pr["files"], pr["lines"], True, list(votes.values()),
                                              {**policy, "human_reviewer": target},
-                                             {"tier": risk, "reasons": reasons})
+                                             {"tier": "low" if waive_human else risk, "reasons": reasons})
             if ok:
                 action = "would_merge"
             else:
                 blocks.append(why)
     return dict(number=pr["number"], head=sha, risk=risk, reasons=reasons, action=action, blocks=blocks,
-                reviewer=target if risk == "risky" else "", tickets=pr["tickets"], ci=pr["ci"])
+                reviewer=target if human else "", tickets=pr["tickets"], ci=pr["ci"])
 
 
 def tracker(linear, cfg, now):
@@ -311,7 +313,8 @@ def pr_receipt(state, repo, snapshot, pr, now):
     return {}
 
 
-def build(repo, snapshot, linear=None, state=None, protected=(), base="", simulations=None, *, live=False):
+def build(repo, snapshot, linear=None, state=None, protected=(), base="", simulations=None, *, live=False,
+          waive_human=False):
     now = dt.datetime.now(dt.timezone.utc)
     config = gwstack.load_config(repo)
     policy = review.review_config(repo)
@@ -333,7 +336,7 @@ def build(repo, snapshot, linear=None, state=None, protected=(), base="", simula
         seen.add(pr["number"])
         evidence = (pr_receipt(state, repo, snapshot, pr, now) if live
                     else (simulations or {}).get(str(pr["number"]), {}))
-        item = assess_pr(pr, policy, watch, high, evidence)
+        item = assess_pr(pr, policy, watch, high, evidence, waive_human)
         if live and not pr.get("ci_evidence"):
             item["blocks"].append("missing verified workflow and Ready event evidence")
             item["action"] = "hold"

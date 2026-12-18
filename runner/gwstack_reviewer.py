@@ -52,6 +52,9 @@ hardcoded results or lost coverage. {correct.PROMPT} Only report patterns for ve
 
 def evidence(cfg):
     proof = cfg.get("_proof")
+    if not proof and cfg.get("_pr_ci"):
+        # The sprint PR gate: GitHub CI on the exact head is the execution evidence.
+        return str(cfg["_pr_ci"])
     if not proof:
         return "No independent execution evidence supplied. Block readiness."
     checks = ", ".join(f"{row['id']}={row['exit']}" for row in proof["checks"])
@@ -159,7 +162,9 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
         if tmp.is_relative_to(repo):
             tmp = repo.parent
         with tempfile.TemporaryDirectory(prefix="gwstack-review-", dir=tmp) as scratch:
-            patch = await asyncio.to_thread(_diff, cfg["repo"], cfg["base_branch"], head, Path(scratch))
+            # A PR verification pins the published feature commit, so QA reads only this PR's change.
+            pin = {"pinned": cfg["_pr_base"]} if cfg.get("_pr_base") else {}
+            patch = await asyncio.to_thread(_diff, cfg["repo"], cfg["base_branch"], head, Path(scratch), **pin)
             added = []
             if isinstance(patch, Path):
                 added = [scratch]
@@ -179,7 +184,10 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
                 max_turns=turns, max_budget_usd=budget_usd,
                 output_format={"type": "json_schema", "schema": SCHEMA},
             )
-            prompt = f"Branch: {branch}\nHead: {head}\n{evidence(cfg)}\nDiff since the merge base with {cfg['base_branch']}:\n{patch}"
+            since = f"the merge base with {cfg['base_branch']}"
+            if cfg.get("_pr_base"):
+                since = f"{cfg['_pr_base']}, the merge base with {cfg['base_branch']}"
+            prompt = f"Branch: {branch}\nHead: {head}\n{evidence(cfg)}\nDiff since {since}:\n{patch}"
             launched = True
             async for message in query(prompt=prompt, options=options):
                 if isinstance(message, ResultMessage):

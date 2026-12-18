@@ -1,0 +1,306 @@
+"""Sprint PR gate: Python merges reviewed, green run PRs into the feature branch.
+
+No model merges. The ship loop's builders open PRs from their department worktrees (`gw/<slot>`);
+this gate reads GitHub live, has a fresh read-only reviewer check each new PR head, and squash-merges
+the exact reviewed head when CI is green and GitHub reports the PR clean. It runs beside the build
+pass inside `loop()`, or on its own with `gwstack_runner.py pr-gate [--watch]`.
+
+Everything is opt-in from the owner's external runner config, never from the repository:
+
+    delivery:
+      repository: org/product        # pinned, must match origin
+      feature: feature/x             # pinned, must match branch.feature
+      enabled: true
+      autonomous: true
+      allow: [merge]
+      gate: sprint                   # turns this gate on
+      branches: ["gw/*"]             # head branches it may merge (default: the engine's worktrees)
+      waive_human_review: false      # true: risky PRs merge without the one human review
+      review_usd: 15                 # cap for each fresh review
+      reviews_per_pass: 2
+"""
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import json
+import os
+from pathlib import Path
+import subprocess
+from typing import Callable
+from urllib.parse import quote
+
+import gwstack
+import gwstack_delivery as delivery
+import gwstack_shadow as shadow
+import gwstack_ship as ship
+
+require = delivery.require
+POLICY_FILES = (".engine/config.yaml",)
+DEFAULT_BRANCHES = ("gw/*",)
+MAX_ITEMS = 100
+
+
+def settings(cfg: dict) -> dict | None:
+    """The owner's delivery block when the sprint gate is on, else None."""
+    rule = cfg.get("delivery") or {}
+    on = (rule.get("gate") == "sprint" and rule.get("enabled") is True and rule.get("autonomous") is True
+          and isinstance(rule.get("allow"), list) and "merge" in rule["allow"])
+    return rule if on else None
+
+
+def never(cfg: dict) -> list[str]:
+    return [*shadow.PROTECTED, *cfg["protected_branches"], cfg["base_branch"]]
+
+
+def scope(cfg: dict) -> tuple[dict, str, str]:
+    rule = settings(cfg)
+    require(rule is not None, "The PR gate is off. Set delivery.gate: sprint with enabled, autonomous "
+                              "and allow: [merge] in the external runner config.")
+    repo = Path(cfg["repo"]).resolve()
+    require(not Path(cfg["state_dir"]).resolve().is_relative_to(repo), "Keep runner state outside the checkout.")
+    feature = (gwstack.load_config(str(repo)).get("branch") or {}).get("feature") or ""
+    remote = shadow.origin(str(repo))
+    require(rule.get("repository") == remote and rule.get("feature") == feature,
+            "Pin delivery.repository and delivery.feature in the external config.")
+    require(not shadow._protected(feature, {"never_into": never(cfg)}), "The feature branch is protected.")
+    return rule, remote, feature
+
+
+def state(cfg: dict) -> Path:
+    folder = Path(cfg["state_dir"]) / "pr-gate"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def load_receipt(cfg: dict, number: int) -> dict:
+    path = state(cfg) / f"pr-{number}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and data.get("number") == number else {}
+
+
+def latest_votes(votes: list[dict]) -> dict[str, dict]:
+    """GitHub returns reviews in submission order. Comments do not replace votes."""
+    out = {}
+    for vote in votes:
+        if vote.get("user") and vote["state"] in ("CHANGES_REQUESTED", "APPROVED", "DISMISSED"):
+            user = vote["user"]["login"].casefold()
+            out[user] = dict(user=user, state=vote["state"], commit_id=vote.get("commit_id"))
+    return out
+
+
+def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dict, *, policy: dict,
+           watch: list[str], feature: str, protected: list[str], branches: list[str], waived: bool) -> dict:
+    """One PR's decision: merge, review or hold. Pure, so every rule is testable offline."""
+    head, branch, number = pr["head"]["sha"], pr["head"]["ref"], pr["number"]
+    blocks = []
+    if (pr["state"] != "open" or pr["base"]["ref"] != feature or branch == feature
+            or (pr["head"].get("repo") or {}).get("id") != pr["base"]["repo"]["id"]
+            or shadow._protected(branch, {"never_into": protected})):
+        blocks.append("outside the feature branch scope")
+    if not any(fnmatch.fnmatchcase(branch, pattern) for pattern in branches):
+        blocks.append(f"{branch} is not a run branch ({', '.join(branches)})")
+    if pr["draft"] is not False:
+        blocks.append("draft")
+    names = [n for f in files for n in (f.get("previous_filename"), f["filename"]) if n]
+    lines = sum(int(f.get("changes") or 0) for f in files if not gwstack.NOT_COUNTED.search(f["filename"]))
+    if not files or len(files) != pr["changed_files"] or len(files) >= MAX_ITEMS:
+        blocks.append("incomplete file list")
+        names = names or ["unknown"]
+    if any(name in POLICY_FILES for name in names):
+        blocks.append("changes engine policy, so the owner merges it")
+    if ci != "green":
+        blocks.append("checks " + ci)
+    current = latest_votes(votes)
+    if any(v["state"] == "CHANGES_REQUESTED" for v in current.values()):
+        blocks.append("changes requested")
+    reviewed = (receipt.get("head") == head and receipt.get("verdict") == "clean"
+                and receipt.get("risk") in ("low", "risky"))
+    risk, reasons = shadow._risk(names, lines, policy, watch, receipt.get("risk") if reviewed else None, set())
+    if pr.get("mergeable") is not True or pr.get("mergeable_state") != "clean":
+        blocks.append(f"GitHub merge state {pr.get('mergeable_state') or 'unknown'}")
+    action = "hold"
+    if not blocks:
+        if receipt.get("head") == head and not reviewed:
+            blocks.append("fresh review found changes at this head: " + str(receipt.get("summary", ""))[:300])
+        elif not reviewed:
+            action = "review"
+        elif risk == "risky" and not waived:
+            target = str(policy.get("human_reviewer") or "").strip().casefold()
+            vote = current.get(target, {})
+            if target and vote.get("state") == "APPROVED" and vote.get("commit_id") == head:
+                action = "merge"
+            else:
+                blocks.append(f"risky ({'; '.join(reasons)}): waiting on one human review"
+                              + (f" from {target}" if target else ""))
+        else:
+            action = "merge"
+    return dict(number=number, head=head, branch=branch, action=action, risk=risk, reasons=reasons,
+                blocks=blocks, waived=bool(waived and risk == "risky" and action == "merge"))
+
+
+# ---------------------------------------------------------------- the review checkout
+
+def git(path, *args) -> str:
+    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=600,
+                          env=dict(os.environ, GIT_TERMINAL_PROMPT="0")).stdout.strip()
+
+
+def checkout(cfg: dict, rule: dict, remote: str) -> Path:
+    """A clone owned by the gate, outside the lead's checkout, so reviews never touch its work."""
+    repo = Path(cfg["repo"]).resolve()
+    path = Path(os.path.expanduser(str(rule.get("checkout") or state(cfg) / "checkout"))).resolve()
+    require(not path.is_relative_to(repo) and not repo.is_relative_to(path), "Keep the gate checkout separate.")
+    if not (path / ".git").exists():
+        url = git(repo, "remote", "get-url", "origin")
+        subprocess.run(["git", "clone", "--quiet", "--no-checkout", "--reference-if-able", str(repo), url, str(path)],
+                       check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=3600,
+                       env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    require(shadow.origin(str(path)) == remote, "The gate checkout points at another repository.")
+    return path
+
+
+def prepare(path: Path, feature: str, number: int, head: str) -> str:
+    """Check out the exact PR head. Returns the merge base with the published feature."""
+    git(path, "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/gwstack/pr/{number}",
+        f"+refs/heads/{feature}:refs/remotes/origin/{feature}")
+    require(git(path, "rev-parse", f"refs/gwstack/pr/{number}") == head, "PR head moved during fetch.")
+    git(path, "checkout", "--quiet", "--detach", "--force", head)
+    git(path, "clean", "-fdq")
+    return git(path, "merge-base", f"refs/remotes/origin/{feature}", head)
+
+
+def ci_text(runs: dict) -> str:
+    done = [r["name"] for r in runs.get("check_runs", []) if r.get("conclusion") == "success"]
+    return (f"GitHub CI on this exact head: every completed check passed ({len(done)} green: "
+            f"{', '.join(sorted(set(done)))[:600]}). The gate supplies no other execution evidence. "
+            "Judge the change from the diff, its tests and this CI result.")
+
+
+async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api=None) -> dict:
+    number, head, branch = pr["number"], pr["head"]["sha"], pr["head"]["ref"]
+    path = await asyncio.to_thread(checkout, cfg, rule, remote)
+    base = await asyncio.to_thread(prepare, path, feature, number, head)
+    cap = min(float(rule.get("review_usd", 15)), budget_left(cfg))
+    require(cap >= 1, "No budget left for a fresh PR review.")
+    scoped = dict(cfg, repo=str(path), base_branch=feature, _pr_base=base, _pr_ci=ci_text(runs), _phase="review")
+    step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))
+    report = step.get("report") or {}
+    ok = step.get("ok") and report.get("head") == head
+    receipt = dict(number=number, head=head, branch=branch, merge_base=base,
+                   verdict=report.get("verdict") if ok else "blocked",
+                   risk=report.get("risk", "unknown") if ok else "unknown",
+                   summary=str(report.get("summary") or step.get("summary") or "")[:1000],
+                   cost_usd=step.get("cost_usd", 0), reviewed_at=gwstack.now())
+    if receipt["verdict"] == "changes":
+        # Builders read PR comments, never the gate's state. Python posts the finding for them.
+        body = (f"PR gate review at {head}: changes\n\n{receipt['summary']}\n\n"
+                "Fix this with a new commit on this PR. The gate reviews each new head once.\n\n"
+                "---\n_Generated with [Claude Code](https://claude.ai/code)_")
+        try:
+            (api or delivery.api)(remote, f"issues/{number}/comments", "POST", {"body": body})
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    if receipt["verdict"] == "blocked":
+        # Missing evidence or a failed session is not a finding: allow one more attempt next pass.
+        receipt["head"] = ""
+    delivery_save(state(cfg) / f"pr-{number}.json", receipt)
+    return {**receipt, "head": head}
+
+
+def delivery_save(path: Path, data: dict) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- merge
+
+def merge(cfg, remote, feature, decision, api=None) -> dict:
+    """Squash the exact reviewed head. GitHub must still report the PR open, clean and unchanged."""
+    api = api or delivery.api
+    number, head = decision["number"], decision["head"]
+    pr = api(remote, f"pulls/{number}")
+    require(pr["state"] == "open" and pr["head"]["sha"] == head and pr["base"]["ref"] == feature
+            and pr["draft"] is False and pr["mergeable"] is True and pr["mergeable_state"] == "clean",
+            "PR changed before the merge.")
+    result = api(remote, f"pulls/{number}/merge", "PUT", dict(sha=head, merge_method="squash"))
+    require(result.get("merged") is True and shadow.SHA.fullmatch(result.get("sha") or ""),
+            "Merge unconfirmed. Inspect the PR before the next pass.")
+    squash = api(remote, "commits/" + result["sha"])
+    require(squash["sha"] == result["sha"] and len(squash["parents"]) == 1, "Unexpected merge commit shape.")
+    note = f"Squash {result['sha']} on {feature} by the PR gate"
+    if decision.get("waived"):
+        note += " (owner waived human review)"
+    shadow.review.log_outcome(cfg["repo"], "merged", f"#{number}", decision["risk"], note,
+                              reasons=decision["reasons"])
+    return dict(number=number, head=head, merged=result["sha"], risk=decision["risk"], waived=decision["waived"])
+
+
+# ---------------------------------------------------------------- one pass and the watcher
+
+async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: Callable,
+                   notify: Callable[[str], None] = lambda message: None, api=None) -> dict:
+    api = api or delivery.api
+    rule, remote, feature = scope(cfg)
+    policy = shadow.review.review_config(cfg["repo"])
+    watch = shadow.review.eval_watch_globs(cfg["repo"])
+    protected = never(cfg)
+    branches = list(rule.get("branches") or DEFAULT_BRANCHES)
+    waived = delivery.waived(cfg)
+    budget = int(rule.get("reviews_per_pass", 2))
+    listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
+    require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
+    decisions, merged = [], []
+    for item in sorted(listed, key=lambda p: p["number"]):
+        if paused(cfg):
+            break
+        number = item["number"]
+        try:
+            pr = api(remote, f"pulls/{number}")
+            files = api(remote, f"pulls/{number}/files?per_page=100")
+            votes = api(remote, f"pulls/{number}/reviews?per_page=100")
+            runs = api(remote, f"commits/{pr['head']['sha']}/check-runs?per_page=100")
+            ci = shadow.pr_ci.summary(runs, api(remote, f"commits/{pr['head']['sha']}/status?per_page=100"))
+            args = dict(policy=policy, watch=watch, feature=feature, protected=protected,
+                        branches=branches, waived=waived)
+            decision = assess(pr, files, ci, votes, load_receipt(cfg, number), **args)
+            if decision["action"] == "review" and budget > 0 and not paused(cfg):
+                budget -= 1
+                receipt = await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api)
+                pr = api(remote, f"pulls/{number}")
+                decision = assess(pr, files, ci, votes, receipt, **args)
+            if decision["action"] == "merge" and not paused(cfg):
+                done = merge(cfg, remote, feature, decision, api)
+                merged.append(done)
+                decision["action"] = "merged"
+                notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
+        except ship.Stop as exc:
+            decision = dict(number=number, action="hold", blocks=[str(exc)])
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+            decision = dict(number=number, action="hold", blocks=[f"could not read or merge ({type(exc).__name__})"])
+        decisions.append(decision)
+    result = dict(at=gwstack.now(), repository=remote, feature=feature, merged=merged, decisions=decisions)
+    delivery_save(state(cfg) / "last-pass.json", result)
+    return result
+
+
+async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event | None = None, **hooks) -> None:
+    """Run passes until stopped. Errors hold one pass, never the build."""
+    stop = stop or asyncio.Event()
+    delay = 60 * float(minutes if minutes is not None else (cfg["delivery"].get("poll_minutes") or cfg["poll_minutes"]))
+    while not stop.is_set():
+        try:
+            await run_pass(cfg, **hooks)
+        except ship.Stop as exc:
+            delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=str(exc)))
+        except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+            delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=type(exc).__name__))
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
