@@ -53,6 +53,18 @@ def _claude_worker(cfg):
     return dict(cfg, provider="claude", claude=dict(opts, timeout_seconds=cfg["codex"]["timeout_seconds"]))
 
 
+def _keep_claude_report(cfg, phase, report, text):
+    """Keep the raw returned report beside the ledger so a rejected report can be diagnosed later."""
+    try:
+        folder = Path(cfg["state_dir"]) / "claude-reports"
+        folder.mkdir(parents=True, exist_ok=True)
+        index = len(list(folder.glob("*.json"))) + 1
+        data = {"phase": phase, "structured_output": report, "result": str(text or "")[:4000]}
+        (folder / f"{index:03d}-{phase}.json").write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+    except (OSError, TypeError, ValueError, KeyError):
+        pass
+
+
 def _claude_invoke(cfg, phase, prompt, *, response_schema=None):
     import gwstack_claude as claude
     from gwstack_reviewer import cli_metrics
@@ -72,9 +84,11 @@ def _claude_invoke(cfg, phase, prompt, *, response_schema=None):
         if activity:
             activity(requested)
         try:
+            # The prompt points at the staged playbook, which Codex's sandbox could read. Claude needs
+            # the engine directory added explicitly; it stays read-only by the Git-write denials and host pins.
             result = claude.invoke(worker, prompt, model=requested["model"], effort=requested["effort"],
                                    system_prompt=CLAUDE_SYSTEM, tools=tools, max_turns=turns,
-                                   max_budget_usd=float(session_usd), phase=phase,
+                                   max_budget_usd=float(session_usd), phase=phase, add_dirs=(cfg["engine"],),
                                    disallowed_tools=CLAUDE_GIT_WRITES, schema=response_schema or schema(phase))
         finally:
             if activity:
@@ -82,6 +96,7 @@ def _claude_invoke(cfg, phase, prompt, *, response_schema=None):
         # Print mode puts the schema-validated object in structured_output. Its absence means no
         # valid report, for example after a refusal. The free text in result is never parsed instead.
         report = getattr(result, "structured_output", None)
+        _keep_claude_report(cfg, phase, report, getattr(result, "result", None))
         if not isinstance(report, dict) or len(json.dumps(report)) > 32768:
             raise ValueError
     except ship.Stop as error:

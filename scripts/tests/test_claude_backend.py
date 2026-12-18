@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -26,7 +27,9 @@ def result(report=None, **extra):
 class ClaudeBackendTest(unittest.TestCase):
     def setUp(self):
         self.cfg = runner.load_config(os.devnull)
-        self.cfg.update(provider="codex", repo=str(Path.cwd()), trusted_verification=True)
+        self.state = tempfile.TemporaryDirectory()
+        self.addCleanup(self.state.cleanup)
+        self.cfg.update(provider="codex", repo=str(Path.cwd()), trusted_verification=True, state_dir=self.state.name)
         self.cfg["codex"].update(backend="claude", model="claude-sonnet-5-5", effort="high",
                                  reviewer_model="claude-opus-5-5", reviewer_effort="high",
                                  escalation_model="claude-opus-5-5", escalation_effort="xhigh",
@@ -73,6 +76,9 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("Bash(git push:*)", kwargs["disallowed_tools"])
         self.assertEqual(kwargs["schema"], codex.schema("ship"))
         self.assertIn("Write", kwargs["tools"])
+        self.assertEqual(kwargs["add_dirs"], (self.cfg["engine"],))
+        kept = sorted((Path(self.cfg["state_dir"]) / "claude-reports").glob("*-ship.json"))
+        self.assertEqual(__import__("json").loads(kept[-1].read_text())["structured_output"], report)
         self.assertEqual(seen, [{"model": "claude-sonnet-5-5", "effort": "high"}, None])
         self.assertEqual(usage["claude_estimate_usd"], 0.42)
         self.assertNotIn("cost_usd", usage)
