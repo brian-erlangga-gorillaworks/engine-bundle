@@ -1,7 +1,7 @@
 """Sprint PR gate: Python merges reviewed, green run PRs into the feature branch.
 
-No model merges. The ship loop's builders open PRs from their department worktrees (`gw/<slot>`);
-this gate reads GitHub live, has a fresh read-only reviewer check each new PR head, and squash-merges
+No model merges. Builders submit local commits for verification before the gate opens a draft.
+The gate reads GitHub live, has a fresh read-only reviewer check each new PR head, and squash-merges
 the exact reviewed head when CI is green and GitHub reports the PR clean. It runs beside the build
 pass inside `loop()`, or on its own with `gwstack_runner.py pr-gate [--watch]`.
 
@@ -12,7 +12,7 @@ Everything is opt-in from the owner's external runner config, never from the rep
       feature: feature/x             # pinned, must match branch.feature
       enabled: true
       autonomous: true
-      allow: [merge]
+      allow: [merge, draft]           # draft enables the verified local publication queue
       gate: sprint                   # turns this gate on
       branches: ["gw/*"]             # head branches it may merge (default: the engine's worktrees)
       waive_human_review: false      # true: risky PRs merge without the one human review
@@ -36,6 +36,8 @@ import gwstack
 import gwstack_delivery as delivery
 import gwstack_shadow as shadow
 import gwstack_ship as ship
+import gwstack_verification as qa
+import gwstack_publication as publication
 
 require = delivery.require
 POLICY_FILES = (".engine/config.yaml",)
@@ -119,7 +121,8 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
     if any(v["state"] == "CHANGES_REQUESTED" for v in current.values()):
         blocks.append("changes requested")
     reviewed = (receipt.get("head") == head and receipt.get("verdict") == "clean"
-                and receipt.get("risk") in ("low", "risky"))
+                and receipt.get("risk") in ("low", "risky")
+                and all(receipt.get(k) == [] for k in qa.COLORS))
     risk, reasons = shadow._risk(names, lines, policy, watch, receipt.get("risk") if reviewed else None, set())
     # Run PRs open as drafts. GitHub reports a draft as "draft" or, in some repositories, "clean"; the
     # gate marks it ready only after the fresh review passes, then merges on a later pass once CI is green.
@@ -206,38 +209,38 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
     number, head, branch = pr["number"], pr["head"]["sha"], pr["head"]["ref"]
     path = await asyncio.to_thread(checkout, cfg, rule, remote)
     base = await asyncio.to_thread(prepare, path, feature, number, head, branch)
-    books = ledger(cfg, rule)
-    cap = min(float(rule.get("review_usd", 15)), budget_left(books))
-    require(cap >= 1, "The PR gate's daily review budget (delivery.daily_usd) is spent.")
-    scoped = dict(books, repo=str(path), base_branch=feature, _pr_base=base, _pr_ci=ci_text(runs), _phase="review")
-    if rule.get("review_model"):
-        scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
-    step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))
-    report = step.get("report") or {}
-    ok = step.get("ok") and report.get("head") == head
-    receipt = dict(number=number, head=head, branch=branch, merge_base=base,
-                   verdict=report.get("verdict") if ok else "blocked",
-                   risk=report.get("risk", "unknown") if ok else "unknown",
-                   summary=str(report.get("summary") or step.get("summary") or "")[:1000],
-                   cost_usd=step.get("cost_usd", 0), reviewed_at=gwstack.now())
-    if receipt["verdict"] == "changes":
-        # Builders read PR comments, never the gate's state. Python posts the finding for them.
-        body = (f"PR gate review at {head}: changes\n\n{receipt['summary']}\n\n"
-                "Fix this with a new commit on this PR. The gate reviews each new head once.\n\n"
-                "---\n_Generated with [Claude Code](https://claude.ai/code)_")
-        try:
-            (api or delivery.api)(remote, f"issues/{number}/comments", "POST", {"body": body})
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+    rows = publication.history(cfg, branch, number)
+    receipt = await publication.check(cfg, rule, path, branch, head, base, ci_text(runs), rows, "PR",
+                                      reviewer, paid, budget_left)
+    publication.save(cfg, branch, number, rows)
+    saved = dict(receipt, number=number)
     if receipt["verdict"] == "blocked":
         # Missing evidence or a failed session is not a finding: try again on a later pass, but stop paying
         # for the same head after MAX_FAILED_REVIEWS failures. A new commit resets the count.
         before = load_receipt(cfg, number)
-        receipt["failed_head"] = head
-        receipt["attempts"] = (int(before.get("attempts") or 0) if before.get("failed_head") == head else 0) + 1
-        receipt["head"] = ""
-    delivery_save(state(cfg) / f"pr-{number}.json", receipt)
-    return {**receipt, "head": head}
+        saved.update(failed_head=head, head="",
+                     attempts=(int(before.get("attempts") or 0) if before.get("failed_head") == head else 0) + 1)
+    delivery_save(state(cfg) / f"pr-{number}.json", saved)
+    return receipt
+
+
+def verified_local(rows, branch, head):
+    local = next((i for i in range(len(rows) - 1, -1, -1) if rows[i]["stage"] == "Local"), None)
+    return local is not None and qa.approved(rows[:local + 1], branch, head, "Local")
+
+
+def review_status(rows, branch, head):
+    if not rows or rows[-1]["head"] != head:
+        return "Not verified yet" if not rows else "New commit · verification required"
+    if rows[-1]["verdict"] == "blocked":
+        return "Verification incomplete"
+    if qa.previous(rows):
+        return "Changes required"
+    if not verified_local(rows, branch, head):
+        return "Local verification required"
+    if qa.approved(rows, branch, head, "PR"):
+        return "Verification passed"
+    return "Local verification passed · awaiting PR review"
 
 
 def ledger(cfg: dict, rule: dict) -> dict:
@@ -333,6 +336,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     budget = int(rule.get("reviews_per_pass", 2))
     listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
     require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
+    budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused)
     decisions, merged = [], []
     for item in sorted(listed, key=lambda p: p["number"]):
         if paused(cfg):
@@ -346,12 +350,31 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
             ci = shadow.pr_ci.summary(runs, api(remote, f"commits/{pr['head']['sha']}/status?per_page=100"))
             args = dict(policy=policy, watch=watch, feature=feature, protected=protected,
                         branches=branches, waived=waived)
-            decision = assess(pr, files, ci, votes, load_receipt(cfg, number), **args)
+            branch, head = pr["head"]["ref"], pr["head"]["sha"]
+            managed = (pr["base"]["ref"] == feature and pr["state"] == "open" and
+                       (pr["head"].get("repo") or {}).get("id") == pr["base"]["repo"]["id"] and
+                       (any(fnmatch.fnmatchcase(branch, pattern) for pattern in branches)
+                        or number in rule.get("audit_only", [])))
+            rows = publication.history(cfg, branch, number) if managed else []
+            local = verified_local(rows, branch, head)
+            receipt = rows[-1] if local and qa.approved(rows, branch, head, "PR") else {}
+            decision = assess(pr, files, ci, votes, receipt, **args)
+            if not local or rows[-1]["verdict"] == "changes" or number in rule.get("audit_only", []):
+                decision["action"] = "hold"
+                decision["blocks"].append(review_status(rows, branch, head))
             if decision["action"] == "review" and budget > 0 and not paused(cfg):
                 budget -= 1
-                receipt = await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api)
+                await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api)
                 pr = api(remote, f"pulls/{number}")
+                require(pr["head"]["sha"] == head and pr["head"]["ref"] == branch, "PR moved during review.")
+                rows = publication.history(cfg, branch, number)
+                receipt = rows[-1] if qa.approved(rows, branch, head, "PR") else {}
                 decision = assess(pr, files, ci, votes, receipt, **args)
+                if not receipt:
+                    decision["action"] = "hold"
+                    decision["blocks"].append(review_status(rows, branch, head))
+            if managed and not paused(cfg):
+                qa.sync(api, remote, number, qa.render(rows, head, ci, review_status(rows, branch, head)))
             if decision["action"] == "ready" and not paused(cfg):
                 ready(remote, feature, decision, api, mark)
                 decision["action"] = "marked_ready"

@@ -1,0 +1,129 @@
+"""Exercise the builder handoff through a real local remote and a fake GitHub."""
+import asyncio
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "runner"))
+import gwstack_runner as runner
+
+gate = runner.prgate
+pub, qa = gate.publication, gate.qa
+
+
+def clean(**more):
+    return dict(dict(verdict="clean", stage="Local", risk="low", branch="gw/test", head="a"*40,
+                     summary="Checked retries", red=[], yellow=[], blue=[], resolved=[]), **more)
+
+
+class Policy(unittest.TestCase):
+    def test_no_missing_stale_or_colored_approval(self):
+        for row in [None, {}, clean(blue=["one"]), clean(red=["one"]), clean(yellow=["one"]),
+                    clean(head="c"*40), clean(branch="gw/else"), clean(verdict="blocked"),
+                    clean(blue=0), clean(stage="PR"), clean(risk="unknown")]:
+            self.assertFalse(qa.approved([row] if row is not None else [], "gw/test", "a"*40, "Local"))
+        self.assertFalse(qa.valid({"verdict": "clean"}, {}))
+
+    def test_no_silent_disappearance(self):
+        rows = [clean(verdict="changes", blue=["bad label"])]
+        self.assertFalse(qa.valid(clean(), qa.previous(rows)))
+        self.assertFalse(qa.valid(clean(resolved=["B2: fixed"]), qa.previous(rows)))
+        self.assertTrue(qa.valid(clean(resolved=["B1: label corrected"]), qa.previous(rows)))
+        self.assertFalse(qa.valid(clean(verdict="changes", red=["new issue"]), qa.previous(rows)))
+
+    def test_one_summary_no_phantom_zero(self):
+        body = qa.render([], "a"*40, "pending", "Not verified yet")
+        self.assertNotIn("🔴", body)
+        self.assertIn("Not verified yet", body)
+        api = Mock(return_value=[{"id": 3, "body": body}])
+        qa.sync(api, "org/repo", 4, body)
+        self.assertEqual(api.call_count, 1)
+        rows = [clean(verdict="changes", yellow=["wrong | input"]), clean(resolved=["Y1: rejected"])]
+        updated = qa.render(rows, "a"*40, "green", "Local verification passed")
+        self.assertIn("| 0 | 1 | 0 |", updated)
+        self.assertIn("| 0 | 0 | 0 |", updated)
+        self.assertIn("Y1: rejected", updated)
+        qa.sync(api, "org/repo", 4, updated)
+        api.assert_called_with("org/repo", "issues/comments/3", "PATCH", {"body": updated})
+
+    def test_no_direct_builder_publication(self):
+        for cmd in ("gh pr create --draft", "gh -R org/repo pr create", "gh pr ready 3",
+                    "gh api repos/a/b/pulls -f title=x", "git -C demo push origin gw/x",
+                    "gh api graphql -f query='mutation { createPullRequest(...) }'"):
+            self.assertTrue(runner.guard_bash(cmd, [], gated=True), cmd)
+
+
+class Pipeline(unittest.TestCase):
+    def test_local_failure_repair_and_single_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+
+            def git(*args):
+                return gate.git(repo, *args)
+
+            git("init", "-q", "-b", "feature")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.org")
+            (repo / ".engine").mkdir()
+            (repo / ".engine/config.yaml").write_text("branch:\n  base: main\n  feature: feature\n")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            remote = root / "origin.git"
+            git("clone", "--bare", str(repo), str(remote))
+            git("remote", "add", "origin", str(remote))
+            git("checkout", "-qb", "gw/test")
+            body = root / "body"
+            body.write_text("Fix retries")
+            cfg = dict(repo=str(repo), state_dir=str(root / "state"), protected_branches=["main"], base_branch="main",
+                       delivery=dict(gate="sprint", enabled=True, autonomous=True, allow=["merge", "draft"],
+                                     feature="feature", repository="org/repo"))
+            calls = []
+
+            def api(remote, path, method="GET", data=None):
+                calls.append((path, method, data))
+                if path == "pulls":
+                    return dict(number=1, state="open", draft=True, head=dict(ref="gw/test", sha=git("rev-parse", "HEAD")),
+                                base=dict(ref="feature"))
+                return []
+
+            async def paid(cfg, cap, job):
+                return await job()
+
+            async def reviewer(cfg, branch, head, cap):
+                self.assertTrue(cfg["_strict"])
+                self.assertEqual(gate.git(cfg["repo"], "rev-parse", "HEAD"), head)
+                self.assertIn("proof passed", cfg["_pr_ci"])
+                return dict(ok=True, report=clean(head=head, **finding))
+
+            def check(remote_name, branch, sha):
+                self.assertEqual(gate.git(remote, "rev-parse", branch), sha)
+
+            cmd = [sys.executable, "-B", str(ROOT / "runner/gwstack_request.py"), "--title", "Retry",
+                   "--body-file", str(body), "--", sys.executable, "-c"]
+            with patch.object(gate.shadow, "origin", return_value="org/repo"), patch.object(
+                    gate.delivery, "check_ref", side_effect=check):
+                for i, finding in enumerate([dict(verdict="changes", blue=["add retry"]),
+                                             dict(resolved=["B1: added retry"])]):
+                    (repo / "app").write_text(str(i))
+                    git("add", "app")
+                    git("commit", "-qm", str(i))
+                    bad = subprocess.run(cmd + ["raise SystemExit(1)"], cwd=repo, capture_output=True)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertFalse(list(qa.inbox(repo).glob("*.json")))
+                    subprocess.run(cmd + ["print('proof passed')"], cwd=repo, check=True)
+                    asyncio.run(pub.requests(cfg, [], 1, reviewer, paid, lambda c: 5, api, lambda c: False))
+                    result = json.loads(next(qa.inbox(repo).glob("*.result")).read_text())
+                    self.assertEqual(result.get("verdict"), "clean" if i else "changes", result)
+                    if not i:
+                        self.assertFalse(calls)
+                        self.assertEqual(gate.git(remote, "branch", "--list", "gw/test"), "")
+                self.assertEqual(len([c for c in calls if c[0] == "pulls"]), 1)
+                self.assertTrue(calls[0][2]["draft"])
+                self.assertIn("B1: added retry", calls[-1][2]["body"])

@@ -177,6 +177,8 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
     reviewing = phase in ("review", "spec")
     with tempfile.TemporaryDirectory(prefix="gwstack-", ignore_cleanup_errors=True) as folder:
         spec, result = Path(folder, "schema.json"), Path(folder, "result.json")
+        if phase == "review" and cfg.get("_strict"):
+            response_schema = qa.verification.schema(qa.SCHEMA)
         spec.write_text(json.dumps(response_schema or schema(phase)), encoding="utf-8")
         args = [cli(cfg), "exec", "--ephemeral", "--ignore-user-config", "-c", "approval_policy=never",
                 "--sandbox", "read-only" if reviewing else "workspace-write", "--cd", cfg["repo"],
@@ -305,7 +307,7 @@ git writes, remote operations, deployments or permission changes. Omit personal 
                 diff = (f"Inspect the full diff locally in pages with git diff --no-ext-diff --no-textconv "
                         f"{base}...{head}{fallback}. "
                         f"Exclude from .engine/ these paths: {', '.join(qa.EXCLUDED)}.")
-            return compose(guidance=common, playbook=qa.PROMPT, requirements=selected,
+            return compose(guidance=common, playbook=qa.PROMPT + (qa.verification.PROMPT if cfg.get("_strict") else ""), requirements=selected,
                            task=qa.evidence(cfg) + cfg.get("_scope_review", ""), review=str(diff))
     engine = Path(cfg["engine"])
     path = engine / "skills" / phase / "SKILL.md"
@@ -429,7 +431,7 @@ def session(cfg, phase, text="", branch="", head=""):
             if callable(archive):
                 archive(cfg["repo"], cfg.get("_sweep_folder"))
         if phase == "review":
-            if not qa._valid(report, branch, head):
+            if not qa._valid(report, branch, head, strict=cfg.get("_strict", False)):
                 raise ship.Stop("Missing independent verdict or evidence at this head.")
         else:
             if (report.get("head") != head or report.get("branch") != branch or report.get("spell") != phase

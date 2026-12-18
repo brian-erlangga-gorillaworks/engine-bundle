@@ -240,12 +240,12 @@ def candidate(cfg, args, project, snapshot, query):
 
 def publish(cfg, args, remote, feature, ticket):
     repo = cfg["repo"]
-    draft = args.action == "draft"
-    branch = "gwstack/delivery-" + args.head[:16] if draft else feature
+    require(args.action == "push", "Draft creation requires the zero-findings publisher. Use gwstack_request.py.")
+    branch = feature
     shadow.git(repo, "check-ref-format", "refs/heads/" + branch)
     rules = shadow.review.review_config(repo)
     rules["never_into"].extend([*cfg["protected_branches"], *shadow.PROTECTED])
-    require(not shadow._protected(branch, rules) and (not draft or branch != feature), "Protected destination.")
+    require(not shadow._protected(branch, rules), "Protected destination.")
     require(shadow.git(repo, "merge-base", args.head, args.base_head) == args.base_head, "Non-fast-forward push.")
     url = shadow.git(repo, "remote", "get-url", "--push", "--all", "origin")
     require(url == shadow.git(repo, "remote", "get-url", "origin") and shadow.origin(repo) == remote,
@@ -257,13 +257,6 @@ def publish(cfg, args, remote, feature, ticket):
                     url, f"{args.head}:refs/heads/{branch}"], check=True, capture_output=True,
                    stdin=subprocess.DEVNULL, timeout=90, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     check_ref(remote, branch, args.head)
-    if draft:
-        check_ref(remote, feature, args.base_head)
-        title = f"{ticket or 'Feature'} changes at {args.head[:12]}"
-        pr = api(remote, "pulls", "POST", dict(head=branch, base=feature, draft=True, title=title))
-        require(pr["draft"] is True and pr["head"]["sha"] == args.head and pr["base"]["ref"] == feature,
-                "Unconfirmed draft. Inspect the remote before retrying.")
-        return {"pr": pr["number"], "branch": branch}
     return {"branch": feature}
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import gwstack
 import gwstack_correct as correct
+import gwstack_verification as verification
 
 INLINE_DIFF_BYTES = 160 * 1024
 MAX_SUMMARY = 1000
@@ -140,7 +141,11 @@ def _diff(repo: str, base: str, head: str, scratch: Path, *, pinned=None) -> str
     return patch
 
 
-def _valid(report, branch: str, head: str) -> bool:
+def _valid(report, branch: str, head: str, *, strict=False) -> bool:
+    if strict and isinstance(report, dict):
+        if report.keys() != verification.schema(SCHEMA)["properties"].keys():
+            return False
+        report = {k: report[k] for k in SCHEMA["properties"]}
     return (isinstance(report, dict) and report.keys() == SCHEMA["properties"].keys()
             and report["branch"] == branch and report["head"] == head
             and report["verdict"] in VERDICTS and isinstance(report["summary"], str)
@@ -207,7 +212,7 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
             from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query  # type: ignore
 
             options = ClaudeAgentOptions(
-                cwd=cfg["repo"], model=model, effort=effort, system_prompt=PROMPT, add_dirs=added,
+                cwd=cfg["repo"], model=model, effort=effort, system_prompt=PROMPT + (verification.PROMPT if cfg.get("_strict") else ""), add_dirs=added,
                 # allowed_tools alone only preapproves tools. Restrict the actual tool set.
                 tools=["Read", "Glob", "Grep"], permission_mode="dontAsk",
                 disallowed_tools=[f"Read(./.engine/{path})" for path in EXCLUDED],
@@ -217,7 +222,7 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
                 extra_args={**({"bare": None} if os.environ.get("ANTHROPIC_API_KEY") else {}),
                             "no-session-persistence": None},
                 max_turns=turns, max_budget_usd=budget_usd,
-                output_format={"type": "json_schema", "schema": SCHEMA},
+                output_format={"type": "json_schema", "schema": verification.schema(SCHEMA) if cfg.get("_strict") else SCHEMA},
             )
             since = f"the merge base with {cfg['base_branch']}"
             if cfg.get("_pr_base"):
@@ -239,7 +244,7 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
         subtype = "review_error" if result.subtype == "success" else result.subtype
         return step(subtype, f"Review did not complete ({subtype}).")
     report = getattr(result, "structured_output", None)
-    if not _valid(report, branch, head):
+    if not _valid(report, branch, head, strict=cfg.get("_strict", False)):
         return step("invalid_review", "Review lacks a valid verdict and evidence for this feature head ("
                     + _invalid(report, branch, head) + ").")
     report["summary"] = report["summary"][:MAX_SUMMARY]
