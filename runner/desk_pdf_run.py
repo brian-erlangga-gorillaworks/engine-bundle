@@ -50,19 +50,21 @@ mine=[a for a in status.get('agents') or [] if (a.get('started_at') or '')>=(sta
 def mar(t):return ids.get(t,t if str(t).startswith('MAR-') else None)
 run_id='pdf-'+(os.path.basename(logs[-1])[5:-4] if logs else 'run')
 live=[a for a in mine if a.get('state') not in ('done','cancelled','canceled','failed','ended') and mar(a.get('ticket'))]
-ledger=[dict(launched=True,spell='review' if a.get('role')=='qa' else 'ship',ticket=mar(a.get('ticket')),run=run_id,
+def reviewer(a):return bool(_re.search(r'review|steward',str(a.get('id','')))) or str(a.get('note','')).lower().startswith('fresh qa review')
+import re as _re
+ledger=[dict(launched=True,spell='ship',ticket=mar(a.get('ticket')),run=run_id,
              at=a.get('started_at'),model=a.get('model',''),outcome=('done' if a.get('state')=='done' else 'failed' if a.get('state') in ('failed','blocked') else None),
-             verdict=None,head=None) for a in mine if mar(a.get('ticket'))]
+             verdict=None,head=None) for a in mine if mar(a.get('ticket')) and not reviewer(a)]
 # PRs this run opened into feature/mar-581: real review verdicts, CI results and merges.
 import re as _re
 prs=[]
 try:
     out=subprocess.run(['gh','pr','list','-R','Gorilla-Works/FBO','--base','feature/mar-581','--state','all','--limit','60',
-        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup'],
+        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup,comments'],
         capture_output=True,text=True,timeout=40).stdout
     prs=json.loads(out or '[]')
 except Exception:pass
-since=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(os.path.getctime(logs[-1]))) if logs else ''
+since=(status.get('run',{}).get('started_at') or '2026-12-18T04:48:00Z')
 prs=[pr for pr in prs if (pr.get('createdAt') or '')>=since]
 reviews=[];checks_all=[]
 for pr in prs:
@@ -81,13 +83,54 @@ for pr in prs:
     checks_all.append(ci)
     if pr.get('state')=='MERGED':
         reviews.append(dict(ticket=t,run=run_id,head=pr.get('headRefOid'),integrated=pr.get('mergedAt'),verdict='clean',pr=pr.get('number')))
+prticket={}
+for pr in prs:
+    m=_re.search(r'MAR-\d+',pr.get('title',''))
+    if m:prticket[str(pr.get('number'))]=m.group(0)
+def counts_from(text):
+    low=text.lower()
+    nb=sum(int(x) for x in _re.findall(r'(\d+)\s+blocking',low));nf=sum(int(x) for x in _re.findall(r'(\d+)\s+(?:follow-?ups?|non-blocking|nits?|polish)',low))
+    return nb,nf
+def items(nb,nf,title,evidence):
+    return [dict(level='red',title=title if i==0 else 'Blocking finding',evidence=evidence) for i in range(nb)]+[dict(level='blue',title='Follow-up',evidence=evidence) for _ in range(nf)]
+# Verdict comments on the run's PRs (QA reviews and the owner-PC real-file checks).
+for pr in prs:
+    t=prticket.get(str(pr.get('number')))
+    if not t:continue
+    for c in pr.get('comments') or []:
+        b=c.get('body') or ''
+        v=_re.search(r'\*\*Verdict:\s*(PASS|FAIL|INCONCLUSIVE)\b\.?\*\*\s*(.*)',b)
+        if not v:continue
+        kind=v.group(1);why=_re.sub(r'\s+',' ',v.group(2)).strip()
+        why=(why.split('However,',1)[-1].strip() or why)[:220]
+        source='Real-file check' if b.startswith('Real-file check') else 'QA review'
+        nb,nf=counts_from(b)
+        if kind=='FAIL':nb=max(nb,1)
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=c.get('createdAt'),head=pr.get('headRefOid'),model=source,
+            outcome='done' if kind!='INCONCLUSIVE' else None,verdict={'PASS':'clean','FAIL':'changes'}.get(kind),
+            roundFindings=items(nb,nf,why or source+' failed',source) if kind!='INCONCLUSIVE' else None,pr=pr.get('number')))
+# Independent reviewer agents: one round per ticket they name.
+for a in mine:
+    if not reviewer(a):continue
+    note=str(a.get('note') or '')
+    named=[prticket.get(n) for n in _re.findall(r'#(\d{3,5})',note)]+[mar(x) for x in _re.findall(r'\b([A-Z]{1,2}\d{1,4}|MAR-?\d+)\b',note)]+[mar(a.get('ticket'))]
+    seen=[]
+    for t in named:
+        if t and t.startswith('MAR-') and t not in seen:seen.append(t)
+    done=a.get('state')=='done'
+    low=note.lower();nb,nf=counts_from(note)
+    clean=done and not nb and bool(_re.search(r'no findings|\bclean\b|all green',low))
+    for t in seen:
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),
+            outcome='done' if done else None,verdict=('clean' if clean else 'changes' if done and nb else None),
+            roundFindings=(items(nb,nf,note[:200],'Reviewer note') if done and (clean or nb) else None)))
 ledger.sort(key=lambda x:x.get('at') or '')
 tickets=sorted({x['ticket'] for x in ledger})
 orbit=dict(job=dict(run=run_id,state='running' if procs else 'stopped'),
   tracker=dict(run=run_id,assignments={t:[t] for t in tickets},tasks=tickets,needs={}),
   info=dict(checked=time.time(),active=run_id if procs else None,paused=os.path.exists(st+'/paused'),head=head.split(' ')[0],
     phase='ship',history=[dict(run=run_id)],ledger=ledger,ticketRounds=[],ticketReviews=reviews,engine='',prs=len(prs),
-    activity=dict(agents=[dict(role='review' if a.get('role')=='qa' else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
+    activity=dict(agents=[dict(role='review' if reviewer(a) else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
                   cycle=len(ledger),checks=('failed' if 'failed' in checks_all else 'running' if 'running' in checks_all else 'passed' if checks_all else 'unknown'),findings=[],findingsCurrent=False)))
 followups=[f.get('text','')[:200] for f in (status.get('followups') or [])][-6:]
 print(json.dumps(dict(running=bool(procs),log=os.path.basename(logs[-1]) if logs else '',tail=tail[-1200:],

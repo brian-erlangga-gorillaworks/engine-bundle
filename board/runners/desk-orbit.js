@@ -896,7 +896,7 @@ function reviewRounds(info){
  const rounds=[],numbers={sweep:0,review:0};
  for(const s of info.ledger||[]){
   if(!s.launched||!['sweep','review'].includes(s.spell))continue;
-  const kind=s.spell,number=++numbers[kind],name=(kind==='review'?'Review ':'Sweep ')+number;
+  const kind=s.spell,slot=kind==='review'&&s.ticket?'review:'+s.ticket:kind,number=numbers[slot]=(numbers[slot]||0)+1,name=(kind==='review'?'Review ':'Sweep ')+number;
   const partial=!!s.timedOut||(kind==='sweep'?s.outcome!=='done'||typeof s.clean!=='boolean':!['changes','clean'].includes(s.verdict));
   const items=Array.isArray(s.roundFindings)?s.roundFindings.map(f=>({...f})):null;
   const counts={red:0,yellow:0,blue:0,polish:0,unknown:0};
