@@ -54,6 +54,15 @@ class Decisions(unittest.TestCase):
     def test_a_receipt_for_an_older_head_means_a_new_review(self):
         self.assertEqual(assess(receipt=dict(head="c" * 40, verdict="clean", risk="low"))["action"], "review")
 
+    def test_failed_reviews_stop_paying_for_the_same_head(self):
+        once = dict(head="", failed_head=HEAD, attempts=1, verdict="blocked", summary="no verdict")
+        self.assertEqual(assess(receipt=once)["action"], "review")
+        twice = dict(once, attempts=g.MAX_FAILED_REVIEWS)
+        d = assess(receipt=twice)
+        self.assertEqual(d["action"], "hold")
+        self.assertIn("review failed 2 times", d["blocks"][0])
+        self.assertEqual(assess(receipt=dict(twice, failed_head="c" * 40))["action"], "review")
+
     def test_findings_at_this_head_hold_until_a_new_commit(self):
         d = assess(receipt=dict(head=HEAD, verdict="changes", risk="low", summary="loses a row"))
         self.assertEqual(d["action"], "hold")

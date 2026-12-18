@@ -41,6 +41,7 @@ require = delivery.require
 POLICY_FILES = (".engine/config.yaml",)
 DEFAULT_BRANCHES = ("gw/*",)
 MAX_ITEMS = 100
+MAX_FAILED_REVIEWS = 2  # failed or invalid gate reviews at one head before the gate stops paying for it
 
 
 def settings(cfg: dict) -> dict | None:
@@ -126,8 +127,12 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
     if pr.get("mergeable") is not True or pr.get("mergeable_state") not in (("draft", "clean") if draft else ("clean",)):
         blocks.append(f"GitHub merge state {pr.get('mergeable_state') or 'unknown'}")
     action = "hold"
+    failed = int(receipt.get("attempts") or 0) if receipt.get("failed_head") == head else 0
     if not blocks:
-        if receipt.get("head") == head and not reviewed:
+        if failed >= MAX_FAILED_REVIEWS:
+            blocks.append(f"review failed {failed} times at this head, so the gate waits for a new commit: "
+                          + str(receipt.get("summary", ""))[:300])
+        elif receipt.get("head") == head and not reviewed:
             blocks.append("fresh review found changes at this head: " + str(receipt.get("summary", ""))[:300])
         elif not reviewed:
             action = "review"
@@ -225,7 +230,11 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     if receipt["verdict"] == "blocked":
-        # Missing evidence or a failed session is not a finding: allow one more attempt next pass.
+        # Missing evidence or a failed session is not a finding: try again on a later pass, but stop paying
+        # for the same head after MAX_FAILED_REVIEWS failures. A new commit resets the count.
+        before = load_receipt(cfg, number)
+        receipt["failed_head"] = head
+        receipt["attempts"] = (int(before.get("attempts") or 0) if before.get("failed_head") == head else 0) + 1
         receipt["head"] = ""
     delivery_save(state(cfg) / f"pr-{number}.json", receipt)
     return {**receipt, "head": head}
@@ -368,10 +377,18 @@ async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event 
     delay = 60 * float(minutes if minutes is not None else (cfg["delivery"].get("poll_minutes") or cfg["poll_minutes"]))
     while not stop.is_set():
         try:
-            await run_pass(cfg, **hooks)
+            result = await run_pass(cfg, **hooks)
+            acts = {}
+            for d in result["decisions"]:
+                acts[d.get("action", "hold")] = acts.get(d.get("action", "hold"), 0) + 1
+            print(f"{result['at']} pass: " + (", ".join(f"{n} {a}" for a, n in sorted(acts.items())) or "no open PRs")
+                  + "".join(f"; #{d['number']} held: {d['blocks'][0][:160]}" for d in result["decisions"] if d.get("blocks")),
+                  flush=True)
         except ship.Stop as exc:
+            print(f"{gwstack.now()} pass held: {exc}", flush=True)
             delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=str(exc)))
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
+            print(f"{gwstack.now()} pass held: {why(exc)}", flush=True)
             delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=why(exc)))
         try:
             await asyncio.wait_for(stop.wait(), timeout=delay)
