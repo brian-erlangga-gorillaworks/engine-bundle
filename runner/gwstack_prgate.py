@@ -119,10 +119,10 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
     reviewed = (receipt.get("head") == head and receipt.get("verdict") == "clean"
                 and receipt.get("risk") in ("low", "risky"))
     risk, reasons = shadow._risk(names, lines, policy, watch, receipt.get("risk") if reviewed else None, set())
-    # Run PRs open as drafts. GitHub reports a draft as "draft" rather than "clean"; the gate marks it
-    # ready only after the fresh review passes, then merges on a later pass once CI is green again.
+    # Run PRs open as drafts. GitHub reports a draft as "draft" or, in some repositories, "clean"; the
+    # gate marks it ready only after the fresh review passes, then merges on a later pass once CI is green.
     draft = pr["draft"] is not False
-    if pr.get("mergeable") is not True or pr.get("mergeable_state") != ("draft" if draft else "clean"):
+    if pr.get("mergeable") is not True or pr.get("mergeable_state") not in (("draft", "clean") if draft else ("clean",)):
         blocks.append(f"GitHub merge state {pr.get('mergeable_state') or 'unknown'}")
     action = "hold"
     if not blocks:

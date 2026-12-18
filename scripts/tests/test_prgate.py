@@ -45,6 +45,7 @@ class Decisions(unittest.TestCase):
         self.assertEqual(assess(p=draft)["action"], "review")
         clean = dict(head=HEAD, verdict="clean", risk="low")
         self.assertEqual(assess(p=draft, receipt=clean)["action"], "ready")
+        self.assertEqual(assess(p=pr(draft=True), receipt=clean)["action"], "ready")
         marked = []
         g.ready("org/demo", "feature", dict(number=7, head=HEAD), lambda r, path: dict(draft, node_id="N"),
                 lambda node: marked.append(node) or {"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}})
