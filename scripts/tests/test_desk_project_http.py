@@ -74,21 +74,31 @@ class ProjectHTTP(unittest.TestCase):
         register.parent.mkdir(parents=True)
         register.write_text('{}')
         self.desk.pr_status.view=Mock(return_value={'items':{'3679':{'state':'merged'}}})
+        self.desk.pdf_loop.start=Mock(return_value={'status':'running'})
         self.assertTrue(self.call(key=key)[1]['fullRunRequired'])
         start=dict(self.packet,project=key,op='start',token='invalid')
         self.assertEqual(self.call(start)[1]['state'],'held')
-        # The PDF-only run ops and pinned browser verification are gone. Project control replaces them.
-        for op in ('run-start','run-pause','run-status'):
-            self.assertEqual(self.call(dict(project=key,op=op))[0],400)
-        self.assertFalse(hasattr(self.desk,'pdf_loop'))
+        verify=dict(project=key,op='verify')
+        def send(packet,**kw):
+            return self.call(packet,route='/api/owner-review',**kw)
+        self.assertEqual(send(verify,origin='')[1],{'error':'owner'})
+        self.assertEqual(send(dict(verify,host='other'))[1],{'error':'invalid'})
+        self.assertEqual(send(dict(verify,project=self.key))[1],{'error':'owner'})
+        self.adapter.view.return_value['state']='running'
+        self.assertEqual(send(verify)[1],{'error':'busy'})
+        self.desk.pdf_loop.start.assert_not_called()
+        self.adapter.view.return_value['state']='held'
+        self.assertEqual(send(verify)[1],{'error':'revision'})
+        self.desk.pr_status.view.return_value={'items':{'3679':{'state':'open'}}}
+        self.assertEqual(send(verify)[1],{'status':'running'})
+        self.desk.pdf_loop.start.assert_called_once_with()
         self.adapter.action.assert_not_called()
 
     def test_only_owner_on_permitted_runner(self):
         packet=dict(host='minisforum4',profile=2,slot='primary',install=True)
         with patch.object(rd,'sign_in',return_value=dict(opened=True)) as action:
             send=lambda data,**kw:self.call(data,route='/api/sign-in',**kw)
-            # Any registered machine can be signed in from the dashboard. Unknown hosts are refused.
-            self.assertEqual(send(dict(packet,host='elsewhere'))[0],403)
+            self.assertEqual(send(dict(packet,host='minisforum1'))[0],403)
             self.assertEqual(send(packet,origin='')[0],403)
             self.owner.return_value=None
             self.assertEqual(send(packet)[0],403)

@@ -1256,6 +1256,27 @@ function preparationPanel(v,lastCheck){
    (q?'<p>'+p.worker_proposals+' mapped to a worker · '+p.host_proposals.length+' mapped to this PC. Mapping does not start work.</p>':'')+
    '<p>'+tracked.length+' open PRs into '+esc(a.feature)+' '+tracked.map(pr).join(', ')+'</p><small>PRs and commits still need verification.</small></details></div>';
 }
+function pdfRunPanel(v){
+ const r=v.run||{state:'unknown',reason:'Status not read yet.'},ship=r.ship||{};
+ const running=r.state==='running';
+ const counts=ship.state?'<p class="sub">Runner '+esc(ship.state)+(ship.builds!==undefined?' · builds '+esc(ship.builds)+' · sweeps '+esc(ship.sweeps)+' · reviews '+esc(ship.reviews):'')+(ship.head?' · head '+esc(String(ship.head).slice(0,8)):'')+'</p>':'';
+ return '<section class="envPanel" id="pdfRunPanel"><p class="eyebrow">'+esc(r.host||'minisforum4')+' · Full run</p><h2 role="status">'+
+  (running?'Full PDF run is working':r.state==='paused'?'Full PDF run paused':'Full PDF run')+'</h2><p>'+esc(r.reason||'')+'</p>'+counts+
+  '<p class="envNote">Claude Opus 5.5 on '+esc(r.host||'minisforum4')+'. Merges ticket work into feature/mar-581 and updates Linear. Never touches main or sprint.</p>'+
+  '<div class="flex">'+(running?'<button data-pdf-run="run-pause">Pause after current step</button>':'<button class="primary" data-pdf-run="run-start">Start full run</button>')+
+  '<button class="link" data-pdf-run="run-status">Refresh run status</button></div>'+
+  (r.tail?'<details><summary>Latest runner output'+(r.log?' · '+esc(r.log):'')+'</summary><pre class="runTail">'+esc(r.tail)+'</pre></details>':'')+
+  '<div role="status" id="pdfRunFeedback"></div></section>';
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest?.('[data-pdf-run]');if(!b)return;
+ const op=b.dataset.pdfRun,fb=document.getElementById('pdfRunFeedback');
+ if(op==='run-start'&&!confirm('Start the full PDF Timesheet Import run on minisforum4? It merges into feature/mar-581 and updates Linear.'))return;
+ b.disabled=true;if(fb)fb.textContent=op==='run-start'?'Starting on minisforum4…':op==='run-pause'?'Pausing…':'Checking minisforum4…';
+ const res=await api('project-build',{op,project:pdf}).catch(()=>null);
+ b.disabled=false;
+ if(fb)fb.textContent=res?.run?(res.run.reason||res.run.state):'minisforum4 did not confirm. Check status.';
+});
 function githubPrereqs(v){
  const state=v.pulls||{},items=state.items||{};
  const rows=[[3680,'Shared-file exceptions'],[3679,'Lint cleanup']].map(([n,label])=>{
@@ -1278,8 +1299,101 @@ function githubPrereqs(v){
  (state.busy?'disabled':'')+'>'+(state.busy?'Checking…':'Refresh GitHub')+'</button></div><ul>'+rows.join('')+'</ul>'+
  '<details class="ownerAudit"><summary>Local decision history</summary><button class="link" data-owner-log="3680">Exceptions · #3680</button> <button class="link" data-owner-log="3679">Cleanup · #3679</button></details></section>';
 }
+function claudeSetup(v,e,disabled){
+ const m=(v.machines||[]).find(x=>x.host==='minisforum4'&&x.model?.startsWith('claude-'));
+ if(!m)return '';
+ const match=m.model==='claude-opus-5-5'&&m.effort==='high';
+ if(!match)return '<section class="envBox"><h2>Set up Claude on minisforum4</h2><p>In Machines, select Claude Primary, Opus 5.5 and High effort for PDF Import.</p></section>';
+ const testing=e.busy&&e.phase==='test-claude',checking=e.busy&&e.phase==='check-claude';
+ const ok=e.claude?.state==='passed',sample=e.sample?.state==='passed';
+ const issue=x=>({held:'Check Claude sign-in, usage controls and the worker package.',uncertain:'No confirmed response. Check the VPN and machine before retrying.',busy:'Machine reserved. Wait for the active check to finish.'})[x?.state];
+ const time=x=>esc(new Date(x.checked).toLocaleString());
+ const off=disabled?'disabled':'';
+ return '<section class="envBox" aria-label="Claude worker"><div class="envTop"><div><small>MINISFORUM4 · PRIMARY</small><h2>Claude Opus 5.5 · High</h2></div>'+
+ '<button class="outline" id="claudeCheck" '+off+'>'+(checking?'Checking…':'Check worker')+'</button></div>'+
+ '<ul><li><span><b>PDF worker</b><small>'+(checking?'Checking subscription, sandbox and ticket scope…':issue(e.claude)||
+ (ok?'Last check '+time(e.claude)+' · '+esc(e.claude.revision)+' · '+esc(e.claude.tickets)+' eligible tickets':'Verify Claude, the sandbox and the staged PDF files.'))+'</small></span>'+
+ '<strong class="'+(ok&&!checking?'good':'')+'">'+(checking?'Checking':ok?'Verified':'Paused')+'</strong></li>'+
+ '<li><span><b>Sample build and review</b><small>'+(testing?'Claude is editing a disposable file and checking the result…':issue(e.sample)||
+ (sample?'Failed before the fix, passed after it. Separate review clean · '+time(e.sample):'Tests the connection using a disposable task. Uses two Claude sessions.'))+
+ '</small></span><button class="outline" id="claudeTest" '+off+'>'+(testing?'Testing…':sample?'Test again':'Test Claude')+'</button></li></ul>'+
+ '<p class="envNote">PDF Import is paused. Full delivery still needs the controller and final QA environment verified. The sample leaves GitHub and Linear untouched.</p></section>';
+}
+function pdfSetup(v){
+ const e=v.environment;
+ if(v.project!==pdf||!e)return '';
+ const r=e.access, busy=e.busy, testing=busy&&e.phase==='test-copy',checking=busy&&e.phase==='environment';
+ const disabled=busy||v.verification?.status==='running'||v.state!=='held';
+ const row=(label,ok,details)=>'<li><span><b>'+esc(label)+'</b><small>'+esc(details)+'</small></span><strong class="'+
+   (ok===true?'good':ok===false?'warn':'')+'">'+(ok===true?'Verified':ok===false?'Check setup':'Unchecked')+'</strong></li>';
+ const dbText={unchecked:'Test a temporary copy of the stopped Phoenix database. The original stays read-only.',
+   passed:'Tables opened. The copy was removed and the original stayed unchanged.',
+   failed:'The copy was removed. Database checks failed. Check the local Phoenix files before retrying.',
+   unavailable:'Check Docker Desktop, the installed SQL images and the stopped dev-sql-server. North Star will never stop it.',
+   uncertain:'Cleanup or original data could not be verified. Inspect the local SQL sandbox before another attempt.'};
+ const db=e.db||'unchecked';
+ const route=(v.machines||[]).some(m=>m.host==='minisforum4');
+ return claudeSetup(v,e,disabled)+'<section class="envBox" aria-label="PDF environment"><div class="envTop"><div><small>PDF IMPORT · THIS PC</small>'+
+  '<h2>Set up the test environment</h2></div><button class="outline" id="envCheck" '+(disabled?'disabled':'')+'>'+
+  (checking?'Checking…':r?'Recheck access':'Check access')+'</button></div>'+
+  '<p>'+(route?'Builds are assigned to minisforum4. ':'Check the minisforum4 assignment in Machines. ')+
+  'The database and credentials stay on this PC. Keep it on for private tests.</p>'+
+  '<div role="status" id="envFeedback">'+(checking?'Checking GitHub and the Linear project…':testing?'Testing a private database copy. Cleanup runs automatically.':
+    r?'Access checked '+esc(new Date(e.checked).toLocaleString()):'Use the accounts already signed in on this PC.')+'</div>'+
+  '<ul>'+row('GitHub',r?!!r.github:null,r?.github?'Feature owner and branch confirmed.':'Uses the GitHub CLI work account with FBO access.')+
+  row('Linear',r?!!r.linear:null,r?.linear?'PDF Import project readable. Write access is untested.':'Uses the Windows user variable LINEAR_API_KEY.')+
+  '<li><span><b>FBO test login</b><small>FBO_LOCAL_EMAIL and FBO_LOCAL_PASSWORD are used only for isolated final QA.</small></span><strong>'+
+  (!r?'Unchecked':r.login?'Saved':'Missing')+'</strong></li></ul>'+
+  '<details class="envDb" '+(testing||db==='uncertain'?'open':'')+'><summary>Database copy · '+
+  (testing?'Testing…':({passed:'Test passed',failed:'Test failed',uncertain:'Check cleanup',unavailable:'Unavailable'}[db]||'Not tested'))+'</summary>'+
+  '<p>'+esc(dbText[db]||dbText.uncertain)+'</p>'+
+  (e.tested?'<small>Last attempt '+esc(new Date(e.tested).toLocaleString())+'</small>':'')+
+  '<p>Uses about 2 GB of temporary storage in Docker with networking disabled. Only the copy is deleted.</p>'+
+  '<button class="outline" id="envCopy" '+(disabled||db==='uncertain'?'disabled':'')+'>'+(testing?'Testing…':'Create, test and remove copy')+'</button></details>'+
+
+  '<p class="envNote">Full QA still requires isolated app services and signed-in tests. These setup checks cannot start a build.</p></section>';
+}
+
+
+function pdfVerification(v){
+ const x=v.verification;
+ if(!x||v.project!==pdf)return '';
+ const busy=x.status==='running',startable=v.state==='held'&&!busy&&!v.environment?.busy&&v.pulls?.items?.[3679]?.state==='open';
+ if(!x.id&&!startable)return '';
+ const steps=[['source','Check the PR commits'],['bundle','Match the app to the PR'],['M059','Answer questions and retry',20],
+   ['M064','Preview pages and recover errors',12],['GW2','Find and open PDFs',20],['M401','Accept and submit timesheets',28],
+   ['integrity','Check for missing results'],['recheck','Recheck PR commits and CI']];
+ const events=x.events||[],last=events.at(-1),failed=x.status==='failed'||x.status==='unverified'||x.status==='stale';
+ const status={running:'Testing PDF Import',stale:'The tested PR is out of date',unverified:'Test result unconfirmed',failed:'PDF browser test run stopped',
+   held:'Browser tests passed · Delivery on hold',checked:'PDF browser tests passed'};
+ const clock=iso=>esc(new Date(iso).toLocaleTimeString());
+ const details=steps.map(([key,label,total],i)=>{
+  const row=events.find(e=>e.name===key),current=x.phase===key,problem=current&&failed;
+  const item=problem?'problem':row?'ok':current&&busy?'active':'';
+  const result=row?(row.passed?row.passed+' / '+total:clock(row.when)):problem?'Stopped':current&&busy?'<time data-loop-since="'+esc(last?.when||x.started)+'">Running</time>':total?total+' checks':'Pending';
+  return '<li class="'+item+'"><i aria-hidden="true">'+(row?'✓':problem?'!':i+1)+'</i><span>'+label+'</span><small>'+result+'</small></li>';
+ }).join('');
+ const ci={guard:'At the last check, GitHub blocked the lint fixes under the shared-file rule.',failed:'GitHub reports a failing check.',pending:'GitHub checks are running.',incomplete:'GitHub checks are incomplete.',passed:'Reported head checks passed.',unavailable:'GitHub checks are unavailable.'};
+ const peer={changes:'A reviewer requested changes.',none:'No peer approval on this revision.',recorded:'GitHub shows a peer approval.',unavailable:'Peer review status unavailable.'};
+ const message=x.status==='stale'?'The pinned revision has changed. The browser test package must be rebuilt before another run.':
+   last?.name==='recheck'?(ci[last.checks]||'')+' '+(peer[last.reviews]||''):failed?'No verified result for this round. Review the stopped step and retry.':'';
+ const history=(x.history||[]).map(h=>'<li>'+esc(new Date(h.started).toLocaleString())+' · '+esc(h.passed)+' / 80 · '+esc(status[h.status]||h.status)+'</li>').join('');
+ return '<section class="pdfLoop" aria-label="PDF browser verification">'+
+  '<div class="loopHeading"><div><small>LOCAL BROWSER TESTS · THIS PC</small><h2 role="status">'+esc(status[x.status]||'Test PDF Import before delivery')+'</h2></div>'+
+  (startable?'<button class="primary" id="pdfVerify">'+(x.id?'Rerun tests':'Run browser tests')+'</button>':'')+'</div>'+
+  '<p>Tests the app in English and French on phone and desktop layouts. The service responses are simulated.</p>'+
+  (x.id&&!busy?'<p class="envNote">Saved result for PR #3679 at '+esc((x.head||'').slice(0,8))+' against '+esc((x.base||'').slice(0,8))+'. This does not verify the latest feature branch.</p>':'')+
+  (!x.id?'<p>80 checks on PR #3679. This won’t start a machine build or change tickets.</p>':
+   '<div class="loopCounts"><b>'+esc(x.passed)+' / 80</b><span>PR #3679 · '+esc(x.head.slice(0,8))+'</span><span>'+esc(new Date(x.started).toLocaleString())+'</span></div>'+
+   (busy?'<p role="status">'+esc(({source:'Checking that GitHub still has the expected changes.',bundle:'Comparing the local app files with PR #3679.',M059:'Testing saved answers and retrying a failed request.',M064:'Testing zoom, page loading and error recovery.',GW2:'Testing PDF navigation with touch and keyboard controls.',M401:'Testing submission and checking that retries do not submit twice.',integrity:'Confirming all four test groups finished and the app stayed unchanged.',recheck:'Checking for new commits and reading GitHub results again.'})[x.phase]||'Finishing the test run.')+' Counts update after each group.</p>':'')+'<progress max="80" value="'+Number(x.passed)+'" aria-label="Browser checks passed"></progress><ol>'+details+'</ol>'+
+   (message?'<p class="loopResult">'+esc(message)+'</p>':'')+
+   '<details><summary>Tested commits'+(history?' and past runs':' and build details')+'</summary><small>Round '+esc(x.id)+'<br>Head '+esc(x.head)+'<br>Base '+esc(x.base)+
+   (events[1]?.bundle?'<br>Build digest '+esc(events[1].bundle):'')+'</small>'+
+   '<p>Counts include overlapping scenarios across the four groups. Integrated QA and delivery still require separate checks.</p>'+(history?'<ul>'+history+'</ul>':'')+'</details>')+
+   (x.unsaved?'<p>History could not be saved.</p>':'')+'<div role="status" id="loopFeedback"></div></section>';
+}
 function fullRunPanel(v,lastCheck){
- if(v?.repairs?.registered)return (v.project===pdf?githubPrereqs(v):'')+preparationPanel(v,lastCheck);
+ if(v?.repairs?.registered)return (v.project===pdf?pdfRunPanel(v)+githubPrereqs(v):"")+pdfSetup(v)+pdfVerification(v)+preparationPanel(v,lastCheck);
  const inv=v?.inventory;
  if(!inv||!Array.isArray(inv.open)||!v.fullRunRequired)
   return '<h2 role="status">Project build unavailable</h2><p>Cannot verify the complete plan. No build can start.</p><button id="projectRefresh" class="link">Refresh status</button>';
@@ -1339,7 +1453,8 @@ function fullRunPanel(v,lastCheck){
   '<small>'+(r.checked?'Last checked '+esc(new Date(r.checked).toLocaleTimeString()):'No uploads, ticket edits or merges')+'</small></div>'+
   '<div id="pdfFeedback" role="status">'+feedback+'</div>'+
   (busy?'<ul class="pdfProgress">'+state('git','GitHub')+state('tracker','Linear')+state('samples','Private replay')+'</ul>':parts.join(''))+
-  (brief?'<div class="scopeNotice"><div class="pdfTools"><button class="pdfFile" data-pdf-brief>Copy engine handoff</button><small>Local drafts and next steps</small></div><span class="pdfBrief" hidden>'+esc(brief)+'</span></div>':'')+
+  '<div class="scopeNotice"><b>Start is unavailable</b><p>North Star still needs to connect private QA to the feature PR and Linear workflow. The full queue stays on hold. No partial launch or sprint merge.</p>'+
+   (brief?'<div class="pdfTools"><button class="pdfFile" data-pdf-brief>Copy engine handoff</button><small>Local drafts and next steps</small></div><span class="pdfBrief" hidden>'+esc(brief)+'</span>':'')+'</div>'+
   '<h3>Tickets covered by the build plan</h3><p><strong>'+eligible.length+' of '+all+' open items</strong> have worker checks ready. Plan '+esc(inv.owner.slice(0,8))+' · '+esc(inv.date)+'</p>'+
   '<svg class="scopeBar" aria-hidden="true" viewBox="0 0 '+all+' 1" preserveAspectRatio="none">'+labels.map(([n],i)=>'<rect x="'+labels.slice(0,i).reduce((a,b)=>a+b[0],0)+'" y="0" width="'+n+'" height="1"/>').join('')+'</svg>'+
   '<ul class="scopeKey">'+labels.map(([n,s])=>'<li><b>'+n+'</b> '+s+'</li>').join('')+'</ul>'+
@@ -1521,6 +1636,39 @@ function projectPanel(){
      if(!result?.items){prs.disabled=false;prs.textContent='Retry GitHub';schedule(3000);return}
      view={...view,pulls:result};prior='';draw();schedule(1200);
     };
+    for(const [element,op] of [['envCheck','environment'],['envCopy','test-copy'],['claudeCheck','check-claude'],['claudeTest','test-claude']]){
+     const trigger=$(element);
+     if(trigger)trigger.onclick=async()=>{
+      if(!current()||id!==pdf||trigger.disabled||projectTasks.has(id))return;
+      if(op==='test-claude'&&!window.confirm('Run a sample build and a separate review with Claude Primary on minisforum4? This uses your Claude subscription. No PDF tickets will start.'))return;
+      projectTasks.set(id,op);++update;clearTimeout(timer);
+      for(const key of ['envCheck','envCopy','pdfVerify','claudeCheck','claudeTest'])if($(key))$(key).disabled=true;
+      if(op.includes('claude'))trigger.textContent=op==='test-claude'?'Testing…':'Checking…';
+      $('envFeedback').textContent=op.includes('claude')?'Contacting minisforum4…':op==='environment'?'Checking accounts…':'Starting the isolated copy…';
+      const result=await api('owner-review',{op,project:id}).catch(()=>null);
+      projectTasks.delete(id);if(!current())return;
+      if(!result||result.error){
+       if($('envFeedback'))$('envFeedback').textContent=result?.error==='owner'?'Use the Windows session running North Star.':
+        result?.error==='assignment'?'Select Primary, Opus 5.5 and High on minisforum4.':result?.error==='busy'?'Check the minisforum4 assignment and wait for active tests to finish.':'Setup unconfirmed. Checking the last result…';
+       prior='';schedule(3500);return;
+      }
+      view={...view,environment:result};prior='';draw();schedule(result.busy?1000:15000);
+     };
+    }
+    const verify=$('pdfVerify');
+    if(verify)verify.onclick=async()=>{
+     if(!current()||verify.disabled||id!==pdf)return;
+     verify.disabled=true;verify.textContent='Starting…';
+     const result=await api('owner-review',{op:'verify',project:id}).catch(()=>null);
+     if(!current())return;
+     if(result?.id){
+      view={...view,verification:result};draw();schedule(900);
+     }else{
+      if($('loopFeedback'))$('loopFeedback').textContent=result?.error==='owner'?'Use the Windows account running North Star.':
+       result?.error==='busy'?'The project is busy. Check the current run first.':'Start unconfirmed. Checking for an existing round…';
+      verify.disabled=false;verify.textContent='Run verification';schedule(1200);
+     }
+    };
     for(const button of node.querySelectorAll('[data-owner-review],[data-owner-log]')){
      button.onclick=()=>{if(current()&&id===pdf)ownerReview(Number(button.dataset.ownerReview||button.dataset.ownerLog),!!button.dataset.ownerLog)};
     }
@@ -1624,7 +1772,7 @@ function projectPanel(){
   loading=false;
   if(!current())return;
   if(request===update&&!projectTasks.has(id)&&!(dialogId&&modalSeq===dialogId&&$('dialog').open))apply(value);
-  schedule(view?.pulls?.busy||view?.repairs?.busy?1000:['checking','preparing'].includes(view?.state)?1600:view?.state==='running'||uncertainStarts.has(id)?5000:15000);
+  schedule(view?.pulls?.busy||view?.environment?.busy||view?.repairs?.busy||view?.verification?.status==='running'?1000:['checking','preparing'].includes(view?.state)?1600:view?.state==='running'||uncertainStarts.has(id)?5000:15000);
  }
  async function submit(op,host,token){
   if(id===pdf||!current()||projectTasks.has(id)||uncertainStarts.has(id))return;
@@ -1870,12 +2018,12 @@ function loops(){
   html+='<details class="shipFold" id="rehearse" '+(posting||activeRun||$('rehearse')?.open?'open':'')+'><summary>Test the saved Notes app on minisforum4</summary>'+projectActions()+receipt(recent());
  }
  if(a.scope!==notes){
- if(project())html+='<section id="projectControl" class="shipBox" aria-label="Project control"></section><section id="projectWorker" class="shipBox" aria-label="Project worker"><p role="status">Reading project assignment…</p></section>';
+ if(project())html+='<section id="projectWorker" class="shipBox" aria-label="Project worker"><p role="status">Reading project assignment…</p></section>';
  html+=usagePanel();
  if(qa)html+='<details class="shipFold" id="savedProjectQA" '+($('savedProjectQA')?.open?'open':'')+'><summary>Previous QA results · '+esc(String(qa.head).slice(0,8))+'</summary>'+evidenceMap()+qaView(qa)+'</details>';
  if(!project())html+='<p class="sub">Choose a project to see its assigned worker and verification checks.</p><button class="outline" data-pick="1">Choose project</button>';
  $('page').innerHTML=html+(project()?trust():'');
- if(project()){control.mount($('projectControl'),a.scope);projectPanel()}
+ if(project())projectPanel();
  return;
  }
  const reserved=r.reserved[r.host],runs=r.records.filter(x=>x.app),selected=r.records.find(x=>x.id===activeRun)||runs[0];
@@ -2182,7 +2330,6 @@ function refreshLogin(which){
 }
 const modelTitles={'gpt-6.2-sol':'GPT-6.2 Sol','gpt-6.3-astra':'GPT-6.3 Astra','gpt-6.1-terra':'GPT-6.1 Terra','claude-sonnet-5-5':'Sonnet 5.5','claude-opus-5-5':'Opus 5.5','claude-haiku-5-5':'Haiku 5.5'};
 const {buildAction,buildPanel,correctRoute,explanation,repairAction,syncLaunch}=notesControls({a,notes,modelTitles,api,esc,ic,when,elapsed,modal,close,toast,loops,poll,$,get modalSeq(){return modalSeq},get sim(){return sim},direction,steerFeature,switchBuilder});
-const control=projectControl({api,esc,modal,close,toast,$,modalSeq:()=>modalSeq,projectName:()=>scopeName()});
 function prefs(){
  const choice={scope:$('mscope').value,profile:+$('mprofile').value};
  if(choice.profile){choice.slot=$('slot').value;choice.model=$('model').value;choice.effort=$('effort').value}

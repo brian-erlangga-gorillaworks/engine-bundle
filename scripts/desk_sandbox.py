@@ -55,6 +55,7 @@ class Worker:
         self.running = False
         self.reads = {}
         self.lock = threading.Lock()
+        self.calls = threading.Lock()  # remote.main patches module globals and stdout
         repo = self.repo = self.home / 'app'
         (repo / '.git').mkdir(parents=True)
         (repo / '.engine').mkdir()
@@ -173,9 +174,9 @@ class Worker:
             return json.dumps(self.login(args['tool'], {'login_start': 'start', 'login_read': 'read', 'login_send': 'send'}[op], args.get('text', '')))
         args['home'] = '~/alpha-run'
         out = io.StringIO()
-        with patched(remote, processes=self.processes, which=self.which, run=self.run,
-                     home_dir=lambda home: str(self.home), supports_override=lambda root: True), \
-                patched(remote.subprocess, Popen=lambda cmd, **kw: self.start(cmd[2:])), \
+        with self.calls, patched(remote, processes=self.processes, which=self.which, run=self.run,
+                     home_dir=lambda home: str(self.home), supports_override=lambda root: True,
+                     spawn=lambda cmd, **kw: self.start(cmd[2:])), \
                 contextlib.redirect_stdout(out):
             remote.main(args)
         return out.getvalue()

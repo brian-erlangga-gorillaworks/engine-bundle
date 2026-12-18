@@ -34,6 +34,11 @@ def which(name):
     return shutil.which(name, path=env_path())
 
 
+def spawn(cmd, **kw):
+    """Start a detached process. One name so tests can replace it without touching subprocess."""
+    return subprocess.Popen(cmd, **kw)
+
+
 def run(cmd, timeout=20, cwd=None):
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd,
@@ -320,7 +325,7 @@ def start(home, spell, brief, launcher='run.sh', **_):
         json.dump(dict(at=time.time(), done=counts.get('done', 0) + counts.get('cancelled', 0)), fh)
     name = spell + '-' + time.strftime('%Y%m%d-%H%M%S')
     env = dict(os.environ, PATH=env_path(), GWSTACK_MAX_AGENTS_FILE=os.path.join(where['state'], 'max_agents'))
-    subprocess.Popen(['setsid', 'nohup', script, name, 'spell', spell, brief], cwd=root, env=env,
+    spawn(['setsid', 'nohup', script, name, 'spell', spell, brief], cwd=root, env=env,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
     return dict(started=True, log=name)
@@ -497,7 +502,7 @@ def login_start(tool, **_):
         except FileNotFoundError:
             pass
     cmd = [which(LOGINS[tool][0])] + LOGINS[tool][1:]
-    subprocess.Popen(['setsid', sys.executable, '-I', '-c', HELPER, tool, folder, json.dumps(cmd)],
+    spawn(['setsid', sys.executable, '-I', '-c', HELPER, tool, folder, json.dumps(cmd)],
                      env=dict(os.environ, PATH=env_path()), stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     time.sleep(4)

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import desk_control as control  # noqa: E402
 import desk_control_remote as remote  # noqa: E402
 
+LOCK = threading.Lock()
 KEY = '22222222-2222-4222-8222-222222222222'
 PLAN = """# Plan
 
@@ -64,11 +66,12 @@ class Worker:
         args = json.loads(ast.literal_eval(re.fullmatch(r'main\(json\.loads\((.+)\)\)', last).group(1)))
         self.calls.append((host, dict(args)))
         out = io.StringIO()
-        with patch.object(remote, 'processes', lambda root: ['1 python gwstack_runner.py'] if self.running else []), \
+        # Control polls from background threads; patches must not interleave across them.
+        with LOCK, patch.object(remote, 'processes', lambda root: ['1 python gwstack_runner.py'] if self.running else []), \
                 patch.object(remote, 'run', self.run), \
                 patch.object(remote, 'which', lambda n: '/usr/bin/' + n if n in ('git', 'gh', 'claude') else None), \
                 patch.object(remote, 'home_dir', lambda home: str(self.home)), \
-                patch.object(remote.subprocess, 'Popen', lambda cmd, **kw: self.started.append((cmd, kw))), \
+                patch.object(remote, 'spawn', lambda cmd, **kw: self.started.append((cmd, kw))), \
                 contextlib.redirect_stdout(out):
             remote.main(args)
         return out.getvalue()
@@ -143,6 +146,19 @@ class ControlTest(unittest.TestCase):
         self.assertEqual({d['id'] for d in v['decisions']}, {'SBX-7', 'M0-02'})
         self.assertEqual(v['run']['state'], 'idle')
         self.assertEqual(v['run']['agents'][0]['id'], 'b1')
+        # Lifecycle page fields: preflight row with its fix, Start disabled with a reason, cards to answer.
+        self.assertEqual(v['api'], 1)
+        gh = next(p for p in v['preflight'] if p['id'] == 'gh')
+        self.assertEqual((gh['ok'], gh['required'], gh['fix']), (False, True, dict(op='login', tool='gh', label='Sign in')))
+        self.assertTrue(all(p['fix'] is None for p in v['preflight'] if p['ok']))
+        self.assertFalse(v['canStart'])
+        self.assertTrue(v['startBlocked'].startswith(gh['label']))
+        cards = {c['id']: c for c in v['needsInput']}
+        self.assertEqual(cards['decision:SBX-7']['action'], dict(op='decide', ticket='SBX-7', label='Record decision', answer=True))
+        self.assertEqual(cards['hold:review-hold']['action']['op'], 'unhold')
+        self.assertNotIn('hold:ready:gh', cards)
+        self.assertEqual(v['confirm']['host'], self.config['host'])
+        self.assertEqual(v['confirm']['openDecisions'], 2)
         with self.assertRaisesRegex(control.Invalid, 'not-ready'):
             self.act(op='start')
         self.assertEqual(self.worker.started, [])
@@ -150,6 +166,7 @@ class ControlTest(unittest.TestCase):
         self.act(op='ready')
         self.view()
         self.act(op='unhold', hold='review-hold')
+        self.assertTrue(self.view()['canStart'])
         self.assertFalse((self.worker.home / 'state' / 'review-hold.json').exists())
         self.assertEqual(len(list((self.worker.home / 'state').glob('review-hold.released-*.json'))), 1)
         result = self.act(op='start')

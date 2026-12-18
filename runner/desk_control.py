@@ -32,6 +32,72 @@ class Invalid(ValueError):
     pass
 
 
+API_VERSION = 1
+# Holds that make Start unsafe. Everything else is shown but does not disable Start.
+BLOCKING = ('assignment', 'unreachable')
+
+
+def fix_action(fix):
+    """Readiness items carry 'login:<tool>' for a sign-in; anything else is re-checked."""
+    if fix and fix.startswith('login:'):
+        return dict(op='login', tool=fix.split(':', 1)[1], label='Sign in')
+    return dict(op='ready', label='Check again')
+
+
+def lifecycle(project, run, items, holds, inbox, ready):
+    """The fields the Build & tests lifecycle page reads: preflight list, Start confirm, Needs-your-input cards.
+
+    Shapes are documented in docs/north-star-control-api.md.
+    """
+    preflight = []
+    for hold in holds:
+        if hold['id'] in BLOCKING:
+            preflight.append(dict(id=hold['id'], label={'assignment': 'Machine assignment',
+                                                        'unreachable': 'Machine reachable'}[hold['id']],
+                                  ok=False, required=True, detail=hold['reason'], fix=hold['fix']))
+    for item in items:
+        preflight.append(dict(id=item['id'], label=item['label'], ok=bool(item['ok']),
+                              required=bool(item.get('required', True)), detail=item.get('detail', ''),
+                              fix=None if item['ok'] else fix_action(item.get('fix'))))
+    if not items and not any(p['id'] == 'unreachable' for p in preflight):
+        preflight.append(dict(id='checking', label='Machine readiness', ok=False, required=True,
+                              detail=(ready or {}).get('error') or 'Checking the machine…',
+                              fix=dict(op='ready', label='Check again')))
+    failing = [p for p in preflight if p['required'] and not p['ok']]
+    running = run.get('state') == 'running'
+    waiting = [d for d in inbox if not d.get('pending')]
+    can_start = not failing and not running and run.get('state') not in ('checking', 'unknown')
+    confirm = dict(title=('Resume ' if run.get('state') == 'paused' else 'Start ') + project['name'],
+                   host=project['host'], home=project['home'], spell=project['spell'], launcher=project['launcher'],
+                   brief=project['brief'], agents=run.get('concurrency'), resumes=run.get('state') == 'paused',
+                   command=project['launcher'] + ' <name> spell ' + project['spell'] + ' <brief>',
+                   pendingDecisions=sum(1 for d in inbox if d.get('pending')), openDecisions=len(waiting),
+                   notes=[n for n in (
+                       'Recorded decisions are written to the plan first.' if any(d.get('pending') for d in inbox) else '',
+                       str(len(waiting)) + ' open decision(s) stay parked until answered.' if waiting else '',
+                   ) if n])
+    cards = []
+    for d in inbox:
+        cards.append(dict(id='decision:' + d['id'], kind='decision', ticket=d['id'], title=d['title'] or d['id'],
+                          source=d['source'], url=d.get('url') or '', pending=bool(d.get('pending')),
+                          detail='Answer recorded. It reaches the plan at the next Start.' if d.get('pending') else
+                          'Your answer goes to Linear as a comment and into plan.md under Owner decisions.',
+                          action=None if d.get('pending') else dict(op='decide', ticket=d['id'], label='Record decision',
+                                                                    answer=True)))
+    for hold in holds:
+        if hold['id'] in BLOCKING or hold['id'].startswith('ready:') or hold['id'] == 'decisions':
+            continue
+        action = dict(hold['fix'], answer=False)
+        if action['op'] == 'concurrency':
+            action['value'] = max(1, int(run.get('concurrency') or 2) - 1)
+        cards.append(dict(id='hold:' + hold['id'], kind='hold', title=hold['reason'], detail='',
+                          soft=bool(hold.get('soft')), action=action))
+    return dict(preflight=preflight, canStart=can_start,
+                startBlocked='' if can_start else 'Already running.' if running else
+                (failing[0]['label'] + ': ' + failing[0]['detail']) if failing else run.get('reason', ''),
+                confirm=confirm, needsInput=cards)
+
+
 def need(ok, reason='invalid'):
     if not ok:
         raise Invalid(reason)
@@ -215,9 +281,15 @@ class Control:
         project = self.projects.get(key)
         if not project:
             hosts = self.assigned(key)
-            return dict(project=key, configured=False, hosts=desk_fleet.HOSTS, suggested=hosts[0] if hosts else '',
-                        holds=[dict(id='unconfigured', reason='Set up how North Star starts this project.',
-                                    fix=dict(op='configure', label='Set up project'))])
+            setup = dict(id='unconfigured', reason='Set up how North Star starts this project.',
+                         fix=dict(op='configure', label='Set up project'))
+            return dict(api=API_VERSION, project=key, configured=False, hosts=desk_fleet.HOSTS,
+                        suggested=hosts[0] if hosts else '', holds=[setup],
+                        preflight=[dict(id='unconfigured', label='Project setup', ok=False, required=True,
+                                        detail=setup['reason'], fix=setup['fix'])],
+                        canStart=False, startBlocked=setup['reason'], confirm=None,
+                        needsInput=[dict(id='hold:unconfigured', kind='hold', title=setup['reason'], detail='',
+                                         soft=False, action=dict(setup['fix'], answer=False))])
         host = project['host']
         status, checking = self._cached('status', key, STATUS_TTL,
                                         lambda: remote_call(self.arc, host, 'status', home=project['home']), fresh)
@@ -229,12 +301,14 @@ class Control:
         inbox = self.inbox(status, decisions)
         public = {k: project[k] for k in ('name', 'host', 'home', 'spell', 'brief', 'launcher')}
         assigned = self.assigned(key)
-        return dict(project=key, configured=True, config=public, run=run, checking=checking or readying or deciding,
+        holds = self.holds(project, run, status, ready, inbox, assigned)
+        view = dict(api=API_VERSION, project=key, configured=True, config=public, run=run,
+                    checking=checking or readying or deciding,
                     readiness=dict(items=items, checked=(ready or {}).get('checked'),
                                    error=(ready or {}).get('error')),
-                    holds=self.holds(project, run, status, ready, inbox, assigned),
-                    decisions=inbox, logins={t: v for (h, t), v in self.logins.items() if h == host},
+                    holds=holds, decisions=inbox, logins={t: v for (h, t), v in self.logins.items() if h == host},
                     assigned=assigned, hosts=desk_fleet.HOSTS)
+        return view | lifecycle(project, run, items, holds, inbox, ready)
 
     def run_view(self, status):
         if not status:

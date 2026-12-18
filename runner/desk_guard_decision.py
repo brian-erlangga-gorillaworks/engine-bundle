@@ -5,15 +5,7 @@ import sqlite3
 import subprocess
 import time
 import desk_owner as owner
-
-# The scope-guard policy files that must already be on the PR base before publishing the decision.
-POLICY = {'scripts/pdf-scope-guard.py':'6e3ac3bc77ddd3ddddc04b94d126a35392a9a4e0',
-          'workflows/pdf-scope-guard.yml':'a63a386b4a4e9195cc10930d1b5de46184902314'}
-
-
-def policy_installed(get, base):
-    return all(get(f'repos/{owner.REPO}/contents/.github/{name}?ref={base}').get('sha') == sha
-               for name,sha in POLICY.items())
+from desk_pdf_environment import policy_installed
 
 NUMBER=3680
 ROOT=f'repos/{owner.REPO}'
