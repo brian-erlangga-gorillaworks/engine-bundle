@@ -557,13 +557,13 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     """Drive /ship. With delivery.gate: sprint, Python merges reviewed, green run PRs meanwhile."""
     if not prgate.settings(cfg):
         notify = notify or (lambda msg: notify_owner(cfg, msg))
-        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, note or text, notify, runner, reviewer))
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, f"{note}\n\n{text}".strip() if note else text, notify, runner, reviewer))
     local = cfg.get("provider") == "codex"
     notify = notify or (lambda msg: notify_owner(cfg, msg))
     stop = asyncio.Event()
     gate = asyncio.create_task(run_gate(cfg, stop, reviewer or (codex.review if local else review), notify))
     try:
-        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, note or text, notify, runner, reviewer))
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, f"{note}\n\n{text}".strip() if note else text, notify, runner, reviewer))
     finally:
         stop.set()
         try:

@@ -703,6 +703,7 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(retry[0], "ship")
         self.assertIn("guard approval", retry[2])
         self.assertIn("parked", retry[2])
+        self.assertIn("DEMO-1 search", retry[2])  # the run brief survives the retry
         # Daily agent hours wait for the UTC reset; once the resets are spent the run stops with a reason.
         config = self.eng / "config.yaml"
         config.write_text(re.sub(r"daily_agent_hours: [0-9]+", "daily_agent_hours: 0",
