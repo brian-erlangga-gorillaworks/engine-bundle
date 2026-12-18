@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Build &amp; tests · PDF Timesheet Import · North Star</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1124;--panel:#121a35;--panel2:#18224a;--line:#2b3762;--ink:#edf0fa;--sub:#aab5d2;--teal:#54e1cb;--lav:#c2a3ff;--amber:#ffc07d;--blue:#9ebaff;--red:#ffa0a6;--mono:Consolas,ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
+h1,h2,h3,p,ul,ol{margin:0}ul,ol{padding:0;list-style:none}
+h1{font-size:26px;line-height:1.2;letter-spacing:-.03em;font-weight:640}
+h2{font-size:17px;letter-spacing:-.015em;font-weight:630;line-height:1.3}
+h3{font-size:14px;font-weight:630}
+small,.sub{color:var(--sub);font-size:12.5px;font-weight:400}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--teal)}
+:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 14px;border-radius:9px;border:1px solid #44518a;background:#1a2450;color:var(--ink);font-weight:560;cursor:pointer;text-decoration:none;text-align:left}
+.btn:hover:enabled{background:#243067;border-color:#6877b8}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.primary{background:var(--teal);border-color:var(--teal);color:#04241f;font-weight:640}
+.btn.primary:hover:enabled{background:#8cefdf}
+.btn.primary:disabled{background:#2a3566;border-color:#2a3566;color:#b4bedf;opacity:1}
+.btn.danger{color:var(--red);border-color:#7a4257}
+.btn.danger:hover:enabled{background:#3a1c2c}
+.btn.quiet{background:none;border-color:transparent;color:var(--teal);padding-inline:8px}
+.btn.sm{min-height:34px;padding:5px 11px;font-size:13px}
+svg.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+
+/* host header (Mars) */
+#top{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(113deg,#1c2646,#3b3055 62%,#2b2445);min-height:72px;display:flex;align-items:center;gap:14px;padding:12px clamp(16px,3vw,40px);flex-wrap:wrap}
+#top:after{content:"";position:absolute;z-index:-1;right:-70px;top:-58px;width:250px;height:250px;border-radius:50%;background:radial-gradient(ellipse at 38% 30%,#fff5 0 3%,transparent 4%),radial-gradient(circle at 31% 22%,#ffdb9b,#ff7242 42%,#96324a 73%,#52233e);opacity:.5;mask-image:linear-gradient(to right,transparent,#000 60%)}
+.marsLogo{flex:none;width:24px;height:24px;border-radius:50%;background:radial-gradient(circle at 31% 19%,#ffdb9b,#ff7242 42%,#96324a 73%,#52233e);box-shadow:0 0 13px #ff764a40}
+#top .brand{font-weight:660;font-size:17px;letter-spacing:-.03em;color:#fff}
+#top .crumb{color:#dfe5f7;font-size:14px;min-width:0}
+#top .crumb b{color:#fff}
+#top .sync{margin-left:auto;font-size:12.5px;color:#eef2ff;background:#101529bd;border-radius:30px;padding:5px 12px}
+
+#wrap{max-width:1400px;margin:0 auto;padding:20px clamp(14px,3vw,40px) 40px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.panel>h2{margin-bottom:4px}.panel>h2+.sub{margin-bottom:12px;display:block}
+.rowb{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap}
+.row{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 10px;font-size:12.5px;font-weight:600;border:1px solid var(--line);white-space:nowrap}
+.pill.ok{color:var(--teal);border-color:#2a7d74;background:#0f2e33}
+.pill.warn{color:var(--amber);border-color:#8a6335;background:#33271c}
+.pill.bad{color:var(--red);border-color:#7a4257;background:#35182a}
+.pill.info{color:var(--blue);border-color:#4a5c98;background:#1a2752}
+.pill.rev{color:var(--lav);border-color:#6a55a0;background:#261f4a}
+.tag{font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.notice{border-radius:12px;padding:14px 16px;border:1px solid var(--line);background:var(--panel2);display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.notice.warn{border-color:#8a6335;background:#2c2320}.notice.bad{border-color:#7a4257;background:#2c1629}.notice.info{border-color:#4a5c98}
+.notice>div{flex:1 1 260px;min-width:0}.notice p{margin-top:2px;color:#d5dcf0}
+.notice>svg{margin-top:3px}.notice.warn>svg{color:var(--amber)}.notice.bad>svg{color:var(--red)}.notice.info>svg{color:var(--blue)}
+.err{color:var(--red);font-size:13px;display:flex;gap:6px;align-items:flex-start;margin-top:6px}
+.err svg{margin-top:2px}
+
+/* stage stepper */
+#stages{display:flex;gap:6px;margin:0 0 18px;flex-wrap:wrap}
+#stages li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);padding:5px 12px 5px 6px;border-radius:99px;border:1px solid transparent}
+#stages li i{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);font-style:normal;font-size:12px}
+#stages li.now{color:var(--ink);border-color:var(--line);background:var(--panel);font-weight:600}
+#stages li.now i{border-color:var(--teal);color:var(--teal)}
+#stages li.done i{background:#123a3a;border-color:#2a7d74;color:var(--teal)}
+
+/* preflight */
+.two{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.checks li{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:12px 0;border-top:1px solid #222c52}
+.checks li:first-child{border-top:0}
+.checks .st{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600}
+.st.pass{color:var(--teal)}.st.fail{color:var(--red)}.st.checking,.st.fixing{color:var(--blue)}.st.stale{color:var(--amber)}
+.checks .more{grid-column:2/-1}
+.field{display:block;margin-top:10px}.field span{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+input[type=text],input[type=number],select,textarea{background:#0d1430;border:1px solid #44518a;border-radius:8px;padding:9px 10px;font-size:16px;min-height:42px;max-width:100%;width:100%}
+.sticky{position:sticky;top:14px}
+
+/* confirm */
+.cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cgrid .wide{grid-column:1/-1}
+.scopebar{display:flex;gap:2px;height:14px;margin:12px 0 8px}
+.scopebar i{display:block;min-width:3px;border-radius:3px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--sub)}
+.key i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+.key b{color:var(--ink)}
+.stepper{display:inline-flex;align-self:flex-start;align-items:center;gap:0;border:1px solid #44518a;border-radius:9px;overflow:hidden}
+.stepper button{width:44px;min-height:40px;border:0;background:#1a2450;cursor:pointer;font-size:18px;display:grid;place-items:center}
+.stepper button:hover:enabled{background:#243067}.stepper button:disabled{opacity:.45;cursor:not-allowed}
+.stepper output{min-width:40px;text-align:center;font-weight:640;font-size:16px}
+.depts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.depts>div{display:flex;flex-direction:column;gap:6px}
+details>summary{cursor:pointer;color:var(--teal);font-weight:560;padding:8px 0;min-height:36px}
+.plist{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:4px}
+.plist li{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;padding:8px 12px;border-top:1px solid #222c52;font-size:13px}
+.plist li:first-child{border:0}
+.rule{font-family:var(--mono);background:#0d1430;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;margin:8px 0}
+.launch li{display:flex;gap:10px;align-items:center;padding:9px 0;font-size:15px}
+
+/* live layout */
+#page.live{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) 400px;align-items:start;grid-auto-flow:row dense}
+#page section{min-width:0}
+#page section:empty{display:none}
+#page.live>section{grid-column:1/-1}
+.grp{display:grid;align-content:start;gap:16px;min-width:0}
+.colMain{grid-column:1;grid-row:span 2}.railA,.railB{grid-column:2}
+.sec-banner{display:grid;gap:10px}
+.headline{font-size:clamp(22px,2.6vw,30px);font-weight:650;letter-spacing:-.035em;line-height:1.2}
+.live-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--teal);margin-right:4px;animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #54e1cb88}100%{box-shadow:0 0 0 10px #54e1cb00}}
+.ans{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 20px;align-items:center}
+.jump{display:flex;gap:8px;flex-wrap:wrap}
+.jump .btn.need{border-color:#b98a4d;background:#33271c;color:var(--amber)}
+.jump .btn.need:hover{background:#45341f}
+
+/* floor */
+.fhead,.fl{display:grid;grid-template-columns:210px minmax(0,1fr) 190px;gap:8px 16px;align-items:center}
+.fhead{font-size:12px;color:var(--sub);font-weight:600;padding-bottom:6px;border-bottom:1px solid #222c52}
+.fhead .stn{display:grid;grid-template-columns:repeat(4,1fr);text-align:center}
+.fl{padding:12px 0;border-bottom:1px solid #222c52}
+.fl:last-child{border-bottom:0}
+.flId small{display:block}
+.track{position:relative;height:34px}
+.track .rail{position:absolute;left:12.5%;right:12.5%;top:16px;height:2px;background:#33407a}
+.track .fill{position:absolute;left:12.5%;top:16px;height:2px;background:var(--teal);transition:width .25s}
+.track .node{position:absolute;top:11px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--panel);border:2px solid #44518a}
+.track .node.done{background:var(--teal);border-color:var(--teal)}
+.tok{position:absolute;top:4px;transform:translateX(-50%);transition:left .25s ease-out;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:99px;font-size:12px;font-weight:660;color:#0b1226;white-space:nowrap;box-shadow:0 0 0 3px var(--panel)}
+.tok.b{background:var(--teal)}.tok.r{background:var(--lav)}.tok.q{background:var(--blue)}.tok.m{background:var(--teal)}
+.tok.idle{background:#33407a;color:#dfe5f7}
+.tok.work:after{content:"";width:6px;height:6px;border-radius:50%;background:#0b1226;animation:blink 1.2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.rowstn{display:none}
+.flWho{font-size:13px}.flWho small{display:block}
+.fnote{font-size:12.5px;color:var(--amber)}
+
+/* slots */
+.slots{display:grid;gap:6px;margin:12px 0}
+.slot{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;align-items:center;font-size:13px;padding:7px 10px;border-radius:8px;border:1px solid var(--line)}
+.slot.run{background:#16214a}
+.slot.idle{border-style:dashed;color:var(--sub)}
+.slot.cool{border-style:dashed;border-color:#8a6335;color:var(--amber)}
+.slot b{color:var(--ink)}
+.because{font-size:15px;font-weight:600;line-height:1.4}
+
+/* blocked */
+.blk li{padding:12px 0;border-top:1px solid #222c52}.blk li:first-child{border:0;padding-top:4px}
+.blk p{font-size:13px;color:#d5dcf0;margin-top:4px}
+.blk .acts{margin-top:8px}
+
+/* decisions */
+.dec{border:1px solid #8a6335;border-radius:12px;padding:14px;background:#1b1f38;margin-top:12px}
+.dec.answered{border-color:var(--line);background:var(--panel2)}
+.dec h3{font-size:15px;margin:6px 0 2px}
+.dec .opts{display:grid;gap:8px;margin-top:10px}
+.opt{display:block;width:100%;text-align:left;border:1px solid #44518a;background:#141d42;border-radius:10px;padding:10px 12px;cursor:pointer;min-height:44px}
+.opt:hover{border-color:var(--teal);background:#1a2654}
+.opt b{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.opt small{display:block;margin-top:2px}
+.opt.rec{border-color:var(--teal)}
+.cmd{display:block;font-family:var(--mono);font-size:12px;background:#0d1430;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px;white-space:pre-wrap}
+
+/* convergence */
+.cv{display:grid;grid-template-columns:190px 190px minmax(0,1fr);gap:10px 18px;align-items:center;padding:14px 0;border-top:1px solid #222c52}
+.cv:first-of-type{border-top:0}
+.cvhead{display:grid;grid-template-columns:190px 190px minmax(0,1fr);gap:18px;font-size:12px;color:var(--sub);font-weight:600;padding-bottom:6px;border-bottom:1px solid #222c52}
+.bars{display:flex;align-items:flex-end;gap:10px;height:74px}
+.bars>div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%;width:24px;font-size:12px}
+.bars i{display:block;width:20px;border-radius:4px 4px 0 0;background:var(--lav)}
+.bars i.zero{height:2px!important;background:var(--teal);border-radius:0}
+.bars span{color:var(--sub);font-size:11px}
+.bars b{font-size:12px}
+.ladder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.ladder li{font-size:12px;line-height:1.3;border-top:3px solid #33407a;padding-top:6px;color:var(--sub)}
+.ladder li b{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink)}
+.ladder li.pass{border-color:var(--teal)}.ladder li.pass b{color:var(--teal)}
+.ladder li.run{border-color:var(--blue)}.ladder li.run b{color:var(--blue)}
+.ladder li.fail{border-color:var(--red)}.ladder li.fail b{color:var(--red)}
+
+/* merges + usage */
+.cols{display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid #44518a;margin-top:14px}
+.cols>div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:3px;font-size:12px;position:relative}
+.cols i{display:block;width:min(24px,70%);background:var(--teal);border-radius:4px 4px 0 0}
+.cols>div:hover i{background:#a9f3e7}
+.xax{display:flex;gap:2px;font-size:11px;color:var(--sub);margin-top:4px}.xax span{flex:1;text-align:center}
+.mlist li{display:grid;grid-template-columns:52px 92px minmax(0,1fr);gap:10px;padding:6px 0;font-size:13px;border-top:1px solid #222c52}
+.meter{margin-top:14px}
+.meter .bar{position:relative;height:8px;border-radius:8px;background:#2a3566;margin:6px 0 4px}
+.meter .bar i{position:absolute;inset:0 auto 0 0;border-radius:8px;background:var(--teal)}
+.meter.warn .bar i{background:var(--amber)}
+.meter .bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff}
+.eta{position:relative;height:10px;border-radius:8px;background:#2a3566;margin:26px 0 22px}
+.eta i{position:absolute;top:0;bottom:0;border-radius:8px;background:#3f8f8a}
+.eta u{position:absolute;top:-5px;bottom:-5px;width:3px;background:var(--teal);border-radius:2px}
+.eta span{position:absolute;font-size:11px;color:var(--sub);transform:translateX(-50%);white-space:nowrap}
+.eta span.t{top:-20px}.eta span.b{top:14px}
+.skel{border-radius:10px;background:linear-gradient(90deg,#18224a,#222e5c,#18224a);background-size:200% 100%;animation:sk 1.4s linear infinite;height:120px;margin-top:12px}
+@keyframes sk{to{background-position:-200% 0}}
+
+/* handoff */
+.brief{font-family:var(--mono);font-size:12.5px;line-height:1.55;background:#0d1430;border:1px solid var(--line);border-radius:10px;padding:14px;white-space:pre-wrap;max-height:420px;overflow:auto;margin-top:10px}
+.hlist li{padding:8px 0;border-top:1px solid #222c52;font-size:13.5px}.hlist li:first-child{border:0}
+
+dialog{background:var(--panel);color:var(--ink);border:1px solid #44518a;border-radius:14px;padding:22px;width:min(480px,94vw)}
+dialog::backdrop{background:#050814c9}
+.code{font:700 28px/1 var(--mono);letter-spacing:.12em;padding:14px;background:#0d1430;border:1px dashed #44518a;border-radius:10px;text-align:center;margin:12px 0}
+#message{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#eef2ff;color:#0b1226;border-radius:10px;padding:10px 16px;font-weight:600;max-width:92vw;z-index:9;box-shadow:0 6px 24px #0008}
+
+/* prototype controls: not product UI */
+#mock{margin:40px auto 0;max-width:1400px;padding:0 clamp(14px,3vw,40px) 40px}
+#mock .box,.mockbox{border:2px dashed #6b6f86;border-radius:12px;padding:14px 16px;background:#090d1b;color:#c9cfe3;font-size:13px}
+.mockbox{margin-top:14px;padding:10px 12px}
+#mock h2{font-size:14px;color:#fff}
+#mock .lnk{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:6px;align-items:center}
+#mock a,#mock button,.mockbox button{font-size:12.5px;color:#dfe5f7;background:#1a1f33;border:1px solid #4a4f68;border-radius:7px;padding:6px 10px;text-decoration:none;cursor:pointer;min-height:32px;display:inline-flex;align-items:center}
+#mock a[aria-current]{border-color:#fff;color:#fff}
+#mock b{min-width:76px;display:inline-block}
+
+@media(max-width:1080px){
+ #page.live{grid-template-columns:minmax(0,1fr)}.colMain,.railA,.railB{grid-column:1;grid-row:auto}
+ .two{grid-template-columns:minmax(0,1fr)}.sticky{position:static}
+}
+@media(max-width:760px){
+ h1{font-size:22px}
+ .btn,.stepper button{min-height:44px}.btn.sm{min-height:44px}
+ .panel{padding:14px}
+ .cgrid{grid-template-columns:minmax(0,1fr)}
+ .checks li{grid-template-columns:minmax(0,1fr)}.checks .more{grid-column:1}
+ .fhead{display:none}.fl{grid-template-columns:minmax(0,1fr)}
+ .rowstn{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;font-size:11px;color:var(--sub);margin-top:2px}
+ .cvhead{display:none}.cv{grid-template-columns:minmax(0,1fr)}
+ .ladder{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ans{grid-template-columns:minmax(0,1fr)}
+ #top .sync{margin-left:0}
+ .mlist li{grid-template-columns:48px 88px minmax(0,1fr)}
+ #mock a,#mock button,.mockbox button{min-height:44px}
+}
+html.frozen{scroll-behavior:auto}
+.frozen *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header id="top"><span class="marsLogo" aria-hidden="true"></span><span class="brand">North Star</span><span class="crumb">Mars · <b>PDF Timesheet Import</b> · Build &amp; tests</span><span class="sync" id="sync">Synced 16:31</span></header>
+<main id="wrap">
+  <ol id="stages" aria-label="Run stages"></ol>
+  <div id="page"></div>
+</main>
+<dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
+<div id="message" role="status" hidden></div>
+<aside id="mock" aria-label="Prototype controls"></aside>
+<script>
+'use strict';
+const Q=new URLSearchParams(location.search);
+const FREEZE=Q.get('freeze')==='1';if(FREEZE)document.documentElement.classList.add('frozen');
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const IC={check:'<path d="M4 12.5l5 5L20 6.5"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',spin:'<path d="M21 12a9 9 0 1 1-6.2-8.6"/>',pause:'<path d="M8 5v14M16 5v14"/>',play:'<path d="M7 4l13 8-13 8z"/>',stop:'<rect x="5" y="5" width="14" height="14" rx="2"/>',hand:'<path d="M5 12h14M13 6l6 6-6 6"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.5"/>',link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',files:'<path d="M8 4h9l3 3v13H8z"/><path d="M4 8v12h10"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',park:'<circle cx="12" cy="12" r="9"/><path d="M10 16V8h3a2.5 2.5 0 0 1 0 5h-3"/>'};
+const ic=(n,c='')=>`<svg class="ic ${c}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+const btn=(act,label,o={})=>`<button type="button" id="b-${act}${o.arg!=null?'-'+o.arg:''}" class="btn ${o.cls||''}" data-act="${act}" ${o.arg!=null?`data-arg="${o.arg}"`:''} ${o.dis?'disabled':''} ${o.desc?`aria-describedby="${o.desc}"`:''}>${o.ic?ic(o.ic,o.icc||''):''}${label}</button>`;
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const dur=m=>(m>=60?Math.floor(m/60)+' h ':'')+String(m%60).padStart(m>=60?2:1,'0')+' m';
+const plural=(n,w)=>n+' '+w+(n===1?'':'s');
+
+/* ---------- synthetic data ---------- */
+const DEPTS=[['reader','Reader'],['service','Service'],['web','Web'],['qa','QA']];
+const SLOT_ORDER=['reader-1','service-1','web-1','qa-1','reader-2','service-2','service-3','reader-3','web-2','qa-2','web-3','reader-4','service-4','web-4','qa-3','qa-4'];
+const TITLES={'MAR-1110':'N0 · Import summary checks','MAR-1111':'C1 · Timesheet line service','MAR-1112':'N1 · Overtime split service','MAR-1086':'Upload screen: drag and drop','MAR-1021':'Pay-period matching','MAR-728':'Quarter-hour rounding','MAR-1104':'Upload screen: error list','M014':'Reader: rotated scans','MAR-1115':'Duplicate import guard','MAR-1095':'Reader: handwritten totals','MAR-1116':'Service: export audit rows','MAR-1093':'Reader: two-column layout'};
+const PARKED=[['MAR-902','Needs a product decision: overtime rounding rule'],['MAR-915','Waiting on sample files from the client'],['MAR-921','Waiting on sample files from the client'],['MAR-933','Parked by you on 12 Dec'],['MAR-940','Depends on payroll export, outside this project'],['MAR-947','Failed 3 times in the last run: flaky scan fixture'],['MAR-951','Needs a product decision: bilingual headers'],['MAR-958','Parked by you on 12 Dec'],['MAR-963','Depends on MAR-902'],['MAR-970','Depends on MAR-902'],['MAR-974','Design not approved yet'],['MAR-981','Design not approved yet'],['MAR-985','Waiting on Azure DevOps permission'],['MAR-990','Failed 3 times in the last run: timeout in reader'],['MAR-996','Spec has an open question from QA'],['MAR-1003','Parked by you on 15 Dec'],['MAR-1009','Depends on MAR-974'],['MAR-1014','Duplicate of MAR-1021, to be closed'],['MAR-1019','Needs a product decision: negative hours']];
+const CHECKS=[
+ {id:'machine',name:'Machine assigned',ok:'minisforum4 · 32 cores · answered 2 s ago',bad:'minisforum4 isn’t answering. Its Azure Arc agent stalled; last contact 14:02 (2 h 29 m ago).',fix:'Restart Arc agent'},
+ {id:'login',name:'Worker sign-in',ok:'Claude Opus 5.5 · High effort · signed in on minisforum4',dep:1},
+ {id:'github',name:'GitHub access',ok:'Signed in · can push branches and open pull requests',bad:'The GitHub sign-in on minisforum4 expired yesterday. Agents can’t push or open pull requests.',fix:'Sign in to GitHub',dep:1},
+ {id:'linear',name:'Linear access',ok:'Can read and update MAR tickets'},
+ {id:'feed',name:'Package feed token (Azure DevOps)',ok:'Token on minisforum4 · valid until 18 Mar',bad:'No package feed token on minisforum4. Builds can’t restore packages.',fix:'Copy token from this PC',dep:1},
+ {id:'engine',name:'Engine version',ok:'gwstack 2.14.1 on this PC and on minisforum4',bad:'minisforum4 runs gwstack 2.13.0; this project needs 2.14.1.',fix:'Update engine on minisforum4',dep:1},
+ {id:'installed',name:'Project installed on machine',ok:'C:\\src\\timesheet-import · feature/mar-581 up to date',dep:1},
+ {id:'status',name:'Project not paused',ok:'Project is active in North Star',bad:'The project was paused in North Star on 15 Dec. A run can’t start while it is paused.',fix:'Resume project'},
+ {id:'ci',name:'CI reachable',ok:'Last pipeline answered 1 min ago',bad:'The CI server didn’t answer within 30 s.',fix:'Try again'}];
+const BAD={default:['github','feed'],allgreen:[],running:[],fixfails:['feed'],unreachable:['machine'],many:['github','feed','engine','status','ci'],checking:[]};
+const DEC={
+ d728:{t:'MAR-728',kind:'High-risk change',q:'MAR-728 is high-risk: merge on green CI, or wait for an independent review?',why:'It changes quarter-hour rounding, which every imported timesheet passes through. Review found 2 issues in round 1 and none in round 2.',opts:[['wait','Wait for an independent human review','Stays out of feature/mar-581 until someone reads it. Nothing else waits on it.',1],['merge','Merge on green CI','CI is green now. Faster, but a rounding mistake would reach every import.']]},
+ dfiles:{t:'PRs #3686–#3688',kind:'Private check',q:'Run the private real-file checks for PRs #3686–#3688 on your PC?',why:'MAR-1050, MAR-1058 and MAR-1071 are built and reviewed. The real client timesheets never leave your PC, so only you can run this check.',opts:[['run','Run on my PC now','About 12 minutes. Uses 2 cores. The three PRs merge by themselves if all files pass.',1],['later','Remind me at hand off','The three PRs stay open. The reader agents move to other tickets.'],['skip','Merge without the real-file checks','Not advised: synthetic files have missed layout bugs twice this month.']]},
+ dtoken:{t:'minisforum4',kind:'Access',q:'Copy a fresh package token to minisforum4?',why:'The Azure DevOps feed token on the machine expires in 40 minutes. After that, service builds can’t restore packages.',opts:[['copy','Copy the token from this PC','Takes a few seconds. The token on this PC is valid until 18 Mar.',1],['cmd','Show me the command','Run it yourself on minisforum4.'],['hold','Pause service tickets when it expires','Reader, web and QA tickets keep going.']]}};
+const DECLABEL={wait:'Wait for an independent human review',merge:'Merge on green CI',run:'Run on my PC now',later:'Remind me at hand off',skip:'Merge without the real-file checks',copy:'Copy the token from this PC',cmd:'Show me the command',hold:'Pause service tickets when it expires'};
+
+/* ---------- state ---------- */
+let S;
+function cfg0(){return{caps:{reader:3,service:3,web:3,qa:2},max:10,effort:'High',spend:400,spendRaw:'400',session:8}}
+function init(){
+ const stage=Q.get('state')||'preflight',scn=Q.get('scenario')||'default';
+ S={stage,scn,cfg:cfg0(),pre:null,form:{err:{}},launch:null,run:null,dlg:null,ended:null,copied:false};
+ S.pre=newPre(stage==='preflight'?scn:'allgreen');
+ if(['live','handoff','done'].includes(stage)){S.run=newRun(stage==='live'?scn:'default');}
+ if(stage==='done'){S.ended=scn==='stopped'?'stopped':'handoff';S.run.state='ended'}
+ if(stage==='launching'){S.stage='confirm';}
+ render();
+ if(S.stage==='preflight'){if(scn==='checking'){CHECKS.forEach(c=>S.pre.st[c.id]='checking');render()}else runChecks(FREEZE)}
+ if(stage==='launching')A.approve();
+ if(S.run&&S.run.loading&&!FREEZE)setTimeout(()=>{S.run.loading=false;render()},1500);
+ setInterval(()=>{if(!FREEZE)tick()},2600);
+}
+function newPre(scn){return{scn,bad:new Set(BAD[scn]||BAD.default),st:{},err:{},tokenForm:false,token:'',arcTries:0,feedTried:false,attach:scn==='running',busy:false}}
+function newRun(scn){
+ const r={scn,state:'running',why:null,clock:16*60+31,started:13*60+26,merged:38,queued:15,spent:212,limit:62,limited:false,offline:false,offTries:0,loading:scn==='loading',step:0,adjust:false,stopAsk:false,
+  flights:[
+   {id:'MAR-1110',dept:'qa',st:2,slot:'qa-1',mins:9},
+   {id:'MAR-1086',dept:'web',st:1,slot:'web-1',mins:6,note:'Review round 4'},
+   {id:'MAR-1021',dept:'service',st:1,slot:'service-2',mins:11,note:'Review round 3'},
+   {id:'MAR-1095',dept:'reader',st:1,slot:'reader-2',mins:4,note:'Review round 4'},
+   {id:'MAR-1111',dept:'service',st:0,slot:'service-1',mins:14},
+   {id:'M014',dept:'reader',st:0,slot:'reader-1',mins:22},
+   {id:'MAR-1115',dept:'service',st:0,slot:'service-3',mins:3}],
+  rev:{'MAR-1110':{rounds:[3,1,0],lad:['pass','pass','pass','pass'],pr:3684},'MAR-1086':{rounds:[5,2,1],lad:['pass','pass','pass','run'],pr:3689},'MAR-1021':{rounds:[4,2],lad:['pass','pass','pass','run'],pr:3691},'MAR-1095':{rounds:[3,3,3],lad:['pass','pass','pass','run'],pr:3692},'MAR-728':{rounds:[2,0],lad:['pass','pass','pass','pass'],pr:3690,risk:1}},
+  held:[
+   {id:'MAR-728',why:'human',n:1,text:'High-risk change. Review is clean; it waits for your call.',dec:'d728'},
+   {id:'PRs #3686–#3688',why:'human',n:3,text:'MAR-1050, MAR-1058 and MAR-1071 are built. They wait on private real-file checks only you can run.',dec:'dfiles'},
+   {id:'MAR-1112',why:'dep',n:1,text:'Needs MAR-1111 merged first. MAR-1111 is being built now, so this clears by itself.'},
+   {id:'MAR-1104',why:'overlap',n:1,text:'Edits the same 3 files as MAR-1086. Held so the two never conflict; starts when MAR-1086 merges.'}],
+  dec:{d728:{},dfiles:{},dtoken:{}},parked:[],
+  buckets:[4,6,7,6,7,5,3],lastMerges:[[16*60+25,'MAR-1107',3683],[16*60+12,'MAR-1099',3681],[16*60+4,'MAR-1102',3680],[15*60+51,'MAR-1088',3677]],
+  cooled:[]};
+ if(scn==='ratelimited'){r.limited=true;r.limit=91;r.cooled=['reader-2','service-2','service-3','web-1','reader-3']}
+ if(scn==='cifail'){const f=r.flights.find(f=>f.id==='MAR-1021');f.st=3;f.slot=null;f.note='CI failing on PR #3691';r.rev['MAR-1021']={rounds:[4,2,0],lad:['pass','pass','pass','pass'],pr:3691};r.held.push({id:'MAR-1021',why:'ci',n:0,text:'PR #3691: 2 tests fail in PayPeriodMatcherTests after merging the latest feature/mar-581. Review was clean.',ci:'fail'})}
+ if(scn==='parked'){r.queued--;r.held.push({id:'MAR-1093',why:'parked',n:1,text:'Runner checks failed 3 times on the same snapshot mismatch (page 2 column order). The run stopped retrying so it doesn’t burn allowance.',park:'new'})}
+ if(scn==='stalled'){r.state='autopaused';r.why='stalled';r.buckets=[4,6,7,0,0,0,0];r.merged=17;r.queued=36;r.lastMerges=[[14*60+29,'MAR-1088',3677],[14*60+20,'MAR-1085',3675]]}
+ if(scn==='spendcap'){r.state='autopaused';r.why='spend';r.spent=400}
+ if(scn==='paused'){r.state='paused'}
+ if(scn==='offline'){r.offline=true}
+ if(scn==='quiet'){r.held=r.held.filter(h=>!h.dec);r.dec={};r.queued+=4}
+ if(scn==='fresh'){r.merged=0;r.queued=59;r.clock=13*60+31;r.spent=4;r.limit=3;r.buckets=[0];r.lastMerges=[];r.rev={};r.held=[];r.dec={};r.flights=r.flights.map(f=>({...f,st:0,mins:5,note:''}))}
+ return r}
+
+/* ---------- derived ---------- */
+function activeSlots(){const c=S.cfg.caps,seen={},out=[];for(const s of SLOT_ORDER){const d=s.split('-')[0],n=+s.split('-')[1];if(n<=c[d]&&out.length<S.cfg.max)out.push(s)}return out}
+function capSum(){return Object.values(S.cfg.caps).reduce((a,b)=>a+b,0)}
+function slotView(){const r=S.run,act=activeSlots();return act.map(s=>{const f=r.flights.find(f=>f.slot===s),d=s.split('-')[0];
+  if(r.state==='paused'||r.state==='autopaused')return{s,kind:'idle',text:'Paused'+(f?' · holding '+f.id:'')};
+  if(r.cooled.includes(s))return{s,kind:'cool',text:'Cooling down until 17:42 (rate limit)'+(f?' · holding '+f.id:'')};
+  if(f)return{s,kind:'run',f};
+  const hw=r.held.find(h=>h.why==='overlap'),hd=r.held.find(h=>h.why==='dep'),hf=r.held.find(h=>h.dec==='dfiles');
+  const why=d==='web'&&hw?`No web ticket is ready: ${hw.id} is held for file overlap`:d==='qa'?'Nothing is waiting for QA yet':d==='reader'&&hf?'No reader ticket is ready: 3 built tickets wait on your real-file checks':d==='service'&&hd?`No service ticket is ready: ${hd.id} waits on another ticket`:'Picks up the next ready ticket at the next step';
+  return{s,kind:'idle',text:why}})}
+function counts(){const r=S.run,inprog=r.flights.filter(f=>!r.held.some(h=>h.id===f.id)).length,need=r.held.filter(h=>h.why==='human').reduce((a,h)=>a+h.n,0),blocked=r.held.filter(h=>h.why!=='human').reduce((a,h)=>a+(h.n||1),0);
+ return{merged:r.merged,inprog,need,blocked,queued:r.queued,parked:r.parked.length}}
+function openDecs(){return Object.entries(S.run.dec).filter(([k,v])=>!v.pick)}
+function verdict(rounds){const n=rounds.length,l=rounds[n-1];if(l===0)return['ok','Clean','No blocking findings left.'];if(n>=3&&rounds[n-2]<=l&&rounds[n-3]<=l)return['bad','Not converging',`Stuck at ${l} blocking findings for ${n} rounds.`];if(n>=2&&l<rounds[n-2])return['rev','Converging',`Down from ${rounds[0]} to ${l}.`];if(n===1)return['info','First round',`${l} blocking findings to fix.`];return['warn','Not improving yet',`${l} blocking findings, same as last round.`]}
+
+/* ---------- render ---------- */
+const cache={};let secIds='';
+function render(){
+ const map={preflight:vPre,confirm:vConfirm,launching:vLaunch,live:vLive,handoff:vHand,done:vHand};
+ const secs=map[S.stage]();const page=$('#page');const ids=S.stage+':'+secs.map(s=>s[0]).join();
+ const act=document.activeElement&&document.activeElement.id;
+ const prev={};page.querySelectorAll('.tok[data-t]').forEach(t=>prev[t.dataset.t]=t.style.left);
+ if(ids!==secIds){page.className=S.stage==='live'?'live':'';const G={needs:'railA',blocked:'railA',floor:'colMain',converge:'colMain',merges:'colMain',slots:'railB',usage:'railB'};let h='',g='';secs.forEach(x=>{const ng=S.stage==='live'?G[x[0]]||'':'';if(ng!==g){h+=(g?'</div>':'')+(ng?`<div class="grp ${ng}">`:'');g=ng}h+=`<section class="sec-${x[0]}" data-sec="${x[0]}">${x[1]}</section>`});page.innerHTML=h+(g?'</div>':'');secIds=ids;for(const k in cache)delete cache[k]}
+ else secs.forEach(s=>{if(cache[s[0]]!==s[1])page.querySelector(`[data-sec="${s[0]}"]`).innerHTML=s[1]});
+ secs.forEach(s=>cache[s[0]]=s[1]);
+ page.querySelectorAll('.tok[data-t]').forEach(t=>{const to=t.style.left,from=prev[t.dataset.t];if(from&&from!==to){t.style.left=from;t.getBoundingClientRect();t.style.left=to}});
+ if(act&&document.activeElement.id!==act){const e=document.getElementById(act);if(e&&!e.closest('dialog'))e.focus({preventScroll:true})}
+ renderStages();renderDlg();renderMock();
+ const u=new URL(location.href);u.searchParams.set('state',S.stage);history.replaceState(null,'',u);
+ $('#sync').textContent=S.run&&S.run.offline?'Not synced · data from 16:27':S.run?'Synced '+hm(S.run.clock):'Synced 16:31';
+}
+function renderStages(){const order=['preflight','confirm','live','done'],names=['Ready check','Scope & start','Live run','Hand off'];let i={preflight:0,confirm:1,launching:1,live:2,handoff:3,done:3}[S.stage];
+ $('#stages').innerHTML=names.map((n,k)=>`<li class="${k<i?'done':k===i?'now':''}" ${k===i?'aria-current="step"':''}><i>${k<i?ic('check'):k+1}</i>${n}</li>`).join('')}
+let toastT;function toast(t){const m=$('#message');m.textContent=t;m.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>m.hidden=true,3800)}
+
+/* ---------- preflight ---------- */
+const STW={pass:['check','Passed'],fail:['x','Needs fixing'],checking:['spin','Checking'],fixing:['spin','Fixing'],stale:['clock','Can’t verify']};
+function vPre(){const p=S.pre,st=p.st,n=CHECKS.filter(c=>st[c.id]==='pass').length,busy=CHECKS.some(c=>['checking','fixing'].includes(st[c.id])||!st[c.id]),fails=CHECKS.filter(c=>st[c.id]==='fail'||st[c.id]==='stale').length,ready=n===9;
+ const rows=CHECKS.map(c=>{const s=st[c.id]||'checking',w=STW[s];let det=s==='pass'?c.ok:s==='fail'?c.bad:s==='stale'?'Last known: passed at 14:02. Can’t check again until minisforum4 answers.':s==='fixing'?'Working on it…':'Checking…';
+  let more='';
+  if(p.err[c.id])more+=`<p class="err" role="alert">${ic('warn')}<span>${p.err[c.id]}</span></p>`;
+  if(c.id==='feed'&&p.tokenForm&&s==='fail')more+=`<form data-form="token" novalidate><label class="field"><span>Paste a new Azure DevOps token</span><input type="text" id="tokenIn" autocomplete="off" value="${esc(p.token)}" aria-describedby="tokenHelp" ${p.tokenErr?'aria-invalid="true"':''}></label><small id="tokenHelp">Read access to Packaging is enough. It is saved on this PC and on minisforum4.</small>${p.tokenErr?`<p class="err" role="alert">${ic('warn')}<span>${p.tokenErr}</span></p>`:''}<div class="row" style="margin-top:10px"><button class="btn" id="b-tokenSave" type="submit">Save token on both machines</button></div></form>`;
+  if(c.id==='machine'&&s==='fail'&&p.arcTries>0)more+=`<small style="display:block;margin-top:6px">If it keeps failing, sign in to minisforum4 and restart the “himds” service, then press Try again.</small>`;
+  const fixLabel=c.id==='machine'&&p.arcTries>0?'Try again':c.id==='feed'&&p.tokenForm?'':c.fix;
+  return `<li data-check="${c.id}" data-status="${s}"><span class="st ${s}">${ic(w[0],w[0]==='spin'?'spin':'')}${w[1]}</span><div><b>${c.name}</b><br><small>${det}</small></div>${s==='fail'&&fixLabel?btn('fix',fixLabel,{arg:c.id,cls:'sm'}):'<span></span>'}${more?`<div class="more">${more}</div>`:''}</li>`}).join('');
+ const stale=p.bad.has('machine')&&st.machine==='fail';
+ let side;
+ if(p.attach)side=`<h2>A run is already going</h2><p class="sub" style="margin:6px 0 12px">Started 13:26 by Brian on minisforum4. 38 of 66 tickets merged, 7 agents working.</p>${btn('attach','Attach to this run',{cls:'primary',ic:'link'})}<p class="sub" style="margin-top:10px">Attaching only opens the live view. Nothing is restarted and no agent is interrupted. A second run can’t start on this project while this one is live.</p>`;
+ else side=`<h2>${busy?'Checking…':ready?'Ready to start':plural(fails,'check')+' to fix'}</h2><p class="sub num" id="preCount" style="margin:6px 0 12px">${n} of 9 checks passed${stale?' · data from 14:02, 2 h 29 m old':''}</p>${btn('toConfirm','Review scope & start',{cls:'primary',dis:!ready,desc:'preWhy',ic:'hand'})}<p class="sub" id="preWhy" style="margin-top:10px">${ready?'Next you confirm the scope, limits and branch rules. Nothing runs until you approve there.':busy?'Start unlocks when all 9 checks pass.':'Start unlocks when all 9 checks pass. Each failed check has a one-click fix on its row.'}</p>`;
+ return[['pre',`<div class="rowb" style="margin-bottom:14px"><div><h1>Ready check</h1><p class="sub">Nine things the run needs before agents start on PDF Timesheet Import.</p></div>${btn('recheck','Re-run all checks',{dis:busy,ic:'spin'})}</div>
+ ${stale?`<div class="notice warn" style="margin-bottom:14px">${ic('clock')}<div><b>minisforum4 is unreachable, so some results are old</b><p>Five checks live on the machine. They show what was true at 14:02 and are marked “Can’t verify”. Restart the Arc agent to check them again.</p></div></div>`:''}
+ <div class="two"><div class="panel"><ul class="checks">${rows}</ul></div><div class="panel sticky">${side}</div></div>`]]}
+function runChecks(instant){const p=S.pre;p.busy=true;CHECKS.forEach(c=>p.st[c.id]='checking');p.err={};render();
+ const settle=c=>{p.st[c.id]=p.bad.has(c.id)?'fail':(c.dep&&p.bad.has('machine'))?'stale':'pass'};
+ if(instant){CHECKS.forEach(settle);p.busy=false;render();return}
+ CHECKS.forEach((c,i)=>setTimeout(()=>{if(S.pre!==p)return;settle(c);if(i===8)p.busy=false;render()},260+i*170))}
+function fixDone(id){const p=S.pre;p.bad.delete(id);p.st[id]='pass';delete p.err[id];render();toast(CHECKS.find(c=>c.id===id).name+': fixed')}
+
+/* ---------- confirm ---------- */
+function willStart(){return Math.min(S.cfg.max,capSum())}
+function vConfirm(){const c=S.cfg,e=S.form.err,sum=capSum(),ws=willStart();
+ const note=sum===0?'':sum>c.max?`Department limits add up to ${sum}, but at most ${c.max} agents run at once. The max wins.`:sum<c.max?`Only ${sum} agents can run: the department limits add up to ${sum}, below your max of ${c.max}.`:`Up to ${c.max} agents, matching the department limits.`;
+ const L=S.launch;
+ const launchUI=L?`<div class="panel wide" id="launchPanel" role="status"><h2>${L.fail?'Couldn’t start the run':'Starting the run…'}</h2><ul class="launch">${['Reserve minisforum4','Sync feature/mar-581 on the machine',`Start ${ws} agents`].map((t,i)=>`<li>${i<L.i?ic('check'):i===L.i&&L.fail?ic('x'):i===L.i?ic('spin','spin'):ic('clock')}<span>${t}</span></li>`).join('')}</ul>${L.fail?`<p class="err" role="alert">${ic('warn')}<span>The working copy of feature/mar-581 is locked by a run that ended badly yesterday (process 4312 is gone, its lock file is not). No agent was started and nothing was charged.</span></p><div class="row" style="margin-top:12px">${btn('clearLock','Clear the lock and try again',{cls:'primary'})}${btn('cancelLaunch','Back to settings')}</div>`:''}</div>`:'';
+ return[['confirm',`<div style="margin-bottom:14px"><h1>Start a run on 66 open tickets?</h1><p class="sub">Check the scope and limits. Approving starts agents on minisforum4 right away.</p></div>
+ <div class="cgrid">
+ <div class="panel"><h2>Scope</h2><p><b class="num">66</b> open tickets: <b class="num">50</b> in milestone 0, <b class="num">16</b> in milestones 1–4.</p>
+  <div class="scopebar" aria-hidden="true"><i style="flex:50;background:var(--teal)"></i><i style="flex:16;background:var(--lav)"></i><i style="flex:19;background:#3a4570"></i></div>
+  <div class="key"><span><i style="background:var(--teal)"></i>Milestone 0 <b>50</b></span><span><i style="background:var(--lav)"></i>Milestones 1–4 <b>16</b></span><span><i style="background:#3a4570"></i>Parked, excluded <b>19</b></span></div>
+  <details id="parkedList"><summary>19 parked tickets are left out, and why</summary><ul class="plist" tabindex="0" aria-label="Parked tickets">${PARKED.map(p=>`<li><b class="mono">${p[0]}</b><span>${p[1]}</span></li>`).join('')}</ul></details></div>
+ <div class="panel"><h2>Branch rules</h2><div class="rule">mar-&lt;ticket&gt; → pull request → feature/mar-581</div><p>Every merge goes into <b class="mono">feature/mar-581</b>. Agents never merge into <b class="mono">main</b> or <b class="mono">sprint</b>, and never force-push.</p><p class="sub" style="margin-top:8px">These rules come from the project and can’t be changed here.</p></div>
+ <div class="panel wide"><h2>Agents at once</h2><p class="sub">How many agents may work in each department, and in total.</p>
+  <div class="depts">${DEPTS.map(([k,n])=>`<div><b id="lab-${k}">${n}</b>${stepper('cap',k,c.caps[k],0,4,n)}</div>`).join('')}<div><b>Max agents in total</b>${stepper('max','max',c.max,1,12,'Max agents')}</div></div>
+  <p id="capNote" class="${e.caps?'err':'sub'}" ${e.caps?'role="alert"':''}>${e.caps?ic('warn')+'<span>'+e.caps+'</span>':note}</p></div>
+ <div class="panel"><h2>Model and effort</h2><p>Claude Opus 5.5 for builders, reviewers and QA. A reviewer never reviews its own build.</p><label class="field"><span>Effort</span><select id="effort" data-in="effort">${['Medium','High','Max'].map(x=>`<option ${x===c.effort?'selected':''}>${x}</option>`).join('')}</select></label></div>
+ <div class="panel"><h2>Allowance</h2><label class="field"><span>Spend cap for this run, in dollars</span><input type="text" inputmode="numeric" id="spend" data-in="spend" value="${esc(c.spendRaw)}" aria-describedby="spendHelp" ${e.spend?'aria-invalid="true"':''}></label>${e.spend?`<p class="err" role="alert">${ic('warn')}<span>${e.spend}</span></p>`:''}
+  <label class="field"><span>Longest session</span><select id="session" data-in="session">${[2,4,8,12].map(x=>`<option value="${x}" ${x===c.session?'selected':''}>${x} hours</option>`).join('')}</select></label><p class="sub" id="spendHelp" style="margin-top:8px">At either limit the run pauses after the current step and asks you. It never stops in the middle of a merge.</p></div>
+ ${launchUI||`<div class="panel wide"><p id="summary" style="font-size:15px">Starts up to <b>${ws} ${ws===1?'agent':'agents'}</b> on <b>66 tickets</b> with Claude Opus 5.5 · ${c.effort}, spending at most <b>$${/^\d+$/.test(c.spendRaw.trim())?+c.spendRaw:c.spend}</b> over ${c.session} hours, merging only into <b class="mono">feature/mar-581</b>.</p><div class="row" style="margin-top:12px">${btn('approve','Approve & start',{cls:'primary',ic:'play'})}${btn('toPre','Back to checks')}</div></div>`}
+ </div>`]]}
+function stepper(kind,k,v,min,max,label){return `<div class="stepper" role="group" aria-label="${label}"><button type="button" id="b-${kind}-${k}-dn" data-act="step" data-kind="${kind}" data-k="${k}" data-d="-1" aria-label="Fewer: ${label}" ${v<=min?'disabled':''}>−</button><output id="o-${kind}-${k}" aria-live="polite" class="num">${v}</output><button type="button" id="b-${kind}-${k}-up" data-act="step" data-kind="${kind}" data-k="${k}" data-d="1" aria-label="More: ${label}" ${v>=max?'disabled':''}>+</button></div>`}
+function vLaunch(){return vConfirm()}
+
+/* ---------- live ---------- */
+const ROLE=[['b','Builder'],['r','Reviewer'],['q','QA'],['m','Merging']];
+const WHY={dep:['info','Dependency','link'],overlap:['info','File overlap','files'],human:['warn','Waiting on you','user'],ci:['bad','CI failing','x'],parked:['bad','Parked after 3 failures','park'],choice:['rev','Held by your decision','user']};
+function vLive(){const r=S.run,c=counts(),sv=slotView(),running=sv.filter(s=>s.kind==='run').length,act=sv.length,od=openDecs();
+ const stWord={running:['ok','Running'],pausing:['warn','Pausing after current step'],paused:['warn','Paused by you'],autopaused:['warn','Paused by the run']}[r.state];
+ const off=r.offline,stopped=r.state!=='running'&&r.state!=='pausing';
+ const runbar=`<div class="rowb"><div class="row"><h1>Live run</h1><span class="pill ${off?'warn':stWord[0]}" id="runState">${off?ic('clock')+'Out of date':(r.state==='running'?'<i class="live-dot"></i>':ic('pause'))+stWord[1]}</span><small class="num">Started 13:26 · Claude Opus 5.5 · ${S.cfg.effort} · minisforum4</small></div>
+  <div class="row">${r.state==='running'?btn('pause','Pause after current step',{ic:'pause',dis:off}):r.state==='pausing'?btn('resume','Keep running',{ic:'play',dis:off}):btn('resume','Resume run',{ic:'play',dis:off||(r.why==='spend')})}${btn('handoff','Hand off',{ic:'hand'})}${btn('stopAsk','Stop',{cls:'danger',ic:'stop',dis:off})}</div></div>`;
+ if(r.loading)return[['runbar',runbar],['answer',`<div class="panel" aria-busy="true"><p class="sub">Loading the run from minisforum4…</p><div class="skel" style="height:60px"></div></div>`],['floor',`<div class="panel" aria-busy="true"><h2>Agents</h2><div class="skel" style="height:260px"></div></div>`],['needs',`<div class="panel" aria-busy="true"><h2>Needs you</h2><div class="skel"></div></div>`]];
+ let ban='';
+ if(off)ban+=`<div class="notice warn" id="offline">${ic('clock')}<div><b>Lost contact with minisforum4. This page shows the run as it was at 16:27.</b><p>The agents keep working on the machine; only this view is out of date. Pause and Stop are off until the connection is back.${r.offTries?` <span class="err" role="alert" style="display:inline-flex">${ic('warn')}Still no answer after ${plural(r.offTries,'try')}. The Arc agent last reported at 16:27.</span>`:''}</p></div>${btn('reconnect',r.offBusy?'Connecting…':'Try to reconnect',{dis:r.offBusy})}</div>`;
+ if(r.limited)ban+=`<div class="notice warn" id="ratelimit">${ic('clock')}<div><b>Rate limit reached. 5 agents are cooling down until 17:42.</b><p>The 5-hour usage window is at 91%. 3 agents keep working at a safe pace and the other 5 start again by themselves at 17:42. You don’t need to do anything.</p></div>${S.cfg.max>6?btn('lowerMax','Lower max agents to 6',{cls:'sm'}):''}</div>`;
+ if(r.state==='autopaused'&&r.why==='stalled')ban+=`<div class="notice warn" id="autopause">${ic('pause')}<div><b>The run paused itself: no merge for 2 hours.</b><p>Last merge was MAR-1088 at 14:29. Since then the 3 tickets in review each failed the same runner check, “fixtures/scan-07.pdf not found”. Agents are stopped so they don’t spend allowance going in circles. Work so far is safe on each ticket’s branch.</p></div><div class="row">${btn('resume2','Resume run',{cls:'primary',ic:'play'})}${btn('handoff2','Hand off instead')}</div></div>`;
+ if(r.state==='autopaused'&&r.why==='spend')ban+=`<div class="notice warn" id="autopause">${ic('pause')}<div><b>The run paused itself: the $${S.cfg.spend} spend cap is reached.</b><p>Every agent finished its step first, so nothing is half-merged. To continue, raise the cap. ${66-r.merged} tickets are left; at this pace they need about $170 more.</p><form data-form="cap" class="row" style="margin-top:10px" novalidate><label for="capIn" style="font-weight:600">New cap, in dollars</label><input type="text" inputmode="numeric" id="capIn" value="${esc(r.capRaw??String(S.cfg.spend+200))}" style="width:110px" ${r.capErr?'aria-invalid="true"':''}><button class="btn primary" id="b-raise" type="submit">Raise cap and resume</button>${btn('handoff2','Hand off instead')}</form>${r.capErr?`<p class="err" role="alert">${ic('warn')}<span>${r.capErr}</span></p>`:''}</div></div>`;
+ if(r.state==='paused')ban+=`<div class="notice info" id="paused">${ic('pause')}<div><b>Paused by you.</b><p>Every agent finished its step and stopped. Nothing is half-done. Resume picks up exactly where it left off.</p></div>${btn('resume2','Resume run',{cls:'primary',ic:'play'})}</div>`;
+ // answer
+ const moving=r.state==='running'||r.state==='pausing';const lm=r.lastMerges[0];
+ const head=off?'Out of date since 16:27.':moving?(r.limited?'Moving slowly.':'Moving.'):'Not moving.';
+ const tot=c.merged+c.inprog+c.need+c.blocked+c.queued+c.parked;
+ const seg=[['Merged',c.merged,'var(--teal)'],['In progress',c.inprog,'var(--blue)'],['Waiting on you',c.need,'var(--amber)'],['Blocked',c.blocked,'#e58aa0'],['Queued',c.queued,'#3a4570']];if(c.parked)seg.push(['Parked this run',c.parked,'#7b83a6']);
+ const answer=`<div class="panel"><div class="ans"><div><p class="headline" id="headline">${head} <span class="num">${c.merged} of ${tot}</span> tickets merged.</p><p class="sub num" id="subline" style="font-size:14px;margin-top:4px">${moving?`${plural(running,'agent')} working`:'0 agents working'} · ${lm?`last merge ${r.clock-lm[0]} min ago`:'no merges yet'} · ${moving?(r.scn==='fresh'?'first estimate after 5 merges':'finish between 20:40 and 22:30'):'estimate on hold'}</p></div>
+  <div class="jump">${od.length?`<a class="btn need" id="jumpNeeds" href="#needs">${ic('user')}${od.length} ${od.length===1?'decision needs':'decisions need'} you</a>`:`<span class="pill ok">${ic('check')}Nothing needs you</span>`}${c.blocked+c.need?`<a class="btn" id="jumpBlocked" href="#blocked">${plural(c.blocked+c.need,'ticket')} can’t move</a>`:`<span class="pill ok">${ic('check')}Nothing blocked</span>`}</div></div>
+  <div class="scopebar" role="img" aria-label="${seg.map(s=>s[0]+' '+s[1]).join(', ')}">${seg.filter(s=>s[1]).map(s=>`<i style="flex:${s[1]};background:${s[2]}" title="${s[0]}: ${s[1]}"></i>`).join('')}</div>
+  <div class="key num">${seg.map(s=>`<span><i style="background:${s[2]}"></i>${s[0]} <b>${s[1]}</b></span>`).join('')}</div></div>`;
+ // floor
+ const act_=activeSlots();
+ const rows=r.flights.map(f=>{const cool=r.cooled.includes(f.slot),dropped=f.slot&&!act_.includes(f.slot),idle=!moving||cool||!f.slot;const ro=ROLE[f.st];const ci=r.held.find(h=>h.id===f.id&&h.why==='ci');
+  const who=ci?'Waiting · CI failing':!f.slot?'Waiting':cool?`${f.slot} · cooling down`:!moving?`${f.slot} · paused`:`${f.slot} · ${f.mins} min`;
+  return `<li class="fl" data-flight="${f.id}" data-station="${f.st}"><div class="flId"><b class="mono">${f.id}</b> <span class="tag">${f.dept}</span><small>${TITLES[f.id]||''}</small></div>
+  <div><div class="track"><i class="rail"></i><i class="fill" style="width:${f.st*25}%"></i>${[0,1,2,3].map(i=>`<i class="node ${i<f.st?'done':''}" style="left:${12.5+i*25}%"></i>`).join('')}<span class="tok ${idle?'idle':ro[0]+' work'}" data-t="${f.id}" style="left:${12.5+f.st*25}%">${ci?'CI failing':ro[1]}</span></div><div class="rowstn" aria-hidden="true"><span>Build</span><span>Review</span><span>QA</span><span>Merge</span></div></div>
+  <div class="flWho"><span class="num">${who}</span>${f.note||dropped?`<small class="${f.back?'fnote':''}">${dropped?'Over the new limit: stops after this step. ':''}${f.note||''}</small>`:''}</div></li>`}).join('');
+ const floor=`<div class="panel" id="floor"><div class="rowb"><h2>Agents</h2><span class="sub num" id="agentCount">${running} working · ${act-running} idle · ${act} allowed</span></div><p class="sub" style="margin-bottom:12px">Each ticket moves left to right: a builder hands to a reviewer, the reviewer to QA, QA to the merge. A token moving left means review sent it back for repair.</p>
+  <div class="fhead"><span>Ticket</span><div class="stn"><span>Build</span><span>Review</span><span>QA</span><span>Merge</span></div><span>Agent</span></div>
+  ${rows?`<ul id="flights">${rows}</ul>`:'<p class="sub" style="padding:16px 0">No ticket is in progress.</p>'}
+  <div class="key" style="margin-top:10px"><span><i style="background:var(--teal)"></i>Builder</span><span><i style="background:var(--lav)"></i>Reviewer</span><span><i style="background:var(--blue)"></i>QA</span><span><i style="background:#33407a"></i>Waiting</span></div></div>`;
+ // slots
+ const nCool=sv.filter(s=>s.kind==='cool').length,nIdle=sv.filter(s=>s.kind==='idle').length,sum=capSum();
+ let because=`Configured ${S.cfg.max}, running ${running}`;
+ if(!moving)because+=' because the run is paused.';
+ else if(running===act)because+='. Every allowed agent has a ticket.';
+ else because+=' because '+[nCool?`${nCool} are cooling down for the rate limit`:'',nIdle?`${nIdle} ${nIdle===1?'has':'have'} no ticket ready`:'',act<S.cfg.max?`department limits allow only ${act}`:''].filter(Boolean).join(', and ')+'.';
+ const slots=`<div class="panel" id="slots"><h2>Agents allowed and running</h2><p class="because" id="because" style="margin-top:6px">${because}</p>
+  <ul class="slots">${sv.map(s=>`<li class="slot ${s.kind}" data-slot="${s.s}" data-kind="${s.kind}"><b class="mono">${s.s}</b><span>${s.kind==='run'?`${ROLE[s.f.st][1]} on <b class="mono">${s.f.id}</b>`:s.text}</span></li>`).join('')}</ul>
+  ${sum>S.cfg.max?`<p class="sub">Department limits add up to ${sum}; the max of ${S.cfg.max} wins, so ${sum-S.cfg.max} department ${sum-S.cfg.max===1?'slot':'slots'} never start.</p>`:''}
+  ${r.adjust?`<div style="border-top:1px solid #222c52;margin-top:12px;padding-top:12px"><div class="depts">${DEPTS.map(([k,n])=>`<div><b>${n}</b>${stepper('cap',k,S.cfg.caps[k],0,4,n)}</div>`).join('')}<div><b>Max agents</b>${stepper('max','max',S.cfg.max,1,12,'Max agents')}</div></div><p class="sub">Changes apply at each agent’s next step. No agent is cut off mid-step.</p><div class="row" style="margin-top:8px">${btn('adjustDone','Done',{cls:'sm'})}</div></div>`:`<div class="row" style="margin-top:8px">${btn('adjust','Change limits',{cls:'sm',dis:off})}</div>`}</div>`;
+ // needs
+ const decs=Object.keys(r.dec).map(k=>{const d=DEC[k],v=r.dec[k];
+  if(v.pick)return `<article class="dec answered" data-dec="${k}" data-pick="${v.pick}"><div class="row"><span class="pill ok">${ic('check')}Answered</span><b class="mono">${d.t}</b></div><p style="margin-top:6px">You chose: <b>${DECLABEL[v.pick]}</b></p>${v.pick==='cmd'?`<code class="cmd">az artifacts universal login --org mars-dev --feed timesheet --token-file ~/.feed-token</code>`:''}<p class="sub" style="margin-top:4px">${v.applied?`The run acted on it at ${hm(v.at)}.${v.result?' '+v.result:''}`:'Not acted on yet. You can undo until the run’s next step.'}</p>${v.applied?'':`<div class="row" style="margin-top:8px">${btn('undo','Undo',{arg:k,cls:'sm'})}</div>`}</article>`;
+  return `<article class="dec" data-dec="${k}"><div class="row"><span class="pill warn">${d.kind}</span><b class="mono">${d.t}</b></div><h3>${d.q}</h3><p class="sub">${d.why}</p><div class="opts">${d.opts.map(o=>`<button type="button" class="opt ${o[3]?'rec':''}" id="b-pick-${k}-${o[0]}" data-act="pick" data-arg="${k}" data-opt="${o[0]}"><b>${o[1]}${o[3]?'<span class="pill ok">Recommended</span>':''}</b><small>${o[2]}</small></button>`).join('')}</div></article>`}).join('');
+ const needs=`<div class="panel" id="needs" tabindex="-1"><div class="rowb"><h2>Needs you</h2><span class="sub num" id="needCount">${od.length} open</span></div>${Object.keys(r.dec).length?`<p class="sub">One click answers each. The run keeps going on everything else.</p>${decs}`:`<p class="sub" style="margin-top:6px">Nothing right now. Decisions show up here when an agent can’t safely choose for you.</p>`}</div>`;
+ // blocked
+ const bl=r.held.map(h=>{const w=WHY[h.why];let acts='';
+  if(h.dec&&!r.dec[h.dec].pick)acts=`<a class="btn sm" href="#needs">Answer in Needs you</a>`;
+  if(h.why==='ci')acts=h.ci==='running'?`<span class="pill info">${ic('spin','spin')}Running CI again…</span>`:`${btn('ciBack','Send back to the builder',{cls:'sm primary'})}${btn('ciRerun','Run CI again',{cls:'sm'})}`;
+  if(h.why==='parked'&&h.park==='new')acts=h.noteOpen?`<form data-form="retry" novalidate style="flex:1 1 100%"><label class="field"><span>Note for the builder</span><textarea id="retryNote" rows="2" ${h.noteErr?'aria-invalid="true"':''}>${esc(h.note||'')}</textarea></label>${h.noteErr?`<p class="err" role="alert">${ic('warn')}<span>${h.noteErr}</span></p>`:''}<div class="row" style="margin-top:8px"><button class="btn sm primary" id="b-retrySend" type="submit">Send and retry</button>${btn('retryCancel','Cancel',{cls:'sm'})}</div></form>`:`${btn('retryOpen','Retry with a note',{cls:'sm'})}${btn('leaveParked','Leave it parked',{cls:'sm'})}`;
+  if(h.why==='parked'&&h.park==='kept')acts=btn('unpark','Undo',{cls:'sm'});
+  return `<li data-held="${h.id}" data-why="${h.why}"><div class="row"><span class="pill ${w[0]}">${ic(w[2])}${w[1]}</span><b class="mono">${h.id}</b></div><p>${h.text}</p>${h.ciErr?`<p class="err" role="alert">${ic('warn')}<span>${h.ciErr}</span></p>`:''}${acts?`<div class="row acts">${acts}</div>`:''}</li>`}).join('');
+ const blocked=`<div class="panel" id="blocked" tabindex="-1"><div class="rowb"><h2>Can’t move, and why</h2><span class="sub num">${plural(c.blocked+c.need,'ticket')}</span></div>${bl?`<ul class="blk">${bl}</ul>`:`<p class="sub" style="margin-top:6px">Nothing is blocked. Every ticket that isn’t merged is either queued or being worked on.</p>`}</div>`;
+ // convergence
+ const LN=['Acceptance files intact','Runner checks','Sweep clean','Independent review'],LW={pass:['check','Passed'],run:['spin','In progress'],wait:['clock','Not reached'],fail:['x','Failed']};
+ const cvs=Object.entries(r.rev).map(([id,v])=>{const vd=verdict(v.rounds),mx=Math.max(...Object.values(r.rev).flatMap(x=>x.rounds),1),pk=r.parked.includes(id);
+  return `<div class="cv" data-rev="${id}" data-verdict="${vd[1]}"><div><b class="mono">${id}</b> <small class="mono">#${v.pr}</small>${v.risk?' <span class="pill warn">High-risk</span>':''}<br><small>${TITLES[id]||''}</small></div>
+  <div><div class="bars" role="img" aria-label="Blocking findings per round: ${v.rounds.join(', ')}">${v.rounds.map((n,i)=>`<div title="Round ${i+1}: ${n} blocking"><b class="num">${n}</b><i class="${n?'':'zero'}" style="height:${n/mx*44}px"></i><span>R${i+1}</span></div>`).join('')}</div></div>
+  <div><div class="row"><span class="pill ${vd[0]}">${ic(vd[0]==='ok'?'check':vd[0]==='bad'?'warn':'info')}${vd[1]}</span><small>${vd[2]}</small>${vd[0]==='bad'&&!pk?btn('parkTicket','Park it and tell me why',{arg:id,cls:'sm'}):''}${pk?`<span class="pill">${ic('park')}Parked by you</span>${btn('unparkTicket','Undo',{arg:id,cls:'sm'})}`:''}</div>
+  <ol class="ladder" style="margin-top:10px">${LN.map((n,i)=>{const s=vd[0]==='bad'&&i===3?'fail':v.lad[i],w=LW[s];return `<li class="${s}"><b>${ic(w[0],w[0]==='spin'?'spin':'')}${w[1]}</b>${n}</li>`}).join('')}</ol></div></div>`}).join('');
+ const converge=`<div class="panel" id="converge"><h2>Reviews: are the findings going to zero?</h2><p class="sub" style="margin-bottom:12px">Blocking findings per review round, and the four proofs each ticket needs before it merges.</p>${cvs?`<div class="cvhead"><span>Ticket</span><span>Blocking findings by round</span><span>Trend and proof</span></div>${cvs}`:`<p class="sub" style="padding:10px 0" id="noReviews">No review has finished yet. The first builds reach review in about 20 minutes.</p>`}</div>`;
+ // merges
+ const bm=Math.max(...r.buckets,1),b0=r.started;
+ const merges=`<div class="panel" id="merges"><div class="rowb"><h2>Merges into feature/mar-581</h2><span class="sub num">${r.merged} so far${moving&&r.merged?' · 7.1 an hour over the last 2 hours':''}</span></div>
+  ${r.merged?`<div class="cols" role="img" aria-label="Merges per half hour: ${r.buckets.join(', ')}">${r.buckets.map((n,i)=>`<div title="${hm(b0+i*30)} to ${hm(b0+i*30+30)}: ${plural(n,'merge')}"><b class="num">${n}</b><i style="height:${n/bm*84}px"></i></div>`).join('')}</div><div class="xax num" aria-hidden="true">${r.buckets.map((n,i)=>`<span>${hm(b0+i*30)}</span>`).join('')}</div>
+  <ul class="mlist" style="margin-top:12px" id="mergeList">${r.lastMerges.slice(0,5).map(m=>`<li><span class="num sub">${hm(m[0])}</span><b class="mono">${m[1]}</b><span class="sub mono">#${m[2]} → feature/mar-581</span></li>`).join('')}</ul>`:`<p class="sub" style="padding:10px 0">No merges yet. The first one usually lands 40 to 60 minutes after the start.</p>`}</div>`;
+ // usage + eta
+ const meter=(label,val,pct,note,warn,mark)=>`<div class="meter ${warn?'warn':''}"><div class="rowb"><b>${label}</b><span class="num">${val}</span></div><div class="bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-valuetext="${val}"><i style="width:${Math.min(pct,100)}%"></i>${mark?`<u style="left:${mark}%"></u>`:''}</div><small>${note}</small></div>`;
+ const el=r.clock-r.started;
+ const usage=`<div class="panel" id="usage"><h2>Finish estimate</h2>${moving&&r.scn!=='fresh'?`<p style="margin-top:4px"><b class="num">20:40 to 22:30</b>, most likely about 21:20.</p><div class="eta" aria-hidden="true"><i style="left:55%;right:17%"></i><u style="left:65%"></u><span class="t" style="left:6%">now ${hm(r.clock)}</span><span class="b" style="left:55%">20:40</span><span class="b" style="left:83%">22:30</span></div><p class="sub">8 in 10 runs at this pace finish inside the band.${r.limited?' The cooldown is already counted in.':''}</p>`:`<p class="sub" style="margin-top:4px">${moving?'Not enough merges yet for an estimate. It appears after the first 5.':'On hold while the run is paused.'}</p>`}
+  <h2 style="margin-top:18px">Usage and limits</h2>
+  ${meter('Rate limit, 5-hour window',r.limit+'%',r.limit,r.limited?'Over the 85% mark: agents are slowed until 17:42.':'Agents slow down at 85% (white mark). Window resets in 1 h 12 m.',r.limit>=85,85)}
+  ${meter('Spend','$'+r.spent+' of $'+S.cfg.spend,r.spent/S.cfg.spend*100,r.spent>=S.cfg.spend?'Cap reached.':'The run pauses itself at the cap.',r.spent>=S.cfg.spend)}
+  ${meter('Session',dur(el)+' of '+S.cfg.session+' h',el/(S.cfg.session*60)*100,'The run pauses itself at the session limit.')}</div>`;
+ return[['runbar',runbar],['banner',ban],['answer',answer],['needs',needs],['blocked',blocked],['floor',floor],['converge',converge],['merges',merges],['slots',slots],['usage',usage]]}
+
+/* simulation: one scripted step per tick */
+function addMerge(id,pr){const r=S.run;r.merged++;r.lastMerges.unshift([r.clock,id,pr]);r.buckets[r.buckets.length-1]++}
+const SCRIPT=[
+ r=>{const f=fl('MAR-1110');if(f){f.st=3;f.note='Merging PR #3684';f.mins=0}},
+ r=>{if(fl('MAR-1110')){r.flights=r.flights.filter(f=>f.id!=='MAR-1110');delete r.rev['MAR-1110'];addMerge('MAR-1110',3684)}},
+ r=>{const f=fl('MAR-1086');if(f&&f.st===1){r.rev['MAR-1086'].rounds.push(0);r.rev['MAR-1086'].lad[3]='pass';f.st=2;f.slot='qa-1';f.note='Review clean after 4 rounds';f.mins=0}},
+ r=>{const f=fl('MAR-1111');if(f&&f.st===0){f.st=1;f.slot='web-1';f.note='Review round 1';f.mins=0;r.rev['MAR-1111']={rounds:[],lad:['pass','pass','run','wait'],pr:3693};if(r.queued>0){r.queued--;r.flights.push({id:'MAR-1116',dept:'service',st:0,slot:'service-1',mins:0})}}},
+ r=>{const f=fl('MAR-1021');if(f&&f.st===1){r.rev['MAR-1021'].rounds.push(1);f.st=0;f.back=1;f.note='Round 3 found 1 blocking finding: back to the builder';f.mins=0}},
+ r=>{const f=fl('MAR-1086');if(f&&f.st===2){f.st=3;f.note='Merging PR #3689';f.mins=0}},
+ r=>{if(fl('MAR-1086')){r.flights=r.flights.filter(f=>f.id!=='MAR-1086');delete r.rev['MAR-1086'];addMerge('MAR-1086',3689);const h=r.held.find(h=>h.id==='MAR-1104');if(h){r.held=r.held.filter(x=>x!==h);r.flights.push({id:'MAR-1104',dept:'web',st:0,slot:'web-2',mins:0,note:'Unblocked: MAR-1086 merged'})}}}];
+function fl(id){return S.run.flights.find(f=>f.id===id)}
+function tick(manual){const r=S.run;if(!r||S.stage!=='live'&&S.stage!=='handoff')return;if(r.loading||r.offline||r.state==='ended')return;
+ if(r.state==='pausing'){r.state='paused';render();toast('Paused. Every agent finished its step.');return}
+ if(r.state!=='running')return;
+ r.clock+=1;r.flights.forEach(f=>{if(f.slot&&!r.cooled.includes(f.slot))f.mins++});
+ applyDecs();
+ if(!r.limited&&r.scn!=='fresh'&&r.step<SCRIPT.length){SCRIPT[r.step](r);r.step++}
+ else if(r.scn==='fresh'&&r.step<2){r.step++;const f=r.flights[r.step];f.st=1;f.note='Review round 1'}
+ render()}
+function applyDecs(){const r=S.run;for(const [k,v] of Object.entries(r.dec)){if(!v.pick||v.applied)continue;v.applied=true;v.at=r.clock;const h=r.held.find(h=>h.dec===k);
+ if(k==='d728'){if(v.pick==='merge'){r.held=r.held.filter(x=>x!==h);delete r.rev['MAR-728'];addMerge('MAR-728',3690);v.result='MAR-728 merged.'}else{h.why='choice';h.text='Held for an independent human review, as you chose. It stays out of feature/mar-581 until then.';v.result=''}}
+ if(k==='dfiles'){if(v.pick==='later'){h.why='choice';h.text='MAR-1050, MAR-1058 and MAR-1071 stay open until hand off, as you chose.'}else{r.held=r.held.filter(x=>x!==h);addMerge('MAR-1050',3686);addMerge('MAR-1058',3687);addMerge('MAR-1071',3688);v.result=v.pick==='run'?'All 14 real files passed on your PC. The 3 PRs merged.':'The 3 PRs merged without real-file checks.'}}
+ if(k==='dtoken'){v.result=v.pick==='copy'?'New token on minisforum4, valid until 18 Mar.':v.pick==='hold'?'Service tickets will pause at 17:11 if the token is still old.':''}}}
+
+/* ---------- handoff / done ---------- */
+function briefText(){const r=S.run,c=counts(),ended=S.stage==='done';
+ const decs=Object.entries(r.dec).map(([k,v])=>`- ${DEC[k].t}: ${v.pick?DECLABEL[v.pick]+(v.applied?'':' (not acted on yet)'):'OPEN, needs an answer'}`);
+ return [`HANDOFF · PDF Timesheet Import · Build & tests`,`State at ${hm(r.clock)}: ${ended?(S.ended==='stopped'?'run stopped by owner':'run ended by hand off'):'run '+(r.state==='running'?'still running':r.state)} on minisforum4`,`Branch: feature/mar-581 (never main or sprint)`,`Progress: ${c.merged} of 66 merged · ${c.inprog} in progress · ${c.need+c.blocked} held · ${c.queued} queued`,`Spend: $${r.spent} of $${S.cfg.spend} · Claude Opus 5.5 · ${S.cfg.effort} · max ${S.cfg.max} agents`,``,`NEXT TICKETS`,...r.flights.map(f=>`- ${f.id} (${f.dept}): at ${['build','review','QA','merge'][f.st]}${f.note?' · '+f.note:''}`),``,`HOLDS`,...(r.held.length?r.held.map(h=>`- ${h.id}: ${WHY[h.why][1]}. ${h.text}`):['- none']),...(r.parked.map(p=>`- ${p}: parked by owner, review not converging`)),``,`DECISIONS`,...(decs.length?decs:['- none']),``,`NOT IN SCOPE`,`- 19 parked tickets (see project list), untouched`].join('\n')}
+function vHand(){const r=S.run,c=counts(),ended=S.stage==='done';
+ const head=ended?`<h1 id="doneTitle">${S.ended==='stopped'?'Run stopped by you':'Run handed off'}</h1><p class="sub num">${dur(r.clock-r.started)} · $${r.spent} of $${S.cfg.spend} · ${c.merged} of 66 tickets merged into feature/mar-581</p>`:`<h1>Hand off</h1><p class="sub">A snapshot of the run for the next session or person. The run keeps going until you end it.</p>`;
+ const acts=ended?btn('newRun','Start the next run',{cls:'primary',ic:'play'}):`${btn('backLive','Back to the live run')}${S.endAsk?`<span class="row" id="endAsk"><b>End the run after each agent’s current step?</b>${btn('endRun','Yes, end the run',{cls:'danger'})}${btn('endCancel','Keep it running')}</span>`:btn('endAsk','End run and hand off',{ic:'stop'})}`;
+ const open=r.held.filter(h=>h.why==='human'||h.why==='choice');
+ const parkedRun=[...r.parked.map(p=>[p,'Review was not converging. You parked it.']),...r.held.filter(h=>h.why==='parked').map(h=>[h.id,h.text])];
+ return[['hand',`<div class="rowb" style="margin-bottom:14px"><div>${head}</div><div class="row">${acts}</div></div>
+ <div class="two"><div class="panel"><div class="rowb"><h2>Handoff brief</h2>${btn('copyBrief',S.copied?'Copied':'Copy brief',{ic:S.copied?'check':'copy',cls:'sm'})}</div><p class="sub">Paste into the next session or a Linear comment.</p><pre class="brief" id="brief" tabindex="0" aria-label="Handoff brief">${esc(briefText())}</pre></div>
+ <div style="display:grid;gap:16px">
+  <div class="panel"><h2><span class="num">${c.merged}</span> shipped</h2><p class="sub">Merged into feature/mar-581 with all four proofs: acceptance files intact, runner checks, sweep clean, independent review.</p><ul class="hlist" style="margin-top:6px">${r.lastMerges.slice(0,4).map(m=>`<li><b class="mono">${m[1]}</b> <span class="sub mono">#${m[2]}</span> <span class="sub num">${hm(m[0])}</span></li>`).join('')}<li class="sub">and ${Math.max(c.merged-Math.min(4,r.lastMerges.length),0)} earlier</li></ul></div>
+  <div class="panel"><h2>Waiting on a person</h2>${open.length?`<ul class="hlist">${open.map(h=>`<li><b class="mono">${h.id}</b><br><span class="sub">${h.text}</span></li>`).join('')}</ul>`:'<p class="sub">Nothing.</p>'}</div>
+  <div class="panel"><h2>Parked, and why</h2><ul class="hlist">${parkedRun.map(p=>`<li><b class="mono">${p[0]}</b><br><span class="sub">${p[1]}</span></li>`).join('')}<li><b>19 tickets parked before the run</b><br><span class="sub">Left out of scope and untouched. Reasons are on the Scope &amp; start page.</span></li></ul></div>
+ </div></div>`]]}
+
+/* ---------- dialogs ---------- */
+let dlgHtml='';
+function renderDlg(){const d=$('#dlg');let h='';const g=S.dlg;
+ if(g&&g.t==='stop'){const n=slotView().filter(s=>s.kind==='run').length;h=`<h2 id="dlgTitle">Stop all ${plural(n,'agent')} now?</h2><p style="margin:10px 0">Agents stop right away instead of finishing their step. Work in progress stays on each ticket’s branch, and nothing half-done is merged. To end cleanly, use “Pause after current step” instead.</p><div class="row" style="justify-content:flex-end">${btn('dlgClose','Keep running')}${btn('stopNow','Stop the run',{cls:'danger',ic:'stop'})}</div>`}
+ if(g&&g.t==='gh'){h=`<div class="rowb"><h2 id="dlgTitle">Sign in to GitHub on minisforum4</h2></div>`;
+  if(g.s==='ok')h+=`<p style="margin:12px 0" class="st pass">${ic('check')}Signed in. minisforum4 can push and open pull requests.</p><div class="row" style="justify-content:flex-end">${btn('ghDone','Done',{cls:'primary'})}</div>`;
+  else if(g.s==='expired')h+=`<p class="err" role="alert" style="margin:12px 0">${ic('warn')}<span>That code expired before GitHub got an approval. Codes last 15 minutes. Nothing was changed.</span></p><div class="row" style="justify-content:flex-end">${btn('dlgClose','Cancel')}${btn('ghNew','Get a new code',{cls:'primary'})}</div>`;
+  else h+=`<ol style="list-style:decimal;padding-left:20px;margin:12px 0;display:grid;gap:6px"><li>On any device, open <b class="mono">github.com/login/device</b></li><li>Enter this code:</li></ol><div class="code" id="ghCode">${g.code}</div><div class="row">${btn('ghCopy',g.copied?'Copied':'Copy code',{cls:'sm',ic:'copy'})}</div><ol start="3" style="list-style:decimal;padding-left:20px;margin:12px 0"><li>Approve “North Star runner”.</li></ol><p class="st checking" role="status">${ic('spin','spin')}Waiting for your approval on GitHub…</p><div class="row" style="justify-content:flex-end;margin-top:12px">${btn('dlgClose','Cancel')}</div>
+   <div class="mockbox"><b>Prototype only:</b> stand in for GitHub<div class="row" style="margin-top:6px"><button type="button" id="b-simApprove" data-act="simApprove">Approve on GitHub</button><button type="button" id="b-simExpire" data-act="simExpire">Let the code expire</button></div></div>`}
+ if(h!==dlgHtml){d.innerHTML=h;dlgHtml=h}
+ if(h&&!d.open){d.showModal()}else if(!h&&d.open)d.close()}
+$('#dlg').addEventListener('close',()=>{if(S.dlg){S.dlg=null;render()}});
+
+/* ---------- prototype controls ---------- */
+function renderMock(){const L=(st,sc,label)=>{const cur=(Q.get('state')||'preflight')===st&&(Q.get('scenario')||'default')===sc;return `<a href="?state=${st}${sc!=='default'?'&scenario='+sc:''}" ${cur?'aria-current="page"':''}>${label}</a>`};
+ const html=`<div class="box"><h2>Prototype controls · not part of the product</h2><p>Synthetic data, nothing is sent anywhere. Each link reloads the page in one state.</p>
+ <div class="lnk"><b>Ready check</b>${L('preflight','default','2 to fix')}${L('preflight','allgreen','All green')}${L('preflight','checking','Checking')}${L('preflight','fixfails','Fix fails')}${L('preflight','unreachable','Machine unreachable')}${L('preflight','many','5 to fix')}${L('preflight','running','Run already going')}</div>
+ <div class="lnk"><b>Start</b>${L('confirm','default','Scope & start')}${L('confirm','launchfail','Launch fails')}</div>
+ <div class="lnk"><b>Live</b>${L('live','default','Running')}${L('live','ratelimited','Rate-limited')}${L('live','cifail','CI failing')}${L('live','parked','Parked after 3 failures')}${L('live','stalled','Auto-paused: no merges')}${L('live','spendcap','Auto-paused: spend cap')}${L('live','paused','Paused')}${L('live','offline','Machine offline')}${L('live','fresh','Just started')}${L('live','quiet','Nothing needs you')}${L('live','loading','Loading')}</div>
+ <div class="lnk"><b>End</b>${L('handoff','default','Hand off')}${L('done','default','Handed off')}${L('done','stopped','Stopped')}</div>
+ <div class="lnk"><b>Simulate</b><button type="button" id="b-simStep" data-act="simStep">Next run step</button><button type="button" id="b-simCool" data-act="simCool">End rate-limit cooldown</button><a href="?" id="reset">Reset prototype</a><span>${FREEZE?'Clock frozen (freeze=1): steps only when you press Next run step.':'Run steps every 2.6 s. Add &freeze=1 to stop the clock.'}</span></div></div>`;
+ const m=$('#mock');if(m.dataset.h!==html){m.innerHTML=html;m.dataset.h=html}}
+
+/* ---------- actions ---------- */
+const A={
+ recheck(){runChecks(false)},
+ fix(d){const p=S.pre,id=d.arg;
+  if(id==='github'){S.dlg={t:'gh',s:'wait',code:'WDJB-MJHT'};return render()}
+  if(id==='status'||id==='ci'){p.st[id]=id==='ci'?'checking':'fixing';render();return setTimeout(()=>fixDone(id),700)}
+  p.st[id]='fixing';delete p.err[id];render();
+  setTimeout(()=>{if(S.pre!==p)return;
+   if(id==='feed'&&p.scn==='fixfails'&&!p.feedTried){p.feedTried=true;p.st.feed='fail';p.tokenForm=true;p.err.feed='Couldn’t copy: the token on this PC expired on 14 Dec, so there is nothing valid to copy. Create a new token in Azure DevOps and paste it below.';return render()}
+   if(id==='machine'){p.arcTries++;if(p.arcTries===1){p.st.machine='fail';p.err.machine='The restart timed out after 60 s. minisforum4 may be asleep or off the network.';return render()}p.bad.delete('machine');toast('minisforum4 is back. Checking again…');return runChecks(false)}
+   fixDone(id)},900)},
+ toConfirm(){S.stage='confirm';render();scrollTo(0,0)},
+ toPre(){S.stage='preflight';render()},
+ attach(){S.run=newRun('default');S.stage='live';render();toast('Attached to the running run. Nothing was restarted.')},
+ step(d){const c=S.cfg,k=d.k,dv=+d.d;if(d.kind==='max')c.max=Math.max(1,Math.min(12,c.max+dv));else c.caps[k]=Math.max(0,Math.min(4,c.caps[k]+dv));S.form.err.caps=capSum()===0?'No agent can start: every department is set to 0. Give at least one department an agent.':'';render()},
+ approve(){const c=S.cfg,e=S.form.err={};const v=c.spendRaw.trim();
+  if(!/^\d+$/.test(v))e.spend=`“${esc(v)}” isn’t a whole dollar amount. Enter a number such as 400.`;else if(+v<50)e.spend='$50 is the smallest cap: one ticket can cost up to $40 on its own.';else if(+v>2000)e.spend='$2,000 is the largest cap for one run. Start a second run for more.';else c.spend=+v;
+  if(capSum()===0)e.caps='No agent can start: every department is set to 0. Give at least one department an agent.';
+  if(e.spend||e.caps){render();const el=document.getElementById(e.spend?'spend':'b-cap-reader-up');el&&el.focus();return}
+  S.launch={i:0,fail:false};S.stage='launching';render();launchStep()},
+ clearLock(){S.launch={i:1,fail:false,cleared:true};render();launchStep()},
+ cancelLaunch(){S.launch=null;S.stage='confirm';render()},
+ pause(){S.run.state='pausing';render();toast('Pausing. Agents finish their current step first.')},
+ resume(){const r=S.run;if(r.state==='pausing'){r.state='running';render();return toast('Still running.')}r.state='running';r.why=null;if(r.scn==='stalled'){r.buckets[r.buckets.length-1]=0}render();toast('Run resumed.')},
+ resume2(){A.resume()},
+ handoff(){S.stage='handoff';S.copied=false;S.endAsk=false;render();scrollTo(0,0)},handoff2(){A.handoff()},
+ stopAsk(){S.dlg={t:'stop'};render()},
+ dlgClose(){S.dlg=null;render()},
+ stopNow(){S.dlg=null;S.run.state='ended';S.ended='stopped';S.stage='done';render();scrollTo(0,0);toast('Run stopped.')},
+ adjust(){S.run.adjust=true;render()},adjustDone(){S.run.adjust=false;render();toast(`Limits saved: max ${S.cfg.max} agents.`)},
+ lowerMax(){S.cfg.max=6;render();toast('Max agents is now 6. It applies at each agent’s next step.')},
+ reconnect(){const r=S.run;r.offBusy=true;render();setTimeout(()=>{r.offBusy=false;if(r.offTries<1){r.offTries++;render()}else{r.offline=false;r.offTries=0;render();toast('Connected again. The page is up to date.')}},800)},
+ pick(d){S.run.dec[d.arg]={pick:d.opt};render();const e=document.getElementById('b-undo-'+d.arg);e&&e.focus({preventScroll:true})},
+ undo(d){const v=S.run.dec[d.arg];if(v.applied)return;S.run.dec[d.arg]={};render();const e=document.querySelector(`[data-dec="${d.arg}"] .opt`);e&&e.focus({preventScroll:true})},
+ ciRerun(){const r=S.run,h=r.held.find(h=>h.why==='ci');h.ci='running';h.ciErr='';render();setTimeout(()=>{h.ci='fail';h.ciErr='CI failed again at 16:33 on the same 2 tests, so it isn’t a flaky run. Sending it back to the builder is the way forward.';render()},900)},
+ ciBack(){const r=S.run;r.held=r.held.filter(h=>h.why!=='ci');const f=fl('MAR-1021');f.st=0;f.slot='service-2';f.back=1;f.mins=0;f.note='CI failed on PR #3691: back to the builder with the 2 failing tests';render();toast('MAR-1021 sent back to its builder.')},
+ retryOpen(){const h=S.run.held.find(h=>h.why==='parked');h.noteOpen=true;render();$('#retryNote').focus()},
+ retryCancel(){const h=S.run.held.find(h=>h.why==='parked');h.noteOpen=false;h.noteErr='';render()},
+ leaveParked(){const h=S.run.held.find(h=>h.why==='parked');h.park='kept';h.text+=' You left it parked; it will be listed in the hand off.';render()},
+ unpark(){const h=S.run.held.find(h=>h.why==='parked');h.park='new';h.text=h.text.replace(' You left it parked; it will be listed in the hand off.','');render()},
+ parkTicket(d){const r=S.run,id=d.arg;r.parked.push(id);const f=fl(id);if(f){r._parkedFlight=f;r.flights=r.flights.filter(x=>x!==f)}render();toast(id+' parked. Its findings are in the hand off.')},
+ unparkTicket(d){const r=S.run,id=d.arg;r.parked=r.parked.filter(x=>x!==id);if(r._parkedFlight&&r._parkedFlight.id===id){r.flights.push(r._parkedFlight);r._parkedFlight=null}render()},
+ backLive(){S.stage='live';render()},
+ endAsk(){S.endAsk=true;render();$('#b-endRun').focus()},endCancel(){S.endAsk=false;render()},
+ endRun(){S.run.state='ended';S.ended='handoff';S.stage='done';S.endAsk=false;S.copied=false;render();scrollTo(0,0);toast('Run ended. The brief below is final.')},
+ copyBrief(){const t=briefText();const done=()=>{S.copied=true;render();toast('Brief copied.')};try{navigator.clipboard.writeText(t).then(done,done)}catch(e){done()}},
+ newRun(){S.cfg=cfg0();S.run=null;S.ended=null;S.launch=null;S.pre=newPre('allgreen');S.stage='preflight';render();runChecks(false);scrollTo(0,0)},
+ ghCopy(){S.dlg.copied=true;try{navigator.clipboard.writeText(S.dlg.code).catch(()=>{})}catch(e){}render()},
+ simApprove(){S.dlg.s='ok';render()},simExpire(){S.dlg.s='expired';render()},
+ ghNew(){S.dlg={t:'gh',s:'wait',code:'KQPL-7TRX'};render()},
+ ghDone(){S.dlg=null;fixDone('github')},
+ simStep(){if(S.run&&S.stage==='live')tick(true);else toast('Open a live state first.')},
+ simCool(){const r=S.run;if(r&&r.limited){r.limited=false;r.cooled=[];r.limit=71;render();toast('Cooldown over. All agents are working again.')}else toast('No cooldown is active.')}
+};
+function launchStep(){const L=S.launch;setTimeout(()=>{if(S.launch!==L)return;
+ if(L.i===1&&S.scn==='launchfail'&&!L.cleared){L.fail=true;return render()}
+ L.i++;if(L.i>=3){S.launch=null;S.run=newRun('fresh');S.run.spent=0;S.stage='live';render();scrollTo(0,0);return toast(`Run started with ${willStart()} agents.`)}
+ render();launchStep()},650)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b||b.disabled)return;const f=A[b.dataset.act];if(f)f(b.dataset)});
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const t=document.getElementById(a.getAttribute('href').slice(1));if(t){e.preventDefault();t.scrollIntoView({block:'start'});t.focus({preventScroll:true})}});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='spend'){S.cfg.spendRaw=t.value;const m=document.querySelector('#summary b:nth-of-type(3)');if(m&&/^\d+$/.test(t.value.trim()))m.textContent='$'+(+t.value)}if(t.id==='tokenIn')S.pre.token=t.value;if(t.id==='capIn')S.run.capRaw=t.value;if(t.id==='retryNote'){const h=S.run.held.find(h=>h.why==='parked');h.note=t.value}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='effort'){S.cfg.effort=t.value;render()}if(t.id==='session'){S.cfg.session=+t.value;render()}});
+document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.form;
+ if(k==='token'){const p=S.pre,v=p.token.trim();if(v.length<52){p.tokenErr=v?'That is too short to be an Azure DevOps token (they are at least 52 characters). Check that you copied all of it.':'Paste the token first.';render();return $('#tokenIn').focus()}p.tokenErr='';p.tokenForm=false;p.st.feed='fixing';delete p.err.feed;render();setTimeout(()=>fixDone('feed'),800)}
+ if(k==='cap'){const r=S.run,v=(r.capRaw??String(S.cfg.spend+200)).trim();if(!/^\d+$/.test(v)){r.capErr=`“${esc(v)}” isn’t a whole dollar amount. Enter a number such as ${S.cfg.spend+200}.`;render();return $('#capIn').focus()}if(+v<=r.spent){r.capErr=`The run has already spent $${r.spent}. Enter a cap above that.`;render();return $('#capIn').focus()}r.capErr='';S.cfg.spend=+v;S.cfg.spendRaw=v;r.state='running';r.why=null;render();toast(`Cap raised to $${v}. Run resumed.`)}
+ if(k==='retry'){const r=S.run,h=r.held.find(h=>h.why==='parked'),v=(h.note||'').trim();if(v.length<10){h.noteErr='Say what the builder should do differently, in a sentence. Without a note it would fail the same way.';render();return $('#retryNote').focus()}r.held=r.held.filter(x=>x!==h);r.flights.push({id:'MAR-1093',dept:'reader',st:0,slot:'reader-3',mins:0,note:'Retry with your note'});render();toast('MAR-1093 is being built again with your note.')}});
+init();
+</script>
+</body>
+</html>
