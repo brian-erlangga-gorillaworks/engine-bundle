@@ -18,6 +18,7 @@ Everything is opt-in from the owner's external runner config, never from the rep
       waive_human_review: false      # true: risky PRs merge without the one human review
       review_model: ""               # optional reviewer model; must differ from the builders
       review_usd: 15                 # cap for each fresh review
+      daily_usd: 150                 # the gate's own daily ledger, separate from the build's
       reviews_per_pass: 2
 """
 from __future__ import annotations
@@ -195,9 +196,10 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
     number, head, branch = pr["number"], pr["head"]["sha"], pr["head"]["ref"]
     path = await asyncio.to_thread(checkout, cfg, rule, remote)
     base = await asyncio.to_thread(prepare, path, feature, number, head)
-    cap = min(float(rule.get("review_usd", 15)), budget_left(cfg))
-    require(cap >= 1, "No budget left for a fresh PR review.")
-    scoped = dict(cfg, repo=str(path), base_branch=feature, _pr_base=base, _pr_ci=ci_text(runs), _phase="review")
+    books = ledger(cfg, rule)
+    cap = min(float(rule.get("review_usd", 15)), budget_left(books))
+    require(cap >= 1, "The PR gate's daily review budget (delivery.daily_usd) is spent.")
+    scoped = dict(books, repo=str(path), base_branch=feature, _pr_base=base, _pr_ci=ci_text(runs), _phase="review")
     if rule.get("review_model"):
         scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
     step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))
@@ -222,6 +224,20 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
         receipt["head"] = ""
     delivery_save(state(cfg) / f"pr-{number}.json", receipt)
     return {**receipt, "head": head}
+
+
+def ledger(cfg: dict, rule: dict) -> dict:
+    """The gate's own spend books, so a long build pass's reservation can't starve reviews.
+
+    The build reserves its whole remaining allowance per session; the gate keeps a separate
+    daily ledger in state/pr-gate, capped by delivery.daily_usd (sessions for Codex).
+    """
+    daily = float(rule.get("daily_usd", 150))
+    books = dict(cfg, state_dir=str(state(cfg)))
+    books["budget"] = dict(cfg.get("budget") or {}, daily_usd=daily, run_usd=daily)
+    if cfg.get("provider") == "codex":
+        books["codex"] = dict(cfg.get("codex") or {}, daily_sessions=int(daily), run_sessions=int(daily))
+    return books
 
 
 def delivery_save(path: Path, data: dict) -> None:

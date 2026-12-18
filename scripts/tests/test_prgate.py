@@ -171,6 +171,19 @@ class Pass(unittest.TestCase):
         self.assertEqual(self.writes, [])
 
 
+class Books(unittest.TestCase):
+    def test_the_gate_spends_from_its_own_daily_ledger(self):
+        with tempfile.TemporaryDirectory() as root:
+            cfg = dict(provider="claude", state_dir=root, budget=dict(run_usd=5000, daily_usd=10000, max_turns=40))
+            books = g.ledger(cfg, dict(daily_usd=60))
+            self.assertEqual(Path(books["state_dir"]), Path(root) / "pr-gate")
+            self.assertEqual(books["budget"]["daily_usd"], 60)
+            runner.atomic_json(runner.spend_file(cfg), {"usd": 10000})   # the build holds its whole reservation
+            self.assertEqual(runner.budget_left(cfg), 0)
+            self.assertEqual(runner.budget_left(books), 60)
+            self.assertEqual(cfg["budget"]["daily_usd"], 10000)
+
+
 class Errors(unittest.TestCase):
     def test_a_failed_command_names_itself_and_its_stderr(self):
         exc = subprocess.CalledProcessError(128, ["git", "clone", "--quiet", "x"], stderr="fatal: could not read Username")
