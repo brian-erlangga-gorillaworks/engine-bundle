@@ -29,6 +29,77 @@ def cli(cfg):
     return shutil.which(os.path.expanduser(name))
 
 
+def backend(cfg):
+    """The model CLI behind the local orchestration. Scheduling, proof and commits stay with the host."""
+    value = cfg["codex"].get("backend", "codex")
+    if value not in ("codex", "claude"):
+        raise ship.Stop("Set codex.backend to codex or claude.")
+    return value
+
+
+# Claude Code has no workspace sandbox that protects .git here. The host still owns every commit,
+# and ship.pin stops the run when a session moves HEAD or leaves the checkout dirty.
+CLAUDE_GIT_WRITES = tuple(f"Bash(git {verb}:*)" for verb in (
+    "add", "commit", "push", "reset", "checkout", "switch", "restore", "rebase", "merge", "cherry-pick",
+    "revert", "stash", "tag", "branch", "update-ref", "worktree", "config", "clean", "rm", "mv", "am", "apply"))
+CLAUDE_SYSTEM = """You are a headless local worker for a host runner. No human reads this session live.
+The host owns Git, scheduling, verification receipts and commits. Never stage, commit, switch branches,
+rewrite history or edit .git. Never call other model CLIs or reach external services.
+Finish by returning only the structured result the host requested."""
+
+
+def _claude_worker(cfg):
+    opts = cfg.get("claude") or {}
+    return dict(cfg, provider="claude", claude=dict(opts, timeout_seconds=cfg["codex"]["timeout_seconds"]))
+
+
+def _claude_invoke(cfg, phase, prompt, *, response_schema=None):
+    import gwstack_claude as claude
+    from gwstack_reviewer import cli_metrics
+    worker = _claude_worker(cfg)
+    opts = worker["claude"]
+    requested = target(cfg, phase)
+    reviewing = phase in ("review", "spec")
+    tools = ["Read", "Glob", "Grep"] if phase == "spec" else (
+        ["Read", "Glob", "Grep", "Bash"] if reviewing else ["Read", "Glob", "Grep", "Write", "Edit", "Bash"])
+    usage = {"turns": 0, "requested": requested, "auth_mode": "claude.ai", "launched": True, "backend": "claude"}
+    turns, session_usd = opts.get("max_turns", 200), opts.get("session_usd", 20)
+    if type(turns) is not int or turns < 1 or type(session_usd) not in (int, float) or not 0 < session_usd <= 1000:
+        raise ship.Stop("Set claude.max_turns and claude.session_usd to positive limits.")
+    started = time.monotonic()
+    activity = cfg.get("_cli_activity")
+    try:
+        if activity:
+            activity(requested)
+        try:
+            result = claude.invoke(worker, prompt, model=requested["model"], effort=requested["effort"],
+                                   system_prompt=CLAUDE_SYSTEM, tools=tools, max_turns=turns,
+                                   max_budget_usd=float(session_usd), phase=phase,
+                                   disallowed_tools=CLAUDE_GIT_WRITES, schema=response_schema or schema(phase))
+        finally:
+            if activity:
+                activity(None)
+        # Print mode puts the schema-validated object in structured_output. Its absence means no
+        # valid report, for example after a refusal. The free text in result is never parsed instead.
+        report = getattr(result, "structured_output", None)
+        if not isinstance(report, dict) or len(json.dumps(report)) > 32768:
+            raise ValueError
+    except ship.Stop as error:
+        error.usage = {**usage, "partial_usage": True, "stop_reason": "error",
+                       "seconds_in_cli": round(time.monotonic() - started, 1)}
+        error.timed_out = False
+        raise
+    except (ValueError, TypeError):
+        stop = ship.Stop("Claude returned an unreadable structured report.")
+        stop.usage = {**usage, "partial_usage": True, "stop_reason": "error"}
+        stop.timed_out = False
+        raise stop from None
+    metrics = cli_metrics(result, started)
+    metrics.pop("seconds", None)
+    metrics["claude_estimate_usd"] = metrics.pop("cost_usd")
+    return report, {**usage, **metrics}
+
+
 def loopback_permissions(cfg, *, reviewing=False):
     """Opt-in Linux profile for browser tests in a private loopback namespace."""
     roots = cfg["codex"].get("loopback_read_roots")
@@ -65,6 +136,11 @@ def loopback_permissions(cfg, *, reviewing=False):
 
 def verification_prefix(cfg):
     """Keep repository commands inside the Codex sandbox, including on Windows."""
+    if backend(cfg) == "claude":
+        # Same rule as the Claude provider: host checks run only after the owner inspected them.
+        if cfg.get("trusted_verification") is not True:
+            raise ship.Stop("Inspect the project checks on an isolated worker, then set trusted_verification: true.")
+        return []
     exe = cli(cfg)
     if not exe:
         raise ship.Stop("Codex sandbox unavailable for verification.")
@@ -153,6 +229,12 @@ def check(cfg, *, discovery_only=False):
         errors.append("Set positive integer timeout_seconds and max_cycles.")
     if cfg["linear"].get("team") or any(cfg["notify"].values()):
         errors.append("Use a local plan and local output only with provider: codex.")
+    try:
+        claude_backend = backend(cfg) == "claude"
+    except ship.Stop as exc:
+        return errors + [str(exc)]
+    if claude_backend:
+        return errors + _check_claude(cfg, discovery_only=discovery_only)
     exe = cli(cfg)
     if not exe or Path(exe).suffix.lower() in (".cmd", ".bat", ".ps1"):
         return errors + ["Install the Codex CLI or set codex.cli to the native executable."]
@@ -174,6 +256,36 @@ def check(cfg, *, discovery_only=False):
         errors.append(str(exc))
     except (OSError, subprocess.SubprocessError):
         errors.append("Could not check Git and the Codex CLI in this checkout.")
+    return errors
+
+
+def _check_claude(cfg, *, discovery_only=False):
+    import gwstack_claude as claude
+    errors = []
+    opts = cfg["codex"]
+    if opts.get("loopback_read_roots") is not None or opts.get("parallel_builders", 1) != 1:
+        errors.append("The Claude backend supports one builder without loopback profiles.")
+    if not discovery_only and cfg.get("trusted_verification") is not True:
+        errors.append("Inspect the project checks, then set trusted_verification: true for the Claude backend.")
+    if not Path(cfg["repo"], ".git").exists():
+        return errors
+    try:
+        ship.feature(cfg)
+        preflight(cfg, "spec" if discovery_only else "sweep")
+        phases = ["spec"] if discovery_only else ["ship", "review"]
+        if not discovery_only and (opts.get("sweep_model") or opts.get("sweep_effort")):
+            phases.append("sweep")
+        worker = _claude_worker(cfg)
+        for phase in phases:
+            requested = target(cfg, phase)
+            claude.status(worker, requested["model"], requested["effort"])
+        if not discovery_only and opts.get("escalate", True) is True:
+            requested = target(dict(cfg, _escalated=True), "ship")
+            claude.status(worker, requested["model"], requested["effort"])
+    except ship.Stop as exc:
+        errors.append(str(exc))
+    except (OSError, subprocess.SubprocessError):
+        errors.append("Could not check Git and the Claude CLI in this checkout.")
     return errors
 
 
@@ -301,6 +413,12 @@ def target(cfg, phase):
         phase = "review"
     preset = gwstack.codex_target(phase, cfg["engine"])
     opts = cfg["codex"]
+    if backend(cfg) == "claude":
+        # Project presets name Codex models. Every Claude role must be pinned in the runner file.
+        role = "escalation_" if phase == "ship" and cfg.get("_escalated") else "reviewer_" if phase == "review" else ""
+        if not opts.get(role + "model") or not opts.get(role + "effort"):
+            raise ship.Stop(f"Set codex.{role}model and codex.{role}effort to a Claude model for the Claude backend.")
+        preset = {"model": opts[role + "model"], "effort": opts[role + "effort"]}
     if phase == "ship" and cfg.get("_escalated"):
         if opts.get("escalate", True) is not True:
             raise ship.Stop("The same finding repeated and Codex escalation is disabled.")
@@ -326,6 +444,8 @@ def target(cfg, phase):
 
 
 def invoke(cfg, phase, prompt, *, response_schema=None):
+    if backend(cfg) == "claude":
+        return _claude_invoke(cfg, phase, prompt, response_schema=response_schema)
     opts = cfg["codex"]
     reviewing = phase in ("review", "spec")
     permissions = loopback_permissions(cfg, reviewing=reviewing)
