@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,6 +143,19 @@ class FreshReviewerTest(unittest.TestCase):
         self.config.write_text("models:\n  lite:\n    owner: {claude: same}\n    qa: {claude: same}\n")
         self.assertFalse(self.review()["ok"])
         self.assertFalse(self.calls)
+
+    def test_gate_override_checks_the_run_config_not_the_reviewed_checkout(self):
+        live = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, live, True)
+        (live / ".engine").mkdir()
+        (live / ".engine/config.yaml").write_text("models:\n  lite:\n    owner: {claude: sonnet-builder}\n")
+        # The reviewed checkout still names the old builder model; the run moved its builders since.
+        self.config.write_text("models:\n  lite:\n    owner: {claude: old-builder}\n")
+        self.cfg.update(_review_model=("old-builder", "high"), _config_repo=str(live))
+        self.assertEqual(reviewer._qa_model(self.cfg), ("old-builder", "high"))
+        self.cfg["_review_model"] = ("sonnet-builder", "high")
+        with self.assertRaises(reviewer._Unavailable):
+            reviewer._qa_model(self.cfg)
 
     def test_large_diff_is_complete_private_and_removed_on_success_or_failure(self):
         self.branch = "feature/large"

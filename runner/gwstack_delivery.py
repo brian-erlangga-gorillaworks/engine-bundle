@@ -128,7 +128,8 @@ def topic_config(cfg, args, remote, feature):
     rules = shadow.review.review_config(cfg["repo"])
     rules["never_into"].extend([*shadow.PROTECTED, *cfg["protected_branches"]])
     require(not any(shadow._protected(b, rules) for b in (branch, feature)), "Protected branch.")
-    scoped = dict(cfg, repo=str(topic), _pr_pin=(feature, branch, args.head), _pr_base=args.base_head)
+    scoped = dict(cfg, repo=str(topic), _config_repo=str(cfg["repo"]), _pr_pin=(feature, branch, args.head),
+                  _pr_base=args.base_head)
     ship.pin(scoped, branch, args.head)
     require(shadow.git(topic, "merge-base", args.base_head, args.head) == args.base_head
             and args.head != args.base_head, "Update the PR to include the exact feature base before verification.")

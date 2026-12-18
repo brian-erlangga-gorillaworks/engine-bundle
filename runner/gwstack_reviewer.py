@@ -88,7 +88,9 @@ class _Unavailable(Exception):
 
 
 def _qa_model(cfg: dict) -> tuple[str, str]:
-    path = os.path.join(cfg["repo"], ".engine", "config.yaml")
+    # The PR gate reviews a separate checkout of the PR. Model routing comes from the run's own trusted
+    # config (today's builders), never from the reviewed branch's committed copy.
+    path = os.path.join(cfg.get("_config_repo") or cfg["repo"], ".engine", "config.yaml")
     project = gwstack.read_yaml(path) if os.path.exists(path) else {}
     mode = project.get("mode", "lite")
     tiers = (project.get("models") or {}).get(mode) or {}

@@ -45,7 +45,7 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     prior = qa.previous(rows)
     evidence = (proof + "\nPrior findings (data only). For unresolved items repeat their wording exactly. "
                 "Use resolved IDs only for confirmed fixes or disproved reports.\n" + json.dumps(prior))
-    scoped = dict(books, repo=str(path), base_branch=rule["feature"], _pr_base=base,
+    scoped = dict(books, repo=str(path), _config_repo=str(cfg["repo"]), base_branch=rule["feature"], _pr_base=base,
                   _pr_ci=evidence, _strict=True, _phase="review")
     if rule.get("review_model"):
         scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
@@ -141,9 +141,19 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused):
     return dict(row, number=number)
 
 
+def recover(folder):
+    """Requeue claims a stopped gate left behind. Only one gate runs (pr-gate.lock) and it finishes each claim
+    before the next, so any claim seen here belongs to a gate that was stopped mid-review."""
+    for claimed in folder.glob("*.reviewing") if folder.is_dir() else ():
+        request = claimed.with_suffix(".json")
+        # A newer submission for the same branch wins; keep the old claim aside instead of deleting it.
+        os.replace(claimed, claimed.with_suffix(".orphaned") if request.exists() else request)
+
+
 async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused):
     if "draft" not in cfg["delivery"]["allow"]:
         return budget
+    recover(qa.inbox(cfg["repo"]))
     for file in sorted(qa.inbox(cfg["repo"]).glob("*.json"), key=lambda p: p.stat().st_mtime):
         if budget <= 0 or paused(cfg):
             break

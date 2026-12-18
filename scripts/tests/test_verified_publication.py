@@ -58,6 +58,20 @@ class Policy(unittest.TestCase):
             self.assertTrue(runner.guard_bash(cmd, [], gated=True), cmd)
 
 
+class Recovery(unittest.TestCase):
+    def test_a_stopped_gate_claim_is_requeued_and_never_deleted(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / "gw-a.reviewing").write_text("old claim")
+        (folder / "gw-b.reviewing").write_text("older claim")
+        (folder / "gw-b.json").write_text("newer request")
+        pub.recover(folder)
+        self.assertEqual((folder / "gw-a.json").read_text(), "old claim")
+        self.assertEqual((folder / "gw-b.json").read_text(), "newer request")
+        self.assertEqual((folder / "gw-b.orphaned").read_text(), "older claim")
+        self.assertFalse(list(folder.glob("*.reviewing")))
+        pub.recover(folder / "missing")
+
+
 class Pipeline(unittest.TestCase):
     def test_local_failure_repair_and_single_draft(self):
         with tempfile.TemporaryDirectory() as tmp:
