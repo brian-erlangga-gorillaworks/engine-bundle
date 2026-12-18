@@ -182,15 +182,14 @@ class Verification(unittest.TestCase):
         draft = dict(draft=True, number=2, base={"ref": "feature"}, head={"sha": self.args.head})
         with patch.object(d.shadow, "origin", return_value=REMOTE), patch.object(d, "check_ref", side_effect=check), \
                 patch.object(d, "api", return_value=draft) as api:
-            result = d.publish(self.cfg, self.args, REMOTE, "feature", "DEMO-1")
-            self.assertEqual(result["pr"], 2)
-            self.assertTrue(api.call_args.args[3]["draft"])
+            with self.assertRaises(d.ship.Stop):
+                d.publish(self.cfg, self.args, REMOTE, "feature", "DEMO-1")
+            api.assert_not_called()
             check(REMOTE, "feature", self.base)
-            check(REMOTE, result["branch"], self.args.head)
             self.args.action = "push"
             d.publish(self.cfg, self.args, REMOTE, "feature", "")
             check(REMOTE, "feature", self.args.head)
-            api.assert_called_once()
+            api.assert_not_called()
 
 
 class Adapters(unittest.TestCase):

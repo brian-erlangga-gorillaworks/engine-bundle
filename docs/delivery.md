@@ -55,6 +55,20 @@ Use `ready` to require a non-draft run at the latest opening, Ready or reopen ev
 
 The merge path checks the evidence again before the write and verifies the returned squash commit's sole parent afterward. A parent mismatch is an **unconfirmed write**. Inspect GitHub before taking further action. A merge may already have occurred. The former standalone merge CLI now refuses writes even with a current commit and a low risk verdict.
 
+## Verified drafts
+
+For the sprint gate, configure `delivery.gate: sprint`, the exact repository and feature, the permitted branch patterns, and `allow: [merge, draft]` in the operator configuration. Draft permission enables the queue. An existing merge-only configuration cannot publish. Keep the external state outside the product repository. Run `python runner/gwstack_runner.py pr-gate --watch --config PATH` alongside the builder or use the integrated loop.
+
+In a clean topic worktree, submit each round locally. For example, when the ticket proof is the retry suite, run
+
+```sh
+python3 "$ENGINE/runner/gwstack_request.py" --title "Fix retry handling" --body-file /tmp/change.md -- python3 -m unittest tests.test_retry
+```
+
+The builder runs the proof. Its command and output are untrusted evidence for a fresh read-only review of the full diff. Keep inputs synthetic. Inspect the printed result path. Resolve every blocker, required fix and follow-up, commit and resubmit. Missing evidence, an incomplete verdict or a stale head holds publication. A previously open PR needs the same local verification before Ready or merge. The gate publishes one draft, updates one summary, and separately requires green CI and an independent PR review. The human-review waiver never waives findings.
+
+Use `delivery.audit_only` for existing PR numbers that need summaries without automatic promotion or merge. The runner controls its own publication paths. Shell hooks do not constrain people or other clients with independent GitHub write access.
+
 ## One authorized action at a time
 
 Start from [the external example](../runner/codex.example.yaml). Pin `delivery.repository` to the exact GitHub owner/repo and `delivery.feature` to the configured feature. Keep `delivery.enabled: false` until a trusted operator approves writes. Set `delivery.allow` to a list of explicitly delegated actions only. For risky changes pin `delivery.reviewer` to the lowercase individual login in the feature's `review.human_reviewer`. Never use an organization or the author.
@@ -65,13 +79,12 @@ Examples below are previews. Each request must independently pass the live gates
 
 ```powershell
 python -B $runner deliver --config $cfg --action push --head $candidate --base-head $featureHead
-python -B $runner deliver --config $cfg --action draft --head $candidate --base-head $featureHead
 python -B $runner deliver --config $cfg --action request-review --pr 12 --head $prHead --base-head $featureHead
 python -B $runner deliver --config $cfg --action merge --pr 12 --head $prHead --base-head $featureHead
 python -B $runner deliver --config $cfg --action move --ticket DEMO-1 --to "In Progress" --head $featureHead --base-head $featureHead
 ```
 
-- Push uses a single fast-forward feature ref. Draft publishes a separate branch and opens a draft targeting the feature. A draft needs promotion to ready before routing or merging.
+- Push uses a single fast-forward feature ref. Only the verified publication queue can create a draft.
 - Apply rechecks the target. Merge sends the exact head SHA and requires strict status checks on the destination. Use a GitHub account subject to those rules, without bypass privileges. The API pins the PR head. The feature tip is rechecked separately. The merge endpoint cannot atomically compare both commits.
 - Move reads the current issue, checks the configured team, project, labels, parent status, proposed transition and drift, then updates only the workflow state using Linear's `issueUpdate`. Closing requires published acceptance evidence as described in [shadow mode](shadow.md). A PR review alone never closes a ticket.
 - Partial failures are possible across services. Inspect `last-delivery.json` and the remote before retrying an unconfirmed action. A draft branch may have been pushed even if the PR creation failed. Never retry an uncertain write blindly. No watcher, background polling, deployment or release-branch change is started by this workflow.

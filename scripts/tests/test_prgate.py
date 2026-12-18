@@ -37,13 +37,13 @@ def assess(p=None, files=FILES, ci="green", votes=(), receipt=None, waived=False
 class Decisions(unittest.TestCase):
     def test_new_head_is_reviewed_then_merged(self):
         self.assertEqual(assess()["action"], "review")
-        clean = dict(head=HEAD, verdict="clean", risk="low")
+        clean = dict(head=HEAD, verdict="clean", red=[], yellow=[], blue=[], risk="low")
         self.assertEqual(assess(receipt=clean)["action"], "merge")
 
     def test_a_reviewed_draft_is_marked_ready_before_any_merge(self):
         draft = pr(draft=True, mergeable_state="draft")
         self.assertEqual(assess(p=draft)["action"], "review")
-        clean = dict(head=HEAD, verdict="clean", risk="low")
+        clean = dict(head=HEAD, verdict="clean", red=[], yellow=[], blue=[], risk="low")
         self.assertEqual(assess(p=draft, receipt=clean)["action"], "ready")
         self.assertEqual(assess(p=pr(draft=True), receipt=clean)["action"], "ready")
         marked = []
@@ -74,7 +74,7 @@ class Decisions(unittest.TestCase):
                 self.assertEqual(assess(**case)["action"], "hold")
 
     def test_risky_needs_one_human_unless_the_owner_waived_it(self):
-        clean = dict(head=HEAD, verdict="clean", risk="risky")
+        clean = dict(head=HEAD, verdict="clean", red=[], yellow=[], blue=[], risk="risky")
         held = assess(receipt=clean)
         self.assertEqual((held["action"], held["risk"]), ("hold", "risky"))
         policy = dict(POLICY, human_reviewer="owner")
@@ -102,6 +102,9 @@ class Pass(unittest.TestCase):
                         protected_branches=["main"], delivery=self.rule, poll_minutes=5)
         self.writes, self.reviews = [], []
         self.pr = pr()
+        self.local = dict(branch="gw/service-2", head=HEAD, stage="Local", verdict="clean", risk="low",
+                          red=[], yellow=[], blue=[], resolved=[], summary="All acceptance cases passed.")
+        g.publication.save(self.cfg, "gw/service-2", 7, [self.local])
         stack.enter_context(patch.object(g, "review_pr", self.fake_review))
 
     def api(self, remote, path, method="GET", data=None):
@@ -111,6 +114,8 @@ class Pass(unittest.TestCase):
             if path.endswith("/merge"):
                 return dict(merged=True, sha="d" * 40)
             return {}
+        if path.startswith("issues/7/comments"):
+            return []
         if path.startswith("pulls?"):
             return [self.pr]
         if path == "pulls/7":
@@ -131,6 +136,8 @@ class Pass(unittest.TestCase):
         self.reviews.append(p["number"])
         receipt = dict(number=p["number"], head=p["head"]["sha"], verdict=self.verdict, risk="low", summary="ok")
         g.delivery_save(g.state(cfg) / f"pr-{p['number']}.json", receipt)
+        row = dict(self.local, stage="PR", verdict=self.verdict, red=["loses a row"] if self.verdict == "changes" else [])
+        g.publication.save(cfg, "gw/service-2", 7, [self.local, row])
         return receipt
 
     def run_pass(self):
@@ -152,6 +159,15 @@ class Pass(unittest.TestCase):
         self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
         self.assertEqual(self.reviews, [7])
         self.assertFalse([w for w in self.writes if w[1].endswith("/merge")])
+
+    def test_old_clean_and_followups_cannot_grant_ready(self):
+        for rows in ([], [dict(self.local, blue=["typo"])], [dict(self.local, head="0"*40)]):
+            g.publication.save(self.cfg, "gw/service-2", 7, rows)
+            g.delivery_save(g.state(self.cfg) / "pr-7.json", dict(number=7, head=HEAD, verdict="clean", risk="low"))
+            result = self.run_pass()
+            self.assertEqual(result["decisions"][0]["action"], "hold")
+            self.assertEqual(self.reviews, [])
+            self.assertFalse(result["merged"])
 
     def test_off_unless_the_owner_config_turns_it_on(self):
         for change in (dict(gate=None), dict(autonomous=False), dict(allow=["push"]), dict(enabled=False)):

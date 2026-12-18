@@ -74,13 +74,13 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 
 
 GATE_NOTE = """
-- The runner's PR gate is on. Python merges each open PR from a run branch (gw/*) into the feature
-  once CI is green, GitHub reports it clean and a fresh read-only reviewer passes its exact head.
-  Never merge, never wait for a merge and never stop as blocked on a review or a merge: open the
-  PR, keep it green and conflict-free, and take the next item. A PR comment starting "PR gate review
-  at <sha>: changes" is a finding on that head: fix it with a new commit on the same PR."""
-
-
+- Never push a PR branch, open or mark a PR ready, or post rounds yourself. For strict work use
+  python3 <engine>/runner/gwstack_request.py --title TITLE --body-file FILE -- TEST_COMMAND ARGS
+  in the committed clean gw/* worktree. Supply the real ticket proof. The external gate reviews
+  the full diff, returns results locally and publishes one draft only after zero red, yellow and blue.
+  Fix every finding and repeat on a new commit. Keep the branch reserved until the gate finishes.
+  Read the result path printed by the command. Missing proof or unavailable review means hold.
+  Existing PR fixes use the same path. Never bypass this by using a different branch or API."""
 # ---------------------------------------------------------------- config
 
 DEFAULTS: dict[str, Any] = {
@@ -135,7 +135,7 @@ def check_config(cfg: dict) -> list[str]:
         return out + codex.check(cfg)
     if cfg.get("provider") != "claude":
         return out + ["provider must be claude or codex"]
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("GWSTACK_CLAUDE_SUBSCRIPTION") != "1":
         out.append("ANTHROPIC_API_KEY is not set (the Agent SDK uses API keys, not a claude.ai login)")
     if cfg["linear"].get("team") and not os.environ.get(cfg["linear"]["api_key_env"]):
         out.append(f"linear.team is set but {cfg['linear']['api_key_env']} is not")
@@ -163,9 +163,25 @@ def _branch_matches(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, p) for p in patterns)
 
 
-def guard_bash(command: str, protected: list[str]) -> str | None:
+def _feature_push(command, rule):
+    """Keep the existing sprint fast path for explicit feature-only pushes."""
+    if not isinstance(rule, dict) or not rule.get("feature"):
+        return False
+    target = re.escape(rule["feature"])
+    return re.fullmatch(r"git push origin (?:HEAD:)?" + target, command) is not None
+
+
+def guard_bash(command: str, protected: list[str], *, gated=False) -> str | None:
     """A reason to deny this shell command, or None. Covers ENGINE.md section 5 for headless runs."""
     cmd = " ".join(command.split())
+    normalized = cmd.replace("'", "").replace('"', "").replace("\\", "")
+    if (re.search(r"\bgh\b[^;&|]*\bpr\s+(create|ready|comment|review|edit)\b", normalized, re.I)
+            or re.search(r"\b(createPullRequest|markPullRequestReadyForReview)\b", normalized)
+            or (re.search(r"\b(gh|curl|wget)\b", normalized) and
+                re.search(r"/pulls\b|/issues/\d+/comments\b|graphql", normalized, re.I) and
+                re.search(r"(?i)\b(POST|PATCH|PUT|mutation)\b|(?:^|\s)(?:-[fFdX]|--(?:raw-field|field|input|data|method))", normalized))
+            or (gated and _PUSH.search(normalized) and not _feature_push(normalized, gated))):
+        return "Only the verification gate publishes. Submit the commit with gwstack_request.py."
     for m in _PUSH.finditer(cmd):
         rest = m.group("rest")
         if re.search(r"(^|\s)(--force|-f|--force-with-lease\S*|--mirror|--delete|-d)(\s|$)", rest) or re.search(r"\s:\S", rest):
@@ -188,11 +204,11 @@ def guard_bash(command: str, protected: list[str]) -> str | None:
     return None
 
 
-def make_hooks(protected: list[str]) -> dict:
+def make_hooks(protected: list[str], *, gated=False) -> dict:
     from claude_agent_sdk import HookMatcher  # type: ignore
 
     async def pre_bash(input_data, tool_use_id, context):
-        reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected)
+        reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected, gated=gated)
         if reason:
             return {"hookSpecificOutput": {"hookEventName": input_data["hook_event_name"],
                                            "permissionDecision": "deny",
@@ -282,7 +298,7 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
         allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
                        "WebFetch", "WebSearch", "mcp__linear__*"],
-        hooks=make_hooks(protected),
+        hooks=make_hooks(protected, gated=prgate.settings(cfg)),
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),
@@ -520,7 +536,7 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
         return await asyncio.to_thread(
             proof.run, cfg, branch, head, fingerprint,
             prefix=codex.verification_prefix(cfg) if local else (),
-            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
+            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"], gated=prgate.settings(cfg)),
             **({"priority": sorted(targets)} if targets else {}))
 
     def remember(report, checkpoint=None):
@@ -1124,7 +1140,7 @@ async def verify_pr(cfg, args):
     env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
     evidence = await asyncio.to_thread(proof.run, scoped, branch, head, fingerprint,
         prefix=codex.verification_prefix(scoped) if local else (), env=env,
-        guard=lambda command: guard_bash(command, cfg["protected_branches"]))
+        guard=lambda command: guard_bash(command, cfg["protected_branches"], gated=prgate.settings(cfg)))
     if paused(cfg) or paused(scoped) or budget_left(cfg) < (1 if local else VERIFY_SESSION_USD / 2):
         raise ship.Stop("Paused or review session unavailable.")
     delivery.current_pr(remote, feature, args)
