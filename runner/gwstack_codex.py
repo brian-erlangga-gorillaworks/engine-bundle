@@ -534,6 +534,32 @@ def invoke(cfg, phase, prompt, *, response_schema=None):
             raise
 
 
+def _keep_line_endings(repo, paths):
+    """Claude Code's file tools on Windows can rewrite LF files with CRLF, turning a two-line fix into
+    whole-file churn. Restore LF where the file was LF at HEAD, or for a new file in an all-LF repo."""
+    lf_repo = None
+    for path in paths:
+        target = Path(repo, path)
+        if target.is_symlink() or not target.is_file():
+            continue
+        data = target.read_bytes()
+        if b"\r\n" not in data or b"\0" in data[:8192]:
+            continue
+        before = subprocess.run(["git", "-C", repo, "--literal-pathspecs", "cat-file", "-p", f"HEAD:{path}"],
+                                capture_output=True)
+        if before.returncode == 0:
+            # Leave an all-ending change alone: it is a declared edit, and LF would erase it.
+            if b"\r" in before.stdout or before.stdout == data.replace(b"\r\n", b"\n"):
+                continue
+        else:
+            if lf_repo is None:
+                eol = gwstack.git(repo, "ls-files", "--eol")
+                lf_repo = not any(part in ("i/crlf", "i/mixed") for line in eol.splitlines() for part in line.split())
+            if not lf_repo:
+                continue
+        target.write_bytes(data.replace(b"\r\n", b"\n"))
+
+
 def commit(cfg, branch, head, report, rules):
     """The workspace sandbox protects .git. Commit exactly the builder's declared product files."""
     repo = cfg["repo"]
@@ -558,6 +584,8 @@ def commit(cfg, branch, head, report, rules):
 
     if git("diff", "--cached", "--name-only"):
         raise ship.Stop("Index already contains staged changes. Inspect the checkout.")
+    if backend(cfg) == "claude":
+        _keep_line_endings(repo, paths)
     # Keep generated files out of the real index until their paths and size are checked.
     numstat = git("diff", "--numstat", "--no-renames", "HEAD", "--", *paths)
     project = gwstack.size_config(repo)

@@ -158,6 +158,27 @@ class ClaudeBackendTest(unittest.TestCase):
                   "risk": "low", "findings": []}
         self.assertFalse(qa._valid(report, "b", "h"))
 
+    def test_claude_crlf_rewrites_return_to_lf(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as folder:
+            run = lambda *a: subprocess.run(["git", "-C", folder, "-c", "core.autocrlf=false", *a], check=True,
+                                            capture_output=True)
+            run("init", "-q")
+            Path(folder, "a.py").write_bytes(b"x = 1\ny = 2\n")
+            Path(folder, "dos.txt").write_bytes(b"keep\r\n")
+            run("add", "-A")
+            run("-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "base")
+            Path(folder, "a.py").write_bytes(b"x = 1\r\ny = 3\r\n")
+            Path(folder, "dos.txt").write_bytes(b"keep\r\nmore\r\n")
+            Path(folder, "new.py").write_bytes(b"z = 0\r\n")
+            codex._keep_line_endings(folder, ["a.py", "dos.txt", "new.py"])
+            self.assertEqual(Path(folder, "a.py").read_bytes(), b"x = 1\ny = 3\n")
+            self.assertEqual(Path(folder, "dos.txt").read_bytes(), b"keep\r\nmore\r\n")
+            self.assertEqual(Path(folder, "new.py").read_bytes(), b"z = 0\r\n")  # repo already has CRLF text
+            Path(folder, "a.py").write_bytes(b"x = 1\r\ny = 2\r\n")  # endings only: keep the declared edit
+            codex._keep_line_endings(folder, ["a.py"])
+            self.assertEqual(Path(folder, "a.py").read_bytes(), b"x = 1\r\ny = 2\r\n")
+
 
 if __name__ == "__main__":
     unittest.main()
