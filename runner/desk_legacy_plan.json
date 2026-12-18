@@ -1,0 +1,99 @@
+{
+  "checks": {
+    "MAR-1094": [
+      "test",
+      "checks.1",
+      "checks.2"
+    ],
+    "MAR-1095": [
+      "test",
+      "checks.2"
+    ],
+    "MAR-1097": [
+      "test",
+      "checks.3"
+    ],
+    "MAR-1098": [
+      "test",
+      "checks.3"
+    ],
+    "MAR-1100": [
+      "test",
+      "checks.4",
+      "checks.5"
+    ],
+    "MAR-1101": [
+      "test",
+      "checks.1",
+      "checks.2",
+      "checks.3",
+      "checks.4",
+      "checks.5"
+    ]
+  },
+  "files": [
+    "server.mjs",
+    "test/mutations.test.cjs",
+    "test/notes.test.mjs",
+    "test/recovery.test.cjs",
+    "test/search-smoke.test.cjs"
+  ],
+  "jobs": [
+    "test",
+    "e2e",
+    "checks.1",
+    "checks.2",
+    "checks.3",
+    "checks.4",
+    "checks.5"
+  ],
+  "needs": {
+    "MAR-1094": [],
+    "MAR-1095": [
+      "MAR-1094"
+    ],
+    "MAR-1097": [
+      "MAR-1095"
+    ],
+    "MAR-1098": [
+      "MAR-1097"
+    ],
+    "MAR-1100": [
+      "MAR-1098"
+    ],
+    "MAR-1101": [
+      "MAR-1100"
+    ]
+  },
+  "project": "f60c1b16-de3c-4360-8667-037b25b3a3a9",
+  "rollup": {
+    "MAR-1094": "MAR-1093",
+    "MAR-1095": "MAR-1093",
+    "MAR-1097": "MAR-1096",
+    "MAR-1098": "MAR-1096",
+    "MAR-1100": "MAR-1099",
+    "MAR-1101": "MAR-1099"
+  },
+  "tasks": {
+    "MAR-1094": [
+      "MAR-1094"
+    ],
+    "MAR-1095": [
+      "MAR-1095"
+    ],
+    "MAR-1097": [
+      "MAR-1097"
+    ],
+    "MAR-1098": [
+      "MAR-1098"
+    ],
+    "MAR-1100": [
+      "MAR-1100"
+    ],
+    "MAR-1101": [
+      "MAR-1101"
+    ]
+  },
+  "team": "MAR",
+  "version": 1
+}

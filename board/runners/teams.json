@@ -1,0 +1,12 @@
+{
+  "68c9ab31-da85-488b-92c5-f80d2b61f663": {
+    "repo": "Gorilla-Works/Genesis",
+    "guide": "https://github.com/Gorilla-Works/Genesis/blob/HEAD/docs/setup/README.md",
+    "prototype": {
+      "repo": "Gorilla-Works/genesis-prototype",
+      "path": "dist/genesis-mvp.html",
+      "version": "v0.26.4",
+      "blob": "4c978c6c6504dd98c526f2442088c6b8f3d63dc8"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+// Offline model routing, session accounting and QA navigation.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const load=name=>fs.readFileSync(path.join(__dirname,'../../board/runners',name),'utf8');
+const desk=load('desk.js'),orbit=load('desk-orbit.js');
+const {usageByRole,usageMarkup,observeAgents}=new Function(orbit+';return {usageByRole,usageMarkup,observeAgents}')();
+const {sameRouting,limitEstimate}=new Function(desk.slice(desk.indexOf('function limitEstimate('),desk.indexOf('function agentLimitsButton('))+';return {sameRouting,limitEstimate}')();
+const route={builder:'sol',review:'astra',sweep:'astra'};
+assert(sameRouting(route,{...route}));
+assert(!sameRouting(route,{...route,sweep:'sol'}));
+assert.equal(limitEstimate('auto',8,8,0).fits,3);
+assert.equal(limitEstimate('auto',8,8,4).fits,1);
+const base={spell:'ship',launched:true,ticket:'P1',model:'gpt-6.2-sol',effort:'high',seconds:7,tokens_in:8,tokens_out:2};
+const ledger=[base,{...base,launched:false},{...base,spell:'review',verdict:'changes'},
+ {...base,sizeHold:true,tokens_in:null},{...base,escalated:true,model:'gpt-6.3-astra'}];
+const {groups,reasons}=usageByRole(ledger);
+assert.deepEqual(groups.map(s=>s.name),['Builders','Reviewers','Routine repairs','Escalated repairs']);
+assert.equal(groups[0].tokens,10);
+assert.equal(groups[2].metered,0);
+assert.match(reasons[0][1],/size/);
+const agent={role:'builder',ticket:'P2',model:'Sol'};
+assert.equal(observeAgents('run',[agent],ledger,100)[0].observed,100);
+assert.equal(observeAgents('run',[agent],[...ledger,base],325)[0].observed,100);
+assert.equal(observeAgents('run',[agent],[...ledger,{...base,ticket:'P2'}],551)[0].observed,551);
+assert.equal(observeAgents('next',[agent],ledger,867)[0].observed,867);
+assert.match(usageMarkup({ledger,agents:[agent]},String),/Tokens appear when a session ends/);
+const qa=new Function('ic','link','scopeName','esc','when',desk.slice(desk.indexOf('function qaView('),desk.indexOf('let pilotReport'))+';return qaView')(()=>'',(u,t)=>t,()=>'',String,String);
+const html=qa({G4:{ticket:'MAR-1086'},M001:{},M002:{}});
+assert.match(html,/Unverified/);
+assert.match(html,/Linear ticket and pull request.*View MAR-1086 in Linear/);
+assert.doesNotMatch(html,/Open MAR/);
+console.log('Model usage, observed timers, capacity and optional QA links passed');

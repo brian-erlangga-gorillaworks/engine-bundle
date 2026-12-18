@@ -1,0 +1,605 @@
+{
+  "owner": "3a184f08817f7fab92d1210f1b2f221b6d6f1c5b",
+  "total": 183,
+  "closed": 98,
+  "open": [
+    {
+      "id": "MAR-1110",
+      "key": "N0",
+      "title": "Make the six PDF journeys executable in the built app and integrated QA",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1111",
+      "key": "C1",
+      "title": "Publish the versioned PDF workflow and reconciliation contract",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1119",
+      "key": "EM1",
+      "title": "Receive client timesheet email once and reconcile delivery interruptions",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1120",
+      "key": "EM2",
+      "title": "Match replacement PDFs to open requests and prevent duplicate imports across channels",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1121",
+      "key": "EM3",
+      "title": "Review emailed PDFs, Finance follow-ups and possible matches in Ledger v16",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1112",
+      "key": "N1",
+      "title": "Create and process a first-import timesheet in Phoenix",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1113",
+      "key": "N2",
+      "title": "Submit reviewed PDF weeks without an existing draft",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1114",
+      "key": "N3",
+      "title": "Add an authorized work-order project from Check",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1104",
+      "key": "MAR1104",
+      "title": "Show the exact source of each missed number and reconcile overlapping day corrections",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1115",
+      "key": "R1",
+      "title": "P0 · Verify every saved PDF entry independently before payroll and billing",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1116",
+      "key": "R2",
+      "title": "P0 · Own and escalate PDF discrepancies until verified resolution",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1013",
+      "key": "M003",
+      "title": "[M0-03] Stage hand-entered hours for explicit weekly submission",
+      "group": "waiting",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1014",
+      "key": "M004",
+      "title": "Typed and added days carry a pay type, and ask for a project when the work order has more than one",
+      "group": "waiting",
+      "reserved": false
+    },
+    {
+      "id": "MAR-842",
+      "key": "M005",
+      "title": "S4.6 · Stage weekly entries, resolve missing dates and recheck siblings",
+      "group": "waiting",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1015",
+      "key": "M006",
+      "title": "The files list loads while other files are being read or answered",
+      "group": "eligible",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1016",
+      "key": "M007",
+      "title": "No totals check is raised when no page total was read, or when the pages' totals add up",
+      "group": "waiting",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1017",
+      "key": "M008",
+      "title": "\"The project is unclear\" becomes a question with the work order's projects",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-686",
+      "key": "M009",
+      "title": "The column question card",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1018",
+      "key": "M010",
+      "title": "A check nobody can answer is served as a hold, with its reason and the next steps",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1019",
+      "key": "M011",
+      "title": "A held timesheet says it is held, why, and what to do",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-660",
+      "key": "M012",
+      "title": "Save corrected, added and removed lines for a sheet",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1020",
+      "key": "M013",
+      "title": "Type over any value on the Numbers tab, and add a day",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1021",
+      "key": "M014",
+      "title": "The reader sends page images on the backup read path",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1022",
+      "key": "M015",
+      "title": "A hand-entry sheet shows the file's pages beside the form",
+      "group": "eligible",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1023",
+      "key": "M016",
+      "title": "A number read with high confidence is not asked about when its week total matches",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1024",
+      "key": "M017",
+      "title": "One question per cell and per cause",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-897",
+      "key": "M018",
+      "title": "A drafted read never shows a wrong value as sure",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-728",
+      "key": "M019",
+      "title": "R32, R38 and R41 read right: group rows, the anchor glyph, stacked week tables",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1025",
+      "key": "M020",
+      "title": "Integrate the reviewed winner · A one-page sheet with five week tables is read right, or held with no wrong \"sure\" value",
+      "group": "unmapped",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1026",
+      "key": "M021",
+      "title": "Read the worker's name from a page heading line, and the period from the dated hours",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1027",
+      "key": "M022",
+      "title": "A project code read with doubt is asked about, even when it matches a project",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1028",
+      "key": "M023",
+      "title": "A blank page in a file doesn't stop its readable pages",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1029",
+      "key": "M024",
+      "title": "Hand entry on a totals-only page says what the page lacks, and checks the days against the page total",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1030",
+      "key": "M025",
+      "title": "The missing-day question lists only days inside the printed period",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1031",
+      "key": "M026",
+      "title": "The list row says \"finding the work order\" while matching, and \"one likely work order\" when there is one",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1032",
+      "key": "M027",
+      "title": "Work-order search says what matched: what was typed, or what the page prints",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1034",
+      "key": "M029",
+      "title": "Uploads work again when storage comes back, without a restart",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1035",
+      "key": "M030",
+      "title": "The reader says it is not ready when it has no way to read a file",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1050",
+      "key": "M045",
+      "title": "Default to all authorized files and preserve the filtered review queue",
+      "group": "eligible",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1058",
+      "key": "M053",
+      "title": "The check screen's working column has room",
+      "group": "review",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1062",
+      "key": "M057",
+      "title": "A read stuck past its time says so and can be retried",
+      "group": "eligible",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1064",
+      "key": "M059",
+      "title": "Every card kind can be answered or becomes a hold",
+      "group": "mock",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1065",
+      "key": "M060",
+      "title": "The layout check has a screen",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1066",
+      "key": "M061",
+      "title": "[M0-61] Show weekly submission progress and reconcile uncertain receipts",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1069",
+      "key": "M064",
+      "title": "Split view and hand-entry sheet polish",
+      "group": "mock",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1071",
+      "key": "M066",
+      "title": "French wording is right",
+      "group": "review",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1083",
+      "key": "G1",
+      "title": "Validate each project line against the work order in effect that day",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1085",
+      "key": "G3",
+      "title": "Reject incorrect saved rows and duplicate submission attempts in regression tests",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1086",
+      "key": "G4",
+      "title": "Score raw PDF reads and reopened FBO entries independently",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1088",
+      "key": "GS1",
+      "title": "Resolve entry eligibility and note rules by work-order version",
+      "group": "waiting",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1089",
+      "key": "GW1",
+      "title": "Show the effective work order and outgoing note for each split entry",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-803",
+      "key": "M101",
+      "title": "Hold a page whose text layer says different numbers than the page shows",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-899",
+      "key": "M102",
+      "title": "A repaired table accounts for every printed number once",
+      "group": "missing",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1077",
+      "key": "MAR1077",
+      "title": "Measure the reader on files it was not tuned on",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1117",
+      "key": "R3",
+      "title": "P1 · Measure absolute hours errors and randomly audit successful imports",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1118",
+      "key": "R4",
+      "title": "P1 · Pause faulty layouts and recheck prior imports automatically",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1084",
+      "key": "G2",
+      "title": "Send an uncertain automated timesheet to human review",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1090",
+      "key": "GS2",
+      "title": "Persist the whole-timesheet review requirement across automation retries",
+      "group": "mock",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1091",
+      "key": "GW2",
+      "title": "Show the human-review flag and resume the affected entry from Files",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-900",
+      "key": "M201",
+      "title": "A confirmed layout reads the next file for the same client",
+      "group": "unmapped",
+      "reserved": true
+    },
+    {
+      "id": "MAR-1073",
+      "key": "M202",
+      "title": "Qualify a layout after 15 consecutive verified reviews",
+      "group": "mock",
+      "reserved": false
+    },
+    {
+      "id": "MAR-680",
+      "key": "M203",
+      "title": "S6 · Automatically submit eligible timesheets after 15 verified reviews",
+      "group": "mock",
+      "reserved": false
+    },
+    {
+      "id": "MAR-901",
+      "key": "MAR901",
+      "title": "Heading and project suggestions improve using only the context they need",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1122",
+      "key": "EM4",
+      "title": "Verify email intake, replacement matching and reader recovery in the integrated application",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1009",
+      "key": "M301",
+      "title": "The reader runs from one committed image with the fonts it needs",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-732",
+      "key": "M302",
+      "title": "A cost cap per upload",
+      "group": "missing",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1001",
+      "key": "MAR1001",
+      "title": "Confirm a missing callback-keys pipeline variable doesn't fail the Phoenix deploy",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1076",
+      "key": "MAR1076",
+      "title": "The upload screen takes its batch limits from the service",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-629",
+      "key": "MAR629",
+      "title": "Q4 · QA end-to-end acceptance on made-up files",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-644",
+      "key": "MAR644",
+      "title": "X1 · Port the PDF submit, approval and callback commands to the new Phoenix API",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-645",
+      "key": "MAR645",
+      "title": "X2 · Confirm the PDF flag stays off through the Phoenix API cutover",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-653",
+      "key": "MAR653",
+      "title": "H2 · Request QA resources for the PDF service",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-706",
+      "key": "MAR706",
+      "title": "Q2 · Deploy the standalone service, reader and screens to QA",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-710",
+      "key": "MAR710",
+      "title": "Q7 · Data retention: how long files, pages and read results are kept, and deleting them",
+      "group": "building",
+      "reserved": false
+    },
+    {
+      "id": "MAR-712",
+      "key": "MAR712",
+      "title": "Q9 · Pilot with one customer, with a written rollback",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-713",
+      "key": "MAR713",
+      "title": "Q10 · Land the feature branch in sprint as four PRs, then close the old PRs",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-797",
+      "key": "MAR797",
+      "title": "Q12 · Confirm the indexes the PDF version locks rely on exist in QA and production",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-807",
+      "key": "MAR807",
+      "title": "X3 · Record PDF reversals in the new Phoenix API's reversal commands",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-874",
+      "key": "MAR874",
+      "title": "Port linked PDF save and delete guards before Phoenix API activation",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1087",
+      "key": "G5",
+      "title": "Allow keyboard navigation and magnification in the shared Phoenix shell",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1074",
+      "key": "M401",
+      "title": "[M4-01] Deliver the v16 Ledger inbox, Check and weekly submission journeys",
+      "group": "unmapped",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1078",
+      "key": "MAR1078",
+      "title": "UI polish batch 1",
+      "group": "review",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1079",
+      "key": "MAR1079",
+      "title": "Decide: Title Case or sentence case on PDF import buttons",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1080",
+      "key": "MAR1080",
+      "title": "Decide: say \"not sent\" or \"not saved\" when the service's answer never came",
+      "group": "parked",
+      "reserved": false
+    },
+    {
+      "id": "MAR-1082",
+      "key": "MAR1082",
+      "title": "UI polish batch 2",
+      "group": "review",
+      "reserved": false
+    }
+  ],
+  "github": "ce153c236355c868a3a6d2d6349ae493ad624ed1",
+  "failedRun": "49998326520",
+  "date": "2026-12-17"
+}

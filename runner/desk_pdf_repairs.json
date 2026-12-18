@@ -1,0 +1,110 @@
+{
+  "head": "ce153c236355c868a3a6d2d6349ae493ad624ed1",
+  "scope": {
+    "M004": [
+      "checks.10"
+    ],
+    "M005": [
+      "checks.13"
+    ],
+    "GS1": [
+      "checks.17"
+    ],
+    "M003": [
+      "checks.18"
+    ],
+    "M057": [
+      "checks.19"
+    ],
+    "M007": [
+      "checks.34"
+    ],
+    "M006": [
+      "checks.50"
+    ],
+    "M015": [
+      "checks.51"
+    ],
+    "M045": [
+      "checks.52"
+    ],
+    "C1": [
+      "checks.35"
+    ],
+    "G3": [
+      "checks.12",
+      "checks.14"
+    ]
+  },
+  "contract": "f828718e1e8e1bf20ed079ca532c0f527fe04467a8dd062eba79c4544d713e71",
+  "targets": {
+    "Procom.Phoenix.Web/Phoenix/appNext/e2e/pdf/pc/weekly-import.pc.ts": {
+      "cases": [
+        "E00",
+        "E76",
+        "E53",
+        "E71",
+        "E52",
+        "E87"
+      ],
+      "owners": [
+        "MAR-1110"
+      ]
+    },
+    "FBO.Services/FBO.Services.PdfTimesheet/FBO.Services.PdfTimesheet.Tests/MailTransportTests.cs": {
+      "cases": [
+        "TRANSPORT"
+      ],
+      "owners": [
+        "MAR-1119"
+      ]
+    },
+    "FBO.Services/FBO.Services.PdfTimesheet/FBO.Services.PdfTimesheet.Tests/MailWorkflowTests.cs": {
+      "cases": [
+        "WORKFLOW"
+      ],
+      "owners": [
+        "MAR-1120"
+      ]
+    },
+    "Procom.Phoenix.Web/Phoenix/appNext/e2e/pdf/email-intake.spec.ts": {
+      "cases": [
+        "LEDGER"
+      ],
+      "owners": [
+        "MAR-1121"
+      ]
+    },
+    "Procom.Phoenix.Web/Phoenix/appNext/e2e/pdf/pc/email-intake.pc.ts": {
+      "cases": [
+        "MAIL-01",
+        "MAIL-02",
+        "MAIL-03",
+        "MAIL-04",
+        "MAIL-05"
+      ],
+      "owners": [
+        "MAR-1122"
+      ]
+    },
+    "Procom.Phoenix.Web/Phoenix/appNext/e2e/pdf/pc/period-recovery.pc.ts": {
+      "cases": [
+        "MP-01",
+        "MP-02",
+        "MP-03"
+      ],
+      "owners": [
+        "MAR-1122"
+      ]
+    },
+    "Procom.Phoenix.Web/Phoenix/appNext/e2e/pdf/pc/qualification.pc.ts": {
+      "cases": [
+        "A15",
+        "A19"
+      ],
+      "owners": [
+        "MAR-629"
+      ]
+    }
+  }
+}

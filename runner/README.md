@@ -2,6 +2,74 @@
 
 [Owner cheat sheet](../docs/gwstack-cheatsheet.md)
 
+## Synthetic Linear trigger
+
+Run `python3 -B runner/rehearse_triggers.py` on Python 3.10+ from the bundle root.
+Allow about a minute, or add `--interval 2` for a short run. There is no live mode.
+
+1. A loopback HTTP server receives a signed synthetic Issue update adding the
+   fixture's `agent-ready` label ID. After checking the signature, timestamp,
+   organization, team and project, it checks current fixture eligibility and
+   commits a job to SQLite before returning HTTP 200.
+2. A worker claims that job and runs the engine's offline delivery decision
+   tests in a child process. No event can supply a command. The worker records
+   success or failure locally. Duplicate deliveries and repeated notifications
+   for the same ready period share one job.
+3. The next scheduled scan picks up a second ready ticket whose event was
+   deliberately withheld. Assigned, done and blocked examples stay out of the
+   queue. The JSON report includes both sources and timestamps in milliseconds.
+   The receiver closes and the temporary database goes away on exit.
+
+Run `python3 -B -m unittest scripts.tests.test_trigger_pilot` for additional
+checks including cancellation, competing claims and timeout handling.
+
+This exercise substitutes a fixture for the Linear API. For a live pilot,
+register a team-scoped [Issue webhook](https://linear.app/developers/webhooks)
+at an approved public HTTPS service. Keep runners private and let them pull work.
+Resolve label IDs for the selected team and recheck the actual issue before
+dispatch. Use durable shared claims and recovery for interrupted jobs. Keep the
+scheduled reconciliation pass to catch missed events. The example's local
+database, hardcoded fixture IDs and temporary signing key are for testing only.
+
+## One-issue pickup probe
+
+`runner/pickup_probe.py` accepts a fresh Linear connector snapshot on stdin.
+Run it through the authenticated SSH connection on a single private runner.
+Pin `--issue`, `--uuid`, `--team` and `--project` to the selected sandbox issue's
+identifier, issue UUID, team UUID and project UUID ahead of time. Reuse the
+same private directory with `--state` for every poll. Only send the following
+connector fields, including explicit nulls for empty associations.
+
+```text
+id uuid teamId projectId status statusType labels assigneeId delegateId archivedAt
+```
+
+The probe expects an unassigned, undelegated Todo with just the human-applied
+`agent-ready` label. It runs the fixed offline decision tests once per issue
+UUID. Repeat calls return the original job and `executed: false`. A failed or
+interrupted probe holds for inspection. The caller reads the JSON receipt,
+rechecks the issue, checks for an existing receipt comment and relays the
+result through Linear. No tracker credentials are required on the runner.
+This is a one-time check. There is no persistent watcher or delivery step.
+
+## Offline rehearsal on Linux
+
+Run `python3 -B runner/rehearse.py` from the bundle root with Python 3.10+, Git,
+Node and [Playwright with Chromium](../docs/factory.md#repeatable-trial).
+Use a writable temporary directory. No product checkout, account or tracker
+configuration is needed. The command accepts no arguments.
+
+The test suites exercise synthetic tracker snapshots, both provider adapters,
+review, recovery and the watcher. Two scripted trials use one and two builders.
+Each must detect all three failures (exit 42), apply known fixes, pass unchanged
+checks (exit 0), and reproduce the reviewed commit in a disposable Git repository.
+The JSON summary goes to stdout and test results go to stderr.
+
+The rehearsal uses scripted model responses. A pass leaves model access, live
+review quality, multi-machine ticket ownership and delivery permissions untested.
+Keep the watcher off until those are verified separately. For the first model
+trial use one disposable feature, one builder and no publishing permissions.
+
 ## Codex on Windows
 
 Full ship requires [executable acceptance checks](../docs/verification.md). Python runs them independently after a clean sweep and before the fresh reviewer. Diagnostic sweeps do not run this extra gate. On Windows use a Python interpreter the Codex sandbox can launch, such as the bundled workspace Python in Codex Desktop. The SDK provider runs checks on the host and needs explicit opt-in in its external runner configuration.
@@ -119,3 +187,13 @@ Two places, nothing else:
 - **Per machine**: `model` and `effort` in `runner.yaml` override the lead only. Leave them empty to use the project's `coordinator`.
 
 Compare runs using `runs.jsonl`. Sum each phase once. `tokens_in` already includes `tokens_cache_read` and `tokens_cache_creation`. Track elapsed time, spend and defects per accepted change together. SDK estimates can differ from the provider invoice.
+
+### First local run from Desk
+
+Start Desk on the computer that will run the app. In Work, select a project and choose **Run locally** (for the prepared Notes demo, **Run from GitHub**). Add the GitHub repository URL to the Linear project's resources once for team discovery, or enter an owner/repository in Desk. Each developer needs GitHub CLI access and a running Linux Docker engine. A runner, model, README and previous checkout are all optional.
+
+Desk reads the default branch and shows a specific commit for review before starting. It supports single-service Node 22 apps with npm at the repository root. It looks for dev, start, then server.js. The app must serve HTTP on 0.0.0.0 at PORT 3000. Source is limited to 48 MiB and about 6,000 files. Dependencies install with lifecycle scripts disabled. The container runs repository code with network access. Use trusted projects only. Desk passes no host credentials or bind mounts. Apps needing secrets, databases, other runtimes, build steps or private dependencies may require manual setup. Reopen the same action to open or stop the preview. Stop before restarting Desk, since preview handles live in memory. Orphaned containers can be identified in Docker by the label `runner-desk=local-preview`.
+
+Shared design links and images come from Linear project resources and mock or design documents. Optional team repository suggestions, guides and pinned team demos are data in `board/runners/teams.json`. Team demos are separate from project approvals. Each viewer uses their own access.
+
+Sign-in checks are timestamped in the local Desk database. To enable optional sharing of profile labels and last successful check times, set `RUNNER_DESK_SHARED_DIR` to an existing absolute path to the same access-controlled team folder on each developer's computer before starting Desk. After a fresh successful check, choose **Share profile label and check**. This publishes only the host, provider, profile identifier, label and timestamp. Use non-sensitive labels. Teammates still check their own sign-in on the runner. The folder does not synchronize assignments, reservations or credentials. Remove the matching profile JSON from the shared folder to withdraw a listing.

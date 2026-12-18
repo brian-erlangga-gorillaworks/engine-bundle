@@ -31,6 +31,9 @@ class ShipTest(unittest.TestCase):
         self.cfg.update(repo=str(self.repo), state_dir=str(self.state), trusted_verification=True)
         self.cfg["budget"].update(run_usd=30, daily_usd=100)
         self.git("init", "-q", "-b", "main")
+        # The runner also creates commits outside this fixture's git() helper.
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
         self.git("commit", "--allow-empty", "-qm", "base")
         self.git("checkout", "-qb", "feature/search")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -108,8 +111,6 @@ class ShipTest(unittest.TestCase):
 
     def codex_loop(self, respond=None):
         self.cfg["provider"] = "codex"
-        self.git("config", "user.name", "Test")
-        self.git("config", "user.email", "test")
         with patch.object(r.codex, "invoke", side_effect=respond or self.codex_response), \
                 patch.object(r.codex, "verification_prefix", return_value=[]):
             return asyncio.run(r.loop(self.cfg, "private request", notify=self.pings.append))
