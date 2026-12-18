@@ -187,7 +187,10 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
                 tools=["Read", "Glob", "Grep"], permission_mode="dontAsk",
                 disallowed_tools=[f"Read(./.engine/{path})" for path in EXCLUDED],
                 setting_sources=[], strict_mcp_config=True,
-                extra_args={"bare": None, "no-session-persistence": None},
+                # --bare accepts only an API key. Under a claude.ai subscription login it fails before the
+                # first turn, so keep it for API-key runs only; tools, settings and MCP stay locked either way.
+                extra_args={**({"bare": None} if os.environ.get("ANTHROPIC_API_KEY") else {}),
+                            "no-session-persistence": None},
                 max_turns=turns, max_budget_usd=budget_usd,
                 output_format={"type": "json_schema", "schema": SCHEMA},
             )

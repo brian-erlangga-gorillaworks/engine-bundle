@@ -1,5 +1,6 @@
 """Offline review adapter checks with real local Git objects and a fake Agent SDK."""
 import asyncio
+import os
 import subprocess
 import sys
 import tempfile
@@ -120,7 +121,8 @@ class FreshReviewerTest(unittest.TestCase):
             self.assertEqual(set(opts["tools"]), {"Read", "Grep", "Glob"})
             self.assertIn("Read(./.engine/report.json)", opts["disallowed_tools"])
             self.assertIn("Read(./.engine/golden/files/**)", opts["disallowed_tools"])
-            self.assertEqual(set(opts["extra_args"]), {"bare", "no-session-persistence"})
+            bare = {"bare"} if os.environ.get("ANTHROPIC_API_KEY") else set()
+            self.assertEqual(set(opts["extra_args"]), bare | {"no-session-persistence"})
             for key in ("resume", "continue_conversation", "plugins", "agents", "hooks", "mcp_servers"):
                 self.assertFalse(opts.get(key))
             self.assertEqual(opts["output_format"]["type"], "json_schema")
