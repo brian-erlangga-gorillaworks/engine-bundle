@@ -61,7 +61,7 @@ class Decisions(unittest.TestCase):
 
     def test_holds_without_spending_a_review(self):
         cases = [dict(ci="failed ci.yml"), dict(ci="pending"),
-                 dict(p=pr(draft=True)), dict(p=pr(mergeable_state="dirty")),
+                 dict(p=pr(mergeable_state="draft")), dict(p=pr(mergeable_state="dirty")),
                  dict(p=pr(draft=True, mergeable_state="dirty")), dict(p=pr(mergeable=None)),
                  dict(p=pr(base=dict(ref="sprint", sha=BASE, repo=dict(id=1)))),
                  dict(p=pr(head=dict(sha=HEAD, ref="brianerlangga/mar-1", repo=dict(id=1)))),
