@@ -93,8 +93,9 @@ function handoffWindow(b){
  for(const e of t.events||[]){
   if(['held','check','qa-ready'].includes(e.stage))return false;
   for(const key of e.assignments||[]){
-   if(e.stage==='unit-build')open.add(key);
-   if(e.stage==='unit-review')open.delete(key);
+   // Older workers report build and review. Accept both formats, as the server does.
+   if(['build','unit-build'].includes(e.stage))open.add(key);
+   if(['review','unit-review'].includes(e.stage))open.delete(key);
   }
  }
  return open.size>0;
@@ -287,8 +288,15 @@ function pauseSummary(b,requesting=false){
  const tracked=t?.channel==='linear-progress';
  const matched=tracked&&t.run===last.run&&t.state==='closed';
  const ids=matched?[...new Set((t.events||[]).filter(e=>e.stage==='held').flatMap(e=>e.tasks||[]).filter(k=>/^MAR-\d+$/.test(k)))]:[];
- const hold=tracked&&!b.resumable?(matched?(ids.join(', ')||'This checkpoint')+' · Check the worker report before continuing. Your tickets are saved.':'Waiting for the last ticket update.'):'';
- return {saved:true,ids,hold,title:'Paused · Checkpoint saved',detail:hold||(b.resumable?'Next up · '+ids.join(', ')+'. Continue here or switch profiles.':'Open the handoff to review the next steps.')};
+ // A valid checkpoint can still be blocked (offline notice, account switch), and closed evidence that failed
+ // review never passes by waiting. Both are terminal: say why instead of offering another check.
+ const blocks={'offline-notice':'The worker reported going offline. Check the machine, then refresh before resuming.',
+  'handoff-required':'The saved account differs from the paused run. Use Hand off to continue on the new account.',
+  assignment:'This machine no longer has the Notes assignment. Reassign it in Machines before resuming.'};
+ const terminal=!b.resumable&&(!!b.resumeBlock||b.checkpointError==='reconcile');
+ const hold=tracked&&!b.resumable?(b.resumeBlock?blocks[b.resumeBlock]||'This checkpoint cannot resume yet.':
+  matched||b.checkpointError?(ids.join(', ')||'This checkpoint')+' · The pause report is incomplete. Check the worker report and reconcile it before continuing. Your tickets are saved.':'Waiting for the last ticket update.'):'';
+ return {saved:true,ids,hold,terminal,title:'Paused · Checkpoint saved',detail:hold||(b.resumable?'Next up · '+ids.join(', ')+'. Continue here or switch profiles.':'Open the handoff to review the next steps.')};
 }
 function pausePanel(b,esc,ic){
  const state=pauseSummary(b);
@@ -300,7 +308,8 @@ function pausePanel(b,esc,ic){
 }
 function closedTrackerHold(b){
  if(b?.resumable)return '';
- if(b?.info?.reason==='paused'&&pauseSummary(b)?.saved)return 'Your checkpoint and tickets are saved. Refresh Build & tests to confirm where the machine stopped.';
+ const paused=b?.info?.reason==='paused'&&pauseSummary(b);
+ if(paused?.saved)return paused.terminal?paused.hold:'Your checkpoint and tickets are saved. Refresh Build & tests to confirm where the machine stopped.';
  const t=b?.tracker, i=b?.info, last=i?.history?.[0];
  if(!t?.run||b.job||b.uncertain||i?.active||t.channel!=='linear-progress'||t.state!=='closed'||
     last?.state!=='held'||last.run!==t.run)return '';
