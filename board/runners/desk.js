@@ -621,6 +621,7 @@ async function poll(){
  fleet();
  if($('dialog').open&&$('dialog').classList.contains('editor')&&!posting){
  const host=$('modal-title').textContent;
+ if(editorBase?.host===host&&editorBase.row!==machineRow(host)){manage(host,'This machine changed. Showing its current settings.');return}
  const finished=signingIn(host,previous)&&!signingIn(host);
  if(finished||recoveryFor(host,previous)?.op!==recoveryFor(host)?.op||previous?.occupied?.includes(host)!==a.runs.occupied?.includes(host)||previous?.reserved?.[host]!==a.runs.reserved[host]||previous?.signingIn?.includes(host)!==signingIn(host)){
  const draft=prefs();
@@ -717,6 +718,8 @@ function direction(){return a.runs?.build?.guidance?.text||get(guidanceKey(),'')
 function steerFeature(fromApproval=false){
  if(a.scope!==notes||!a.runs?.enabled||sim)return;
  const b=a.runs.build,run=b.job?.run,shared=b.guidance;
+ // The save is bound to this machine and assignment revision. A later move makes the server refuse it.
+ const bound={host:b.host,rev:a.runs.notesRoute?.rev};
  const ready=!!shared&&b.info?.guidanceVersion===1;
  const canPause=run&&b.job.state==='running'&&!b.control&&!b.uncertain;
  const findings=b.info?.activity?.findingsCurrent&&b.info?.activity?.findingsHead===b.info?.head?b.info.activity.findings:[];
@@ -751,7 +754,8 @@ function steerFeature(fromApproval=false){
   buttons.forEach(el=>el.disabled=true);
   try{
    if(ready||clear&&shared?.text){
-    const saved=await api('build',{op:'guidance',project:notes,revision:shared.revision,text});
+    if(typeof bound.rev!=='number')throw Error('Assignment unknown');
+    const saved=await api('build',{op:'guidance',project:notes,revision:shared.revision,text,host:bound.host,rev:bound.rev});
     if(saved.error||saved.text!==text)throw Error('Refresh and reopen this panel before saving.');
     a.runs.build.guidance=saved;save(localKey,'');
    }else{
@@ -852,7 +856,7 @@ function profileProof(fleet,b){
 function claudeFeedback(b){
  const brief=feedbackBrief(b);
  if(!brief)return toast('The checkpoint changed. Reopen Hand off.');
- const original=b.info,run=b.tracker.run;
+ const original=b.info,run=b.tracker.run,boundRev=a.runs.notesRoute?.rev;
  const note=b.guidance?.text||'',prefix='Claude feedback for '+original.head.slice(0,8)+' · ';
  const room=1200-prefix.length-note.length-(note?2:0);
  const seq=modal('Claude feedback','<p>Copy this brief into your Claude chat. The worker stays paused on Codex. No files or logins are shared.</p>'+
@@ -880,7 +884,7 @@ function claudeFeedback(b){
   const text=[note,prefix+field.value.trim()].filter(Boolean).join('\n\n');
   field.disabled=save.disabled=true;
   const result=await api('build',{op:'feedback',project:notes,revision:b.guidance.revision,text,
-     host:b.host,run,head:original.head}).catch(()=>null);
+     host:b.host,rev:boundRev,run,head:original.head}).catch(()=>null);
   if(seq!==modalSeq)return;
   if(!result||result.error||result.text!==text){
    field.disabled=save.disabled=false;status.textContent='Could not confirm the save. Check the latest guidance.';return
@@ -904,19 +908,19 @@ function switchBuilder(){
  const pick=options.length?'<label>Next Codex account<select id="nextAccount">'+options.map(x=>opt(x.id,x.label,saved?.slot)).join('')+'</select></label>':'<p class="sub">No second Codex profile on this machine.</p>';
  const canManage=!b.job&&!i.active&&!b.uncertain&&!busy(host);
  const ready=b.resumable&&!block&&options.length&&remaining>=160;
- const pending=paused?.saved&&paused.hold;
+ const pending=paused?.saved&&paused.hold&&!paused.terminal;
  const status='<div class="transferRoute"><div><strong>'+esc(host)+'</strong><small>Codex · '+esc(name)+'</small></div><span>'+esc(i.head.slice(0,8))+'</span></div>';
  const topic=paused?.ids?.length?'<p class="nextTickets">Next · '+esc(paused.ids.join(', '))+'</p>':'';
  const prompt='<details class="approvalDetails transferDraft"><summary>Instructions for the next agent</summary>'+
   '<textarea aria-label="Handoff prompt" id="transferText" rows="5" '+(block?'readonly':'maxlength="'+Math.max(0,remaining)+'"')+'></textarea>'+prior+
   '<button id="copyTransfer" class="link">Copy prompt</button></details>';
- const title=canPause?'Pause for handoff':pending?'Checking checkpoint':paused?.saved?'Switch account':'Hand off Notes search';
+ const title=canPause?'Pause for handoff':pending?'Checking checkpoint':paused?.terminal?'Checkpoint needs attention':paused?.saved?'Switch account':'Hand off Notes search';
  const seq=modal(title,status+
   (canPause?'<p>Pausing can take a few minutes. Integrated changes and reviews stay saved. The next profile may repeat unfinished tickets.</p>':
    pending?'<p>Paused · Your work and tickets are saved.</p>':
    paused?.saved?'<p class="passed">Checkpoint saved · Prior reviews kept</p>':'')+
   (!block?pick:'')+
-  '<p class="sub" id="transferStatus" role="status">'+esc(pending?'Waiting for matching worker and ticket reports. The account picker will appear here when ready.':canPause?'':block||(remaining<160?'Shorten the saved guidance first.':''))+'</p>'+
+  '<p class="sub" id="transferStatus" role="status">'+esc(pending?'Waiting for matching worker and ticket reports. The account picker will appear here when ready.':canPause?'':paused?.terminal?paused.hold:block||(remaining<160?'Shorten the saved guidance first.':''))+'</p>'+
   (canPause?'':topic)+
   '<div class="transferButtons">'+
   (canPause?'<button id="pauseTransfer" class="primary">Pause for handoff</button>':'')+
@@ -2498,7 +2502,12 @@ function accountPanel(host,value){
  box.scrollIntoView({block:'nearest'});
  };
 }
+// The machine row as it was when its editor opened. Saves and removals are checked against it, so a
+// poll that changes this machine (for example an account switch) can never be overwritten by an old form.
+let editorBase=null;
+const machineRow=host=>JSON.stringify(a.fleet?.machines.find(x=>x.host===host)||null);
 function manage(host,note='',draft=null){
+ if(!draft||editorBase?.host!==host)editorBase={host,row:machineRow(host)};
  const f=a.fleet,m=f.machines.find(x=>x.host===host),held=!!a.runs?.reserved[host],used=busy(host);
  const recovery=recoveryFor(host),checking=recovery?.op==='check-offline';
  const removePaused=!recovery&&m&&m.scope==='project/'+notes&&host===a.runs?.build?.host&&m.paused&&
@@ -2636,6 +2645,10 @@ async function configure(data){
  a.runs={...a.runs,...await api('reserve',{host,start:!a.runs.reserved[host]})};
  note=a.runs.reserved[host]?'Reserved for one hour.':'Reservation released.';
  }else{
+ if(editorBase?.host!==host||editorBase.row!==machineRow(host)){
+  posting=false;
+  return manage(host,'This machine changed while the editor was open. Showing its current settings. Review and save again.');
+ }
  const ms=a.fleet.machines.filter(m=>m.host!==host);
  if(data.save)ms.push({host,...draft,paused:true});
  a.fleet=await api('fleet',{rev:a.fleet.rev,machines:ms});

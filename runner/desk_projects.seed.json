@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "projects": {
+    "61338758-fba1-4b8b-a7a1-ccdb324de6a1": {
+      "name": "PDF Timesheet Import",
+      "host": "minisforum4",
+      "home": "~/pdf-run",
+      "spell": "ship",
+      "launcher": "run.sh",
+      "brief": "Run the full PDF Timesheet Import plan. Owner answers already given: merge finished ticket work into feature/mar-581 per the sprint flow and strict-path PRs, update Linear statuses, never touch main or sprint. Work the eligible tickets first, then the queued ones in waves the machine can carry. Where a decision would ask the owner, take your recommended answer and record it in the report."
+    }
+  }
+}

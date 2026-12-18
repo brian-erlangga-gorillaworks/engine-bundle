@@ -1,0 +1,7 @@
+# Several runner files are pinned by SHA-256 (plans, helpers, inventories).
+# Keep text files LF on every platform so a Windows checkout with
+# core.autocrlf=true still matches those pins.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary

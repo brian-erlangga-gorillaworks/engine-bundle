@@ -353,6 +353,11 @@ class Builds:
             if stage.FEATURE:
                 events=[ev for ev in events if ev['detail'].get('host',stage.HOST)==self.host and ev['detail'].get('engine')==stage.ENGINE and (not stage.PLAN or ev['detail'].get('starter')==stage.START)]
                 outcomes=dict(db.execute('SELECT outcome,COUNT(*) FROM build_outcomes WHERE engine=? GROUP BY outcome',(stage.ENGINE,)))
+            try:
+                assignment=next((m for m in json.loads(db.execute('SELECT data FROM config WHERE id=1').fetchone()[0])
+                                 if m.get('host')==self.host),None)
+            except (TypeError,ValueError,sqlite3.Error):
+                assignment=None
         if stage.PLAN:
             # The same engine can process multiple unrelated starters.
             from collections import Counter
@@ -381,15 +386,29 @@ class Builds:
                         d.get('engine')==stage.ENGINE and d.get('state') in ('held','qa-ready')):
                     closeout=dict(run=d['run'],state=d['state'],head=d.get('head'),at=ev['at'])
                     break
-        resumable=False
+        # checkpointValid: the pause evidence checks out. resumable: Resume would actually be accepted now.
+        # resumeBlock names why a valid checkpoint cannot resume, and checkpointError marks closed evidence
+        # that will never pass by waiting, so the dashboard offers reconciliation instead of polling.
+        checkpoint=False
+        block=error=None
         if stage.PLAN and info.get('reason')=='paused' and not lease and not job and tracker:
             try:
                 desk_pause_review.review(dict(info=info,host=self.host,tracker=tracker,events=events),
                                          Path(self.file).parent)
-                resumable=True
+                checkpoint=True
             except Exception:
-                pass
-        return dict(resumable=resumable,**({"_identity":state.get("identity")} if include_identity else {}),closeout=closeout,observation=self.observation if job and self.observation.get("run")==job.get("run") else {},detached=archived,removable=removable,tracker=tracker,handoffVersion=1,qa=state.get('qa'),guidance=state.get('notes-guidance',{'revision':0,'text':''}),info=info,outcomes=outcomes,proof=proof if proof.get('digest')==info.get('digest') else {},
+                if tracker.get('state')=='closed' and tracker.get('run')==(info.get('history') or [{}])[0].get('run'):
+                    error='reconcile'
+        if checkpoint:
+            if state.get('notice'):
+                block='offline-notice'
+            else:
+                if not assignment or assignment.get('scope')!='project/'+NOTES:
+                    block='assignment'
+                elif assignment.get('slot','primary')!=info.get('slot','primary'):
+                    block='handoff-required'
+        resumable=checkpoint and not block
+        return dict(resumable=resumable,checkpointValid=checkpoint,resumeBlock=block,checkpointError=error,**({"_identity":state.get("identity")} if include_identity else {}),closeout=closeout,observation=self.observation if job and self.observation.get("run")==job.get("run") else {},detached=archived,removable=removable,tracker=tracker,handoffVersion=1,qa=state.get('qa'),guidance=state.get('notes-guidance',{'revision':0,'text':''}),info=info,outcomes=outcomes,proof=proof if proof.get('digest')==info.get('digest') else {},
                     notice=state.get('notice'),job=job,uncertain=bool(lease and not job),
                     operation=self.running,events=events,control=state.get('control') if lease else None)
 
@@ -440,14 +459,20 @@ class Builds:
         if op=='approve-qa':
             return self.approve_qa(data,reviewer)
         if op in ('guidance','feedback'):
-            scope={'run','head','host'} if op=='feedback' else set()
-            require(set(data)==({'op','project','revision','text'}|scope) and type(data['revision']) is int,'invalid')
+            # Bind guidance to the machine and assignment revision the owner saw when the dialog opened.
+            scope={'run','head','host','rev'} if op=='feedback' else {'host','rev'}
+            require(set(data)==({'op','project','revision','text'}|scope) and type(data['revision']) is int
+                    and type(data['rev']) is int,'invalid')
             text=data['text']
             require(type(text) is str and len(text)<=1200 and text==text.strip() and
                     all(c.isprintable() or c=='\n' for c in text),'invalid')
             with self.lock, closing(sqlite3.connect(self.file)) as db,db:
                 require(not self.running,'busy')
                 db.execute('BEGIN IMMEDIATE')
+                import desk_notes_route
+                route=desk_notes_route.describe(db)
+                require(data['host']==self.host and route['rev']==data['rev'] and len(route['targets'])==1
+                        and route['targets'][0]['host']==self.host and route['targets'][0]['release'],'changed')
                 if op=='feedback':
                     current_build=self.view(db)
                     require(not self.live and not self.running and not current_build.get('uncertain')
