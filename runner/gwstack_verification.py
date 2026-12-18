@@ -6,6 +6,8 @@ from pathlib import Path
 
 MARKER = "<!-- gwstack-verification-summary -->"
 COLORS = {"red": "🔴", "yellow": "🟡", "blue": "🔵"}
+# Owner's rule (18 Dec): red and yellow hold a change; blue findings are reported and become follow-ups.
+BLOCKING = ("red", "yellow")
 FIELDS = (*COLORS, "resolved")
 ARRAY = {"type": "array", "items": {"type": "string"}}
 PROMPT = """
@@ -14,8 +16,10 @@ or blue (nitpicks and follow-ups, including pre-existing ones). Use short action
 For each prior finding you independently confirmed fixed or disproved, put its exact ID and a
 short reason in resolved, e.g. 'B1: duplicate column removed'. Carry anything still open into
 the corresponding color. No deferrals or unexamined findings count as resolved. Use changes
-for ANY finding of ANY color. Clean requires all three lists empty, every prior finding accounted
-for and adequate test evidence for this exact change. If proof is missing, return blocked.
+when red or yellow has any finding. Blue findings do not hold the change: list them (carry open
+ones forward) and they become follow-ups. Clean requires red and yellow empty, every prior red or
+yellow finding resolved, every prior blue finding resolved or still listed, and adequate test
+evidence for this exact change. If proof is missing, return blocked.
 Keep each item under 220 characters. Summarize the decisive check in one short sentence.
 """
 
@@ -41,6 +45,10 @@ def issues(row):
             for i, item in enumerate(row.get(name, []), 1)}
 
 
+def blocking(row):
+    return {k: v for k, v in issues(row).items() if k[0] in {c[0].upper() for c in BLOCKING}}
+
+
 def previous(history):
     return next((issues(row) for row in reversed(history) if row.get("verdict") != "blocked"), {})
 
@@ -55,12 +63,14 @@ def valid(row, prior):
     if (len(set(resolved)) != len(resolved) or not set(resolved) <= prior.keys()
             or any(not s.partition(":")[2].strip() for s in row["resolved"])):
         return False
+    # A reviewer cannot silently drop an earlier finding: each is resolved or still listed.
+    accounted = all(k in resolved or v in issues(row).values() for k, v in prior.items())
     if row.get("verdict") == "clean":
-        return (not issues(row) and set(resolved) == prior.keys() and row.get("risk") in ("low", "risky")
+        held = {k for k in prior if k[0] in {c[0].upper() for c in BLOCKING}}
+        return (not blocking(row) and held <= set(resolved) and accounted and row.get("risk") in ("low", "risky")
                 and isinstance(row.get("summary"), str) and bool(row["summary"].strip()))
     if row.get("verdict") == "changes":
-        # A reviewer cannot silently drop an earlier fix request while raising another.
-        return bool(issues(row)) and all(k in resolved or v in issues(row).values() for k, v in prior.items())
+        return bool(blocking(row)) and accounted
     return False
 
 

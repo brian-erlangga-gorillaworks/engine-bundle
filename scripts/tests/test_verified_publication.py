@@ -23,10 +23,13 @@ def clean(**more):
 
 class Policy(unittest.TestCase):
     def test_no_missing_stale_or_colored_approval(self):
-        for row in [None, {}, clean(blue=["one"]), clean(red=["one"]), clean(yellow=["one"]),
+        for row in [None, {}, clean(red=["one"]), clean(yellow=["one"]),
                     clean(head="c"*40), clean(branch="gw/else"), clean(verdict="blocked"),
                     clean(blue=0), clean(stage="PR"), clean(risk="unknown")]:
             self.assertFalse(qa.approved([row] if row is not None else [], "gw/test", "a"*40, "Local"))
+        # Blue findings are reported follow-ups and do not hold a change.
+        self.assertTrue(qa.approved([clean(blue=["rename helper"])], "gw/test", "a"*40, "Local"))
+        self.assertFalse(qa.valid(clean(verdict="changes", blue=["rename helper"]), {}))
         self.assertFalse(qa.valid({"verdict": "clean"}, {}))
 
     def test_no_silent_disappearance(self):
@@ -123,8 +126,8 @@ class Pipeline(unittest.TestCase):
                    "--body-file", str(body), "--", sys.executable, "-c"]
             with patch.object(gate.shadow, "origin", return_value="org/repo"), patch.object(
                     gate.delivery, "check_ref", side_effect=check):
-                for i, finding in enumerate([dict(verdict="changes", blue=["add retry"]),
-                                             dict(resolved=["B1: added retry"])]):
+                for i, finding in enumerate([dict(verdict="changes", yellow=["add retry"]),
+                                             dict(resolved=["Y1: added retry"])]):
                     (repo / "app").write_text(str(i))
                     git("add", "app")
                     git("commit", "-qm", str(i))
@@ -140,4 +143,4 @@ class Pipeline(unittest.TestCase):
                         self.assertEqual(gate.git(remote, "branch", "--list", "gw/test"), "")
                 self.assertEqual(len([c for c in calls if c[0] == "pulls"]), 1)
                 self.assertTrue(calls[0][2]["draft"])
-                self.assertIn("B1: added retry", calls[-1][2]["body"])
+                self.assertIn("Y1: added retry", calls[-1][2]["body"])

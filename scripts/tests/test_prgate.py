@@ -170,7 +170,7 @@ class Pass(unittest.TestCase):
         self.assertFalse([w for w in self.writes if w[1].endswith("/merge")])
 
     def test_old_clean_and_followups_cannot_grant_ready(self):
-        for rows in ([], [dict(self.local, blue=["typo"])], [dict(self.local, head="0"*40)]):
+        for rows in ([], [dict(self.local, yellow=["typo"])], [dict(self.local, head="0"*40)]):
             g.publication.save(self.cfg, "gw/service-2", 7, rows)
             g.delivery_save(g.state(self.cfg) / "pr-7.json", dict(number=7, head=HEAD, verdict="clean", risk="low"))
             result = self.run_pass()

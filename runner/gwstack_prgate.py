@@ -122,7 +122,7 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
         blocks.append("changes requested")
     reviewed = (receipt.get("head") == head and receipt.get("verdict") == "clean"
                 and receipt.get("risk") in ("low", "risky")
-                and all(receipt.get(k) == [] for k in qa.COLORS))
+                and all(receipt.get(k) == [] for k in qa.BLOCKING))
     risk, reasons = shadow._risk(names, lines, policy, watch, receipt.get("risk") if reviewed else None, set())
     # Run PRs open as drafts. GitHub reports a draft as "draft" or, in some repositories, "clean"; the
     # gate marks it ready only after the fresh review passes, then merges on a later pass once CI is green.

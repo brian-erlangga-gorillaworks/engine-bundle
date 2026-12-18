@@ -52,7 +52,7 @@ branch:                   # Q4
 limits:
   pr_lines: 300           # target size of one PR, in changed non-test lines (scripts/gwstack.py pr-size)
   pr_max_lines: 600       # QA sends a bigger PR back to be split, before any review round
-  review_rounds: 4        # QA rounds per ticket before merge or park
+  review_rounds: 3        # local review rounds before a ticket still holding red/yellow is parked
   stall_hours: 2          # no merge for this long stops dispatch
   daily_agent_hours: 24   # Q5: total agent working time per day before dispatch stops
   fix_lines: 150          # the fast lane's size limit (skills/gwstack-fix)
