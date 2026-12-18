@@ -134,6 +134,19 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertTrue(any("one builder" in e for e in errors))
         self.assertTrue(any("trusted_verification" in e for e in errors))
 
+    def test_spaced_deny_rules_are_separate_arguments(self):
+        cfg = dict(self.cfg, provider="claude")
+        out = '{"type":"result","is_error":false,"subtype":"success","modelUsage":{"m":{}}}'
+        for rules, expected in ((("Bash(git commit:*)", "Bash(git push:*)"), ["Bash(git commit:*)", "Bash(git push:*)"]),
+                                (("Read(./.engine/a)", "Read(./.engine/b)"), ["Read(./.engine/a),Read(./.engine/b)"])):
+            with patch.object(claude, "status", return_value=("claude", {})), \
+                    patch.object(claude.subprocess, "run") as run:
+                run.return_value = SimpleNamespace(returncode=0, stdout=out.encode())
+                claude.invoke(cfg, "p", model="m", effort="high", system_prompt="s", tools=["Bash"], max_turns=1,
+                              max_budget_usd=1.0, phase="ship", disallowed_tools=rules)
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[argv.index("--disallowedTools") + 1:], expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,9 +39,11 @@ def backend(cfg):
 
 # Claude Code has no workspace sandbox that protects .git here. The host still owns every commit,
 # and ship.pin stops the run when a session moves HEAD or leaves the checkout dirty.
+# Read-only forms the prompt asks for, such as git branch --show-current, stay allowed; the host
+# pins branch and commit after every session.
 CLAUDE_GIT_WRITES = tuple(f"Bash(git {verb}:*)" for verb in (
     "add", "commit", "push", "reset", "checkout", "switch", "restore", "rebase", "merge", "cherry-pick",
-    "revert", "stash", "tag", "branch", "update-ref", "worktree", "config", "clean", "rm", "mv", "am", "apply"))
+    "revert", "stash", "tag", "update-ref", "worktree", "config", "clean", "rm", "mv", "am", "apply"))
 CLAUDE_SYSTEM = """You are a headless local worker for a host runner. No human reads this session live.
 The host owns Git, scheduling, verification receipts and commits. Never stage, commit, switch branches,
 rewrite history or edit .git. Never call other model CLIs or reach external services.

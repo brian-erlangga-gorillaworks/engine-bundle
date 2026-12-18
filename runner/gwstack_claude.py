@@ -66,7 +66,12 @@ def invoke(cfg, prompt, *, model, effort, system_prompt, tools, max_turns, max_b
     for path in add_dirs:
         args += ["--add-dir", str(path)]
     if disallowed_tools:
-        args += ["--disallowedTools", ",".join(disallowed_tools)]
+        # A rule with a space, such as Bash(git commit:*), must be its own argument. A comma-joined
+        # value is split on whitespace and can deny the whole tool. Rules without spaces keep one value.
+        if any(any(c.isspace() for c in rule) for rule in disallowed_tools):
+            args += ["--disallowedTools", *disallowed_tools]
+        else:
+            args += ["--disallowedTools", ",".join(disallowed_tools)]
     env.update(GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off", GWSTACK_PHASE=phase)
     try:
         done = subprocess.run(args, cwd=cfg["repo"], env=env, input=prompt.encode(), capture_output=True, timeout=timeout)
