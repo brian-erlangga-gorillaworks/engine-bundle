@@ -55,6 +55,27 @@ def _claude_worker(cfg):
     return dict(cfg, provider="claude", claude=dict(opts, timeout_seconds=cfg["codex"]["timeout_seconds"]))
 
 
+def _claude_schema(phase):
+    """Claude Code retries until its output satisfies the schema, so state the validator's limits there.
+
+    A live review returned a clean verdict with a 1006-character summary and was discarded by
+    gwstack_reviewer._valid, which allows 1000. Only the Claude backend gets these bounds.
+    """
+    base = schema(phase)
+    if phase != "review":
+        return base
+    import copy
+    bounded = copy.deepcopy(base)
+    props = bounded["properties"]
+    props["summary"] = dict(props["summary"], minLength=1, maxLength=qa.MAX_SUMMARY)
+    findings = props["findings"]
+    findings["maxItems"] = 50
+    row = findings["items"]["properties"]
+    row["title"] = dict(row["title"], minLength=1, maxLength=160)
+    row["evidence"] = dict(row["evidence"], minLength=1, maxLength=400)
+    return bounded
+
+
 def _keep_claude_report(cfg, phase, report, text):
     """Keep the raw returned report beside the ledger so a rejected report can be diagnosed later."""
     try:
@@ -91,7 +112,8 @@ def _claude_invoke(cfg, phase, prompt, *, response_schema=None):
             result = claude.invoke(worker, prompt, model=requested["model"], effort=requested["effort"],
                                    system_prompt=CLAUDE_SYSTEM, tools=tools, max_turns=turns,
                                    max_budget_usd=float(session_usd), phase=phase, add_dirs=(cfg["engine"],),
-                                   disallowed_tools=CLAUDE_GIT_WRITES, schema=response_schema or schema(phase))
+                                   disallowed_tools=CLAUDE_GIT_WRITES,
+                                   schema=response_schema or _claude_schema(phase))
         finally:
             if activity:
                 activity(None)

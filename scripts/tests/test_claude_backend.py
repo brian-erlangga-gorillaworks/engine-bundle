@@ -12,6 +12,7 @@ import gwstack_runner as runner  # noqa: E402
 
 codex = runner.codex
 claude = runner.claude
+qa = codex.qa
 
 
 def result(report=None, **extra):
@@ -146,6 +147,16 @@ class ClaudeBackendTest(unittest.TestCase):
                               max_budget_usd=1.0, phase="ship", disallowed_tools=rules)
             argv = run.call_args.args[0]
             self.assertEqual(argv[argv.index("--disallowedTools") + 1:], expected)
+
+    def test_review_schema_states_validator_limits(self):
+        bounded = codex._claude_schema("review")
+        self.assertEqual(bounded["properties"]["summary"]["maxLength"], qa.MAX_SUMMARY)
+        self.assertEqual(bounded["properties"]["findings"]["maxItems"], 50)
+        self.assertNotIn("maxLength", qa.SCHEMA["properties"]["summary"])  # the comparator path is unchanged
+        self.assertEqual(codex._claude_schema("ship"), codex.schema("ship"))
+        report = {"head": "h", "branch": "b", "verdict": "clean", "summary": "x" * 1001, "patterns": [],
+                  "risk": "low", "findings": []}
+        self.assertFalse(qa._valid(report, "b", "h"))
 
 
 if __name__ == "__main__":
