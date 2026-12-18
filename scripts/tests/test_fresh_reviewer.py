@@ -193,7 +193,7 @@ class FreshReviewerTest(unittest.TestCase):
     def test_only_bound_structured_evidence_can_pass(self):
         for report in [None, "clean", {}, dict(self.verdict, head=self.base), dict(self.verdict, branch="other"),
                        dict(self.verdict, verdict="done"), dict(self.verdict, summary=" "),
-                       dict(self.verdict, summary="x" * 1001), dict(self.verdict, transcript="do not keep")]:
+                       dict(self.verdict, summary="x" * 4001), dict(self.verdict, transcript="do not keep")]:
             self.result.structured_output = report
             step = self.review()
             self.assertFalse(step["ok"])
@@ -203,8 +203,16 @@ class FreshReviewerTest(unittest.TestCase):
 
     def test_rejected_reports_say_which_check_failed(self):
         self.assertIn("branch 'HEAD'", reviewer._invalid(dict(self.verdict, branch="HEAD"), self.verdict["branch"], self.verdict["head"]))
-        self.assertIn("summary length 1001", reviewer._invalid(dict(self.verdict, summary="x" * 1001), self.verdict["branch"], self.verdict["head"]))
+        self.assertIn("summary length 4001", reviewer._invalid(dict(self.verdict, summary="x" * 4001), self.verdict["branch"], self.verdict["head"]))
         self.assertEqual(reviewer._invalid(None, "b", "h"), "no structured report (NoneType)")
+
+    @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
+    def test_long_summary_keeps_its_verdict_and_is_stored_clipped(self):
+        self.result.structured_output = dict(self.verdict, summary="x" * 1500)
+        step = self.review()
+        self.assertTrue(step["ok"], step)
+        self.assertEqual(step["report"]["verdict"], "clean")
+        self.assertEqual(len(step["summary"]), reviewer.MAX_SUMMARY)
 
     @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
     def test_sdk_errors_missing_results_and_missing_cost(self):

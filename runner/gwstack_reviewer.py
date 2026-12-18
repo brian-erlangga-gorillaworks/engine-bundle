@@ -16,6 +16,8 @@ import gwstack_correct as correct
 
 INLINE_DIFF_BYTES = 160 * 1024
 MAX_SUMMARY = 1000
+# A thorough review can run past the asked-for length; keep its verdict and store it clipped.
+MAX_ACCEPTED_SUMMARY = 4 * MAX_SUMMARY
 # Keep live claims and private inputs out of both the Git context and tool reads.
 EXCLUDED = ("report.json", "status.json", "queue.json", "sweep/**", "evals/runs/**", "runs/**",
             "review/outcomes.jsonl", "golden/files/**")
@@ -144,7 +146,7 @@ def _valid(report, branch: str, head: str) -> bool:
             and report["verdict"] in VERDICTS and isinstance(report["summary"], str)
             and report["risk"] in ("low", "risky", "unknown")
             and isinstance(report["patterns"], list) and (report["verdict"] == "changes" or not report["patterns"])
-            and bool(report["summary"].strip()) and len(report["summary"]) <= MAX_SUMMARY)
+            and bool(report["summary"].strip()) and len(report["summary"]) <= MAX_ACCEPTED_SUMMARY)
 
 
 def _invalid(report, branch: str, head: str) -> str:
@@ -161,7 +163,7 @@ def _invalid(report, branch: str, head: str) -> str:
     if report["verdict"] not in VERDICTS:
         problems.append("verdict")
     summary = report["summary"] if isinstance(report["summary"], str) else ""
-    if not summary.strip() or len(summary) > MAX_SUMMARY:
+    if not summary.strip() or len(summary) > MAX_ACCEPTED_SUMMARY:
         problems.append(f"summary length {len(summary)}")
     if report["risk"] not in ("low", "risky", "unknown"):
         problems.append("risk")
@@ -240,4 +242,5 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
     if not _valid(report, branch, head):
         return step("invalid_review", "Review lacks a valid verdict and evidence for this feature head ("
                     + _invalid(report, branch, head) + ").")
+    report["summary"] = report["summary"][:MAX_SUMMARY]
     return step("success")
