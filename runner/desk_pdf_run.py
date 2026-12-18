@@ -50,11 +50,12 @@ mine=[a for a in status.get('agents') or [] if (a.get('started_at') or '')>=(sta
 def mar(t):return ids.get(t,t if str(t).startswith('MAR-') else None)
 run_id='pdf-'+(os.path.basename(logs[-1])[5:-4] if logs else 'run')
 live=[a for a in mine if a.get('state') not in ('done','cancelled','canceled','failed','ended') and mar(a.get('ticket'))]
-def reviewer(a):return bool(_re.search(r'review|steward',str(a.get('id','')))) or str(a.get('note','')).lower().startswith('fresh qa review')
+def reviewer(a):return bool(_re.search(r'review',str(a.get('id','')))) or str(a.get('note','')).lower().startswith('fresh qa review')
+# The steward keeps waiting PRs green and current (skills/ship 5); it is not an independent review.
 import re as _re
 ledger=[dict(launched=True,spell='ship',ticket=mar(a.get('ticket')),run=run_id,
              at=a.get('started_at'),model=a.get('model',''),outcome=('done' if a.get('state')=='done' else 'failed' if a.get('state') in ('failed','blocked') else None),
-             verdict=None,head=None) for a in mine if mar(a.get('ticket')) and not reviewer(a)]
+             verdict=None,head=None) for a in mine if mar(a.get('ticket')) and not reviewer(a) and 'steward' not in str(a.get('id',''))]
 # PRs this run opened into feature/mar-581: real review verdicts, CI results and merges.
 import re as _re
 prs=[]
@@ -121,7 +122,7 @@ for a in mine:
     low=note.lower();nb,nf=counts_from(note)
     clean=done and not nb and bool(_re.search(r'no findings|\bclean\b|all green',low))
     for t in seen:
-        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),live=a.get('state')=='working',
             outcome='done' if done else None,verdict=('clean' if clean else 'changes' if done and nb else None),
             roundFindings=(items(nb,nf,note[:200],'Reviewer note') if done and (clean or nb) else None)))
 ledger.sort(key=lambda x:x.get('at') or '')
