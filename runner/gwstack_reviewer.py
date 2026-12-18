@@ -147,6 +147,29 @@ def _valid(report, branch: str, head: str) -> bool:
             and bool(report["summary"].strip()) and len(report["summary"]) <= MAX_SUMMARY)
 
 
+def _invalid(report, branch: str, head: str) -> str:
+    """Which check a rejected report failed, without echoing its text."""
+    if not isinstance(report, dict):
+        return f"no structured report ({type(report).__name__})"
+    if report.keys() != SCHEMA["properties"].keys():
+        return "fields " + ",".join(sorted(map(str, report.keys())))
+    problems = []
+    if report["branch"] != branch:
+        problems.append(f"branch {str(report['branch'])[:60]!r} not {branch!r}")
+    if report["head"] != head:
+        problems.append(f"head {str(report['head'])[:12]} not {head[:12]}")
+    if report["verdict"] not in VERDICTS:
+        problems.append("verdict")
+    summary = report["summary"] if isinstance(report["summary"], str) else ""
+    if not summary.strip() or len(summary) > MAX_SUMMARY:
+        problems.append(f"summary length {len(summary)}")
+    if report["risk"] not in ("low", "risky", "unknown"):
+        problems.append("risk")
+    if not isinstance(report["patterns"], list) or (report["verdict"] != "changes" and report["patterns"]):
+        problems.append("patterns on a non-changes verdict")
+    return "; ".join(problems) or "unknown"
+
+
 async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
     """Run a fresh QA query. A valid verdict completes the step. Only clean can pass the gate."""
     started, result, launched = time.monotonic(), None, False
@@ -213,6 +236,8 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
     if result.is_error is not False or result.subtype != "success":
         subtype = "review_error" if result.subtype == "success" else result.subtype
         return step(subtype, f"Review did not complete ({subtype}).")
-    if not _valid(getattr(result, "structured_output", None), branch, head):
-        return step("invalid_review", "Review lacks a valid verdict and evidence for this feature head.")
+    report = getattr(result, "structured_output", None)
+    if not _valid(report, branch, head):
+        return step("invalid_review", "Review lacks a valid verdict and evidence for this feature head ("
+                    + _invalid(report, branch, head) + ").")
     return step("success")

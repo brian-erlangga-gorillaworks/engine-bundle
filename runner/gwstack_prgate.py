@@ -175,12 +175,17 @@ def checkout(cfg: dict, rule: dict, remote: str) -> Path:
     return path
 
 
-def prepare(path: Path, feature: str, number: int, head: str) -> str:
-    """Check out the exact PR head. Returns the merge base with the published feature."""
+def prepare(path: Path, feature: str, number: int, head: str, branch: str = "") -> str:
+    """Check out the exact PR head on a local branch named like the PR's, so `git branch` agrees
+    with the branch the reviewer is told. Returns the merge base with the published feature."""
     git(path, "fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:refs/gwstack/pr/{number}",
         f"+refs/heads/{feature}:refs/remotes/origin/{feature}")
     require(git(path, "rev-parse", f"refs/gwstack/pr/{number}") == head, "PR head moved during fetch.")
-    git(path, "checkout", "--quiet", "--detach", "--force", head)
+    if branch:
+        git(path, "check-ref-format", "--branch", branch)
+        git(path, "checkout", "--quiet", "--force", "-B", branch, head)
+    else:
+        git(path, "checkout", "--quiet", "--detach", "--force", head)
     git(path, "clean", "-fdq")
     return git(path, "merge-base", f"refs/remotes/origin/{feature}", head)
 
@@ -195,7 +200,7 @@ def ci_text(runs: dict) -> str:
 async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api=None) -> dict:
     number, head, branch = pr["number"], pr["head"]["sha"], pr["head"]["ref"]
     path = await asyncio.to_thread(checkout, cfg, rule, remote)
-    base = await asyncio.to_thread(prepare, path, feature, number, head)
+    base = await asyncio.to_thread(prepare, path, feature, number, head, branch)
     books = ledger(cfg, rule)
     cap = min(float(rule.get("review_usd", 15)), budget_left(books))
     require(cap >= 1, "The PR gate's daily review budget (delivery.daily_usd) is spent.")

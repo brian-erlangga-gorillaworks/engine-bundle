@@ -201,6 +201,11 @@ class FreshReviewerTest(unittest.TestCase):
             self.assertEqual(step["subtype"], "invalid_review")
             self.assertEqual(step["cost_usd"], 0.25)
 
+    def test_rejected_reports_say_which_check_failed(self):
+        self.assertIn("branch 'HEAD'", reviewer._invalid(dict(self.verdict, branch="HEAD"), self.verdict["branch"], self.verdict["head"]))
+        self.assertIn("summary length 1001", reviewer._invalid(dict(self.verdict, summary="x" * 1001), self.verdict["branch"], self.verdict["head"]))
+        self.assertEqual(reviewer._invalid(None, "b", "h"), "no structured report (NoneType)")
+
     @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
     def test_sdk_errors_missing_results_and_missing_cost(self):
         self.result.is_error = True
