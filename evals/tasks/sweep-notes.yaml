@@ -1,0 +1,8 @@
+id: sweep-notes
+spell: "sweep --report-only"
+fixture: notes-app
+input: "Sweep the notes app. Linear is off: write .engine/sweep/<date>/bugs.json."
+checks:
+  - name: planted bugs found
+    cmd: "python3 {evals}/checks/sweep_check.py {repo} notes-app"
+budget_usd: 12

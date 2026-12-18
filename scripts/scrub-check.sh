@@ -26,13 +26,23 @@ if [ -n "$deny" ] && [ ! -f "$deny" ]; then echo "scrub-check: no such denylist:
 # Placeholders and standards that look like ids but are not.
 # Matched against each hit on its own, so an allowed token never hides another on the same line.
 allow='^(DEMO-[0-9]+|UTF-8|ISO-8601|SHA-256|SHA-1|RFC-[0-9]+|WCAG-[0-9]+|ES-?20[0-9]{2}|HTTP-[0-9]+)$'
+# Addresses at reserved test domains (RFC 2606, RFC 6761) are never personal.
+allow="$allow"'|@(example\.(com|org|net)|[A-Za-z0-9.-]*\.(invalid|test|example))$'
+# Reviewed exceptions for this repository's synthetic fixtures and public docs.
+exceptions="$(dirname "$0")/scrub-allow.txt"
+if [ -f "$exceptions" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    allow="$allow|$line"
+  done < "$exceptions"
+fi
 
 findings=0
 check() {
   local label="$1" pattern="$2" hits
   # file:line:match, one row per match, minus allowed tokens.
-  hits="$(grep -rnoIE --exclude-dir=.git --exclude=scrub-check.sh "$pattern" "$root" \
-          | awk -F: -v allow="$allow" '{ m = $0; sub(/^[^:]*:[^:]*:/, "", m); if (m !~ allow) print }' || true)"
+  hits="$(grep -rnoIE --exclude-dir=.git --exclude=scrub-check.sh --exclude=scrub-allow.txt "$pattern" "$root" \
+          | SCRUB_ALLOW="$allow" awk -F: '{ m = $0; sub(/^[^:]*:[^:]*:/, "", m); if (m !~ ENVIRON["SCRUB_ALLOW"]) print }' || true)"
   if [ -n "$hits" ]; then
     echo "== $label"
     echo "$hits"

@@ -1,0 +1,8 @@
+Timesheet
+Employee: Sam Example
+Period: 2026-03-02 to 2026-03-06
+Mon 2026-03-02 8h
+Tue 2026-03-03 7.5h
+Wed 2026-03-04 8h
+Thu 2026-03-05 8h
+Fri 2026-03-06 6h

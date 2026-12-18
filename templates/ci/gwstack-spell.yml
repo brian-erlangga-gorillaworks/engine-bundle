@@ -1,0 +1,63 @@
+# .github/workflows/gwstack-spell.yml in a PRODUCT repo: fire a gwstack spell on a self-hosted Mac mini.
+#   - Actions tab > gwstack spell > Run workflow, with the spell and its input, or
+#   - comment "/gw ship", "/gw sweep" (any spell) on an issue or PR. Only the repo's owners, members and
+#     collaborators can trigger it; anyone else's comment is ignored.
+# Use a dedicated worker with the gwstack label, Python 3.10+, the bundle and native
+# plan login with spending controls verified. Only Linear and Git integrations use secrets.
+name: gwstack spell
+
+on:
+  workflow_dispatch:
+    inputs:
+      spell:
+        description: "spec, mock, ticket, ship, sweep, or loop"
+        required: true
+        default: ship
+      input:
+        description: "what to work on (an idea, a Linear issue, a note)"
+        required: false
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: gwstack-${{ github.repository }}      # one spell at a time per repo
+  cancel-in-progress: false
+
+jobs:
+  spell:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.event.comment.body, '/gw ') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: [self-hosted, macOS, gwstack]
+    timeout-minutes: 600
+    steps:
+      - name: Parse the spell
+        id: parse
+        env:
+          DISPATCH_SPELL: ${{ github.event.inputs.spell }}
+          DISPATCH_INPUT: ${{ github.event.inputs.input }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          if [ -n "$DISPATCH_SPELL" ]; then spell="$DISPATCH_SPELL"; input="$DISPATCH_INPUT"
+          else line="$(printf '%s' "$COMMENT" | head -1)"; rest="${line#/gw }"; spell="${rest%% *}"; input="${rest#"$spell"}"; fi
+          case "$spell" in spec|mock|ticket|ship|sweep|loop) ;; *) echo "unknown spell: $spell"; exit 1 ;; esac
+          { echo "spell=$spell"; echo "input<<EOF"; printf '%s\n' "$input"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+      - name: Run it
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          SPELL: ${{ steps.parse.outputs.spell }}
+          INPUT: ${{ steps.parse.outputs.input }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          cfg="$HOME/gwstack/runner.yaml"           # repo: points at this machine's checkout of this product repo
+          runner="$HOME/code/engine-bundle/runner/gwstack_runner.py"
+          if [ "$SPELL" = loop ]; then python3 "$runner" loop "$INPUT" --config "$cfg"
+          else post=(); [ -n "$ISSUE" ] && post=(--post "github:${GITHUB_REPOSITORY}#${ISSUE}")
+               python3 "$runner" spell "$SPELL" "$INPUT" --config "$cfg" "${post[@]}"; fi

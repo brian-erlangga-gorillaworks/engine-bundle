@@ -1,6 +1,7 @@
 ---
 name: gwstack-extras
 description: "Optional verification layers for a gwstack run, off by default: verifier swarm, blast radius, interrogate, formal checks, mutation tests, sampling, independent audit, comment pass, design critique. Use when the owner switches one on for a ticket or a run, or a ticket is high-risk."
+user-invocable: false
 ---
 
 # Extras
@@ -9,7 +10,7 @@ The core run proves every ticket on the running app, has QA review it once on an
 
 | Layer | Default | Switch on for | How |
 |---|---|---|---|
-| Second QA reviewer on the other model family | high-risk tickets only (money, auth, permissions, personal data, migrations) | any ticket the owner names | The coordinator starts a second QA agent (`dispatch qa --platform <the other one>`). Both must say clean. Still 2 rounds at most. |
+| Second QA reviewer on the other model family | high-risk tickets only (money, auth, permissions, personal data, migrations) | any ticket the owner names | The coordinator starts a second QA agent (`dispatch qa --platform <the other one>`). Both must say clean. Still 2 rounds at most. This is a second AI reviewer, never a second human: a change has at most one human reviewer (`skills/ship` section 2b). |
 | Blast radius | tickets that change a shared contract (an API shape, a schema, an event, a shared type) | | QA runs `skills/blast-radius` |
 | Interrogate | off | a contested design before it is built | `skills/interrogate` |
 | Formal check | off | a rule that tests rarely reach (money totals, state machines, concurrency) | `skills/formal-check` |

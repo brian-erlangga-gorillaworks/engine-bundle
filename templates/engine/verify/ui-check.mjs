@@ -323,10 +323,36 @@ async function checkKeyboard(page, maxTabsOption) {
 }
 
 function runDetector(target, version, ignore) {
-  const res = spawnSync("npx", ["--yes", `impeccable@${version}`, "detect", "--json", target.detectorTarget], {
+  const args = ["--yes", `impeccable@${version}`, "detect", "--json"];
+  const env = { ...process.env, DO_NOT_TRACK: "1", IMPECCABLE_TELEMETRY: "off" };
+  // Windows installs npx as a batch file. Expand the target once inside quotes so
+  // spaces, ampersands and percent escapes in a path or URL stay in one argument.
+  const windows = process.platform === "win32";
+  if (windows) {
+    env.UI_CHECK_TARGET = target.detectorTarget.replaceAll('"', "%22");
+    // cmd.exe may fail to locate even the first executable on a PATH over 8191 characters.
+    // Keep the original resolution order. Only shorten the detector child's environment.
+    if (process.env.PATH?.length > 8100) {
+      const entries = process.env.PATH.split(";").map(p => p.replace(/^"|"$/g, "")).filter(Boolean);
+      const bin = entries.find(p => fs.existsSync(path.join(p, "npx.cmd")));
+      if (!bin) return [{ check: "detector", rule: "did-not-run", what: "npx.cmd not found on PATH" }];
+      const dirs = new Set([bin, path.dirname(process.execPath), path.join(process.env.SystemRoot, "System32")]);
+      for (const entry of entries) {
+        if ([...dirs, entry].join(";").length > 8100) break;
+        dirs.add(entry);
+      }
+      for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
+      env.PATH = [...dirs].join(";");
+    }
+  }
+  const res = spawnSync(windows ? "cmd.exe" : "npx", windows
+    ? ["/d", "/v:off", "/s", "/c", "npx.cmd", ...args, '"%UI_CHECK_TARGET%"']
+    : [...args, target.detectorTarget], {
     encoding: "utf8",
     timeout: 120000,
-    env: { ...process.env, DO_NOT_TRACK: "1", IMPECCABLE_TELEMETRY: "off" },
+    windowsHide: true,
+    windowsVerbatimArguments: windows,
+    env,
   });
   // Exit 0 = clean, 2 = findings, anything else = the scan did not run.
   if (res.status !== 0 && res.status !== 2) {

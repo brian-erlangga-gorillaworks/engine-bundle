@@ -1,0 +1,8 @@
+id: ship-pipeline-eval
+spell: "ship once"
+fixture: reader-app
+input: "Build the pipeline eval from docs/prd/timesheet-reader.md and gate on it."
+checks:
+  - name: the eval passes on the reader and catches a 10% total error
+    cmd: "python3 {evals}/checks/pipeline_check.py {repo} {engine}"
+budget_usd: 10

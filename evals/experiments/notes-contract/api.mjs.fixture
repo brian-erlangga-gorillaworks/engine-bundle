@@ -1,0 +1,58 @@
+const requests = new Map();
+
+function json(res, status, value) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(value));
+}
+
+async function titleFrom(req) {
+  let input = "";
+  req.setEncoding("utf8");
+  for await (const chunk of req) input += chunk;
+  const value = JSON.parse(input)?.title;
+  if (typeof value !== "string" || !value.trim()) throw Error("Missing title");
+  return value.trim();
+}
+
+export const server = createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  if (req.method === "GET" && url.pathname === "/") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    return res.end(page());
+  }
+  if (req.method === "GET" && url.pathname === "/api/notes") {
+    const query = (url.searchParams.get("q") || "").trim().toLowerCase();
+    res.setHeader("X-Total-Count", String(notes.length));
+    return json(res, 200, notes.filter(n => n.title.toLowerCase().includes(query)));
+  }
+  if (req.method === "POST" && url.pathname === "/api/notes") {
+    let title;
+    try {
+      title = await titleFrom(req);
+    } catch {
+      return json(res, 400, { error: "Enter a title." });
+    }
+    // Optional request key makes a retry safe after a lost acknowledgment.
+    const key = req.headers["idempotency-key"];
+    if (key && requests.has(key)) {
+      const original = requests.get(key);
+      if (original.title !== title) return json(res, 409, { error: "Title changed" });
+      if (!notes.includes(original)) return json(res, 410, { error: "Note removed" });
+      return json(res, 201, original);
+    }
+    const note = { id: nextId++, title };
+    notes.push(note);
+    if (key) requests.set(key, note);
+    return json(res, 201, note);
+  }
+  const match = url.pathname.match(/^\/api\/notes\/(\d+)$/);
+  if (req.method === "DELETE" && match) {
+    const id = Number(match[1]);
+    const index = notes.findIndex(n => n.id === id);
+    if (index >= 0) notes.splice(index, 1);
+    return json(res, 200, { ok: true });
+  }
+  json(res, 404, { error: "Not found" });
+});
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) server.listen(Number(process.argv[2] || 3000));

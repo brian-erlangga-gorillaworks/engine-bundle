@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sweep gallery</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}body{background:#f2f4f7;color:#192438;font:15px/1.5 'Segoe UI',system-ui,sans-serif;margin:0}
+header{background:#152236;color:white;padding:24px max(16px,calc((100% - 1272px)/2)) 22px}
+header small{color:#92dbcc;text-transform:uppercase;font-size:12px;letter-spacing:1.8px;font-weight:700}
+h1{margin:6px 0;font-size:clamp(25px,3.4vw,36px);line-height:1.2;letter-spacing:-1px}
+header p{color:#cbd5e6;margin:6px 0;max-width:800px}
+nav{position:sticky;top:0;z-index:5;background:#fff;box-shadow:0 1px 6px #17233b1c}
+#bar,main{max-width:1300px;margin:auto;padding:12px 14px}
+#bar,#filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+button,input,select{font:inherit;color:inherit;padding:8px 12px;background:#fff;border:1px solid #cbd1da;border-radius:9px;min-height:38px;font-size:14px}
+button,select{cursor:pointer}
+button[aria-pressed=true]{background:#1d5364;border-color:#1d5364;color:white}
+button:hover{border-color:#1d5364}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #bf7907;outline-offset:2px}
+#filters{margin-left:auto}
+input{width:195px}
+#count{font-size:14px;color:#4a5b72;padding:4px 2px 14px}
+article{background:white;margin-bottom:18px;border:1px solid #d9e0e7;border-radius:13px;padding:clamp(12px,2vw,24px)}
+.tag{font-weight:700;color:#17546b;letter-spacing:.5px;font-size:12px;text-transform:uppercase}
+article.block .tag{color:#a33223}
+h2{font-size:clamp(18px,2vw,23px);line-height:1.28;letter-spacing:-.4px;margin:6px 0 10px}
+article p{max-width:930px;margin:6px 0 16px;color:#4a5b72}
+.images{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+figure{margin:0;flex:1 1 min(262px,100%);max-width:100%}
+figure.phone{max-width:390px}
+figure.wide{flex:2 1 min(500px,100%)}
+figure button{display:block;width:100%;padding:0;border-radius:7px;overflow:hidden;background:#f2f4f7;cursor:zoom-in}
+figcaption{font-weight:600;font-size:13px;color:#34435a;padding:4px 0 8px}
+img{display:block;width:100%;height:auto}
+dialog{padding:0;border:0;border-radius:12px;max-width:97vw;max-height:96vh;width:fit-content;background:#152236;color:white}
+dialog::backdrop{background:#091522cf}
+dialog div{display:flex;gap:8px;align-items:center;position:sticky;top:0;background:#152236;padding:8px}
+dialog b{flex:1;font-size:13px}
+dialog button{color:#192438}
+dialog img{width:auto;max-width:100%;margin:auto;cursor:zoom-in}
+dialog img.full{max-width:none;cursor:zoom-out}
+#up{position:fixed;right:15px;bottom:14px;border-radius:24px;box-shadow:0 1px 6px #0002}
+
+
+@media(max-width:780px){#filters{margin:0}
+#bar{gap:5px;padding:8px}
+button,select,input{font-size:13px;padding:6px 8px;min-height:34px}
+#filters input{width:145px;flex-grow:1}
+#filters{width:100%}
+header{padding:16px}
+#bar button{flex-grow:1}
+main{padding:10px}
+}
+
+</style>
+<header><small>Diagnostic sweep</small><h1></h1><p>Review the findings and compare the screens. Captures show the tested states only.</p></header>
+<nav>
+<div id="bar"><button data-tab="B">Blockers</button>
+<button data-tab="P">Polish</button>
+<button data-tab="S">Screens</button>
+<button data-tab="A">All</button>
+<div id="filters"><select id="profile" aria-label="Screen variants"><option value="">All variants</option></select><input type="search" id="search" placeholder="Find a screen or issue" aria-label="Search"></div>
+</div></nav>
+<main><div id="count" aria-live="polite"></div>
+<section id="list"></section></main>
+<button id="up" aria-label="Back to top">↑</button>
+<dialog id="light"><div><b id="caption"></b><button id="prev" aria-label="Previous image">←</button>
+<button id="next" aria-label="Next image">→</button>
+<button id="closeBtn">Close</button></div>
+<img id="zoom" alt="Full capture"></dialog>
+<script>
+const {rows,pics,title}=/*SWEEP_DATA*/;
+const $=s=>document.querySelector(s),bar=$('#bar'),list=$('#list'),query=$('#search'),profile=$('#profile'),light=$('#light'),zoom=$('#zoom');
+$('h1').textContent=title;
+document.title=title+' · Sweep';
+for(const button of bar.querySelectorAll('[data-tab]')){
+  const kind=button.dataset.tab;
+  const count=rows.filter(r=>r[0][0]===kind).length;
+  if(kind!=='A'){
+    button.hidden=!count;
+    button.textContent+=' · '+count;
+  }
+}
+const variants=new Set(rows.filter(r=>r[0][0]==='S').flatMap(r=>r[3].map(i=>i[0])));
+for(const name of variants)profile.add(new Option(name,name));
+let tab=['B','P','S'].find(k=>rows.some(r=>r[0][0]===k)),shown=[],at=0;
+function el(tag,parent,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n}
+function view(i){at=(i+shown.length)%shown.length;const [src,desc]=shown[at];zoom.className='';zoom.src=pics[src][2];zoom.alt=desc;$('#caption').textContent=(at+1)+' / '+shown.length+'  ·  '+desc;if(!light.open)light.showModal();light.scrollTop=0;light.scrollLeft=0}
+function draw(){
+  let n=0;list.replaceChildren();shown=[];
+  bar.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
+  profile.hidden=tab!=='S'||variants.size<2;
+  for(const [id,title,detail,images] of rows){
+    if(tab!=='A'&&id[0]!==tab)continue;
+    if(![id,title,detail,...images.map(x=>x[0])].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))continue;
+    if(tab==='S'&&profile.value&&!images.some(i=>i[0]===profile.value))continue;
+    const card=el('article',list,'',id[0]==='B'?'block':'');n++;
+    el('div',card,id+'  /  '+({B:'Blocking',P:'Polish',S:'Capture'})[id[0]],'tag');
+    el('h2',card,title);if(detail)el('p',card,detail);
+    const grid=el('div',card,'','images');
+    for(const [label,src] of images){
+      if(tab==='S'&&profile.value&&label!==profile.value)continue;
+      const [w,h,uri]=pics[src], fig=el('figure',grid,'',w<600?'phone':'wide');
+      const name=label+'  ·  '+w+' px';
+      el('figcaption',fig,name);const button=el('button',fig),img=el('img',button);
+      const ix=shown.push([src,id+'  ·  '+name])-1;button.onclick=()=>view(ix);img.loading='lazy';img.decoding='async';img.width=w;img.height=h;img.alt=title+' — '+name;img.src=uri;
+    }
+  }
+  $('#count').textContent=n?n+' items · '+shown.length+' captures   /   Scroll to review. Select an image to zoom and use ← → to move.':'No matches. Try a shorter search or choose All.';
+  window.scrollTo(0,0);
+}
+bar.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;query.value='';draw()});
+query.oninput=profile.onchange=draw;$('#up').onclick=()=>window.scrollTo(0,0);
+$('#closeBtn').onclick=()=>light.close();$('#next').onclick=()=>view(at+1);$('#prev').onclick=()=>view(at-1);
+zoom.onclick=()=>zoom.classList.toggle('full');light.onkeydown=e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();view(at+(e.key==='ArrowRight'?1:-1))}};
+draw()
+</script></html>

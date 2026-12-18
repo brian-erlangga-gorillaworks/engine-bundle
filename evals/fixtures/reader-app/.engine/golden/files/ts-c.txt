@@ -1,0 +1,8 @@
+Timesheet
+Employee: Jo Placeholder
+Period: 2026-03-16 to 2026-03-20
+Mon 2026-03-16 7h
+Tue 2026-03-17 7h
+Wed 2026-03-18 7h
+Thu 2026-03-19 7h
+Fri 2026-03-20 7h

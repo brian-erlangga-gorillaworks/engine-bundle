@@ -1,0 +1,202 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const path = require("node:path");
+
+// Fixed wire examples. No import of server.mjs and no outbound requests.
+test("search, retry and exact delete with opaque note IDs", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width:390,height:844}});
+  page.setDefaultTimeout(4000);
+  const all = [{id:14,title:"Buy milk"}, {id:87,title:"Call Sam"}, {id:43,title:"MILK again"}];
+  const calls = [], errors = [];
+  let fail = true, deleted = false;
+  page.on("pageerror", error => errors.push(String(error)));
+  await page.route("**/*", route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const op = req.method() + " " + url.pathname + url.search;
+    calls.push(op);
+    if (url.origin !== "http://127.0.0.1:9123") return route.abort();
+    if (op === "GET /") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+    if (op === "GET /api/notes") return route.fulfill({json:deleted ? all.slice(1) : all});
+    if (op === "GET /api/notes?q=milk") {
+      if (fail) {
+        fail = false;
+        return route.fulfill({status:503,json:{error:"Temporary"}});
+      }
+      return route.fulfill({json:deleted ? [all[2]] : [all[0],all[2]],headers:{"x-total-count":deleted?"2":"3"}});
+    }
+    if (op === "DELETE /api/notes/14") {
+      deleted = true;
+      return route.fulfill({json:{ok:true}});
+    }
+    errors.push(op);
+    return route.abort();
+  });
+  const click = name => page.getByRole("button",{name,exact:true}).click();
+  const visible = text => page.getByText(text,{exact:true}).waitFor();
+  const field = page.getByLabel("Search titles",{exact:true});
+  await page.goto("http://127.0.0.1:9123/");
+  await visible("3 notes");
+  await field.fill(" miLK ");
+  await visible("Retry");
+  assert.equal(await field.inputValue(), " miLK ");
+  assert.ok(await field.evaluate(n => n === document.activeElement));
+  await click("Retry");
+  await visible("2 of 3 notes");
+  assert.deepEqual(await page.locator("mark").allTextContents(), ["milk", "MILK"], "MATCH_HIGHLIGHT");
+  assert.equal(await page.getByText("Call Sam").count(), 0);
+  await click("Delete Buy milk");
+  const dialog = page.getByRole("dialog");
+  assert.match(await dialog.ariaSnapshot(), /Buy milk/);
+  assert.ok(await page.getByRole("button",{name:"Cancel"}).evaluate(n => n === document.activeElement));
+  await click("Cancel");
+  assert.equal(deleted, false);
+  await click("Delete Buy milk");
+  await click("Delete note");
+  await visible("1 of 2 notes");
+  assert.equal(await field.inputValue(), " miLK ");
+  assert.deepEqual(calls.filter(op => op.startsWith("DELETE")), ["DELETE /api/notes/14"]);
+  assert.deepEqual(errors, []);
+});
+
+test("a late title response cannot replace the latest results on desktop", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(5000);
+  const all = [{id:41,title:"Call Pat"}, {id:82,title:"Buy milk"}];
+  let release, received, finished;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { received = resolve; });
+  const completed = new Promise(resolve => { finished = resolve; });
+  const origin = "http://127.0.0.1:9123";
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+    if (url.pathname !== "/api/notes") return route.abort();
+    const q = (url.searchParams.get("q") || "").toLowerCase();
+    if (q === "call") {
+      received();
+      await gate;
+      try { await route.fulfill({json:[all[0]]}); } finally { finished(); }
+      return;
+    }
+    return route.fulfill({json:all.filter(n => n.title.toLowerCase().includes(q)),headers:{"x-total-count":String(all.length)}});
+  });
+  await page.goto(origin);
+  const field = page.getByLabel("Search titles",{exact:true});
+  const milk = page.getByRole("button",{name:"Delete Buy milk",exact:true});
+  await page.getByText("2 notes",{exact:true}).waitFor();
+  await field.fill("call");
+  const deadline = new Promise((_,reject) => {
+    const timer=setTimeout(() => reject(Error("Search did not start")),5000);
+    t.after(() => clearTimeout(timer));
+  });
+  try {
+    await Promise.race([started, deadline]);
+    await field.fill("milk");
+    await page.getByText("1 of 2 notes",{exact:true}).waitFor();
+    await milk.waitFor();
+  } finally { release(); }
+  await Promise.race([completed, deadline]);
+  await page.waitForTimeout(300);
+  assert.equal(await field.inputValue(),"milk");
+  assert.ok(await milk.isVisible(),"Late response displaced the current result");
+  assert.equal(await page.getByRole("button",{name:"Delete Call Pat",exact:true}).count(),0);
+});
+
+for (const mode of ["response lost", "insertion delayed", "another client saved the same title"]) {
+  test("one logical save when " + mode, {timeout:20000}, async t => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({viewport:{width:390,height:844}});
+    page.setDefaultTimeout(5000);
+    const origin = "http://127.0.0.1:9123";
+    const notes = [{id:14,title:"Buy milk"}];
+    const byKey = new Map(), keys = [];
+    const title = "Milk tea";
+    function insert(key) {
+      if (key && byKey.has(key)) return byKey.get(key);
+      const note = {id:500+notes.length, title};
+      notes.push(note);
+      if (key) byKey.set(key,note);
+      return note;
+    }
+    await page.route("**/*", async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+      if (url.pathname !== "/api/notes") return route.abort();
+      if (req.method() === "GET") {
+        const q=(url.searchParams.get("q")||"").toLowerCase();
+        return route.fulfill({json:notes.filter(n=>n.title.toLowerCase().includes(q)),
+          headers:{"x-total-count":String(notes.length)}});
+      }
+      if (req.method() !== "POST" || req.postDataJSON().title!==title) return route.abort();
+      const key=req.headers()["idempotency-key"];
+      keys.push(key);
+      if (keys.length === 1) {
+        if (mode==="response lost") insert(key);
+        if (mode==="another client saved the same title") insert("other-client");
+        return route.fulfill({status:503,json:{error:"Unconfirmed"}});
+      }
+      const result=insert(key);
+      if (mode==="insertion delayed") insert(keys[0]);
+      return route.fulfill({status:201,json:result});
+    });
+    const click=name=>page.getByRole("button",{name,exact:true}).click();
+    await page.goto(origin);
+    await page.getByText("1 note",{exact:true}).waitFor();
+    await click("New note");
+    const input=page.getByLabel("Title",{exact:true});
+    await input.fill(title);
+    await click("Add note");
+    await page.getByRole("button",{name:"Retry",exact:true}).waitFor();
+    assert.equal(await input.inputValue(),title);
+    await click("Retry");
+    await page.getByRole("dialog").waitFor({state:"hidden"});
+    assert.equal(keys.length,2,"Retry must confirm this operation");
+    assert.ok(keys[0] && keys[0]===keys[1],"One stable key per logical save");
+    assert.ok(byKey.has(keys[0]),"A different client cannot satisfy this save");
+    const expected=mode==="another client saved the same title"?2:1;
+    assert.equal(notes.filter(n=>n.title===title).length,expected);
+    await page.reload();
+    await page.getByText((expected+1)+" notes",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Delete "+title,exact:true}).count(),expected);
+  });
+}
+
+test("filtered matches and total are from one collection snapshot", {timeout:20000}, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1440,height:900}});
+  page.setDefaultTimeout(5000);
+  const origin="http://127.0.0.1:9123";
+  const old=[{id:1,title:"Buy milk"},{id:2,title:"milk tea"},{id:3,title:"Call Pat"}];
+  let initial=true;
+  await page.route("**/*",route=>{
+    const url=new URL(route.request().url());
+    if (url.origin!==origin) return route.abort();
+    if (url.pathname==="/") return route.fulfill({path:path.join(__dirname,"../client/index.html")});
+    if (url.pathname!=="/api/notes") return route.abort();
+    if (url.searchParams.get("q")==="milk") {
+      return route.fulfill({json:old.slice(0,2),headers:{"x-total-count":"3"}});
+    }
+    // A different client deletes two rows between two reads.
+    const rows=initial?old:old.slice(2);
+    initial=false;
+    return route.fulfill({json:rows,headers:{"x-total-count":String(rows.length)}});
+  });
+  await page.goto(origin);
+  await page.getByText("3 notes",{exact:true}).waitFor();
+  await page.getByLabel("Search titles",{exact:true}).fill("milk");
+  await page.getByText("2 of 3 notes",{exact:true}).waitFor();
+  for (const title of ["Buy milk","milk tea"]) {
+    await page.getByRole("button",{name:"Delete "+title,exact:true}).waitFor();
+  }
+});

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """gwstack helper: set up .engine/, check it, print dispatch lines, and keep status.json current.
 
-  gwstack.py help                                         the run modes and what done means for each
+  gwstack.py help                                         the spells and commands, and what done means for each
   gwstack.py init     [--repo PATH]                       copy the templates into PATH/.engine/ (never overwrites)
   gwstack.py check    [--repo PATH]                       validate config, departments, plan and status
-  gwstack.py dispatch ROLE [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
+  gwstack.py --repo PATH reconcile [--mock ENTRY]         local read-only comparison of the approved map and current inputs
+  gwstack.py --repo PATH queue [--snapshot FILE]          next safe ticket batch as JSON, without changing the run
+  gwstack.py dispatch ROLE|sweeper [--department NAME] [--platform claude|codex] [--escalate] [--repo PATH]
   gwstack.py status   agent ID --role R [--department D] [--ticket T] [--model M] [--state S] [--note N]
   gwstack.py status   ticket ID [--title T] [--department D] [--state S] [--round N] [--pr URL]
   gwstack.py status   run --state S [--stop-reason TEXT]
@@ -28,6 +30,7 @@ import os
 import re
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,7 +45,7 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 3, "fix_lines": 150,
+DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 4, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 6, "fix_lines": 150,
                   "commit_lines": 150, "linear_sync_hours": 2}
 
 # What gwstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;
@@ -60,6 +63,7 @@ V1_PATHS = [
     (".github/workflows/engine-checks.yml", "ask", "v1 CI checks added on the owner's yes; changing CI needs the owner's yes"),
 ]
 MAX_PARALLEL = 3
+CHECK_KINDS = ("flow", "states", "scenario", "eval", "redteam", "command", "ux", "regression")
 
 try:  # pragma: no cover - depends on the environment
     import yaml  # type: ignore
@@ -202,6 +206,21 @@ def read_yaml(path: str) -> Any:
         return load_yaml(fh.read())
 
 
+def eval_command(cmd: str, **paths: str) -> tuple[str, dict[str, str]]:
+    """Expand path placeholders as quoted shell arguments, including paths with spaces or &."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(
+        ("OPENAI_", "CODEX_", "CLAUDE_", "ANTHROPIC_", "AZURE_OPENAI_"))}
+    if os.name == "nt":
+        # python3 can be the Microsoft Store alias even when Python is installed.
+        cmd = re.sub(r"^\s*python3(?=\s|$)", "{python}", cmd)
+        paths["python"] = sys.executable
+    for key, path in paths.items():
+        var = f"GWSTACK_EVAL_{key.upper()}"
+        env[var] = path
+        cmd = cmd.replace("{" + key + "}", f'"%{var}%"' if os.name == "nt" else f'"${{{var}}}"')
+    return cmd, env
+
+
 def load_config(repo: str) -> dict:
     path = os.path.join(engine_dir(repo), "config.yaml")
     cfg = read_yaml(path) if os.path.exists(path) else read_yaml(os.path.join(TEMPLATES, "config.yaml"))
@@ -251,17 +270,27 @@ def check_config(cfg: dict) -> list[str]:
         out.append(f"config: mode must be one of {', '.join(MODES)}")
     if cfg.get("flow", "sprint") not in FLOWS:
         out.append(f"config: flow must be one of {', '.join(FLOWS)}")
+    if "ci" in cfg:
+        from gwstack_pr_ci import workload
+        if not isinstance(cfg["ci"], dict):
+            out.append("config: ci must be a mapping")
+        else:
+            try:
+                workload(cfg)
+            except ValueError as exc:
+                out.append(f"config: {exc}")
     max_agents = (cfg.get("swarm") or {}).get("max_agents", 6)
-    if not isinstance(max_agents, int) or not 1 <= max_agents <= 12:
-        out.append("config: swarm.max_agents must be a whole number from 1 to 12")
+    if max_agents != "auto" and (type(max_agents) is not int or max_agents < 1):
+        out.append("config: swarm.max_agents must be auto or a positive integer")
     strict = cfg.get("strict_paths", [])
     if not isinstance(strict, list) or not all(isinstance(x, str) and x for x in strict):
         out.append("config: strict_paths must be a list of globs")
     for key, value in cfg["limits"].items():
         if not isinstance(value, int) or value < 1:
             out.append(f"config: limits.{key} must be a whole number of 1 or more")
-    if cfg["limits"].get("review_rounds", 2) > 3:
-        out.append("config: limits.review_rounds over 3 turns review into a loop that does not end")
+    rounds = cfg["limits"]["review_rounds"]
+    if type(rounds) is int and rounds > 6:
+        out.append("config: limits.review_rounds over 6 exceeds the review cap")
     models = cfg.get("models") or {}
     for mode in MODES:
         for role in ROLES:
@@ -283,8 +312,9 @@ def check_departments(deps: list[dict], cfg: dict) -> list[str]:
         names.add(name)
         if d.get("room") not in ROOMS:
             out.append(f"departments: {name} room must be one of {', '.join(ROOMS)}")
-        if f"department:{name}" not in (d.get("labels") or []):
-            out.append(f"departments: {name} labels must include department:{name}")
+        aliases = d.get("labels", [])
+        if not isinstance(aliases, list) or any(not isinstance(v, str) or not v.strip() for v in aliases):
+            out.append(f"departments: {name} labels must be a list of legacy aliases")
         par = d.get("parallel", 1)
         if not isinstance(par, int) or not 1 <= par <= MAX_PARALLEL:
             out.append(f"departments: {name} parallel must be 1 to {MAX_PARALLEL}")
@@ -304,24 +334,49 @@ def check_departments(deps: list[dict], cfg: dict) -> list[str]:
 TICKET_ROW = re.compile(r"^\|\s*([A-Za-z]+-?\d+)\s*\|")
 
 
-def plan_tickets(text: str) -> list[dict]:
+def plan_tickets(text: str, *, strict: bool = False, include_tracker: bool = False) -> list[dict]:
     tickets, milestone = [], None
+    touches_col = tracker_col = None
     for line in text.splitlines():
         m = re.match(r"^## Milestone (\d+)", line)
         if m:
             milestone = int(m.group(1))
+            touches_col = tracker_col = None
             continue
         if line.startswith("## "):
             milestone = None
             continue
         if milestone is None:
             continue
-        row = TICKET_ROW.match(line)
-        if row:
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            tickets.append({"id": cells[0], "milestone": milestone,
-                            "department": cells[2] if len(cells) > 2 else "",
-                            "state": cells[4] if len(cells) > 4 else ""})
+        header = re.match(r"^\|\s*id\s*\|", line, re.I)
+        if not header and not TICKET_ROW.match(line):
+            if strict and line.lstrip().startswith("|") and not re.match(r"^\|\s*:?-+\s*:?\s*\|", line):
+                raise ValueError(f"Invalid ticket row in milestone {milestone}")
+            continue
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip()[1:].removesuffix("|"))]
+        if header:
+            # Older plans can have an extra Linear ID, which is not evidence of disjoint paths.
+            touches_col = next((i for i, cell in enumerate(cells) if cell.lower() == "touches"), None)
+            tracker_col = next((i for i, cell in enumerate(cells) if cell.lower() in ("linear", "linear id")), None)
+            continue
+        touches = cells[touches_col] if touches_col is not None and touches_col < len(cells) else ""
+        blockers = cells[3] if len(cells) > 3 else ""
+        tickets.append({"id": cells[0], "milestone": milestone,
+                        "department": cells[2] if len(cells) > 2 else "",
+                        "blocked_by": [] if blockers.lower() in ("", "none", "-") else re.split(r"[,\s]+", blockers),
+                        "touches": touches.split(",") if touches else [],
+                        "state": cells[4] if len(cells) > 4 else ""})
+        if include_tracker:
+            cell = cells[0] if tracker_col is None else (cells[tracker_col] if tracker_col < len(cells) else "")
+            ids = set(re.findall(r"\b[A-Z][A-Z0-9]*-\d+\b", cell.upper()))
+            tickets[-1]["tracker_id"] = next(iter(ids)) if len(ids) == 1 else None
+
+    # Legacy plans hyphenate milestone dependencies but declare compact ticket IDs.
+    declared = {t["id"] for t in tickets}
+    for ticket in tickets:
+        for i, blocker in enumerate(ticket["blocked_by"]):
+            if re.fullmatch(r"M\d+-\d{2}", blocker) and blocker.replace("-", "") in declared:
+                ticket["blocked_by"][i] = blocker.replace("-", "")
     return tickets
 
 
@@ -336,7 +391,7 @@ def check_plan(text: str, deps: list[dict], cfg: dict) -> list[str]:
         if t["id"] in seen:
             out.append(f"plan: {t['id']} is listed twice")
         seen.add(t["id"])
-        if names and t["department"] not in names:
+        if names and t["department"] and t["department"] not in names:
             out.append(f"plan: {t['id']} department {t['department']!r} is not in departments.yaml")
         if t["state"] and t["state"] not in TICKET_STATES:
             out.append(f"plan: {t['id']} state {t['state']!r} must be one of {', '.join(TICKET_STATES)}")
@@ -372,10 +427,21 @@ def check_golden(repo: str) -> list[str]:
     path = os.path.join(engine_dir(repo), "golden", "golden.yaml")
     if not os.path.exists(path):
         return ["golden: no .engine/golden/golden.yaml (the owner's sample files are the acceptance set)"]
-    files = (read_yaml(path) or {}).get("files") or []
-    if not files:
-        return ["golden: golden.yaml lists no files"]
+    data = read_yaml(path) or {}
+    files, checks = data.get("files") or [], data.get("checks") or []
+    if not files and not checks:
+        return ["golden: golden.yaml lists no files and no checks (the done contract is empty)"]
     out = []
+    for c in checks:
+        name = c.get("check") or "?"
+        if c.get("kind") not in CHECK_KINDS:
+            out.append(f"golden: check {name!r} kind must be one of {', '.join(CHECK_KINDS)}")
+        elif c["kind"] in ("flow", "states", "scenario") and not c.get("path") and not c.get("run"):
+            out.append(f"golden: check {name!r} has no path to drive")
+        elif c["kind"] == "regression" and not (c.get("broken_run") and c.get("run")):
+            out.append(f"golden: regression {name!r} needs broken_run and run")
+        elif c["kind"] in ("eval", "redteam", "command") and not c.get("run"):
+            out.append(f"golden: check {name!r} has no run command")
     ignore = os.path.join(engine_dir(repo), "golden", ".gitignore")
     ignored = []
     if os.path.exists(ignore):
@@ -418,6 +484,17 @@ def run_check(repo: str) -> list[str]:
 
 # ---------------------------------------------------------------- dispatch
 
+CODEX_ACTIONS = {"spec": "planner", "mock": "planner", "reconcile": "planner", "ticket": "planner",
+                 "fix": "owner", "ship": "owner", "sweep": "sweeper", "review": "qa"}
+
+
+def codex_target(action: str, engine=ROOT) -> dict:
+    """Shared action defaults for chat requests and local CLI sessions, even on older projects."""
+    tiers = read_yaml(Path(engine) / "templates/engine/config.yaml")["models"]
+    tier = tiers["lite" if action == "fix" else "full"][CODEX_ACTIONS[action]]
+    return {"model": tier["codex"], "effort": tier.get("codex_effort", tier["effort"])}
+
+
 def dispatch(cfg: dict, deps: list[dict], role: str, department: str | None,
              platform: str | None, escalate: bool) -> str:
     mode = cfg.get("mode", "lite")
@@ -435,8 +512,10 @@ def dispatch(cfg: dict, deps: list[dict], role: str, department: str | None,
         if tier_role == "qa" and len(platforms) > 1:
             platform = platforms[1]
             because += ", QA on the other platform"
+    if tier_role == "sweeper" and not tiers.get("sweeper"):
+        tier_role, because = "qa", because + " (no sweeper tier set: using qa)"
     entry = tiers.get(tier_role) or {}
-    effort = entry.get("effort", "medium")
+    effort = entry.get(platform + "_effort", entry.get("effort", "medium"))
     if escalate:
         entry = tiers.get("planner") or entry
         effort = "high"
@@ -490,7 +569,40 @@ NOT_COUNTED = re.compile(
 )
 
 
-def counted_lines(numstat: str) -> tuple[int, int]:
+def size_config(repo: str) -> dict:
+    """Use only explicit Node test entries in the project's acceptance manifest."""
+    project = load_config(repo)
+    manifest = Path(engine_dir(repo)) / "golden/golden.yaml"
+    project["_test_drivers"] = []
+    if manifest.is_file() and not manifest.is_symlink():
+        for check in (read_yaml(manifest) or {}).get("checks") or []:
+            if not isinstance(check, dict) or check.get("kind") != "command":
+                continue
+            match = re.fullmatch(r"node --test (?:\./)?([\w-]+-checks/[\w.-]+\.[cm]?js)", str(check.get("run")))
+            if match:
+                project["_test_drivers"].append(match[1])
+    return project
+
+
+def counts_for_size(path: str, project: dict | None = None) -> bool:
+    """Exclude test code from size only. All paths still go through risk and scope checks."""
+    path = path.replace("\\", "/")
+    if NOT_COUNTED.search(path) or path in (project or {}).get("_test_drivers", ()):
+        return False
+    # Only treat root-level verify scripts as test drivers when the project
+    # already runs that directory and script type as its browser harness.
+    script = re.fullmatch(r"verify/[\w.-]+\.(cjs|mjs|js)", path)
+    if script:
+        commands = (project or {}).get("commands") or {}
+        for key in ("e2e", "e2e_full"):
+            driver = re.match(r"^node\s+(?:\./)?verify/[\w.-]+\.(cjs|mjs|js)(?:\s|$)",
+                              str(commands.get(key) or "").strip())
+            if driver and driver[1] == script[1]:
+                return False
+    return True
+
+
+def counted_lines(numstat: str, project: dict | None = None) -> tuple[int, int]:
     """Changed lines (added + removed) from `git diff --numstat`: (counted, not counted)."""
     counted = skipped = 0
     for line in numstat.splitlines():
@@ -498,7 +610,7 @@ def counted_lines(numstat: str) -> tuple[int, int]:
         if len(parts) < 3 or parts[0] == "-":
             continue
         n = int(parts[0]) + int(parts[1])
-        if NOT_COUNTED.search(parts[2].replace("\\", "/")):
+        if not counts_for_size(parts[2], project):
             skipped += n
         else:
             counted += n
@@ -508,9 +620,18 @@ def counted_lines(numstat: str) -> tuple[int, int]:
 
 # ---------------------------------------------------------------- worktrees
 
+def clone_conversion(repo):
+    """Keep frozen verifier bytes identical when Windows checkouts override the user's Git defaults."""
+    if os.name == "nt":
+        eol = git(repo, "config", "--get", "core.autocrlf", check=False).strip().lower()
+        if eol in ("false", "true", "input"):
+            return ["--config", "core.autocrlf=" + eol]
+    return []
+
+
 def git(repo: str, *args: str, check: bool = True) -> str:
     import subprocess
-    return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", repo, *args], check=check, capture_output=True, encoding="utf-8").stdout
 
 
 def worktree_root(repo: str, cfg: dict) -> str:
@@ -523,7 +644,7 @@ def worktree_root(repo: str, cfg: dict) -> str:
 
 
 def main_checkout(repo: str) -> str:
-    common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    common = os.path.normpath(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())
     return os.path.dirname(common) if os.path.basename(common) == ".git" else common
 
 
@@ -548,7 +669,7 @@ def list_worktrees(repo: str) -> list[dict]:
             cur = {}
             continue
         key, _, value = line.partition(" ")
-        cur[key] = value or True
+        cur[key] = os.path.normpath(value) if key == "worktree" else value or True
     return out
 
 
@@ -576,6 +697,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("help")
     sub.add_parser("init")
     sub.add_parser("check")
+    comparison = sub.add_parser("reconcile")
+    comparison.add_argument("--mock")
+    comparison.add_argument("--report-only", action="store_true", help="Always read-only")
+    sub.add_parser("queue").add_argument("--snapshot", help="repo-relative JSON list of Linear tickets")
     sub.add_parser("hours")
     sub.add_parser("scan-v1")
     ps = sub.add_parser("pr-size")
@@ -588,7 +713,7 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--slot", type=int, default=1)
     w.add_argument("--apply", action="store_true")
     d = sub.add_parser("dispatch")
-    d.add_argument("role", choices=ROLES)
+    d.add_argument("role", choices=ROLES + ("sweeper",))
     d.add_argument("--department")
     d.add_argument("--platform", choices=("claude", "codex"))
     d.add_argument("--escalate", action="store_true")
@@ -604,6 +729,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "help":
         print(modes_text())
         return 0
+
+    if args.cmd == "reconcile":
+        import gwstack_reconcile
+        return gwstack_reconcile.emit(repo, mock=args.mock)
 
     if args.cmd == "init":
         os.makedirs(os.path.join(engine_dir(repo), "golden", "files"), exist_ok=True)
@@ -624,6 +753,12 @@ def main(argv: list[str] | None = None) -> int:
         print("gwstack check: ok" if not problems else f"gwstack check: {len(problems)} problem(s)")
         return 1 if problems else 0
 
+    if args.cmd == "queue":
+        import gwstack_queue
+        result = gwstack_queue.decide(repo, args.snapshot)
+        print(json.dumps(result))
+        return int(result.get("error", False))
+
     if args.cmd == "dispatch":
         print(dispatch(load_config(repo), load_departments(repo), args.role,
                        args.department, args.platform, args.escalate))
@@ -637,8 +772,8 @@ def main(argv: list[str] | None = None) -> int:
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             print(f"gwstack: git diff failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
-        cfg = load_config(repo)
-        counted, skipped = counted_lines(numstat)
+        cfg = size_config(repo)
+        counted, skipped = counted_lines(numstat, cfg)
         target, cap = cfg["limits"]["pr_lines"], cfg["limits"]["pr_max_lines"]
         verdict = "split it" if counted > cap else ("ok" if counted <= target else "over target, under the limit")
         print(f"pr-size: {counted} counted lines (target {target}, limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
@@ -652,8 +787,9 @@ def main(argv: list[str] | None = None) -> int:
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             print(f"gwstack: git show failed: {getattr(exc, 'stderr', exc)}", file=sys.stderr)
             return 2
-        counted, skipped = counted_lines(numstat)
-        cap = load_config(repo)["limits"]["commit_lines"]
+        cfg = size_config(repo)
+        counted, skipped = counted_lines(numstat, cfg)
+        cap = cfg["limits"]["commit_lines"]
         verdict = "ok" if counted <= cap else "split it into smaller commits"
         print(f"commit-size: {counted} counted lines (limit {cap}); {skipped} test, fixture or generated lines not counted: {verdict}")
         return 1 if counted > cap else 0
@@ -719,7 +855,7 @@ def modes_text() -> str:
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
         text = fh.read()
     start, end = text.index("<!-- modes:start -->"), text.index("<!-- modes:end -->")
-    return "gwstack run modes\n" + text[start + len("<!-- modes:start -->"):end].strip()
+    return "gwstack commands\n" + text[start + len("<!-- modes:start -->"):end].strip()
 
 
 def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str) -> int:
@@ -755,7 +891,9 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
 
         main = norm(main_checkout(repo))
         wanted = {norm(x) for x in slots.values()}
-        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) != main]
+        protected = {main, norm(repo)}
+        cwd = norm(os.getcwd())
+        trees = [w for w in list_worktrees(repo) if norm(w["worktree"]) not in protected]
         removed = kept = 0
         for w in trees:
             path = w["worktree"]
@@ -763,21 +901,32 @@ def worktree_cmd(p: argparse.ArgumentParser, args: argparse.Namespace, repo: str
             if norm(path) in wanted:
                 print(f"in use  {path}  [{branch}]")
                 continue
-            why = worktree_verdict(path)
+            if w.get("locked"):
+                why = "locked worktree"
+            elif cwd == norm(path) or cwd.startswith(norm(path) + os.sep):
+                why = "current working directory"
+            else:
+                why = worktree_verdict(path)
             if args.action == "list":
                 print(f"{'keep' if why else 'spare':7} {path}  [{branch}]" + (f"  # {why}" if why else ""))
             elif why:
                 kept += 1
                 print(f"keep    {path}  # {why}")
             elif args.apply:
-                git(repo, "worktree", "remove", path)
+                try:
+                    git(repo, "worktree", "remove", path)
+                except subprocess.CalledProcessError as exc:
+                    kept += 1
+                    print(f"keep    {path}  # could not remove: {(exc.stderr or str(exc)).strip()}")
+                    continue
                 removed += 1
                 print(f"removed {path}")
             else:
                 removed += 1
                 print(f"would remove {path}  [{branch}]")
         if args.action == "prune":
-            git(repo, "worktree", "prune")
+            if args.apply:
+                git(repo, "worktree", "prune")
             done = "removed" if args.apply else "would remove (dry run; --apply after the owner's yes)"
             print(f"worktree prune: {removed} {done}, {kept} kept with work in them; branches are never deleted")
         return 0

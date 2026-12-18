@@ -1,6 +1,16 @@
-# .engine/golden/golden.yaml: the owner's own sample inputs and what each must end as.
-# The run is not done until every file here passes the whole path in the real UI
-# (skills/gwstack-qa section Golden acceptance). Setup asks the owner for these files.
+# .engine/golden/golden.yaml: the DONE CONTRACT. Everything that must be true before the owner's manual QA.
+# "Golden" is a framework word: what goes in here differs per project. /spec writes it from the PRD,
+# /ship and /sweep add to it as they find new reachable states, and the run is not done until every
+# entry passes (skills/gwstack-qa section Golden acceptance). Two lists:
+#   files:  the owner's own sample inputs and what each must end as, driven through the real UI
+#   checks: anything else that must pass: flows, state coverage, evals, red-team suites, UX checks
+#
+# Examples of a contract:
+#   PDF import:  every real PDF goes upload -> check -> accept -> saved with the right values (files);
+#                every misread or read error has a screen that explains it and lets the user fix it (states);
+#                the pipeline eval passes (eval).
+#   Help site:   every page and every transition between guides and release notes works (flow, ux);
+#                the chatbot passes its answer evals and its red-team suite (eval, redteam).
 #
 # Real files (real people, real pay, real customers) never go into git: keep them in
 # .engine/golden/files/ on the machine that runs gwstack; that folder is gitignored.
@@ -20,3 +30,27 @@ files:
       period: ""
       total_hours: ""
     notes: ""
+
+# Full ship requires a run command per entry or commands.golden with a {case} selector.
+# Regression example. The control exits 42 only if it observes the intended broken behavior.
+#   - check: retry creates one saved row
+#     kind: regression
+#     broken_run: "node tests/retry.js --broken-fixture"
+#     run: "node tests/retry.js"
+# Everything else the contract needs. kind: flow | states | scenario | eval | redteam | command | ux | regression
+checks:
+  - check: every page reachable from the nav loads and works end to end
+    kind: flow
+    path: [every route in the app]
+  - check: every reachable error or edge state has a screen with a way forward   # e.g. a read error with no UI to fix it fails this
+    kind: states
+    path: [list each state, or "all states found by the sweep's state inventory"]
+  - check: no layout shift, snap or stray bar during any transition               # skills/sweep section Motion
+    kind: ux
+    path: [every transition between screens and states]
+  # - check: pipeline eval
+  #   kind: eval
+  #   run: "python3 <engine>/scripts/gwstack_pipeline_eval.py run --repo ."
+  # - check: chatbot red-team suite
+  #   kind: redteam
+  #   run: "npm run redteam"

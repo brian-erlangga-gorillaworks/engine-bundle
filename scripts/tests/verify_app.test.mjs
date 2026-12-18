@@ -27,6 +27,11 @@ function cliEnv(extra, ...args) {
 
 const cli = (...args) => cliEnv({}, ...args);
 
+// A stopped command shell alone does not tell us whether its server also exited.
+async function assertServerStopped(url) {
+  await assert.rejects(fetch(url, { signal: AbortSignal.timeout(3000) }), (err) => err.cause?.code === "ECONNREFUSED");
+}
+
 before(() => {
   const base = "http://127.0.0.1:{port}";
   fs.writeFileSync(path.join(work, "verify.config.json"), JSON.stringify({
@@ -154,7 +159,7 @@ test("two runs side by side get their own port and data", (t) => {
   assert.equal(fs.existsSync(path.join(work, "data-pb")), false);
 });
 
-test("a crashed browser session is replaced cleanly, and down leaves nothing running", (t) => {
+test("a crashed browser session is replaced cleanly, and down leaves nothing running", async (t) => {
   t.after(() => cli("down", "--run", "crash"));
   const first = cli("up", "--run", "crash");
   assert.equal(first.code, 0, JSON.stringify(first.json));
@@ -166,22 +171,30 @@ test("a crashed browser session is replaced cleanly, and down leaves nothing run
   const next = JSON.parse(fs.readFileSync(path.join(work, ".session-crash.json"), "utf8"));
   const down = cli("down", "--run", "crash");
   assert.equal(down.code, 0, JSON.stringify(down.json));
+  await assertServerStopped(first.json.url);
+  await assertServerStopped(again.json.url);
   for (const pid of [next.daemon.pid, ...next.processes.map((p) => p.pid), ...session.processes.map((p) => p.pid)]) {
+    if (process.platform !== "linux") {
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      continue;
+    }
     let state = "gone";
     try { state = fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0]; } catch { /* gone */ }
     assert.ok(state === "gone" || state === "Z", `pid ${pid} still running (${state})`);
   }
 });
 
-test("a start command that backgrounds the server and exits still counts as up", (t) => {
+test("a start command that backgrounds the server and exits still counts as up", async (t) => {
   const dir = path.join(work, "bg");
   fs.mkdirSync(dir, { recursive: true });
   const cfg = JSON.parse(fs.readFileSync(path.join(work, "verify.config.json"), "utf8"));
-  cfg.start = [{ name: "app", cmd: `${cfg.start[0].cmd} > /dev/null 2>&1 &` }];
+  const command = cfg.start[0].cmd;
+  cfg.start[0].cmd = process.platform === "win32" ? `start "" /b ${command} >nul 2>&1` : `${command} > /dev/null 2>&1 &`;
   fs.writeFileSync(path.join(dir, "verify.config.json"), JSON.stringify(cfg));
   const bg = (...args) => cliEnv({ VERIFY_APP_CONFIG: path.join(dir, "verify.config.json") }, ...args);
   t.after(() => bg("down"));
-  assert.equal(bg("up", "--run", "bg").code, 0);
+  const up = bg("up", "--run", "bg");
+  assert.equal(up.code, 0, JSON.stringify(up.json) + up.stderr);
   const doc = bg("doctor");
   assert.equal(doc.code, 0, JSON.stringify(doc.json));
   assert.equal(bg("trace", "start").code, 0);
@@ -189,6 +202,7 @@ test("a start command that backgrounds the server and exits still counts as up",
   const down = bg("down");
   assert.equal(down.code, 0, JSON.stringify(down.json));
   assert.deepEqual(down.json.stopped.sort(), ["app", "browser"]);
+  await assertServerStopped(up.json.url);
 });
 
 test("run ids that could escape their folder are refused", () => {
