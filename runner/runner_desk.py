@@ -32,6 +32,7 @@ import desk_owner
 import desk_pdf_loop
 import desk_pdf_run
 import desk_pdf_environment
+import desk_control
 import desk_guard_decision
 import desk_pr_status
 import desk_delivery_readiness as readiness
@@ -131,6 +132,10 @@ class Desk:
         self.pdf_loop = desk_pdf_loop.Loop(Path(db).with_name('pdf-browser-rounds.sqlite3'))
         self.project_builds = desk_project.ProjectBuilds(self.registry, self.runs)
         self.pdf_run = desk_pdf_run.Run()
+        # Data for the Build & tests lifecycle of any configured project: preflight, confirm, holds,
+        # decisions and live run. See docs/north-star-control-api.md.
+        self.control = desk_control.Control(desk_control.Projects(Path(db).with_name('projects.json')),
+                                            fleet=self.fleet_view)
         self.builds = desk_build.Builds(self.registry,self.runs)
         self.notes_setups=desk_notes_setup.Setups(self)
         self.delivery = Delivery(self.registry,self.runs)
@@ -183,6 +188,15 @@ class Desk:
     def project_action(self,packet):
         key=self.selected_project(packet.get('project'))
         op=packet.get('op')
+        if key==readiness.PDF and op in ('run-limits','run-limits-set'):
+            if op=='run-limits' and set(packet)!={'op','project'} or op=='run-limits-set' and set(packet)!={'op','project','limits'}:
+                raise ValueError()
+            try:
+                return dict(project=key,limits=self.pdf_run.limits(packet.get('limits')))
+            except ValueError:
+                raise
+            except Exception:
+                return dict(project=key,limits=None,error='minisforum4 did not answer. Try again.')
         if key==readiness.PDF and op in ('run-start','run-pause','run-status'):
             # Owner-approved full run on minisforum4 (2026-12-18). Fixed scripts only, see desk_pdf_run.
             if set(packet)!={'op','project'}:
@@ -253,6 +267,8 @@ class Desk:
                 return desk_limits.routing.local_usage(desk_limits.HOME,PDF_ROOT.parent)
             except (ValueError,TypeError,KeyError,OSError,AttributeError):
                 return dict(error='unavailable')
+        if path.startswith('control/'):
+            return self.control.view(self.selected_project(path.partition('/')[2]))
         if path=='diagnostics':
             return self.builds.metrics.view()
         if path == 'workspace':
@@ -418,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({},404)
 
     def do_POST(self):
-        if (not self.allowed() or self.headers.get('X-Desk')!='draft' or self.path not in ('/api/owner-review','/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits','/api/fleet','/api/verify','/api/app-check','/api/reserve','/api/deliver','/api/local','/api/sign-in-status','/api/account','/api/sign-in','/api/launch','/api/notes-health','/api/build')
+        if (not self.allowed() or self.headers.get('X-Desk')!='draft' or self.path not in ('/api/owner-review','/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits','/api/fleet','/api/verify','/api/app-check','/api/reserve','/api/deliver','/api/local','/api/sign-in-status','/api/account','/api/sign-in','/api/launch','/api/notes-health','/api/build','/api/control')
                 or self.headers.get('Content-Type')!='application/json'):
             return self.respond({},403)
         try:
@@ -466,6 +482,18 @@ class Handler(BaseHTTPRequestHandler):
                             return self.respond(dict(error='busy'))
                         return self.respond(desk.pdf_loop.start())
                 return self.respond(desk.scope_reviews.action(packet,windows))
+            if self.path=='/api/control':
+                desk=self.server.desk
+                if not self.headers.get('Origin') or not desk_reviewer.local_owner(self):
+                    return self.respond(dict(error='owner'))
+                desk.selected_project(packet.get('project'))
+                try:
+                    return self.respond(desk.control.action(packet))
+                except desk_control.Invalid as exc:
+                    return self.respond(dict(error=str(exc)))
+                except Exception:
+                    # A missing answer to start is never proof that nothing launched.
+                    return self.respond(dict(error='uncertain' if packet.get('op')=='start' else 'unreachable'))
             if self.path in ('/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits'):
                 if (not self.headers.get('Origin') or not self.server.desk.runs.enabled
                         or not desk_reviewer.local_owner(self)):

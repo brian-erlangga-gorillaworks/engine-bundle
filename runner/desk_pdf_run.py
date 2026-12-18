@@ -50,19 +50,22 @@ mine=[a for a in status.get('agents') or [] if (a.get('started_at') or '')>=(sta
 def mar(t):return ids.get(t,t if str(t).startswith('MAR-') else None)
 run_id='pdf-'+(os.path.basename(logs[-1])[5:-4] if logs else 'run')
 live=[a for a in mine if a.get('state') not in ('done','cancelled','canceled','failed','ended') and mar(a.get('ticket'))]
-ledger=[dict(launched=True,spell='review' if a.get('role')=='qa' else 'ship',ticket=mar(a.get('ticket')),run=run_id,
+def reviewer(a):return bool(_re.search(r'review',str(a.get('id','')))) or str(a.get('note','')).lower().startswith('fresh qa review')
+# The steward keeps waiting PRs green and current (skills/ship 5); it is not an independent review.
+import re as _re
+ledger=[dict(launched=True,spell='ship',ticket=mar(a.get('ticket')),run=run_id,
              at=a.get('started_at'),model=a.get('model',''),outcome=('done' if a.get('state')=='done' else 'failed' if a.get('state') in ('failed','blocked') else None),
-             verdict=None,head=None) for a in mine if mar(a.get('ticket'))]
+             verdict=None,head=None) for a in mine if mar(a.get('ticket')) and not reviewer(a) and 'steward' not in str(a.get('id',''))]
 # PRs this run opened into feature/mar-581: real review verdicts, CI results and merges.
 import re as _re
 prs=[]
 try:
     out=subprocess.run(['gh','pr','list','-R','Gorilla-Works/FBO','--base','feature/mar-581','--state','all','--limit','60',
-        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup'],
+        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup,comments'],
         capture_output=True,text=True,timeout=40).stdout
     prs=json.loads(out or '[]')
 except Exception:pass
-since=time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(os.path.getctime(logs[-1]))) if logs else ''
+since=(status.get('run',{}).get('started_at') or '2026-12-18T04:48:00Z')
 prs=[pr for pr in prs if (pr.get('createdAt') or '')>=since]
 reviews=[];checks_all=[]
 for pr in prs:
@@ -81,13 +84,73 @@ for pr in prs:
     checks_all.append(ci)
     if pr.get('state')=='MERGED':
         reviews.append(dict(ticket=t,run=run_id,head=pr.get('headRefOid'),integrated=pr.get('mergedAt'),verdict='clean',pr=pr.get('number')))
+prticket={}
+for pr in prs:
+    m=_re.search(r'MAR-\d+',pr.get('title',''))
+    if m:prticket[str(pr.get('number'))]=m.group(0)
+def counts_from(text):
+    low=text.lower()
+    nb=sum(int(x) for x in _re.findall(r'(\d+)\s+blocking',low));nf=sum(int(x) for x in _re.findall(r'(\d+)\s+(?:follow-?ups?|non-blocking|nits?|polish)',low))
+    return nb,nf
+def items(nb,nf,title,evidence):
+    return [dict(level='red',title=title if i==0 else 'Blocking finding',evidence=evidence) for i in range(nb)]+[dict(level='blue',title='Follow-up',evidence=evidence) for _ in range(nf)]
+# Verdict comments on the run's PRs (QA reviews and the owner-PC real-file checks).
+for pr in prs:
+    t=prticket.get(str(pr.get('number')))
+    if not t:continue
+    for c in pr.get('comments') or []:
+        b=c.get('body') or ''
+        v=_re.search(r'\*\*Verdict:\s*(PASS|FAIL|INCONCLUSIVE)\b\.?\*\*\s*(.*)',b)
+        if not v:continue
+        kind=v.group(1);why=_re.sub(r'\s+',' ',v.group(2)).strip()
+        why=(why.split('However,',1)[-1].strip() or why)[:220]
+        source='Real-file check' if b.startswith('Real-file check') else 'QA review'
+        nb,nf=counts_from(b)
+        if kind=='FAIL':nb=max(nb,1)
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=c.get('createdAt'),head=pr.get('headRefOid'),model=source,
+            outcome='done' if kind!='INCONCLUSIVE' else None,verdict={'PASS':'clean','FAIL':'changes'}.get(kind),
+            roundFindings=items(nb,nf,why or source+' failed',source) if kind!='INCONCLUSIVE' else None,pr=pr.get('number')))
+# QA round comments on the run's PRs: "QA round N at <sha>: clean|not clean", findings marked blocking or follow-up.
+qa_tickets=set()
+for pr in prs:
+    t=prticket.get(str(pr.get('number')))
+    if not t:continue
+    for c in pr.get('comments') or []:
+        b=c.get('body') or ''
+        m=_re.match(r'\s*QA round (\d+) at ([0-9a-f]{7,40}):\s*(not clean|clean)',b)
+        if not m:continue
+        qa_tickets.add(t)
+        red=[x.strip() for x in _re.findall(r'(?im)^\s*(?:[-*]\s*)?(?:\*\*)?blocking(?: finding)?(?:\*\*)?:\s*(.+)$',b)]
+        blue=[x.strip() for x in _re.findall(r'(?im)^\s*(?:[-*]\s*)?(?:\*\*)?(?:non-blocking )?follow-?up(?:\*\*)?:\s*(.+)$',b)]
+        clean=m.group(3)=='clean'
+        if not clean and not red:red=['Not clean (see the QA comment)']
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=c.get('createdAt'),head=m.group(2),model='QA review',
+            outcome='done',verdict='clean' if clean else 'changes',pr=pr.get('number'),
+            roundFindings=[dict(level='red',title=x[:200],evidence='QA round '+m.group(1)) for x in red]+
+                          [dict(level='blue',title=x[:200],evidence='QA round '+m.group(1)+', non-blocking follow-up') for x in blue]))
+# Independent reviewer agents: one round per ticket they name.
+for a in mine:
+    if not reviewer(a):continue
+    note=str(a.get('note') or '')
+    named=[prticket.get(n) for n in _re.findall(r'#(\d{3,5})',note)]+[mar(x) for x in _re.findall(r'\b([A-Z]{1,2}\d{1,4}|MAR-?\d+)\b',note)]+[mar(a.get('ticket'))]
+    seen=[]
+    for t in named:
+        if t and t.startswith('MAR-') and t not in seen:seen.append(t)
+    done=a.get('state')=='done'
+    low=note.lower();nb,nf=counts_from(note)
+    clean=done and not nb and bool(_re.search(r'no findings|\bclean\b|all green',low))
+    for t in seen:
+        if done and t in qa_tickets:continue  # its QA round comment on the PR is the record
+        ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),live=a.get('state')=='working',
+            outcome='done' if done else None,verdict=('clean' if clean else 'changes' if done and nb else None),
+            roundFindings=(items(nb,nf,note[:200],'Reviewer note') if done and (clean or nb) else None)))
 ledger.sort(key=lambda x:x.get('at') or '')
 tickets=sorted({x['ticket'] for x in ledger})
 orbit=dict(job=dict(run=run_id,state='running' if procs else 'stopped'),
   tracker=dict(run=run_id,assignments={t:[t] for t in tickets},tasks=tickets,needs={}),
   info=dict(checked=time.time(),active=run_id if procs else None,paused=os.path.exists(st+'/paused'),head=head.split(' ')[0],
     phase='ship',history=[dict(run=run_id)],ledger=ledger,ticketRounds=[],ticketReviews=reviews,engine='',prs=len(prs),
-    activity=dict(agents=[dict(role='review' if a.get('role')=='qa' else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
+    activity=dict(agents=[dict(role='review' if reviewer(a) else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
                   cycle=len(ledger),checks=('failed' if 'failed' in checks_all else 'running' if 'running' in checks_all else 'passed' if checks_all else 'unknown'),findings=[],findingsCurrent=False)))
 followups=[f.get('text','')[:200] for f in (status.get('followups') or [])][-6:]
 print(json.dumps(dict(running=bool(procs),log=os.path.basename(logs[-1]) if logs else '',tail=tail[-1200:],
@@ -118,11 +181,61 @@ print(json.dumps(dict(paused=True)))
 '''
 
 
+
+# Run limits on minisforum4: per-department parallel and swarm.max_agents in the lead checkout
+# (local, skip-worktree). The lead reads them on its next queue call. Values arrive as validated ints.
+LIMITS = r"""
+import json,os,re,shutil,time
+L=os.path.expanduser('~/pdf-run/FBO-lead');E=L+'/.engine'
+d=open(E+'/departments.yaml').read();c=open(E+'/config.yaml').read()
+want=WANT
+if want:
+    stamp=time.strftime('%Y%m%d-%H%M%S')
+    shutil.copy(E+'/departments.yaml',os.path.expanduser('~/pdf-run/departments.yaml.bak-'+stamp))
+    shutil.copy(E+'/config.yaml',os.path.expanduser('~/pdf-run/config.yaml.bak-'+stamp))
+    for name,n in want['departments'].items():
+        d=re.sub(r'(name:\s*'+re.escape(name)+r'\b[\s\S]*?parallel:\s*)\d+',lambda m:m.group(1)+str(n),d,count=1)
+    c=re.sub(r'(max_agents:\s*)\d+',lambda m:m.group(1)+str(want['max_agents']),c,count=1)
+    open(E+'/departments.yaml','w').write(d);open(E+'/config.yaml','w').write(c)
+cap=8
+try:
+    cap=int(re.search(r'^MAX_PARALLEL\s*=\s*(\d+)',open(os.path.expanduser('~/pdf-run/engine/scripts/gwstack.py')).read(),re.M).group(1))
+except Exception:pass
+deps={n:int(v) for n,v in re.findall(r'name:\s*(\w+)[\s\S]*?parallel:\s*(\d+)',d)}
+m=re.search(r'max_agents:\s*(\d+)',c)
+print(json.dumps(dict(departments=deps,max_agents=int(m.group(1)) if m else None,department_cap=cap,agent_cap=12)))
+"""
+DEPARTMENTS = ('reader', 'service', 'web', 'qa')
+
+
+def limits_code(want=None):
+    if want is not None:
+        deps = want.get('departments')
+        if set(want) != {'departments', 'max_agents'} or not isinstance(deps, dict) or set(deps) - set(DEPARTMENTS):
+            raise ValueError('limits')
+        for v in [*deps.values(), want['max_agents']]:
+            if type(v) is not int:
+                raise ValueError('limits')
+        if not all(1 <= v <= 8 for v in deps.values()) or not 1 <= want['max_agents'] <= 12:
+            raise ValueError('limits')
+        want = dict(departments={k: int(v) for k, v in deps.items()}, max_agents=int(want['max_agents']))
+    return LIMITS.replace('WANT', json.dumps(want) if want else 'None')
+
+
+CACHE = __import__('pathlib').Path.home() / '.gwstack-runner' / 'desk' / 'pdf-run-cache.json'
+
+
 class Run:
     def __init__(self, arc=desk_stage_notes.arc):
         self.arc = arc
         self.lock = threading.Lock()
         self.cache = None
+        # Last good snapshot survives dashboard restarts, so the page never starts blank.
+        try:
+            self.cache = json.loads(CACHE.read_text(encoding='utf8'))
+        except Exception:
+            pass
+        threading.Thread(target=self.view, kwargs=dict(fresh=True), daemon=True).start()
 
     def _call(self, code):
         return json.loads(self.arc(code, timeout=120, file_stdio=True, host=HOST))
@@ -133,7 +246,17 @@ class Run:
                 try:
                     data = self._call(STATUS)
                     self.cache = dict(at=time.time(), data=data)
+                    try:
+                        CACHE.parent.mkdir(parents=True, exist_ok=True)
+                        CACHE.write_text(json.dumps(self.cache), encoding='utf8')
+                    except Exception:
+                        pass
                 except Exception:
+                    try:
+                        import traceback
+                        CACHE.with_name('pdf-run-error.txt').write_text(time.ctime() + '\n' + traceback.format_exc(), encoding='utf8')
+                    except Exception:
+                        pass
                     return dict(host=HOST, state='unknown', reason='Could not reach minisforum4. Check the Arc connection.')
             data = self.cache['data']
         return self._shape(data)
@@ -161,6 +284,9 @@ class Run:
         reply = self._call('BRIEF=' + repr(BRIEF) + '\n' + START)
         self.cache = None
         return dict(self.view(fresh=True), started=reply.get('started'))
+
+    def limits(self, want=None):
+        return dict(host=HOST, **self._call(limits_code(want)))
 
     def pause(self):
         self._call(PAUSE)

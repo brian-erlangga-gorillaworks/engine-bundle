@@ -109,7 +109,27 @@ class BuildTests(unittest.TestCase):
         self.addCleanup(self.wait)
 
     def op(self,name,**kw):
+        if name=='guidance' and 'host' not in kw:
+            # The dashboard binds guidance to the machine and assignment revision it showed.
+            kw.update(host=build.HOST,rev=self.r.read()['rev'])
         return self.b.action(dict(project=build.NOTES,op=name,**kw))
+
+    def test_guidance_bound_to_machine_and_assignment_revision(self):
+        rev=self.r.read()['rev']
+        with self.assertRaisesRegex(build.Blocked,'invalid'):
+            self.b.action(dict(project=build.NOTES,op='guidance',revision=0,text='No binding'))
+        with self.assertRaisesRegex(build.Blocked,'changed'):
+            self.op('guidance',revision=0,text='Other machine',host='minisforum3',rev=rev)
+        # The assignment moved after the dialog opened: the old packet is refused and nothing is stored.
+        self.r.save(rev,[dict(self.row,host='minisforum3')],{build.SCOPE})
+        with self.assertRaisesRegex(build.Blocked,'changed'):
+            self.op('guidance',revision=0,text='Stale tab',host=build.HOST,rev=rev)
+        self.assertEqual(self.b.view()['guidance']['revision'],0)
+        # With no assignment at all, the default host must not accept it either.
+        self.r.save(rev+1,[],{build.SCOPE})
+        with self.assertRaisesRegex(build.Blocked,'changed'):
+            self.op('guidance',revision=0,text='Unassigned',host=build.HOST,rev=rev+2)
+        self.assertEqual(self.b.view()['guidance']['revision'],0)
 
     def wait(self):
         self.fake.finish.set()

@@ -48,4 +48,6 @@ def describe(db):
 
 
 def has_other_target(route):
-    return bool(route['targets']) and (len(route['targets'])!=1 or not route['targets'][0]['release'])
+    # Exactly one installed assignment may receive work. With none, a stale tab must not fall back
+    # to the default release host.
+    return len(route['targets'])!=1 or not route['targets'][0]['release']

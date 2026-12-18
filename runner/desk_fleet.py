@@ -183,8 +183,7 @@ class Registry:
             if 'model' in m:
                 self.validate_slot(m['host'],m['profile'],m.get('slot','primary'))
                 choices = MODELS.get(str(m['profile']), {})
-                if (not isinstance(m['model'],str) or m['effort'] not in choices.get(m['model'],())
-                        or m['paused'] is not True):
+                if not isinstance(m['model'],str) or m['effort'] not in choices.get(m['model'],()):
                     raise ValueError('Unsupported preference')
             seen.add(m['host'])
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -193,6 +192,10 @@ class Registry:
             before = {m['host']: m for m in old}
             after = {m['host']: m for m in machines}
             changed = {h for h in HOSTS if before.get(h) != after.get(h)}
+            # A running assignment is saved unpaused by its owner. Resending it unchanged is not an edit,
+            # so other machines stay editable. Any edited modeled row must still be saved paused.
+            if any('model' in after[h] and after[h]['paused'] is not True for h in changed if h in after):
+                raise ValueError('Unsupported preference')
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if 'manual' in tables and any(h in changed for h, in db.execute('SELECT host FROM manual WHERE until>?',(time.time(),))):
                 raise RuntimeError('Reserved for SSH')

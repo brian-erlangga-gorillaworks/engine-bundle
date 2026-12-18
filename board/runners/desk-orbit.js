@@ -896,7 +896,7 @@ function reviewRounds(info){
  const rounds=[],numbers={sweep:0,review:0};
  for(const s of info.ledger||[]){
   if(!s.launched||!['sweep','review'].includes(s.spell))continue;
-  const kind=s.spell,number=++numbers[kind],name=(kind==='review'?'Review ':'Sweep ')+number;
+  const kind=s.spell,slot=kind==='review'&&s.ticket?'review:'+s.ticket:kind,number=numbers[slot]=(numbers[slot]||0)+1,name=(kind==='review'?'Review ':'Sweep ')+number;
   const partial=!!s.timedOut||(kind==='sweep'?s.outcome!=='done'||typeof s.clean!=='boolean':!['changes','clean'].includes(s.verdict));
   const items=Array.isArray(s.roundFindings)?s.roundFindings.map(f=>({...f})):null;
   const counts={red:0,yellow:0,blue:0,polish:0,unknown:0};
@@ -906,8 +906,9 @@ function reviewRounds(info){
    counts[Object.hasOwn(counts,level)?level:'unknown']++;
   }else counts.unknown=total||0;
   const summary=Object.keys(counts).filter(k=>counts[k]).map(k=>roundNames[k]+' '+counts[k]).join(' · ')||
-   (total===0&&!partial?'No findings':'No confirmed count');
-  const status=s.timedOut?'Timed out':partial?'Incomplete':kind==='review'?(s.verdict==='clean'?'Clean':'Changes requested'):s.clean?'Clean':'Findings';
+   (total===0&&!partial?'No findings':kind==='review'&&partial&&!s.timedOut&&s.outcome==null&&s.live?'Reviewing now':'No confirmed count');
+  const running=kind==='review'&&partial&&!s.timedOut&&s.outcome==null&&s.live;
+  const status=s.timedOut?'Timed out':running?'In review':partial?'Incomplete':kind==='review'?(s.verdict==='clean'?'Clean':'Changes requested'):s.clean?'Clean':'Findings';
   rounds.push({ticket:s.ticket,risk:s.risk,name:s.repairReview?name+' · Repair':s.ticket&&/^[A-Za-z0-9_-]{1,48}$/.test(s.ticket)?name+' · '+s.ticket:name,kind,number,partial,items,counts,total,summary,status,head:s.head||'',seconds:s.seconds});
  }
  return rounds;
@@ -941,7 +942,7 @@ function roundChart(info,esc,assignments){
   const label=r.name+' · '+r.status+' · '+r.summary;
   return '<button data-round="'+index+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
    '<b>'+(r.partial&&!r.total?'–':r.total??'–')+(r.partial?'*':'')+'</b><svg aria-hidden="true" viewBox="0 0 22 66">'+stack+
-   '<path d="M1 65H21" stroke="currentColor"/></svg><span>'+(r.kind==='review'?'R':'S')+r.number+'</span></button>';
+   '<path d="M1 65H21" stroke="currentColor"/></svg><span>'+(r.kind==='review'&&r.ticket?esc(String(r.ticket).replace(/^MAR-/,''))+' ':'')+(r.kind==='review'?'R':'S')+r.number+'</span></button>';
  }).join('');
  const key=Object.entries(roundNames).filter(([k])=>!['polish','unknown'].includes(k)||rounds.some(r=>r.counts[k]))
   .map(([k,n])=>'<span><i class="rc-'+k+'"></i>'+n+'</span>').join('');
