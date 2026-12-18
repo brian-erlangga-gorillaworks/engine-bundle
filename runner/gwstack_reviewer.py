@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import os
 import re
@@ -36,6 +37,23 @@ SCHEMA = {
     "required": ["head", "branch", "verdict", "summary", "patterns", "risk", "findings"],
     "additionalProperties": False,
 }
+
+
+def _bounded(schema):
+    """The same schema with the limits _valid enforces. Claude Code retries until output satisfies
+    its schema, so a verdict a few characters too long is rewritten rather than discarded. The
+    unbounded SCHEMA stays for Codex output schemas, whose strict mode may reject length keywords."""
+    bounded = json.loads(json.dumps(schema))
+    props = bounded["properties"]
+    props["summary"].update(minLength=1, maxLength=MAX_SUMMARY)
+    props["findings"]["maxItems"] = 50
+    row = props["findings"]["items"]["properties"]
+    row["title"].update(minLength=1, maxLength=160)
+    row["evidence"].update(minLength=1, maxLength=400)
+    return bounded
+
+
+CLAUDE_SCHEMA = _bounded(SCHEMA)
 PROMPT = f"""Act as an independent staff engineer responsible for finding defects before release.
 Independently review the entire supplied change at the exact feature branch and commit.
 Always return findings, [] when none. Red means a release blocker such as data loss or a broken
@@ -211,7 +229,7 @@ async def review(cfg: dict, branch: str, head: str, budget_usd: float) -> dict:
                 claude.invoke, cfg, prompt, model=model, effort=effort, system_prompt=PROMPT, add_dirs=added,
                 tools=["Read", "Glob", "Grep"], phase="review",
                 disallowed_tools=[f"Read(./.engine/{path})" for path in EXCLUDED],
-                max_turns=turns, max_budget_usd=budget_usd, schema=SCHEMA)
+                max_turns=turns, max_budget_usd=budget_usd, schema=CLAUDE_SCHEMA)
     except _Unavailable as exc:
         return step("review_unavailable", str(exc))
     except Exception as exc:

@@ -152,7 +152,7 @@ class ClaudeBackendTest(unittest.TestCase):
         bounded = codex._claude_schema("review")
         self.assertEqual(bounded["properties"]["summary"]["maxLength"], qa.MAX_SUMMARY)
         self.assertEqual(bounded["properties"]["findings"]["maxItems"], 50)
-        self.assertNotIn("maxLength", qa.SCHEMA["properties"]["summary"])  # the comparator path is unchanged
+        self.assertNotIn("maxLength", qa.SCHEMA["properties"]["summary"])  # Codex output schemas stay unbounded
         self.assertEqual(codex._claude_schema("ship"), codex.schema("ship"))
         report = {"head": "h", "branch": "b", "verdict": "clean", "summary": "x" * 1001, "patterns": [],
                   "risk": "low", "findings": []}

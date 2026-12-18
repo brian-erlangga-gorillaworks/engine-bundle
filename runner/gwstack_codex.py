@@ -56,24 +56,8 @@ def _claude_worker(cfg):
 
 
 def _claude_schema(phase):
-    """Claude Code retries until its output satisfies the schema, so state the validator's limits there.
-
-    A live review returned a clean verdict with a 1006-character summary and was discarded by
-    gwstack_reviewer._valid, which allows 1000. Only the Claude backend gets these bounds.
-    """
-    base = schema(phase)
-    if phase != "review":
-        return base
-    import copy
-    bounded = copy.deepcopy(base)
-    props = bounded["properties"]
-    props["summary"] = dict(props["summary"], minLength=1, maxLength=qa.MAX_SUMMARY)
-    findings = props["findings"]
-    findings["maxItems"] = 50
-    row = findings["items"]["properties"]
-    row["title"] = dict(row["title"], minLength=1, maxLength=160)
-    row["evidence"] = dict(row["evidence"], minLength=1, maxLength=400)
-    return bounded
+    """Claude Code retries until its output satisfies the schema, so reviews get the validator's limits."""
+    return qa.CLAUDE_SCHEMA if phase == "review" else schema(phase)
 
 
 def _keep_claude_report(cfg, phase, report, text):

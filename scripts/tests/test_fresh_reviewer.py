@@ -129,7 +129,8 @@ class FreshReviewerTest(unittest.TestCase):
             self.assertIn("Read(./.engine/golden/files/**)", opts["disallowed_tools"])
             for key in ("resume", "continue_conversation", "plugins", "agents", "hooks", "mcp_servers"):
                 self.assertFalse(opts.get(key))
-            self.assertEqual(opts["schema"], reviewer.SCHEMA)
+            self.assertEqual(opts["schema"], reviewer.CLAUDE_SCHEMA)
+        self.assertEqual(opts["schema"]["properties"]["summary"]["maxLength"], reviewer.MAX_SUMMARY)
 
     def test_origin_only_base_and_default_qa(self):
         self.cfg["base_branch"] = "release"
