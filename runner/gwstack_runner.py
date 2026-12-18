@@ -397,6 +397,11 @@ def budget_left(cfg: dict) -> float:
     return int(left) if cfg.get("provider") == "codex" else left
 
 
+def subscription() -> bool:
+    """A claude.ai login (no API key): sessions draw on the plan's usage, not on billed dollars."""
+    return not os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("GWSTACK_CLAUDE_SUBSCRIPTION") == "1"
+
+
 def stopped(reason: str) -> dict:
     return {"spell": "ship", "ok": False, "subtype": "stopped", "cost_usd": 0, "turns": 0,
             "seconds": 0, "report": {"spell": "ship", "outcome": "blocked", "summary": reason}}
@@ -423,7 +428,15 @@ async def paid(cfg, budget, job):
         step = await job()
     except Exception as exc:
         step = {**stopped(f"SDK call failed ({type(exc).__name__})."), "cost_unknown": True}
-    if step.get("cost_unknown"):
+    if step.get("cost_unknown") and subscription():
+        # A claude.ai login bills no dollars: a failed session (most often the plan's usage limit) must not
+        # book the whole allowance, or every later start stops on a budget it never spent.
+        cost = float(step.get("cost_usd") or 0)
+        step.update(ok=False, cost_usd=cost, subtype="cost_unknown")
+        step["report"] = {"outcome": "blocked", "summary": "Claude session failed on the subscription (often the "
+                          "usage limit). Nothing billed; wait for the limit to reset, then resume."}
+        atomic_json(spend_file(cfg, day), {"usd": before + cost})
+    elif step.get("cost_unknown"):
         step.update(ok=False, cost_usd=budget, subtype="cost_unknown")
         step["report"] = {"outcome": "blocked", "summary": "Unknown SDK cost. Reserved the remaining budget."}
     else:
