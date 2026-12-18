@@ -80,7 +80,7 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     return row
 
 
-def prepare_local(cfg, rule, remote, request):
+def prepare_local(cfg, rule, remote, request, target):
     repo = cfg["repo"]
     branch, head, feature = request["branch"], request["head"], rule["feature"]
     require(gate.git(repo, "rev-parse", "refs/heads/" + branch) == head, "Local branch moved.")
@@ -91,20 +91,29 @@ def prepare_local(cfg, rule, remote, request):
     base = gate.git(path, "rev-parse", f"refs/remotes/origin/{feature}")
     require(gate.git(path, "merge-base", base, head) == base and base != head,
             "Update from the feature branch, rerun proof and resubmit.")
-    gate.git(path, "checkout", "--quiet", "--force", "-B", branch, head)
+    gate.git(path, "checkout", "--quiet", "--force", "-B", target, head)
     gate.git(path, "clean", "-fdq")
     return path, base
 
 
 def publish(cfg, remote, req, rows, base, existing, api, paused):
-    branch, head, feature = req["branch"], req["head"], cfg["delivery"]["feature"]
+    local, head, feature = req["branch"], req["head"], cfg["delivery"]["feature"]
+    branch = existing["head"]["ref"] if existing else local
+    if local != branch:
+        number = existing["number"]
+        require(local == f"gw/pr-{number}" and gate.adopted(cfg["delivery"]).get(number) == branch,
+                "Unbound branch alias.")
+        live = api(remote, f"pulls/{number}")
+        require(live["state"] == "open" and live["base"]["ref"] == feature
+                and live["head"]["ref"] == branch and live["head"]["sha"] == existing["head"]["sha"]
+                and live["head"]["repo"]["id"] == live["base"]["repo"]["id"], "Adopted PR moved.")
     require(qa.approved(rows, branch, head, "Local") and rows[-1]["merge_base"] == base,
             "No independent zero-findings review at this exact commit.")
     repo = cfg["repo"]
     url = gate.git(repo, "remote", "get-url", "--push", "--all", "origin")
     require(url == gate.git(repo, "remote", "get-url", "origin") and gate.shadow.origin(repo) == remote,
             "Unexpected push destination.")
-    require(gate.git(repo, "rev-parse", "refs/heads/" + branch) == head, "Local branch moved.")
+    require(gate.git(repo, "rev-parse", "refs/heads/" + local) == head, "Local branch moved.")
     delivery.check_ref(remote, feature, base)
     require(not paused(cfg), "Paused before publication.")
     gate.git(repo, "push", "--no-follow-tags", "--recurse-submodules=no", url, f"{head}:refs/heads/{branch}")
@@ -124,6 +133,24 @@ def publish(cfg, remote, req, rows, base, existing, api, paused):
     return number
 
 
+def destination(cfg, rule, branch, listed):
+    """A bound alias may update only its original open PR, never create a replacement."""
+    bindings = gate.adopted(rule)
+    number = next((n for n in bindings if branch == f"gw/pr-{n}"), None)
+    target = bindings.get(number, branch)
+    require(not gate.shadow._protected(target, {"never_into": gate.never(cfg)}), "Protected destination.")
+    matches = [p for p in listed if p["head"]["ref"] == target]
+    require(len(matches) <= 1 and all(p["head"]["repo"]["id"] == p["base"]["repo"]["id"] for p in matches),
+            "Ambiguous or external PR branch.")
+    existing = matches[0] if matches else None
+    if number is not None:
+        require(existing and existing["number"] == number and existing["state"] == "open"
+                and existing["base"]["ref"] == rule["feature"], "Bound PR missing or changed.")
+    if existing:
+        require(existing["number"] not in rule.get("audit_only", []), "Audit-only PR.")
+    return target, existing
+
+
 async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused):
     rule, remote, feature = gate.scope(cfg)
     require("draft" in rule["allow"], "Draft publication is disabled.")
@@ -135,13 +162,11 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused):
             and all(isinstance(req[k], str) and req[k].strip() for k in ("title", "body", "proof")),
             "Invalid request or branch outside the run.")
     gate.git(cfg["repo"], "check-ref-format", "--branch", branch)
-    matches = [p for p in listed if p["head"]["ref"] == branch]
-    require(len(matches) <= 1 and all(p["head"]["repo"]["id"] == p["base"]["repo"]["id"] for p in matches),
-            "Ambiguous or external PR branch.")
-    existing = matches[0] if matches else None
+    branch, existing = destination(cfg, rule, branch, listed)
+    gate.git(cfg["repo"], "check-ref-format", "--branch", branch)
     number = existing["number"] if existing else None
     rows = history(cfg, branch, number)
-    path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req)
+    path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch)
     row = await check(cfg, rule, path, branch, head, base,
                       "Untrusted local proof command and output on this commit:\n" + req["proof"],
                       rows, "Local", reviewer, paid, budget_left)

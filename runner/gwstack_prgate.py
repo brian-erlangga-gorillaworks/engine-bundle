@@ -15,6 +15,7 @@ Everything is opt-in from the owner's external runner config, never from the rep
       allow: [merge, draft]           # draft enables the verified local publication queue
       gate: sprint                   # turns this gate on
       branches: ["gw/*"]             # head branches it may merge (default: the engine's worktrees)
+      adopted_prs: {}               # "123": exact remote head for the local gw/pr-123 branch
       waive_human_review: false      # true: risky PRs merge without the one human review
       review_model: ""               # optional reviewer model; must differ from the builders
       review_usd: 15                 # cap for each fresh review
@@ -56,6 +57,21 @@ def settings(cfg: dict) -> dict | None:
 
 def never(cfg: dict) -> list[str]:
     return [*shadow.PROTECTED, *cfg["protected_branches"], cfg["base_branch"]]
+
+
+def adopted(rule):
+    """Only the external config may bind a local gw/pr-N alias to an existing PR."""
+    mapping = rule.get("adopted_prs", {})
+    require(isinstance(mapping, dict), "Expected an adopted PR map.")
+    out = {}
+    for number, branch in mapping.items():
+        require(str(number).isascii() and str(number).isdecimal() and int(number) > 0
+                and isinstance(branch, str) and branch and not any(c in branch for c in "*?[")
+                and branch != rule.get("feature") and not branch.startswith("gw/pr-")
+                and branch not in out.values() and int(number) not in out,
+                "Invalid or ambiguous PR branch binding.")
+        out[int(number)] = branch
+    return out
 
 
 def scope(cfg: dict) -> tuple[dict, str, str]:
@@ -332,6 +348,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     watch = shadow.review.eval_watch_globs(cfg["repo"])
     protected = never(cfg)
     branches = list(rule.get("branches") or DEFAULT_BRANCHES)
+    bindings = adopted(rule)
     waived = delivery.waived(cfg)
     budget = int(rule.get("reviews_per_pass", 2))
     listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
@@ -348,12 +365,16 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
             votes = api(remote, f"pulls/{number}/reviews?per_page=100")
             runs = api(remote, f"commits/{pr['head']['sha']}/check-runs?per_page=100")
             ci = shadow.pr_ci.summary(runs, api(remote, f"commits/{pr['head']['sha']}/status?per_page=100"))
-            args = dict(policy=policy, watch=watch, feature=feature, protected=protected,
-                        branches=branches, waived=waived)
             branch, head = pr["head"]["ref"], pr["head"]["sha"]
+            pinned = bindings.get(number) == branch
+            allowed = branches + [branch] if pinned else branches
+            if (number in bindings and not pinned) or branch in {f"gw/pr-{n}" for n in bindings}:
+                allowed = []
+            args = dict(policy=policy, watch=watch, feature=feature, protected=protected,
+                        branches=allowed, waived=waived)
             managed = (pr["base"]["ref"] == feature and pr["state"] == "open" and
                        (pr["head"].get("repo") or {}).get("id") == pr["base"]["repo"]["id"] and
-                       (any(fnmatch.fnmatchcase(branch, pattern) for pattern in branches)
+                       (any(fnmatch.fnmatchcase(branch, pattern) for pattern in allowed)
                         or number in rule.get("audit_only", [])))
             rows = publication.history(cfg, branch, number) if managed else []
             local = verified_local(rows, branch, head)
