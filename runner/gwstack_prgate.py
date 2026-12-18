@@ -16,6 +16,7 @@ Everything is opt-in from the owner's external runner config, never from the rep
       gate: sprint                   # turns this gate on
       branches: ["gw/*"]             # head branches it may merge (default: the engine's worktrees)
       waive_human_review: false      # true: risky PRs merge without the one human review
+      review_model: ""               # optional reviewer model; must differ from the builders
       review_usd: 15                 # cap for each fresh review
       reviews_per_pass: 2
 """
@@ -103,8 +104,6 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
         blocks.append("outside the feature branch scope")
     if not any(fnmatch.fnmatchcase(branch, pattern) for pattern in branches):
         blocks.append(f"{branch} is not a run branch ({', '.join(branches)})")
-    if pr["draft"] is not False:
-        blocks.append("draft")
     names = [n for f in files for n in (f.get("previous_filename"), f["filename"]) if n]
     lines = sum(int(f.get("changes") or 0) for f in files if not gwstack.NOT_COUNTED.search(f["filename"]))
     if not files or len(files) != pr["changed_files"] or len(files) >= MAX_ITEMS:
@@ -120,7 +119,10 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
     reviewed = (receipt.get("head") == head and receipt.get("verdict") == "clean"
                 and receipt.get("risk") in ("low", "risky"))
     risk, reasons = shadow._risk(names, lines, policy, watch, receipt.get("risk") if reviewed else None, set())
-    if pr.get("mergeable") is not True or pr.get("mergeable_state") != "clean":
+    # Run PRs open as drafts. GitHub reports a draft as "draft" rather than "clean"; the gate marks it
+    # ready only after the fresh review passes, then merges on a later pass once CI is green again.
+    draft = pr["draft"] is not False
+    if pr.get("mergeable") is not True or pr.get("mergeable_state") != ("draft" if draft else "clean"):
         blocks.append(f"GitHub merge state {pr.get('mergeable_state') or 'unknown'}")
     action = "hold"
     if not blocks:
@@ -132,12 +134,14 @@ def assess(pr: dict, files: list[dict], ci: str, votes: list[dict], receipt: dic
             target = str(policy.get("human_reviewer") or "").strip().casefold()
             vote = current.get(target, {})
             if target and vote.get("state") == "APPROVED" and vote.get("commit_id") == head:
-                action = "merge"
+                    action = "merge"
             else:
                 blocks.append(f"risky ({'; '.join(reasons)}): waiting on one human review"
                               + (f" from {target}" if target else ""))
         else:
             action = "merge"
+        if action == "merge" and draft:
+            action = "ready"
     return dict(number=number, head=head, branch=branch, action=action, risk=risk, reasons=reasons,
                 blocks=blocks, waived=bool(waived and risk == "risky" and action == "merge"))
 
@@ -188,6 +192,8 @@ async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget
     cap = min(float(rule.get("review_usd", 15)), budget_left(cfg))
     require(cap >= 1, "No budget left for a fresh PR review.")
     scoped = dict(cfg, repo=str(path), base_branch=feature, _pr_base=base, _pr_ci=ci_text(runs), _phase="review")
+    if rule.get("review_model"):
+        scoped["_review_model"] = (str(rule["review_model"]), str(rule.get("review_effort") or ""))
     step = await paid(scoped, cap, lambda: reviewer(scoped, branch, head, cap))
     report = step.get("report") or {}
     ok = step.get("ok") and report.get("head") == head
@@ -218,7 +224,32 @@ def delivery_save(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-# ---------------------------------------------------------------- merge
+# ---------------------------------------------------------------- ready and merge
+
+READY = "mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { isDraft } } }"
+
+
+def graphql(query: str, **variables) -> dict:
+    args = ["gh", "api", "graphql", "--hostname", "github.com", "-f", "query=" + query]
+    for key, value in variables.items():
+        args += ["-f", f"{key}={value}"]
+    result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=True, timeout=45,
+                            stdin=subprocess.DEVNULL, env=dict(os.environ, GH_PROMPT_DISABLED="1"))
+    return json.loads(result.stdout)
+
+
+def ready(remote, feature, decision, api=None, mark=None) -> dict:
+    """Take a reviewed draft out of draft. CI reruns on Ready; a later pass merges it."""
+    api = api or delivery.api
+    number, head = decision["number"], decision["head"]
+    pr = api(remote, f"pulls/{number}")
+    require(pr["state"] == "open" and pr["draft"] is True and pr["head"]["sha"] == head
+            and pr["base"]["ref"] == feature, "PR changed before Ready.")
+    result = (mark or (lambda node: graphql(READY, id=node)))(pr["node_id"])
+    require(result["data"]["markPullRequestReadyForReview"]["pullRequest"]["isDraft"] is False, "Ready unconfirmed.")
+    return dict(number=number, head=head, ready=True)
+
+
 
 def merge(cfg, remote, feature, decision, api=None) -> dict:
     """Squash the exact reviewed head. GitHub must still report the PR open, clean and unchanged."""
@@ -244,7 +275,7 @@ def merge(cfg, remote, feature, decision, api=None) -> dict:
 # ---------------------------------------------------------------- one pass and the watcher
 
 async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: Callable,
-                   notify: Callable[[str], None] = lambda message: None, api=None) -> dict:
+                   notify: Callable[[str], None] = lambda message: None, api=None, mark=None) -> dict:
     api = api or delivery.api
     rule, remote, feature = scope(cfg)
     policy = shadow.review.review_config(cfg["repo"])
@@ -274,6 +305,10 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                 receipt = await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api)
                 pr = api(remote, f"pulls/{number}")
                 decision = assess(pr, files, ci, votes, receipt, **args)
+            if decision["action"] == "ready" and not paused(cfg):
+                ready(remote, feature, decision, api, mark)
+                decision["action"] = "marked_ready"
+                notify(f"PR gate marked #{number} ready after a clean review. It merges once CI is green.")
             if decision["action"] == "merge" and not paused(cfg):
                 done = merge(cfg, remote, feature, decision, api)
                 merged.append(done)

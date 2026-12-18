@@ -40,6 +40,16 @@ class Decisions(unittest.TestCase):
         clean = dict(head=HEAD, verdict="clean", risk="low")
         self.assertEqual(assess(receipt=clean)["action"], "merge")
 
+    def test_a_reviewed_draft_is_marked_ready_before_any_merge(self):
+        draft = pr(draft=True, mergeable_state="draft")
+        self.assertEqual(assess(p=draft)["action"], "review")
+        clean = dict(head=HEAD, verdict="clean", risk="low")
+        self.assertEqual(assess(p=draft, receipt=clean)["action"], "ready")
+        marked = []
+        g.ready("org/demo", "feature", dict(number=7, head=HEAD), lambda r, path: dict(draft, node_id="N"),
+                lambda node: marked.append(node) or {"data": {"markPullRequestReadyForReview": {"pullRequest": {"isDraft": False}}}})
+        self.assertEqual(marked, ["N"])
+
     def test_a_receipt_for_an_older_head_means_a_new_review(self):
         self.assertEqual(assess(receipt=dict(head="c" * 40, verdict="clean", risk="low"))["action"], "review")
 
@@ -50,7 +60,8 @@ class Decisions(unittest.TestCase):
 
     def test_holds_without_spending_a_review(self):
         cases = [dict(ci="failed ci.yml"), dict(ci="pending"),
-                 dict(p=pr(draft=True)), dict(p=pr(mergeable_state="dirty")), dict(p=pr(mergeable=None)),
+                 dict(p=pr(draft=True)), dict(p=pr(mergeable_state="dirty")),
+                 dict(p=pr(draft=True, mergeable_state="dirty")), dict(p=pr(mergeable=None)),
                  dict(p=pr(base=dict(ref="sprint", sha=BASE, repo=dict(id=1)))),
                  dict(p=pr(head=dict(sha=HEAD, ref="brianerlangga/mar-1", repo=dict(id=1)))),
                  dict(p=pr(head=dict(sha=HEAD, ref="gw/x", repo=dict(id=2)))),

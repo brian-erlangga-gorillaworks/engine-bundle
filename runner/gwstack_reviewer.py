@@ -97,6 +97,13 @@ def _qa_model(cfg: dict) -> tuple[str, str]:
 
     qa, effort = setting("qa"), setting("qa", "effort")
     lead = (cfg.get("model") or setting("coordinator")).strip()
+    override = cfg.get("_review_model")
+    if override:
+        # The owner's external config picks the PR gate's reviewer. It must still differ from the builders.
+        qa, effort = override[0].strip(), (override[1] or effort or "high").strip()
+        if qa.casefold() == setting("owner").casefold():
+            raise _Unavailable("Choose a delivery.review_model different from the builders.")
+        return qa, effort
     if not qa or not effort:
         raise _Unavailable(f"Set models.{mode}.qa.claude and effort in .engine/config.yaml.")
     if qa.casefold() in (lead.casefold(), setting("owner").casefold()):
