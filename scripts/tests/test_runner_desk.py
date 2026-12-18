@@ -120,6 +120,25 @@ class DispatchTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     reg.save(1,[dict(ms[0],**invalid)],allowed)
 
+    def test_running_assignment_does_not_lock_other_machines(self):
+        # Report bug 3: an unchanged running row (saved unpaused by its owner) must not block edits elsewhere.
+        import json, sqlite3
+        from contextlib import closing
+        with tempfile.TemporaryDirectory() as tmp:
+            reg=fleet.Registry(Path(tmp)/'config.db')
+            allowed={m['scope'] for m in reg.read()['machines']}
+            scope=sorted(allowed)[0]
+            row=dict(host='minisforum4',scope=scope,profile=1,paused=True,model='gpt-6.2-sol',effort='high')
+            reg.save(reg.read()['rev'],[row],allowed)
+            active=dict(row,paused=False)
+            with closing(sqlite3.connect(reg.path)) as db, db:
+                db.execute('UPDATE config SET data=? WHERE id=1',(json.dumps([active]),))
+            other=dict(host='minisforum1',scope=scope,profile=0,paused=True)
+            saved=reg.save(reg.read()['rev'],[active,other],allowed)
+            self.assertEqual([m['host'] for m in saved['machines']],['minisforum4','minisforum1'])
+            with self.assertRaisesRegex(ValueError,'Unsupported preference'):
+                reg.save(saved['rev'],[dict(active,effort='low'),other],allowed)
+
 
 class ApprovedTest(unittest.TestCase):
     def test_reject_changed_facts_and_other_host(self):

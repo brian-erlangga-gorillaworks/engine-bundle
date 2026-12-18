@@ -1183,3 +1183,48 @@ dialog.transferDialog{width:min(440px,95vw);padding:22px;max-height:92dvh}
 .envBox button{white-space:normal;height:auto;max-width:100%}
 .envBox .envDb button{min-height:44px}
 
+/* Project control (desk-control.js): Start, blockers, live run, readiness and decisions for any project. */
+#projectControl{margin-bottom:18px}
+.ctl{display:grid;gap:14px;overflow-wrap:anywhere}
+.ctlTop{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.ctlTop h2{margin:4px 0}.ctlTop p{margin:4px 0;color:var(--sub)}
+.ctlBlocked{margin:0;color:var(--gold);font-weight:600}
+.ctlBox{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--paper)}
+.ctlBox h3{margin:0 0 8px;font-size:1rem}
+.ctlReady>summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;list-style:none;gap:10px}
+.ctlReady>summary::-webkit-details-marker{display:none}
+.ctlReady>summary h3{margin:0}.ctlReady>summary span{color:var(--sub);font-size:.9rem}
+.ctlList{list-style:none;margin:0;padding:0}
+.ctlList li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.ctlList li:first-child{border-top:0}
+.ctlList li>span{flex:1 1 240px}
+.ctlList li.soft>span{color:var(--sub)}
+.ctlChecks li{justify-content:flex-start}
+.ctlChecks i{display:grid;place-items:center;flex:0 0 22px;height:22px;border-radius:50%;font-style:normal;font-size:12px;border:1px solid var(--line)}
+.ctlChecks li.ok i{color:var(--green);border-color:var(--green)}
+.ctlChecks li.bad i{color:var(--gold);border-color:var(--gold)}
+.ctlChecks b,.ctlChecks small{display:block}.ctlChecks small{color:var(--sub)}
+.ctlFacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:6px 0 10px}
+.ctlFacts small{display:block;color:var(--sub)}.ctlFacts strong{font-size:1.15rem}
+.ctlBox progress{width:100%;height:6px;border:0;border-radius:6px;overflow:hidden;background:var(--line);accent-color:var(--green)}
+.ctlBox progress::-webkit-progress-bar{background:var(--line)}
+.ctlBox progress::-webkit-progress-value{background:var(--green)}
+.ctlWarn{color:var(--gold)}
+.ctlAgents{width:100%;border-collapse:collapse;margin:8px 0;font-size:.9rem}
+.ctlAgents th{text-align:left;color:var(--sub);font-weight:600;padding:6px 8px 6px 0;border-bottom:1px solid var(--line)}
+.ctlAgents td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.ctlAgents small{color:var(--sub)}
+.ctlSlider{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin-top:10px}
+.ctlSlider label{grid-column:1/-1;font-weight:600}.ctlSlider output{margin-left:6px;color:var(--blue)}
+.ctlSlider input{width:100%;padding:0;accent-color:var(--blue)}
+.ctlSlider small{grid-column:1/-1;color:var(--sub)}
+.ctlTail pre,.ctlPre{max-height:240px;overflow:auto;white-space:pre-wrap;font-size:.8rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.ctlDecision{padding:12px 0;border-top:1px solid var(--line)}
+.ctlDecision p{margin:6px 0}.ctlDecision small{color:var(--sub)}
+.ctlCode{display:flex;align-items:center;gap:10px;margin:6px 0}
+.ctlCode code{font-size:1.4rem;letter-spacing:.12em;padding:6px 12px;border:1px solid var(--line);border-radius:8px}
+.ctlSteps{padding-left:20px;line-height:1.6}.ctlSteps li{margin:8px 0}
+.ctlDl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.ctlDl dt{color:var(--sub)}.ctlDl dd{margin:0}
+.ctlConfig label{display:block;margin:10px 0}.ctlConfig label input,.ctlConfig label select{display:block;width:100%;margin-top:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (max-width:600px){.ctlAgents th:nth-child(3),.ctlAgents td:nth-child(3){display:none}}

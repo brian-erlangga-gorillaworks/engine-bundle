@@ -171,6 +171,21 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
     return dict(result, action="blocked", reason=reason or "Resolve milestone 0")
 
 
+def operator_cap(cap: int) -> int:
+    """North Star's concurrency control writes a whole number to GWSTACK_MAX_AGENTS_FILE.
+
+    It takes effect at the next dispatch without editing the product checkout. Anything else in the
+    file keeps the project's own swarm.max_agents."""
+    path = os.getenv("GWSTACK_MAX_AGENTS_FILE")
+    if not path:
+        return cap
+    try:
+        value = int(Path(path).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return cap
+    return value if 1 <= value <= 12 else cap
+
+
 def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) -> dict:
     """Read the plan or explicit repo-relative Linear snapshot and choose a single safe batch."""
     eng = Path(repo) / ".engine"
@@ -189,6 +204,7 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) 
         cap = (cfg.get("swarm") or {}).get("max_agents", 6)
         if type(cap) is not int or not 1 <= cap <= 12:
             raise ValueError("swarm.max_agents must be 1 to 12")
+        cap = operator_cap(cap)
         if gwstack.agent_hours_today(status) >= cfg["limits"]["daily_agent_hours"]:
             return dict(stopped, reason="Daily agent hours exhausted")
         if snapshot is not None:

@@ -106,6 +106,8 @@ def load_config(path: str) -> dict:
     cfg["repo"] = os.path.abspath(os.path.expanduser(str(cfg["repo"] or ".")))
     cfg["engine"] = os.path.abspath(os.path.expanduser(str(cfg["engine"])))
     cfg["state_dir"] = os.path.expanduser(str(cfg["state_dir"]))
+    # North Star's concurrency control (scripts/gwstack_queue.py operator_cap) reads this file.
+    os.environ.setdefault("GWSTACK_MAX_AGENTS_FILE", os.path.join(cfg["state_dir"], "max_agents"))
     cfg.pop("_pr_pin", None)
     cfg.pop("_pr_base", None)
     cfg.pop("_escalated", None)

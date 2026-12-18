@@ -29,9 +29,7 @@ import desk_pdf_setup
 import desk_pdf_actions
 import desk_full_prepare
 import desk_owner
-import desk_pdf_loop
-import desk_pdf_run
-import desk_pdf_environment
+import desk_control
 import desk_guard_decision
 import desk_pr_status
 import desk_delivery_readiness as readiness
@@ -125,12 +123,10 @@ class Desk:
         self.preparation = desk_full_prepare.Preparation()
         self.scope_reviews = desk_owner.OwnerReview(Path(db).with_name('owner-decisions.sqlite3'))
         self.pr_status = desk_pr_status.Status()
-        self.environment = desk_pdf_environment.Environment(Path(db).parent)
-        import desk_pdf_claude
-        self.environment.state.update(desk_pdf_claude.latest())
-        self.pdf_loop = desk_pdf_loop.Loop(Path(db).with_name('pdf-browser-rounds.sqlite3'))
         self.project_builds = desk_project.ProjectBuilds(self.registry, self.runs)
-        self.pdf_run = desk_pdf_run.Run()
+        # One Start, readiness, holds, decisions and live run view for every configured project.
+        self.control = desk_control.Control(desk_control.Projects(Path(db).with_name('projects.json')),
+                                            fleet=self.fleet_view)
         self.builds = desk_build.Builds(self.registry,self.runs)
         self.notes_setups=desk_notes_setup.Setups(self)
         self.delivery = Delivery(self.registry,self.runs)
@@ -183,15 +179,6 @@ class Desk:
     def project_action(self,packet):
         key=self.selected_project(packet.get('project'))
         op=packet.get('op')
-        if key==readiness.PDF and op in ('run-start','run-pause','run-status'):
-            # Owner-approved full run on minisforum4 (2026-12-18). Fixed scripts only, see desk_pdf_run.
-            if set(packet)!={'op','project'}:
-                raise ValueError()
-            try:
-                return dict(project=key,run={'run-start':self.pdf_run.start,'run-pause':self.pdf_run.pause,
-                                             'run-status':lambda:self.pdf_run.view(fresh=True)}[op]())
-            except Exception:
-                return dict(project=key,run=dict(state='unknown',reason='minisforum4 did not confirm. Check status.'))
         keys={'op','project','host'}
         if op=='start':
             keys.add('token')
@@ -218,13 +205,7 @@ class Desk:
                 if self.preparation.registered(key):
                     report=self.preparation.report(key,view)
                     if key==desk_owner.PROJECT:
-                        report['verification']=self.pdf_loop.view()
-                        report['environment']=self.environment.view()
                         report['pulls']=self.pr_status.view()
-                        report['run']=self.pdf_run.view()
-                        if (report["state"]=="uncertain" and report["environment"].get("busy")
-                                and report["environment"].get("phase") in ("check-claude","test-claude")):
-                            report.update(state="checking",reason="Claude check in progress. PDF Import is paused.")
                     return report
                 if key==readiness.PDF:
                     report=readiness.report(view)
@@ -253,6 +234,8 @@ class Desk:
                 return desk_limits.routing.local_usage(desk_limits.HOME,PDF_ROOT.parent)
             except (ValueError,TypeError,KeyError,OSError,AttributeError):
                 return dict(error='unavailable')
+        if path.startswith('control/'):
+            return self.control.view(self.selected_project(path.partition('/')[2]))
         if path=='diagnostics':
             return self.builds.metrics.view()
         if path == 'workspace':
@@ -316,6 +299,7 @@ class Handler(BaseHTTPRequestHandler):
              '/review.md': ('../../docs/runner-feature-review.md','text/plain'),
              '/desk-orbit.js': ('desk-orbit.js', 'text/javascript'),
              '/desk-build.js': ('desk-build.js', 'text/javascript'),
+             '/desk-control.js': ('desk-control.js', 'text/javascript'),
              '/desk.js': ('desk.js', 'text/javascript')}
 
     def allowed(self):
@@ -418,7 +402,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond({},404)
 
     def do_POST(self):
-        if (not self.allowed() or self.headers.get('X-Desk')!='draft' or self.path not in ('/api/owner-review','/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits','/api/fleet','/api/verify','/api/app-check','/api/reserve','/api/deliver','/api/local','/api/sign-in-status','/api/account','/api/sign-in','/api/launch','/api/notes-health','/api/build')
+        if (not self.allowed() or self.headers.get('X-Desk')!='draft' or self.path not in ('/api/owner-review','/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits','/api/fleet','/api/verify','/api/app-check','/api/reserve','/api/deliver','/api/local','/api/sign-in-status','/api/account','/api/sign-in','/api/launch','/api/notes-health','/api/build','/api/control')
                 or self.headers.get('Content-Type')!='application/json'):
             return self.respond({},403)
         try:
@@ -439,33 +423,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(desk.pr_status.view(refresh=True))
                 if packet.get('op')=='publish-guard':
                     return self.respond(desk_guard_decision.publish(desk.scope_reviews,packet,windows))
-                if packet.get('op') in ('environment','test-copy','check-claude','test-claude') and set(packet)=={'project','op'}:
-                    if not desk.preparation.registered(desk_owner.PROJECT):
-                        return self.respond(dict(error='unregistered'))
-                    with desk.pdf_loop.lock:
-                        raw=desk.project_builds.view(desk_owner.PROJECT)
-                        if (raw.get('state') not in ('held','idle','unconfigured')
-                                or [m.get('host') for m in raw.get('machines',[])]!=[desk_pdf_environment.HOST]
-                                or desk.pdf_loop.view().get('status')=='running'):
-                            return self.respond(dict(error='busy'))
-                        if packet["op"] in ("check-claude","test-claude"):
-                            import desk_pdf_claude
-                            try:
-                                desk_pdf_claude.assignment()
-                            except (OSError,ValueError,RuntimeError):
-                                return self.respond(dict(error="assignment"))
-                        return self.respond(desk.environment.start(packet['op']))
-                if packet=={'project':desk_owner.PROJECT,'op':'verify'}:
-                    if (not desk.preparation.registered(desk_owner.PROJECT)
-                            or desk.project_builds.view(desk_owner.PROJECT).get('state') in ('running','preparing','uncertain','checking')):
-                        return self.respond(dict(error='busy'))
-                    if desk.pr_status.view()['items'].get('3679',{}).get('state')!='open':
-                        return self.respond(dict(error='revision'))
-                    with desk.pdf_loop.lock:
-                        if desk.environment.view().get('busy'):
-                            return self.respond(dict(error='busy'))
-                        return self.respond(desk.pdf_loop.start())
                 return self.respond(desk.scope_reviews.action(packet,windows))
+            if self.path=='/api/control':
+                desk=self.server.desk
+                if not self.headers.get('Origin') or not desk_reviewer.local_owner(self):
+                    return self.respond(dict(error='owner'))
+                desk.selected_project(packet.get('project'))
+                try:
+                    return self.respond(desk.control.action(packet))
+                except desk_control.Invalid as exc:
+                    return self.respond(dict(error=str(exc)))
+                except Exception:
+                    # A missing answer to start is never proof that nothing launched.
+                    return self.respond(dict(error='uncertain' if packet.get('op')=='start' else 'unreachable'))
             if self.path in ('/api/notes-setup','/api/pdf-repairs','/api/project-prepare','/api/project-setup','/api/project-build','/api/limits'):
                 if (not self.headers.get('Origin') or not self.server.desk.runs.enabled
                         or not desk_reviewer.local_owner(self)):
@@ -503,10 +473,6 @@ class Handler(BaseHTTPRequestHandler):
                     desk=self.server.desk
                     desk.selected_project(readiness.PDF)
                     return self.respond(desk.pdf_actions.action(packet))
-                if self.path in ('/api/project-setup','/api/project-prepare') and packet.get('project')==readiness.PDF:
-                    self.server.desk.selected_project(readiness.PDF)
-                    return self.respond(dict(project=readiness.PDF,state='held',error='delivery-hold',
-                                             reason='Full delivery is not qualified. No changes were made.'))
                 if self.path=='/api/project-prepare':
                     desk=self.server.desk
                     desk.selected_project(packet.get('project'))
@@ -578,7 +544,7 @@ class Handler(BaseHTTPRequestHandler):
                 keys={'host','profile','slot'}
                 if not desk.runs.enabled or set(packet)!=(keys if self.path.endswith('status') else keys|{'install'}):
                     raise ValueError()
-                if (packet['host']!=desk_pdf_environment.HOST or not self.headers.get('Origin')
+                if (packet['host'] not in fleet.HOSTS or not self.headers.get('Origin')
                         or not desk_reviewer.local_owner(self)):
                     return self.respond(dict(error='owner'),403)
                 desk.registry.validate_slot(packet['host'],packet['profile'],packet['slot'])
