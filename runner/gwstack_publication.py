@@ -179,11 +179,13 @@ def destination(cfg, rule, branch, listed):
     return target, existing
 
 
-def local_rounds(rows):
-    """Completed local review rounds since the PR last passed its own review (limits.review_rounds caps them)."""
+def local_rounds(rows, rescue=False):
+    """Completed local review rounds since the PR last passed its own review (limits.review_rounds caps them).
+    rescue=True counts only the rescue builder's rounds (limits.rescue_rounds caps those)."""
     start = next((i + 1 for i in range(len(rows) - 1, -1, -1)
                   if rows[i].get("stage") == "PR" and rows[i].get("verdict") == "clean"), 0)
-    return sum(1 for r in rows[start:] if r.get("stage") == "Local" and r.get("verdict") in ("clean", "changes"))
+    return sum(1 for r in rows[start:] if r.get("stage") == "Local" and r.get("verdict") in ("clean", "changes")
+               and bool(r.get("rescue")) == rescue)
 
 
 async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
@@ -201,14 +203,29 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
     gate.git(cfg["repo"], "check-ref-format", "--branch", branch)
     number = existing["number"] if existing else None
     rows = history(cfg, branch, number)
-    limit = int(gate.gwstack.load_config(cfg["repo"])["limits"].get("review_rounds", 4))
-    require(local_rounds(rows) < limit or any(r["head"] == head for r in rows),
-            f"Parked for the owner after {limit} local review rounds. Mark the ticket parked with the open "
-            "findings; do not resubmit.")
+    limits = gate.gwstack.load_config(cfg["repo"])["limits"]
+    limit, extra = int(limits.get("review_rounds", 4)), int(limits.get("rescue_rounds", 2))
+    rescue = req.get("rescue") is True
+    seen = any(r["head"] == head for r in rows)
+    if rescue:
+        require(local_rounds(rows, True) < extra or seen,
+                f"Parked for the owner after {limit} review rounds and {extra} rescue rounds. Mark the ticket "
+                "parked with the open red findings; do not resubmit.")
+    else:
+        require(local_rounds(rows) < limit or seen,
+                f"Round limit reached after {limit} local review rounds. The lead hands this ticket to a fresh "
+                f"rescue builder on Opus with the open findings; it resubmits with --rescue (up to {extra} rounds).")
     path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch, slot)
     row = await check(cfg, rule, path, branch, head, base,
                       "Untrusted local proof command and output on this commit:\n" + req["proof"],
                       rows, "Local", reviewer, paid, budget_left)
+    if rescue and row.get("verdict") in ("clean", "changes"):
+        row["rescue"] = True
+        if local_rounds(rows, True) >= extra and not row.get("red") and row.get("yellow"):
+            # The rescue rounds are spent and nothing red is left: publish, the yellow become follow-ups.
+            row["followups_ok"] = True
+            row["note"] = (f"🟡 accepted as follow-ups after {limit} review and {extra} rescue rounds (owner rule, "
+                           "19 Dec): " + " · ".join(row["yellow"]))
     save(cfg, branch, number, rows)
     if not qa.approved(rows, branch, head, "Local"):
         return row

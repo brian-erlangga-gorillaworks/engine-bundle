@@ -350,3 +350,13 @@ class Rounds(unittest.TestCase):
                 row("PR", "changes"), row("Local", "changes"), row("Local", "clean")]
         self.assertEqual(pub.local_rounds(rows), 3)
         self.assertEqual(pub.local_rounds([]), 0)
+        rescued = rows + [dict(row("Local", "changes"), rescue=True)]
+        self.assertEqual((pub.local_rounds(rescued), pub.local_rounds(rescued, True)), (3, 1))
+
+    def test_only_the_gate_accepts_yellow_as_follow_ups_and_never_red(self):
+        base = dict(stage="Local", branch="b", head="h", verdict="changes", risk="low", summary="s",
+                    red=[], yellow=["add retry"], blue=[], resolved=[])
+        self.assertFalse(qa.approved([base], "b", "h", "Local"))
+        self.assertTrue(qa.approved([dict(base, followups_ok=True)], "b", "h", "Local"))
+        self.assertFalse(qa.approved([dict(base, followups_ok=True, red=["loses data"])], "b", "h", "Local"))
+        self.assertFalse(qa.approved([dict(base, followups_ok=True)], "b", "other", "Local"))

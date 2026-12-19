@@ -451,10 +451,14 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
             # delivery.pr_review "new_commits": a PR whose head is the exact commit local review passed
             # needs no second review of the same diff; CI on the PR remains the gate's new evidence.
             again = str(rule.get("pr_review") or "always") != "new_commits"
+            settled = bool(rows) and qa.accepted(rows[-1])  # yellow accepted as follow-ups: no second review
             receipt = rows[-1] if local and (qa.approved(rows, branch, head, "PR") or (
-                not again and qa.approved(rows, branch, head, "Local"))) else {}
+                (not again or settled) and qa.approved(rows, branch, head, "Local"))) else {}
+            if settled and receipt:
+                receipt = dict(receipt, verdict="clean", yellow=[], blue=receipt["blue"] + receipt["yellow"])
             decision = assess(pr, files, ci, votes, receipt, **args)
-            if not local or rows[-1]["verdict"] == "changes" or number in rule.get("audit_only", []):
+            if (not local or (rows[-1]["verdict"] == "changes" and not settled)
+                    or number in rule.get("audit_only", [])):
                 decision["action"] = "hold"
                 decision["blocks"].append(review_status(rows, branch, head))
             if decision["action"] == "review" and left[0] > 0 and not paused(cfg):

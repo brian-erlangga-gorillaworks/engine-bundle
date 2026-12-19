@@ -89,8 +89,17 @@ def approved(history, branch, head, stage):
     if not history:
         return False
     last = history[-1]
-    return (last.get("stage") == stage and last.get("branch") == branch and last.get("head") == head
-            and last.get("verdict") == "clean" and valid(last, previous(history[:-1])))
+    if not (last.get("stage") == stage and last.get("branch") == branch and last.get("head") == head
+            and valid(last, previous(history[:-1]))):
+        return False
+    return last.get("verdict") == "clean" or accepted(last)
+
+
+def accepted(row):
+    """Owner's rule (19 Dec): after the rescue rounds, a change with no red finding left publishes and its
+    yellow findings become follow-ups. Only the gate sets followups_ok, never a reviewer."""
+    return (row.get("verdict") == "changes" and row.get("followups_ok") is True and not row.get("red")
+            and bool(row.get("yellow")))
 
 
 def one_line(value):

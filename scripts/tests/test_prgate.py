@@ -172,6 +172,15 @@ class Pass(unittest.TestCase):
         g.publication.save(self.cfg, "gw/service-2", 7, [dict(self.local, head="0" * 40)])
         self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
 
+    def test_yellow_accepted_after_rescue_merges_without_a_second_review(self):
+        row = dict(self.local, verdict="changes", yellow=["add retry"], rescue=True, followups_ok=True)
+        g.publication.save(self.cfg, "gw/service-2", 7, [row])
+        result = self.run_pass()
+        self.assertEqual(self.reviews, [])
+        self.assertEqual(result["merged"][0]["merged"], "d" * 40)
+        g.publication.save(self.cfg, "gw/service-2", 7, [dict(row, red=["loses a row"])])
+        self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
+
     def test_findings_hold_and_are_not_reviewed_again(self):
         self.verdict = "changes"
         self.assertEqual(self.run_pass()["merged"], [])

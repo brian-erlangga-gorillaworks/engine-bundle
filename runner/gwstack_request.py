@@ -24,6 +24,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--body-file", type=Path, required=True)
+    parser.add_argument("--rescue", action="store_true",
+                        help="This is the rescue builder's submission after the normal review rounds ran out.")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -41,6 +43,8 @@ def main():
     folder.mkdir(exist_ok=True)
     data = dict(branch=branch, head=head, title=args.title, body=body,
                 proof=shlex.join(command) + "\nExit 0\n" + result.stdout.strip()[-3000:])
+    if args.rescue:
+        data["rescue"] = True
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as f:
         json.dump(data, f)
     name = verification.key(branch)
