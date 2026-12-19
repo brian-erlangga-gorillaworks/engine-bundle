@@ -204,8 +204,48 @@ def guard_bash(command: str, protected: list[str], *, gated=False) -> str | None
     return None
 
 
-def make_hooks(protected: list[str], *, gated=False) -> dict:
+QUEUE_NUDGE_SECONDS = 180
+
+
+def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic) -> str:
+    """What the lead should start now, by the engine's own queue, or "" when nothing is new. Asked at most
+    every few minutes; the same batch is repeated only after ten minutes."""
+    now = clock()
+    if now - last.get("at", -1e9) < QUEUE_NUDGE_SECONDS:
+        return ""
+    last["at"] = now
+    import gwstack_queue  # noqa: E402  (scripts/, on sys.path)
+    snapshot = ".engine/queue.json" if os.path.exists(os.path.join(repo, ".engine", "queue.json")) else None
+    result = gwstack_queue.decide(repo, snapshot, since=since)
+    batch = [d["id"] for d in result.get("dispatch") or []]
+    if result.get("action") != "dispatch" or not batch:
+        return ""
+    if batch == last.get("batch") and now - last.get("told", -1e9) < 600:
+        return ""
+    last.update(batch=batch, told=now)
+    items = ", ".join(d["id"] + (" (resume)" if d.get("resume") else "") + f" [{d['department']}]"
+                      for d in result["dispatch"])
+    return ("gwstack engine: the queue has free builder slots and ready work. Start these now as background "
+            f"builders (run_in_background: true), one Agent each, before anything else: {items}. "
+            "Record each in status.json as it starts. (Builders: this note is for the lead; ignore it.)")
+
+
+def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = None, since: str | None = None) -> dict:
     from claude_agent_sdk import HookMatcher  # type: ignore
+    last: dict = {}
+
+    async def post_any(input_data, tool_use_id, context):
+        # The lead tends to sleep on its running builders. Tell it, from the engine's queue, what to start.
+        if input_data.get("agent_id") or input_data.get("agent_type"):
+            return {}  # a builder's own tool call: the nudge is for the lead
+        try:
+            note = await asyncio.to_thread(queue_nudge, queue_repo, since, last)
+        except Exception:  # a queue hiccup must never break the session
+            return {}
+        if not note:
+            return {}
+        return {"hookSpecificOutput": {"hookEventName": input_data.get("hook_event_name", "PostToolUse"),
+                                       "additionalContext": note}}
 
     async def pre_bash(input_data, tool_use_id, context):
         reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected, gated=gated)
@@ -215,7 +255,10 @@ def make_hooks(protected: list[str], *, gated=False) -> dict:
                                            "permissionDecisionReason": f"gwstack runner: {reason}"}}
         return {}
 
-    return {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[pre_bash])]}
+    hooks = {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[pre_bash])]}
+    if queue_repo:
+        hooks["PostToolUse"] = [HookMatcher(matcher=None, hooks=[post_any])]
+    return hooks
 
 
 # ---------------------------------------------------------------- one spell
@@ -298,7 +341,9 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
         allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
                        "WebFetch", "WebSearch", "mcp__linear__*"],
-        hooks=make_hooks(protected, gated=prgate.settings(cfg)),
+        hooks=make_hooks(protected, gated=prgate.settings(cfg),
+                         queue_repo=repo if spell.split()[:1] == ["ship"] and phase != "review" else None,
+                         since=cfg.get("_pass_started")),
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),

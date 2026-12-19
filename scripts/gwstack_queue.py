@@ -108,11 +108,11 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
     return tickets
 
 
-def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
+def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None = None) -> dict:
     qa = next(d for d in deps if deps[d]["room"] == "qa")
     # Builders die with the pass that started them. Since this pass began, only agents that checked in
     # are alive; a ticket left in progress by a dead builder goes back to the front of the queue.
-    since = (status.get("run") or {}).get("pass_started_at") or os.environ.get("GWSTACK_PASS_STARTED", "")
+    since = since or (status.get("run") or {}).get("pass_started_at") or os.environ.get("GWSTACK_PASS_STARTED", "")
     agents = [a for a in status["agents"] if not since or str(a.get("updated_at") or "") >= since]
     alive = {a.get("ticket") for a in agents if a["state"] in ("working", "waiting")}
     alive |= {k for k in tickets if _same(k) in {_same(str(x)) for x in alive if x}}
@@ -214,7 +214,7 @@ def operator_cap(cap: int) -> int:
     return value if 1 <= value <= 12 else cap
 
 
-def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) -> dict:
+def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False, since: str | None = None) -> dict:
     """Read the plan or explicit repo-relative Linear snapshot and choose a single safe batch."""
     eng = Path(repo) / ".engine"
     stopped = {"action": "blocked", "dispatch": [], "active": [], "parked": []}
@@ -242,7 +242,7 @@ def decide(repo: str, snapshot: str | None = None, *, local_plan: bool = False) 
         else:
             rows = gwstack.plan_tickets((eng / "plan.md").read_text(encoding="utf-8-sig"), strict=True)
         departments = {d["name"]: d for d in deps}
-        return _select(_tickets(rows, status, departments, snapshot is not None), status, departments, cap)
+        return _select(_tickets(rows, status, departments, snapshot is not None), status, departments, cap, since)
     except (OSError, ValueError) as exc:
         return dict(stopped, reason=str(exc)[:200], error=True)
     except (AttributeError, TypeError, KeyError, getattr(gwstack.yaml, "YAMLError", ValueError)):

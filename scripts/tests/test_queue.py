@@ -197,6 +197,20 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.snapshot(ticket("T1", state="in_progress"))["action"], "wait")
         self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
 
+    def test_the_lead_is_nudged_with_ready_work_at_most_every_few_minutes(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
+        import gwstack_runner as runner
+        self.snapshot(ticket("T1"))
+        clock, last = [1000.0], {}
+        nudge = lambda: runner.queue_nudge(self.repo, None, last, clock=lambda: clock[0])
+        self.assertIn("T1 [frontend]", nudge())
+        clock[0] += 60
+        self.assertEqual(nudge(), "")            # asked too soon
+        clock[0] += runner.QUEUE_NUDGE_SECONDS
+        self.assertEqual(nudge(), "")            # same batch, told recently
+        clock[0] += 600
+        self.assertIn("T1", nudge())
+
     def test_a_dashed_local_id_is_the_same_ticket_and_does_not_block_everyone(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
         self.cli("status", "agent", "rescue", "--role", "owner", "--ticket", "MAR-1124", "--department", "frontend")
