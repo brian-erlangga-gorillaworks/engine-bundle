@@ -266,6 +266,9 @@ m=re.search(r'max_agents:\s*(\d+)',c)
 print(json.dumps(dict(departments=deps,max_agents=int(m.group(1)) if m else None,department_cap=cap,agent_cap=12)))
 """
 DEPARTMENTS = ('reader', 'service', 'web', 'qa')
+# Each refresh is one `az ssh arc` call, and each asks Windows' sign-in broker for a token. Every 20 s made
+# the broker hit Azure's request-loop limit (AADSTS50196) and pop up a Microsoft sign-in, so refresh slower.
+REFRESH_SECONDS = 120
 
 
 def limits_code(want=None):
@@ -302,7 +305,7 @@ class Run:
 
     def view(self, fresh=False):
         with self.lock:
-            if fresh or not self.cache or time.time() - self.cache['at'] > 20:
+            if fresh or not self.cache or time.time() - self.cache['at'] > REFRESH_SECONDS:
                 try:
                     data = self._call(STATUS)
                     self.cache = dict(at=time.time(), data=data)
@@ -336,7 +339,7 @@ class Run:
 
     def peek(self):
         # Never blocks a page load on SSH: returns the last view and refreshes in the background.
-        if not self.cache or time.time() - self.cache['at'] > 20:
+        if not self.cache or time.time() - self.cache['at'] > REFRESH_SECONDS:
             threading.Thread(target=self.view, daemon=True).start()
         return self._shape(self.cache['data']) if self.cache else None
 
