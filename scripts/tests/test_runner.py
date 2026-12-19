@@ -42,6 +42,23 @@ class LeadSleepTest(unittest.TestCase):
             self.assertIsNone(r.lead_sleep(cmd), cmd)
 
 
+class FreshImportTest(unittest.TestCase):
+    def test_a_changed_module_is_reloaded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "gw_fresh_probe.py")
+            with open(path, "w") as fh:
+                fh.write("VALUE = 1\n")
+            sys.path.insert(0, tmp)
+            self.addCleanup(sys.path.remove, tmp)
+            self.addCleanup(sys.modules.pop, "gw_fresh_probe", None)
+            self.assertEqual(r.fresh("gw_fresh_probe").VALUE, 1)
+            with open(path, "w") as fh:
+                fh.write("VALUE = 2\n")
+            os.utime(path, ns=(1, 10**18))
+            self.assertEqual(r.fresh("gw_fresh_probe").VALUE, 2)
+            self.assertEqual(r.fresh("gw_fresh_probe").VALUE, 2)
+
+
 class PromptTest(unittest.TestCase):
     def test_build_prompt(self) -> None:
         self.assertEqual(r.build_prompt("ship"), "/gwstack:ship")

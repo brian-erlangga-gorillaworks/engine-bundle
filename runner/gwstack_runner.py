@@ -244,6 +244,21 @@ def held_prs(gate_dir: str | None) -> list[str]:
     return out
 
 
+def fresh(name: str):
+    """Import a scripts/ module, reloading it when its file changed, so a queue fix deployed to a running
+    pass binds at the next nudge instead of the next restart."""
+    import importlib
+    module = importlib.import_module(name)
+    try:
+        stamp = os.stat(module.__file__).st_mtime_ns
+    except (OSError, TypeError):
+        return module
+    if getattr(module, "_gwstack_loaded", stamp) != stamp:
+        module = importlib.reload(module)
+    module._gwstack_loaded = stamp
+    return module
+
+
 def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic, gate_dir: str | None = None) -> str:
     """What the lead should start now, by the engine's own queue and the gate's holds, or "" when nothing is
     new. Asked at most every few minutes; the same note is repeated only after ten minutes."""
@@ -251,7 +266,7 @@ def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic, 
     if now - last.get("at", -1e9) < QUEUE_NUDGE_SECONDS:
         return ""
     last["at"] = now
-    import gwstack_queue  # noqa: E402  (scripts/, on sys.path)
+    gwstack_queue = fresh("gwstack_queue")
     snapshot = ".engine/queue.json" if os.path.exists(os.path.join(repo, ".engine", "queue.json")) else None
     result = gwstack_queue.decide(repo, snapshot, since=since)
     dispatch = (result.get("dispatch") or []) if result.get("action") == "dispatch" else []
