@@ -88,6 +88,7 @@ prticket={}
 for pr in prs:
     m=_re.search(r'MAR-\d+',pr.get('title',''),_re.I) or _re.search(r'mar-(\d+)',pr.get('headRefName',''),_re.I)
     if m:prticket[str(pr.get('number'))]='MAR-'+_re.sub(r'\D','',m.group(0))
+bybranch={pr.get('headRefName'):prticket[str(pr.get('number'))] for pr in prs if str(pr.get('number')) in prticket}
 def counts_from(text):
     low=text.lower()
     nb=sum(int(x) for x in _re.findall(r'(\d+)\s+blocking',low));nf=sum(int(x) for x in _re.findall(r'(\d+)\s+(?:follow-?ups?|non-blocking|nits?|polish)',low))
@@ -148,8 +149,15 @@ for a in mine:
 # their worktrees. The lead runs builders in-process and the gate never writes status.json, so read these.
 import glob as _glob
 def _ticket(branch,number=None):
-    m=_re.search(r'mar-(\d+)',str(branch or ''),_re.I)
-    return 'MAR-'+m.group(1) if m else prticket.get(str(number)) if number else None
+    # Run branches are named by plan id (gw/m008, gw/n0), Linear id (mar-1104) or PR alias (gw/pr-3692).
+    b=str(branch or '')
+    m=_re.search(r'mar-?(\d+)',b,_re.I)
+    if m:return 'MAR-'+m.group(1)
+    n=(_re.search(r'pr-(\d+)',b) or [None,None])[1] or (str(number) if number else None)
+    if n and prticket.get(n):return prticket[n]
+    if b in bybranch:return bybranch[b]
+    k=b.rsplit('/',1)[-1].upper()
+    return ids.get(k) or ids.get(k.replace('-','')) or (b or None)
 def _ts(sec):return time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(sec))
 gates=[g for g in [st+'/pr-gate']+_glob.glob(h+'/state-*/pr-gate') if os.path.isdir(g)]
 gates=list(dict.fromkeys(gates))
