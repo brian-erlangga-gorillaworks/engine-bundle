@@ -237,6 +237,18 @@ if __name__ == "__main__":
 
 
 class CloseTicket(unittest.TestCase):
+    def test_a_merge_marks_its_tickets_done_in_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".engine").mkdir()
+            rows = [dict(id="M014", state="in_review", pr="https://github.com/o/r/pull/3688"),
+                    dict(id="M015", state="in_review", pr="https://github.com/o/r/pull/36880"),
+                    dict(id="N0", state="in_progress")]
+            Path(tmp, ".engine/status.json").write_text(json.dumps(dict(run={}, agents=[], tickets=rows)))
+            self.assertEqual(g.mark_done(dict(repo=tmp), 3688), ["M014"])
+            saved = json.loads(Path(tmp, ".engine/status.json").read_text())
+            self.assertEqual([t["state"] for t in saved["tickets"]], ["done", "in_review", "in_progress"])
+            self.assertEqual(g.mark_done(dict(repo=tmp), 3688), [])
+
     def test_a_merge_moves_its_linear_issue_to_done(self):
         sent = []
 

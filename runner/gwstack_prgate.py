@@ -373,6 +373,23 @@ def close_ticket(cfg, pr, notify=lambda message: None) -> str | None:
         return None
 
 
+def mark_done(cfg, number) -> list[str]:
+    """Record a merged PR's tickets as done in status.json, so the lead's queue stops handing them out
+    and the dashboard counts them. Best effort: the merge stands either way."""
+    try:
+        status = gwstack.load_status(cfg["repo"])
+        hit = [t for t in status.get("tickets") or []
+               if re.search(rf"/pull/{int(number)}/?$|^#?{int(number)}$", str(t.get("pr") or "").strip())
+               and t.get("state") != "done"]
+        for t in hit:
+            t["state"] = "done"
+        if hit:
+            gwstack.save_status(cfg["repo"], status)
+        return [t["id"] for t in hit]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
 # ---------------------------------------------------------------- one pass and the watcher
 
 def why(exc: Exception) -> str:
@@ -464,6 +481,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                     decision["action"] = "merged"
                     notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
                     close_ticket(cfg, pr, notify)
+                    mark_done(cfg, number)
         except ship.Stop as exc:
             decision = dict(number=number, action="hold", blocks=[str(exc)])
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
