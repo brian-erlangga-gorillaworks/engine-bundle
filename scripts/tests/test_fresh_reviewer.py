@@ -1,8 +1,10 @@
 """Offline review adapter checks with real local Git objects and a fake Agent SDK."""
 import asyncio
+import os
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -120,7 +122,8 @@ class FreshReviewerTest(unittest.TestCase):
             self.assertEqual(set(opts["tools"]), {"Read", "Grep", "Glob"})
             self.assertIn("Read(./.engine/report.json)", opts["disallowed_tools"])
             self.assertIn("Read(./.engine/golden/files/**)", opts["disallowed_tools"])
-            self.assertEqual(set(opts["extra_args"]), {"bare", "no-session-persistence"})
+            bare = {"bare"} if os.environ.get("ANTHROPIC_API_KEY") else set()
+            self.assertEqual(set(opts["extra_args"]), bare | {"no-session-persistence"})
             for key in ("resume", "continue_conversation", "plugins", "agents", "hooks", "mcp_servers"):
                 self.assertFalse(opts.get(key))
             self.assertEqual(opts["output_format"]["type"], "json_schema")
@@ -131,7 +134,7 @@ class FreshReviewerTest(unittest.TestCase):
         self.assertTrue(self.review()["ok"])
         opts = self.calls[0][1]
         self.assertEqual((opts["model"], opts["effort"]), ("claude-opus-5-5", "medium"))
-        self.assertLess(opts["max_turns"], 400)
+        self.assertEqual(opts["max_turns"], 40)
 
     def test_same_builder_or_lead_model_refuses_before_query(self):
         self.cfg["model"] = "claude-opus-5-5"
@@ -140,6 +143,22 @@ class FreshReviewerTest(unittest.TestCase):
         self.config.write_text("models:\n  lite:\n    owner: {claude: same}\n    qa: {claude: same}\n")
         self.assertFalse(self.review()["ok"])
         self.assertFalse(self.calls)
+
+    def test_gate_override_checks_the_run_config_not_the_reviewed_checkout(self):
+        live = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, live, True)
+        (live / ".engine").mkdir()
+        (live / ".engine/config.yaml").write_text("models:\n  lite:\n    owner: {claude: sonnet-builder}\n")
+        # The reviewed checkout still names the old builder model; the run moved its builders since.
+        self.config.write_text("models:\n  lite:\n    owner: {claude: old-builder}\n")
+        self.cfg.update(_review_model=("old-builder", "high"), _config_repo=str(live))
+        self.assertEqual(reviewer._qa_model(self.cfg), ("old-builder", "high"))
+        self.cfg["_review_model"] = ("sonnet-builder", "high")
+        with self.assertRaises(reviewer._Unavailable):
+            reviewer._qa_model(self.cfg)
+        # With fallbacks the gate stays independent instead of stopping.
+        self.cfg["_review_fallbacks"] = ["sonnet-builder", "claude-opus-5"]
+        self.assertEqual(reviewer._qa_model(self.cfg), ("claude-opus-5", "high"))
 
     def test_large_diff_is_complete_private_and_removed_on_success_or_failure(self):
         self.branch = "feature/large"
@@ -191,13 +210,26 @@ class FreshReviewerTest(unittest.TestCase):
     def test_only_bound_structured_evidence_can_pass(self):
         for report in [None, "clean", {}, dict(self.verdict, head=self.base), dict(self.verdict, branch="other"),
                        dict(self.verdict, verdict="done"), dict(self.verdict, summary=" "),
-                       dict(self.verdict, summary="x" * 1001), dict(self.verdict, transcript="do not keep")]:
+                       dict(self.verdict, summary="x" * 4001), dict(self.verdict, transcript="do not keep")]:
             self.result.structured_output = report
             step = self.review()
             self.assertFalse(step["ok"])
             self.assertEqual(step["report"]["verdict"], "blocked")
             self.assertEqual(step["subtype"], "invalid_review")
             self.assertEqual(step["cost_usd"], 0.25)
+
+    def test_rejected_reports_say_which_check_failed(self):
+        self.assertIn("branch 'HEAD'", reviewer._invalid(dict(self.verdict, branch="HEAD"), self.verdict["branch"], self.verdict["head"]))
+        self.assertIn("summary length 4001", reviewer._invalid(dict(self.verdict, summary="x" * 4001), self.verdict["branch"], self.verdict["head"]))
+        self.assertEqual(reviewer._invalid(None, "b", "h"), "no structured report (NoneType)")
+
+    @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
+    def test_long_summary_keeps_its_verdict_and_is_stored_clipped(self):
+        self.result.structured_output = dict(self.verdict, summary="x" * 1500)
+        step = self.review()
+        self.assertTrue(step["ok"], step)
+        self.assertEqual(step["report"]["verdict"], "clean")
+        self.assertEqual(len(step["summary"]), reviewer.MAX_SUMMARY)
 
     @patch.object(reviewer, "_diff", lambda *_: "a complete diff")
     def test_sdk_errors_missing_results_and_missing_cost(self):

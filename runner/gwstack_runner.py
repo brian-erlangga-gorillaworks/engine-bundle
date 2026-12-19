@@ -25,7 +25,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable
 
@@ -44,6 +44,7 @@ import gwstack_delivery as delivery  # noqa: E402
 import gwstack_parallel as parallel  # noqa: E402
 import gwstack_findings as findings  # noqa: E402
 import gwstack_repair as repair  # noqa: E402
+import gwstack_prgate as prgate  # noqa: E402
 from gwstack_reviewer import review, sdk_metrics  # noqa: E402
 
 PLUGIN = "gwstack"
@@ -55,7 +56,9 @@ HEADLESS_PROMPT = """You are running headless on a CI machine for the owner. No 
   the run report, and go on. Stop only for what ENGINE.md section 5 reserves for the owner's own yes.
 - Never push, merge or open a PR into {base} or any of: {protected}. Everything goes to the feature branch.
 - Before you finish, write .engine/report.json exactly as ENGINE.md section 7 (the headless report) says.
-- The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers."""
+- The runner owns scheduling and the final QA notification. Never wait for an owner or poll idle workers.
+- You post as the owner's account. End every PR body, comment and review you post on GitHub or Linear,
+  and tell every agent you dispatch to do the same, with a line --- and then: _Generated with [Claude Code](https://claude.ai/code)_"""
 
 PHASES = {
     "ship": """Run the build pass only. Use /ship once and the scripted queue. Implement and test in the
@@ -70,6 +73,14 @@ including polish, and pipeline_eval.passed when applicable. Done means the sweep
 }
 
 
+GATE_NOTE = """
+- Never push a PR branch, open or mark a PR ready, or post rounds yourself. For strict work use
+  python3 <engine>/runner/gwstack_request.py --title TITLE --body-file FILE -- TEST_COMMAND ARGS
+  in the committed clean gw/* worktree. Supply the real ticket proof. The external gate reviews
+  the full diff, returns results locally and publishes one draft only after zero red, yellow and blue.
+  Fix every finding and repeat on a new commit. Keep the branch reserved until the gate finishes.
+  Read the result path printed by the command. Missing proof or unavailable review means hold.
+  Existing PR fixes use the same path. Never bypass this by using a different branch or API."""
 # ---------------------------------------------------------------- config
 
 DEFAULTS: dict[str, Any] = {
@@ -124,7 +135,7 @@ def check_config(cfg: dict) -> list[str]:
         return out + codex.check(cfg)
     if cfg.get("provider") != "claude":
         return out + ["provider must be claude or codex"]
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("GWSTACK_CLAUDE_SUBSCRIPTION") != "1":
         out.append("ANTHROPIC_API_KEY is not set (the Agent SDK uses API keys, not a claude.ai login)")
     if cfg["linear"].get("team") and not os.environ.get(cfg["linear"]["api_key_env"]):
         out.append(f"linear.team is set but {cfg['linear']['api_key_env']} is not")
@@ -152,9 +163,25 @@ def _branch_matches(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, p) for p in patterns)
 
 
-def guard_bash(command: str, protected: list[str]) -> str | None:
+def _feature_push(command, rule):
+    """Keep the existing sprint fast path for explicit feature-only pushes."""
+    if not isinstance(rule, dict) or not rule.get("feature"):
+        return False
+    target = re.escape(rule["feature"])
+    return re.fullmatch(r"git push origin (?:HEAD:)?" + target, command) is not None
+
+
+def guard_bash(command: str, protected: list[str], *, gated=False) -> str | None:
     """A reason to deny this shell command, or None. Covers ENGINE.md section 5 for headless runs."""
     cmd = " ".join(command.split())
+    normalized = cmd.replace("'", "").replace('"', "").replace("\\", "")
+    if (re.search(r"\bgh\b[^;&|]*\bpr\s+(create|ready|comment|review|edit)\b", normalized, re.I)
+            or re.search(r"\b(createPullRequest|markPullRequestReadyForReview)\b", normalized)
+            or (re.search(r"\b(gh|curl|wget)\b", normalized) and
+                re.search(r"/pulls\b|/issues/\d+/comments\b|graphql", normalized, re.I) and
+                re.search(r"(?i)\b(POST|PATCH|PUT|mutation)\b|(?:^|\s)(?:-[fFdX]|--(?:raw-field|field|input|data|method))", normalized))
+            or (gated and _PUSH.search(normalized) and not _feature_push(normalized, gated))):
+        return "Only the verification gate publishes. Submit the commit with gwstack_request.py."
     for m in _PUSH.finditer(cmd):
         rest = m.group("rest")
         if re.search(r"(^|\s)(--force|-f|--force-with-lease\S*|--mirror|--delete|-d)(\s|$)", rest) or re.search(r"\s:\S", rest):
@@ -174,21 +201,126 @@ def guard_bash(command: str, protected: list[str]) -> str | None:
         return "deleting on GitHub needs the owner's own yes"
     if _DEPLOY.search(cmd):
         return "deploys and infrastructure changes need the owner's own yes"
+    if _PATTERN_KILL.search(normalized):
+        return ("killing processes by name or pattern can stop the runner and every builder with it. "
+                "Run long commands under `timeout`, or kill only a PID you started yourself ($!).")
     return None
 
 
-def make_hooks(protected: list[str]) -> dict:
+# pkill/killall, pgrep piped or substituted into kill, and kill 0 / kill -1 (the whole group or every process).
+_PATTERN_KILL = re.compile(r"(?:^|[\s;&|(`])(?:pkill|killall)\b|\bpgrep\b[^;&]*\|\s*xargs\s+(?:\S+\s+)*kill\b"
+                           r"|\bkill\b[^;&|]*(?:\$\(|`)\s*pgrep\b|\bkill\s+(?:-\S+\s+)*-?[01](?=\s*(?:$|[;&|)]))")
+
+
+QUEUE_NUDGE_SECONDS = 180
+LEAD_SLEEP_SECONDS = 120
+
+
+def lead_sleep(command: str) -> str | None:
+    """The lead must not sleep for long: the queue can only hand it ready work between its tool calls,
+    and a finished builder's notice reaches it either way."""
+    total = 0.0
+    for m in re.finditer(r"\bsleep\s+(\d+(?:\.\d+)?)([smh]?)\b", command):
+        total += float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+    if total > LEAD_SLEEP_SECONDS:
+        return (f"the lead sleeps at most {LEAD_SLEEP_SECONDS} s at a time. Check the queue "
+                "(gwstack.py queue) and start what it gives you; builders' notices reach you without waiting.")
+    return None
+
+
+def held_prs(gate_dir: str | None) -> list[str]:
+    """Run PRs the gate holds for work only a builder can do: a conflict or failing checks."""
+    try:
+        decisions = json.loads(Path(gate_dir, "last-pass.json").read_text(encoding="utf-8")).get("decisions") or []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    out = []
+    for d in decisions:
+        text = " ".join(map(str, d.get("blocks") or []))
+        why = ("conflicts with the feature branch" if "merge state dirty" in text
+               else "has failing checks" if "checks failed" in text else "")
+        if why and "not a run branch" not in text:
+            out.append(f"#{d.get('number')} ({d.get('branch')}) {why}")
+    return out
+
+
+def fresh(name: str):
+    """Import a scripts/ module, reloading it when its file changed, so a queue fix deployed to a running
+    pass binds at the next nudge instead of the next restart."""
+    import importlib
+    module = importlib.import_module(name)
+    try:
+        stamp = os.stat(module.__file__).st_mtime_ns
+    except (OSError, TypeError):
+        return module
+    if getattr(module, "_gwstack_loaded", stamp) != stamp:
+        module = importlib.reload(module)
+    module._gwstack_loaded = stamp
+    return module
+
+
+def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic, gate_dir: str | None = None) -> str:
+    """What the lead should start now, by the engine's own queue and the gate's holds, or "" when nothing is
+    new. Asked at most every few minutes; the same note is repeated only after ten minutes."""
+    now = clock()
+    if now - last.get("at", -1e9) < QUEUE_NUDGE_SECONDS:
+        return ""
+    last["at"] = now
+    gwstack_queue = fresh("gwstack_queue")
+    snapshot = ".engine/queue.json" if os.path.exists(os.path.join(repo, ".engine", "queue.json")) else None
+    result = gwstack_queue.decide(repo, snapshot, since=since)
+    dispatch = (result.get("dispatch") or []) if result.get("action") == "dispatch" else []
+    held = held_prs(gate_dir)
+    key = [d["id"] for d in dispatch] + held
+    if not key or (key == last.get("batch") and now - last.get("told", -1e9) < 600):
+        return ""
+    last.update(batch=key, told=now)
+    parts = []
+    if dispatch:
+        items = ", ".join(d["id"] + (" (resume)" if d.get("resume") else "") + f" [{d['department']}]"
+                          for d in dispatch)
+        parts.append("the queue has free builder slots and ready work. Start these now as background builders "
+                     f"(run_in_background: true), one Agent each, before anything else: {items}. "
+                     "Record each in status.json as it starts.")
+    if held:
+        parts.append("the gate holds these run PRs until a builder fixes them; give each a steward or its builder "
+                     "now, unless one already works on it: " + "; ".join(held) + ".")
+    return "gwstack engine: " + " Also, ".join(parts) + " (Builders: this note is for the lead; ignore it.)"
+
+
+def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = None, since: str | None = None,
+               gate_dir: str | None = None) -> dict:
     from claude_agent_sdk import HookMatcher  # type: ignore
+    last: dict = {}
+
+    async def post_any(input_data, tool_use_id, context):
+        # The lead tends to sleep on its running builders. Tell it, from the engine's queue, what to start.
+        if input_data.get("agent_id") or input_data.get("agent_type"):
+            return {}  # a builder's own tool call: the nudge is for the lead
+        try:
+            note = await asyncio.to_thread(queue_nudge, queue_repo, since, last, time.monotonic, gate_dir)
+        except Exception:  # a queue hiccup must never break the session
+            return {}
+        if not note:
+            return {}
+        return {"hookSpecificOutput": {"hookEventName": input_data.get("hook_event_name", "PostToolUse"),
+                                       "additionalContext": note}}
 
     async def pre_bash(input_data, tool_use_id, context):
-        reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected)
+        command = (input_data.get("tool_input") or {}).get("command", "")
+        reason = guard_bash(command, protected, gated=gated)
+        if not reason and queue_repo and not (input_data.get("agent_id") or input_data.get("agent_type")):
+            reason = lead_sleep(command)
         if reason:
             return {"hookSpecificOutput": {"hookEventName": input_data["hook_event_name"],
                                            "permissionDecision": "deny",
                                            "permissionDecisionReason": f"gwstack runner: {reason}"}}
         return {}
 
-    return {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[pre_bash])]}
+    hooks = {"PreToolUse": [HookMatcher(matcher="Bash", hooks=[pre_bash])]}
+    if queue_repo:
+        hooks["PostToolUse"] = [HookMatcher(matcher=None, hooks=[post_any])]
+    return hooks
 
 
 # ---------------------------------------------------------------- one spell
@@ -245,6 +377,27 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     return step
 
 
+LEAD_STALL_SECONDS = 900   # longer than any one Bash call (10 min at most), so a running command is never a stall
+
+
+def lead_stalled(session_id: str, heard: float, stall: float, clock=time.monotonic, wall=time.time) -> bool:
+    """A lead waiting on background builders gets no messages, but their transcripts keep changing.
+    Only when the lead's stream and every transcript of its session have been silent is it stuck
+    (its builders died, so the notice it waits for never comes)."""
+    if clock() - heard < stall:
+        return False
+    if not session_id:
+        return True
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    newest = 0.0
+    for path in [*home.glob(f"*/{session_id}.jsonl"), *home.glob(f"*/{session_id}/**/*.jsonl")]:
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return wall() - newest >= stall
+
+
 async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -> dict:
     """Run one spell to its end. Returns the metrics and the spell's own report."""
     if cfg.get("provider") == "codex":
@@ -267,21 +420,53 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         setting_sources=["project"],          # the product repo's CLAUDE.md and .claude/ settings
         system_prompt={"type": "preset", "preset": "claude_code",
                        "append": HEADLESS_PROMPT.format(base=cfg["base_branch"], protected=", ".join(protected))
-                                 + "\n" + PHASES.get(phase, "")},
+                                 + "\n" + PHASES.get(phase, "") + (GATE_NOTE if prgate.settings(cfg) else "")},
         permission_mode="dontAsk",            # anything not allowed below is denied, never prompted
         allowed_tools=["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Agent", "Skill", "TodoWrite",
                        "WebFetch", "WebSearch", "mcp__linear__*"],
-        hooks=make_hooks(protected),
+        hooks=make_hooks(protected, gated=prgate.settings(cfg),
+                         queue_repo=repo if spell.split()[:1] == ["ship"] and phase != "review" else None,
+                         since=cfg.get("_pass_started"),
+                         gate_dir=str(Path(cfg["state_dir"]) / "pr-gate") if cfg.get("state_dir") else None),
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),
         env={"GWSTACK_HEADLESS": "1", "GWSTACK_PHASE": phase,
+             **({"GWSTACK_PASS_STARTED": cfg["_pass_started"]} if cfg.get("_pass_started") else {}),
              **({} if linear_key else {"GWSTACK_LINEAR": "off"})},
         **({"model": model} if model else {}),
         **({"effort": effort} if effort else {}),
     )
     started, result = time.monotonic(), None
-    async for message in query(prompt=build_prompt(spell, text), options=options):
+    stream = query(prompt=build_prompt(spell, text), options=options)
+    stall = float(cfg.get("lead_stall_seconds", LEAD_STALL_SECONDS)) if spell.split()[:1] == ["ship"] else 0
+    session_id, heard, waiting = "", time.monotonic(), None
+    while True:
+        # Never cancel a pending read on a timeout: that would close the stream. Poll beside it.
+        waiting = waiting or asyncio.ensure_future(stream.__anext__())
+        done, _ = await asyncio.wait({waiting}, timeout=min(60, stall) if stall else None)
+        if not done:
+            if lead_stalled(session_id, heard, stall):
+                waiting.cancel()
+                with suppress(Exception, asyncio.CancelledError):
+                    await waiting
+                with suppress(Exception):
+                    await stream.aclose()   # ends the CLI process and any builder it still holds
+                return {"spell": spell, "input": text, "ok": True, "subtype": "stalled",
+                        **sdk_metrics(None, started, launched=False),
+                        "summary": "The lead and every builder were silent; starting a fresh lead from the queue.",
+                        "report": {"spell": spell, "outcome": "progress",
+                                   "summary": "Lead stalled with no live builders. Restarted from the queue."}}
+            continue
+        waiting, task = None, waiting
+        try:
+            message = task.result()
+        except StopAsyncIteration:
+            break
+        heard = time.monotonic()
+        data = getattr(message, "data", None)
+        session_id = session_id or str(getattr(message, "session_id", "")
+                                       or (data.get("session_id", "") if isinstance(data, dict) else ""))
         if isinstance(message, ResultMessage):
             result = message
     return {
@@ -316,7 +501,7 @@ def project_lock(cfg: dict):
     """Serialize watch, workflow and manual runs. The OS releases the lock after a crash."""
     folder = Path(cfg["state_dir"])
     folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "runner.lock").open("a+b") as fh:
+    with (folder / cfg.get("_lock", "runner.lock")).open("a+b") as fh:
         if os.name == "nt":
             import msvcrt
             fh.seek(0)
@@ -327,6 +512,13 @@ def project_lock(cfg: dict):
         else:
             import fcntl
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+@contextmanager
+def gate_lock(cfg: dict):
+    """One PR gate per project, whether it runs inside the loop or on its own."""
+    with project_lock({**cfg, "_lock": "pr-gate.lock"}):
         yield
 
 
@@ -363,6 +555,11 @@ def budget_left(cfg: dict) -> float:
     return int(left) if cfg.get("provider") == "codex" else left
 
 
+def subscription() -> bool:
+    """A claude.ai login (no API key): sessions draw on the plan's usage, not on billed dollars."""
+    return not os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("GWSTACK_CLAUDE_SUBSCRIPTION") == "1"
+
+
 def stopped(reason: str) -> dict:
     return {"spell": "ship", "ok": False, "subtype": "stopped", "cost_usd": 0, "turns": 0,
             "seconds": 0, "report": {"spell": "ship", "outcome": "blocked", "summary": reason}}
@@ -389,11 +586,20 @@ async def paid(cfg, budget, job):
         step = await job()
     except Exception as exc:
         step = {**stopped(f"SDK call failed ({type(exc).__name__})."), "cost_unknown": True}
-    if step.get("cost_unknown"):
+    if step.get("cost_unknown") and subscription():
+        # A claude.ai login bills no dollars: a failed session (most often the plan's usage limit) must not
+        # book the whole allowance, or every later start stops on a budget it never spent.
+        cost = float(step.get("cost_usd") or 0)
+        step.update(ok=False, cost_usd=cost, subtype="cost_unknown", usage_limit=True)
+        step["report"] = {"outcome": "blocked", "summary": "Claude session failed on the subscription (often the "
+                          "usage limit). Nothing billed; wait for the limit to reset, then resume."}
+        atomic_json(spend_file(cfg, day), {"usd": spent_today(cfg, day) - budget + cost})
+    elif step.get("cost_unknown"):
         step.update(ok=False, cost_usd=budget, subtype="cost_unknown")
         step["report"] = {"outcome": "blocked", "summary": "Unknown SDK cost. Reserved the remaining budget."}
     else:
-        atomic_json(spend_file(cfg, day), {"usd": before + step["cost_usd"]})
+        # Release this session's reservation; sessions that overlap it keep theirs.
+        atomic_json(spend_file(cfg, day), {"usd": spent_today(cfg, day) - budget + step["cost_usd"]})
     log_step(cfg, step)
     return step
 
@@ -435,8 +641,98 @@ def completed(steps: list[dict]) -> bool:
                                                    for row in evidence["checks"]))
 
 
+async def run_gate(cfg: dict, stop: asyncio.Event, reviewer, notify) -> None:
+    """The sprint PR gate beside the build pass. A standalone gate holding the lock wins."""
+    try:
+        with gate_lock(cfg):
+            await prgate.watch(cfg, stop=stop, reviewer=reviewer, paid=paid, budget_left=budget_left,
+                               paused=paused, notify=notify)
+    except BlockingIOError:
+        return
+
+
+class Wait(ship.Stop):
+    """Nothing is wrong with the work: the run waits, then starts the build loop again."""
+
+
+class UsageLimit(Wait):
+    """A subscription session failed on the plan's usage window."""
+
+
+class AgentHours(Wait):
+    """limits.daily_agent_hours is used up. It resets at midnight UTC."""
+
+
+class Blocked(Wait):
+    """The build pass reported a block. The gate keeps working meanwhile, so most blocks clear on their own."""
+
+
+def until_reset(at: dt.datetime | None = None) -> int:
+    at = at or dt.datetime.now(dt.timezone.utc)
+    midnight = (at + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int((midnight - at).total_seconds()) + 300
+
+
+async def resuming(cfg, notify, attempt):
+    """Run the build loop again after a wait, instead of stopping the run, when the stop is not about the work."""
+    conf = cfg["loop"]
+    waits = conf.get("usage_wait_minutes") or [15, 30, 60]
+    limit = {UsageLimit: int(conf.get("usage_retries", 12)),
+             AgentHours: int(conf.get("daily_resets", 7)),
+             Blocked: int(conf.get("blocked_retries", 4 if prgate.settings(cfg) else 0))}
+    tries = dict.fromkeys(limit, 0)
+    note = ""
+    while True:
+        try:
+            return await attempt(note)
+        except Wait as exc:
+            kind = type(exc)
+            if tries[kind] >= limit[kind] or paused(cfg):
+                if kind is UsageLimit:
+                    raise
+                notify(f"gwstack stopped: {exc}")
+                return [*getattr(exc, "history", []), stopped(str(exc))]
+            tries[kind] += 1
+            if kind is AgentHours:
+                seconds = until_reset()
+                notify(f"{exc} Waiting for the UTC reset, resuming in {seconds // 60} min.")
+            elif kind is Blocked:
+                seconds = int(conf.get("blocked_wait_minutes", 30)) * 60
+                # The builder reads Git, the queue and status.json for the work itself.
+                note = ("Resume from Git, the queue and status.json. The last build pass stopped blocked: "
+                        f"{str(exc)[:600]} Recheck each block: the engine may have fixed it since. "
+                        "Leave only tickets that truly need the owner parked, say why in the queue, "
+                        "and keep every other ticket moving.")
+                notify(f"Build pass blocked: {str(exc)[:300]} Retrying in {seconds // 60} min "
+                       f"(try {tries[kind]} of {limit[kind]}) with owner-only items parked.")
+            else:
+                seconds = int(waits[min(tries[kind] - 1, len(waits) - 1)]) * 60
+                notify(f"{exc} Resuming in {seconds // 60} min (try {tries[kind]} of {limit[kind]}).")
+            await asyncio.sleep(seconds)
+
+
 async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
                runner=None, reviewer=None) -> list[dict]:
+    """Drive /ship. With delivery.gate: sprint, Python merges reviewed, green run PRs meanwhile."""
+    if not prgate.settings(cfg):
+        notify = notify or (lambda msg: notify_owner(cfg, msg))
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, f"{note}\n\n{text}".strip() if note else text, notify, runner, reviewer))
+    local = cfg.get("provider") == "codex"
+    notify = notify or (lambda msg: notify_owner(cfg, msg))
+    stop = asyncio.Event()
+    gate = asyncio.create_task(run_gate(cfg, stop, reviewer or (codex.review if local else review), notify))
+    try:
+        return await resuming(cfg, notify, lambda note="": ship_loop(cfg, f"{note}\n\n{text}".strip() if note else text, notify, runner, reviewer))
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(gate, timeout=120)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+
+
+async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None = None,
+                    runner=None, reviewer=None) -> list[dict]:
     """Drive /ship between events. Only substantive work starts a model session."""
     local = cfg.get("provider") == "codex"
     runner, reviewer = runner or run_spell, reviewer or (codex.review if local else review)
@@ -461,6 +757,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
     compact = local and (focused or cfg["codex"].get("compact_sweep") is True)
     scope_review = ""
     targets = set()
+    # Sessions this pass starts get the mark (GWSTACK_PASS_STARTED); `gwstack.py queue` re-queues tickets
+    # whose builders have not checked in since (they died with an earlier pass).
+    cfg = dict(cfg, _pass_started=gwstack.now())
     if local and "initial_sessions" in cfg["codex"]:
         reserve = repair.Reserve(hard_limit, cfg["codex"]["initial_sessions"])
     remaining = reserve.limit if reserve else hard_limit
@@ -473,7 +772,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
         return await asyncio.to_thread(
             proof.run, cfg, branch, head, fingerprint,
             prefix=codex.verification_prefix(cfg) if local else (),
-            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"]),
+            env=env, guard=lambda command: guard_bash(command, cfg["protected_branches"], gated=prgate.settings(cfg)),
             **({"priority": sorted(targets)} if targets else {}))
 
     def remember(report, checkpoint=None):
@@ -554,7 +853,7 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             if status.get("run", {}).get("state") == "stopped":
                 raise ship.Stop(status["run"].get("stop_reason") or "Run stopped.")
             if gwstack.agent_hours_today(status) >= limits["daily_agent_hours"]:
-                raise ship.Stop("Daily agent hours exhausted.")
+                raise AgentHours("Daily agent hours exhausted.")
             if phase == "ship":
                 if local and not builds and recovery_path.exists():
                     saved = json.loads(recovery_path.read_text(encoding="utf-8"))
@@ -673,6 +972,8 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             step = await paid(scoped, budget, job)
             history.append(step)
             remaining -= step["sessions" if local else "cost_usd"]
+            if step.get("usage_limit"):
+                raise UsageLimit("Claude usage limit reached. Waiting for the plan window to reset.")
             if remaining < -0.000001 or step.get("cost_unknown"):
                 raise ship.Stop("Run budget exceeded or SDK cost unavailable. Check the spend ledger.")
             if phase == "ship":
@@ -707,9 +1008,18 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
                     instruction = findings.instruction(checkpoint, cfg["repo"], branch, head)
                     rejected, phase = head, "ship"
                     continue
-            rep = ship.result(step, phase, branch, head)
+            try:
+                rep = ship.result(step, phase, branch, head)
+            except ship.Stop as exc:
+                said = step.get("report") if step.get("ok") else None
+                if phase == "ship" and isinstance(said, dict) and (
+                        said.get("needs_owner") or said.get("outcome") in ("blocked", "needs_owner")):
+                    raise Blocked(str(exc)) from None
+                raise
             if phase == "ship":
                 if rep["outcome"] == "progress":
+                    if step.get("subtype") == "stalled":
+                        builds -= 1   # a fresh lead after a stall is not another build cycle
                     if escalated:
                         raise ship.Stop("Stronger repair incomplete. Inspect the checkout before resuming.")
                     prefix = "Resume from Git, the queue and status.json. "
@@ -806,6 +1116,9 @@ async def loop(cfg: dict, text: str = "", notify: Callable[[str], None] | None =
             AttributeError, getattr(gwstack.yaml, "YAMLError", ValueError)) as exc:
         reason = str(exc) if isinstance(exc, ship.Stop) else f"Cannot validate run state ({type(exc).__name__})."
         record("stopped", reason)
+        if isinstance(exc, Wait):
+            exc.history = history
+            raise  # loop() waits (plan window, UTC reset or a block clearing) and starts the build loop again
         notify(f"gwstack stopped: {reason}")
         if history or not isinstance(exc, ship.Stop) or not (paused(cfg) or budget_left(cfg) < 1):
             stop = stopped(reason)
@@ -1044,19 +1357,30 @@ async def watch(cfg: dict) -> None:
 
 # ---------------------------------------------------------------- CLI
 
+VERIFY_SESSION_USD = 15.0  # Agent SDK cap for each PR sweep and each PR review
+
 async def verify_pr(cfg, args):
     _, remote, feature = delivery.scope(cfg, args)
     scoped, branch = delivery.topic_config(cfg, args, remote, feature)
     head = args.head
+    local = cfg.get("provider") == "codex"
     receipt = Path(cfg["state_dir"]) / f"qa-pr-{args.pr}.json"
     atomic_json(receipt, {"approved": False, "number": args.pr})
-    if paused(cfg) or paused(scoped) or min(allowance(cfg, "run"), budget_left(cfg)) < 2:
-        raise ship.Stop("Resume and reserve two Codex sessions for sweep and independent review.")
+    # Codex counts sessions; the Agent SDK counts dollars. Either way, reserve a sweep and a review.
+    need = 2 if local else 2 * VERIFY_SESSION_USD
+    if paused(cfg) or paused(scoped) or min(allowance(cfg, "run"), budget_left(cfg)) < need:
+        raise ship.Stop("Resume and reserve budget for a PR sweep and an independent review.")
     errors = check_config(scoped)
     if errors:
         raise ship.Stop(" ".join(errors))
     fingerprint = proof.plan(scoped["repo"])[2]
-    step = await paid(scoped, 1, lambda: codex.run_spell(scoped, "sweep", f"Check {branch} at {head}."))
+    text = f"Check {branch} at {head}."
+    sweep_scope = {**scoped, "_phase": "sweep"}
+    if local:
+        step = await paid(scoped, 1, lambda: codex.run_spell(scoped, "sweep", text))
+    else:
+        cap = min(VERIFY_SESSION_USD, budget_left(cfg))
+        step = await paid(sweep_scope, cap, lambda: run_spell(sweep_scope, "sweep", text, cap))
     sweep = ship.result(step, "sweep", branch, head)
     if sweep.get("outcome") != "done" or ship.sweep_problem(scoped["repo"], sweep) or sweep.get("patterns"):
         raise ship.Stop("PR sweep failed. Resolve findings on a new commit before another pass.")
@@ -1065,13 +1389,17 @@ async def verify_pr(cfg, args):
     env = proof.environment([cfg["linear"]["api_key_env"]])
     env.update(GWSTACK_PHASE="verification", GWSTACK_HEADLESS="1", GWSTACK_LINEAR="off")
     evidence = await asyncio.to_thread(proof.run, scoped, branch, head, fingerprint,
-        prefix=codex.verification_prefix(scoped), env=env,
-        guard=lambda command: guard_bash(command, cfg["protected_branches"]))
-    if paused(cfg) or paused(scoped) or budget_left(cfg) < 1:
+        prefix=codex.verification_prefix(scoped) if local else (), env=env,
+        guard=lambda command: guard_bash(command, cfg["protected_branches"], gated=prgate.settings(cfg)))
+    if paused(cfg) or paused(scoped) or budget_left(cfg) < (1 if local else VERIFY_SESSION_USD / 2):
         raise ship.Stop("Paused or review session unavailable.")
     delivery.current_pr(remote, feature, args)
-    codex.preflight(scoped, "review")
-    step = await paid(scoped, 1, lambda: codex.review(dict(scoped, _proof=evidence), branch, head, 1))
+    if local:
+        codex.preflight(scoped, "review")
+        step = await paid(scoped, 1, lambda: codex.review(dict(scoped, _proof=evidence), branch, head, 1))
+    else:
+        cap = min(VERIFY_SESSION_USD, budget_left(cfg))
+        step = await paid(scoped, cap, lambda: review(dict(scoped, _proof=evidence), branch, head, cap))
     verdict = ship.result(step, "review", branch, head)
     if verdict["verdict"] != "clean" or verdict.get("risk") not in ("low", "risky"):
         raise ship.Stop("PR held by fresh reviewer. " + str(verdict.get("summary", ""))[:500])
@@ -1093,11 +1421,15 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("spell")
     s.add_argument("spell", help="spec, mock, ticket, ship, sweep (quote extra words: 'sweep --fix')")
     s.add_argument("input", nargs="?", default="")
+    s.add_argument("--input-file", help="read the input from this file, so it never sits on the command line "
+                                       "where a builder's process match could find the runner")
     s.add_argument("--post", help="github:OWNER/REPO#N or linear:ISSUE")
     for name in ("loop", "watch", "check", "status", "pause", "resume"):
         c = sub.add_parser(name)
         if name == "loop":
             c.add_argument("input", nargs="?", default="")
+    gate = sub.add_parser("pr-gate", help="merge reviewed, green run PRs into the feature (delivery.gate: sprint)")
+    gate.add_argument("--watch", action="store_true", help="keep running passes every delivery.poll_minutes")
     shadow.arguments(sub.add_parser("shadow"))
     delivery.arguments(sub)
     for c in sub.choices.values():
@@ -1131,7 +1463,29 @@ def main(argv: list[str] | None = None) -> int:
                               "reason": "Inspect checkout, remote state and configuration before retrying."}))
         return 1
     local = cfg.get("provider") == "codex"
+    if args.cmd == "pr-gate":
+        problems = check_config(cfg)
+        if problems:
+            print("\n".join(problems), file=sys.stderr)
+            return 2
+        hooks = dict(reviewer=codex.review if local else review, paid=paid, budget_left=budget_left,
+                     paused=paused, notify=lambda message: notify_owner(cfg, message))
+        try:
+            with gate_lock(cfg):
+                if args.watch:
+                    asyncio.run(prgate.watch(cfg, **hooks))
+                    return 0
+                print(json.dumps(asyncio.run(prgate.run_pass(cfg, **hooks)), indent=2))
+                return 0
+        except ship.Stop as exc:
+            print(json.dumps({"status": "held", "reason": str(exc)}))
+            return 1
+        except BlockingIOError:
+            print("The PR gate is already running for this project.", file=sys.stderr)
+            return 2
     if args.cmd == "spell":
+        if args.input_file:
+            args.input = (args.input + "\n" + Path(args.input_file).read_text(encoding="utf-8")).strip()
         words = (args.spell + " " + args.input).split()
         if len(words) == 2 and words[0] == "ship" and words[1] in ("status", "pause", "resume", "help"):
             args.cmd = words[1]

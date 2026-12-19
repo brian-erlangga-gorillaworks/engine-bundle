@@ -44,7 +44,7 @@ AGENT_STATES = ("working", "waiting", "done", "failed")
 RUN_STATES = ("running", "paused", "done", "stopped")
 TICKET_STATES = ("todo", "ready", "in_progress", "in_review", "done", "parked", "cancelled")
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 4, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 6, "fix_lines": 150,
+DEFAULT_LIMITS = {"pr_lines": 300, "pr_max_lines": 600, "review_rounds": 4, "rescue_rounds": 2, "stall_hours": 2, "daily_agent_hours": 24, "hunt_passes": 6, "fix_lines": 150,
                   "commit_lines": 150, "linear_sync_hours": 2}
 
 # What gwstack v1 left in a product repo. "remove" goes in the cleanup commit after the owner's yes;

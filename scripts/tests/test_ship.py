@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -629,6 +630,7 @@ class ShipTest(unittest.TestCase):
         self.assertIn("missing test", self.calls[-1][2])
 
     def test_stopped_or_out_of_hours_before_dispatch_and_progress_retry(self):
+        self.cfg["loop"]["daily_resets"] = 0  # stop on the cap instead of waiting for the UTC reset
         with patch.object(r.gwstack, "agent_hours_today", side_effect=[0, 24]):
             self.overrides = {1: {"outcome": "progress"}}
             self.assertFalse(r.completed(self.drive()))
@@ -673,9 +675,51 @@ class ShipTest(unittest.TestCase):
             return {**await self.build(*args), "cost_unknown": True}
         self.assertFalse(r.completed(self.drive(runner=unknown)))
         self.assertEqual(r.spent_today(self.cfg), 12)
-        r.add_spend(self.cfg, 87.5)
+        # On a claude.ai subscription a failed session (the usage limit) books only what it reported,
+        # and the run waits for the plan window and resumes instead of stopping.
+        self.cfg["loop"]["usage_retries"] = 1
+        waits = AsyncMock()
+        with patch.dict(os.environ, {"GWSTACK_CLAUDE_SUBSCRIPTION": "1", "ANTHROPIC_API_KEY": ""}), \
+                patch.object(r.asyncio, "sleep", waits):
+            with self.assertRaises(r.UsageLimit):
+                self.drive(runner=unknown)
+        waits.assert_awaited_once_with(15 * 60)
+        self.assertIn("Resuming in 15 min", self.pings[-1])
+        self.assertEqual(r.spent_today(self.cfg), 18)
+        r.add_spend(self.cfg, 81.5)
         self.assertEqual(self.drive(), [])
         self.assertIn("daily spend cap", self.pings[-1])
+
+    def test_blocked_build_and_agent_hours_wait_then_resume(self):
+        # A blocked build pass retries after a wait with owner-only items parked, instead of ending the run.
+        self.cfg["loop"]["blocked_retries"] = 1
+        self.overrides = {1: {"outcome": "blocked", "summary": "MAR-1 needs the owner's guard approval."}}
+        waits = AsyncMock()
+        with patch.object(r.asyncio, "sleep", waits):
+            self.assertTrue(r.completed(self.drive()))
+        waits.assert_awaited_once_with(30 * 60)
+        self.assertIn("Retrying in 30 min", " ".join(self.pings))
+        retry = self.calls[1]
+        self.assertEqual(retry[0], "ship")
+        self.assertIn("guard approval", retry[2])
+        self.assertIn("parked", retry[2])
+        self.assertIn("DEMO-1 search", retry[2])  # the run brief survives the retry
+        # Daily agent hours wait for the UTC reset; once the resets are spent the run stops with a reason.
+        config = self.eng / "config.yaml"
+        config.write_text(re.sub(r"daily_agent_hours: [0-9]+", "daily_agent_hours: 0",
+                                 config.read_text(encoding="utf-8")), encoding="utf-8")
+        self.cfg["loop"]["daily_resets"] = 1
+        self.calls.clear()
+        waits = AsyncMock()
+        with patch.object(r.asyncio, "sleep", waits):
+            history = self.drive()
+        self.assertFalse(self.calls)
+        self.assertEqual(waits.await_count, 1)
+        self.assertGreater(waits.await_args.args[0], 300)
+        self.assertIn("Waiting for the UTC reset", " ".join(self.pings))
+        self.assertIn("Daily agent hours exhausted", history[-1]["report"]["summary"])
+        at = r.dt.datetime(2026, 12, 18, 23, 10, tzinfo=r.dt.timezone.utc)
+        self.assertEqual(r.until_reset(at), 50 * 60 + 300)
 
     def test_turn_limit_retries_bounded_but_budget_limit_stops(self):
         for subtype, count in [("error_max_turns", 2), ("error_max_budget_usd", 1)]:

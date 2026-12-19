@@ -123,6 +123,16 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(result["active"], ["A-1"])
         self.assertEqual(ids(result), ["A-3"])
 
+    def test_tickets_left_by_a_dead_pass_are_dispatched_again_first(self):
+        self.config(cap=3, parallel=3)
+        self.cli("status", "ticket", "A-1", "--state", "in_progress")
+        self.cli("status", "agent", "web", "--role", "owner", "--ticket", "A-1", "--department", "frontend")
+        with patch.dict(os.environ, {"GWSTACK_PASS_STARTED": "2999-01-01T00:00:00Z"}):  # checked in before this pass
+            result = self.snapshot(ticket("A-1", path="web/a.ts"), ticket("A-2", path="web/b.ts"))
+        self.assertEqual(ids(result), ["A-1", "A-2"])
+        self.assertTrue(result["dispatch"][0]["resume"])
+        self.assertNotIn("resume", result["dispatch"][1])
+
     def test_all_blockers_must_be_done_and_bad_plan_rows_cannot_disappear(self):
         plan = PLAN.replace("## Milestone 1", "## Milestone 0").replace("Save", r"Save \| export")
         plan = plan.replace("T1, T2", "T1, MISSING").replace("todo", "done")
@@ -186,6 +196,86 @@ class QueueTest(unittest.TestCase):
         self.cli("status", "ticket", "T1", "--state", "done")
         self.assertEqual(self.snapshot(ticket("T1", state="in_progress"))["action"], "wait")
         self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
+
+    def test_the_lead_is_nudged_with_ready_work_at_most_every_few_minutes(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
+        import gwstack_runner as runner
+        self.snapshot(ticket("T1"))
+        clock, last = [1000.0], {}
+        nudge = lambda: runner.queue_nudge(self.repo, None, last, clock=lambda: clock[0])
+        self.assertIn("T1 [frontend]", nudge())
+        clock[0] += 60
+        self.assertEqual(nudge(), "")            # asked too soon
+        clock[0] += runner.QUEUE_NUDGE_SECONDS
+        self.assertEqual(nudge(), "")            # same batch, told recently
+        clock[0] += 600
+        self.assertIn("T1", nudge())
+        gate = Path(self.repo) / "gate"
+        gate.mkdir()
+        (gate / "last-pass.json").write_text(json.dumps(dict(decisions=[
+            dict(number=3706, branch="gw/service-5", blocks=["GitHub merge state dirty"]),
+            dict(number=3740, branch="claude/x", blocks=["claude/x is not a run branch", "checks failed"]),
+            dict(number=3743, branch="gw/m064", blocks=["checks pending"])])))
+        clock[0] += 700
+        note = runner.queue_nudge(self.repo, None, last, clock=lambda: clock[0], gate_dir=str(gate))
+        self.assertIn("#3706 (gw/service-5) conflicts with the feature branch", note)
+        self.assertNotIn("3740", note)
+        self.assertNotIn("3743", note)
+
+    def test_a_dashed_local_id_is_the_same_ticket_and_does_not_block_everyone(self):
+        self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
+        self.cli("status", "agent", "rescue", "--role", "owner", "--ticket", "MAR-1124", "--department", "frontend")
+        result = self.snapshot(ticket("MAR1124", path="lint/rules.json", state="in_review"),
+                               ticket("MAR1104", dept="backend", path="src/reader.ts"))
+        self.assertEqual(ids(result), ["MAR1104"])
+        self.assertEqual(result["active"], ["MAR1124"])
+
+    def test_gate_and_builder_rows_for_one_ticket_do_not_split_it(self):
+        status = json.loads((self.eng / "status.json").read_text())
+        status["tickets"] = [dict(id="MAR1104", state="parked"),
+                             dict(id="MAR-1104", state="in_review", pr=3692, touches=["src/reader.ts"])]
+        (self.eng / "status.json").write_text(json.dumps(status))
+        result = self.snapshot(ticket("T1", dept="backend", path="api/x.py"),
+                               ticket("MAR1104", dept="backend", path="src/reader.ts", state="in_review"))
+        self.assertEqual(result["parked"], ["MAR1104"])   # the gate's hold is never erased by a check-in
+        self.assertEqual(result["active"], [])
+        self.assertEqual(ids(result), ["T1"])
+        # The gate's rescue builder reopens it: active, not parked, and its files stay held.
+        self.cli("status", "agent", "b-r1104", "--role", "owner", "--ticket", "MAR1104", "--department", "backend")
+        result = self.snapshot(ticket("T1", dept="frontend", path="src/reader.ts"),
+                               ticket("MAR1104", dept="backend", path="src/reader.ts", state="in_review"))
+        self.assertEqual((result["active"], result["parked"], ids(result)), (["MAR1104"], [], []))
+        self.assertEqual(result["held"], [{"id": "T1", "reason": "T1 has overlapping or unknown touches with MAR1104"}])
+
+    def test_an_agent_keyed_by_its_pr_holds_only_that_tickets_files(self):
+        status = json.loads((self.eng / "status.json").read_text())
+        status["tickets"] = [dict(id="MAR-1124", state="in_review", pr=3682, department="frontend",
+                                  touches=["lint/allow.txt"])]
+        (self.eng / "status.json").write_text(json.dumps(status))
+        self.cli("status", "agent", "b-pr3682", "--role", "owner", "--ticket", "PR3682", "--department", "frontend")
+        self.config(4, parallel=3)
+        result = self.snapshot(ticket("T1", path="src/page.ts"))
+        self.assertEqual(ids(result), ["T1"])
+        self.assertEqual(result["active"], ["MAR-1124"])
+
+    def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
+        self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
+        self.snapshot(ticket("T1", dept="backend"))
+        # Its builder died with an earlier pass, so the queue puts it back to the front as a resume.
+        result = gwstack_queue.decide(self.repo, ".engine/queue.json", since="2099-01-01T00:00:00Z")
+        self.assertNotIn("error", result)
+        self.assertEqual([d["id"] for d in result["dispatch"]], ["T1"])
+
+    def test_a_ticket_the_gate_merged_is_done_while_linear_catches_up(self):
+        status = json.loads((self.eng / "status.json").read_text())
+        status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
+        (self.eng / "status.json").write_text(json.dumps(status))
+        # Linear still showing it open is behind the merge: never send a builder to a merged ticket.
+        for state in ("todo", "ready", "in_progress"):
+            self.assertEqual(self.snapshot(ticket("T1", state=state))["action"], "done")
+        # The builder sent to the merged PR still reports working: it holds no slot.
+        self.cli("status", "agent", "web", "--role", "owner", "--ticket", "T1", "--department", "frontend")
+        self.assertEqual(self.snapshot(ticket("T1", state="in_review"))["action"], "done")
 
     def test_stopped_paused_and_daily_limit(self):
         with patch.object(gwstack, "agent_hours_today", return_value=24):

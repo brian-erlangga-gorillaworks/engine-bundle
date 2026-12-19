@@ -59,7 +59,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - **Small commits** (sprint): one complete change per commit, at most `limits.commit_lines` (150) changed non-test lines (`scripts/gwstack.py commit-size`).
 - **Small PRs, many of them** (strict): a PR aims at `limits.pr_lines` (300) changed non-test lines and never passes `limits.pr_max_lines` (600). The department owner splits its own ticket into a run of small PRs, each merged before the next, without new tickets or a re-plan. Small PRs are what make one review round enough.
 - **No process tickets**: a ticket is a user-visible change, a contract, a bug or the harness. Never a follow-up, a proof chase, a checkpoint or an audit.
-- **Review rounds**: at most `limits.review_rounds` (2). After that the coordinator merges a ticket whose only open findings are not blocking, or parks it for the owner with a one-line reason.
+- **Review rounds**: at most `limits.review_rounds` (4 by default; this run uses 3). 🔴 blockers and 🟡 required fixes hold a change; 🔵 follow-ups are listed in the PR summary and become follow-up items. A ticket still holding 🔴 or 🟡 after the last round is parked for the owner with a one-line reason, never merged.
 - **Bug hunts**: at most `limits.hunt_passes` (3) per milestone; what is left after the last pass goes to the owner as one list.
 - **Follow-ups**: a finding that does not block the ticket goes into one list, `Follow-ups`, never a new ticket. It becomes a ticket only if it breaks the end-to-end suite or the owner asks.
 - **Stalls and spend**: no merge for `limits.stall_hours` (2), or agent time for the day past `limits.daily_agent_hours` (counted from `status.json`), stops dispatch. The coordinator messages the owner what ran, what merged and what is stuck.
@@ -84,6 +84,7 @@ Project role dispatch uses `.engine/config.yaml` and `python3 scripts/gwstack.py
 - **Fix the root cause.** Trace a failure to where it first went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
 - **Block only on what you can show.** A failing command, a failing test, or a step-by-step run that gives the wrong result. A worry with no failing run is a follow-up, not a block.
 - **Report in two lines** to the coordinator: the outcome and the head sha, then what it unblocks or what is open.
+- **Sign what you post.** Agents post with the owner's GitHub and Linear accounts, so every PR body, PR or issue comment, review and Linear comment an agent writes ends with a line `---` and then `_Generated with [Claude Code](https://claude.ai/code)_` (or `Generated with Codex` for Codex). Readers must never mistake an agent's post for the owner's own words.
 - **Unavailable steps** go into the report. Missing required evidence or a missing reviewer blocks readiness. Continue other independent work.
 - The product repo's own `CLAUDE.md`, `AGENTS.md` and contributing rules decide code style and commands. They win over this file there, and never over section 5.
 

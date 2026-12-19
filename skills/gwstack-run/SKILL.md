@@ -34,7 +34,7 @@ When QA reports `clean at <sha>`:
 2. Follow `docs/delivery.md` for independent PR verification and controlled feature merges. Hold without proof, authorization or required human review. Ticket closure needs separate published acceptance evidence and authorization.
 3. Run `commands.e2e` (the smoke path, a few minutes) on the feature branch. At the end of each milestone run `commands.e2e_full` too, when the repo has it. Green: dispatch the next tickets. Red: the merge broke the flow. Revert it if the fix is not obvious, reopen the ticket, and give it back to its department with the failing output.
 
-When QA reports `round 2 not clean` the ticket goes to section 4.
+Any open blocker, required fix or follow-up goes back for local repair and another full review. Use section 4 when stuck. Only the gate opens drafts.
 
 ## 4. When something is stuck
 - **Round cap reached**: if every open finding is marked non-blocking, merge and put the findings in Follow-ups. Otherwise park the ticket (label `needs owner` in Linear, or State `parked` in `plan.md`) with one line on what blocks it, and move the department on.

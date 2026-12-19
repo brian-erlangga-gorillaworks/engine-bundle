@@ -107,7 +107,7 @@ def result(step: dict, phase: str, branch: str, head: str) -> dict[str, Any]:
     report = step.get("report")
     if isinstance(report, dict) and (report.get("needs_owner") or report.get("outcome") in ("blocked", "needs_owner")):
         raise Stop(str(report.get("needs_owner") or report.get("summary") or "Needs owner.")[:500])
-    if phase == "ship" and step.get("subtype") == "error_max_turns":
+    if phase == "ship" and step.get("subtype") in ("error_max_turns", "stalled"):
         return {"outcome": "progress"}
     if not step.get("ok") or step.get("subtype") != "success" or not isinstance(report, dict):
         detail = str(step.get("summary", ""))[:500] if phase == "review" else ""

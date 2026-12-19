@@ -12,6 +12,7 @@ Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict
 
 ## Worktrees: one per department, reused
 - Every agent works in its slot's worktree: `python3 <engine>/scripts/gwstack.py worktree ensure <department> [--slot N]` creates it the first time (branch `gw/<slot>` from the feature branch) and reuses it after. The lead uses `worktree ensure lead`.
+- Uncommitted edits you find in your worktree are a dead builder's unfinished work on the same ticket: no other agent shares your slot. Read them, keep what fits the ticket (commit it after its tests pass) and drop the rest with `git stash`. Never stop because "another process is working" there.
 - Never start an agent with the platform's worktree isolation, and never run `git worktree add` yourself: one worktree per agent per task is how a run piles up 145 of them.
 - At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
 
@@ -31,7 +32,7 @@ Load your slice of the plan once per item (`ENGINE.md` section 6): the issue, it
 3. Make the smallest change, inside the folders your department `owns`. A change another department owns goes to it as an item, through the lead.
 4. Run the fast checks: the tests and lint for the touched paths, and the item's own check. Green, or no push.
 5. Commit one complete change: `<department>: <what> (<F-id or ticket>)`. Check `python3 <engine>/scripts/gwstack.py commit-size`: over `limits.commit_lines` (150), split it into commits that each pass on their own.
-5b. Classify it (`skills/ship` section 2b): `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <low|risky> --ai-reason "<why>"`, giving your own honest risk verdict. Risky (exit 1): do not push to the feature branch; open a PR into it instead, with the reasons at the top, and tell the lead `F12 risky PR #<n>`. QA reviews it and the owner is its one human reviewer.
+5b. Classify it (`skills/ship` section 2b): `python3 <engine>/scripts/gwstack_review.py classify --base origin/<feature> --ai <low|risky> --ai-reason "<why>"`, giving your own honest risk verdict. Risky (exit 1): do not push to the feature branch. Take the strict flow (`skills/gwstack-build` steps 7 to 9): submit the local commit for independent review. Only the gate publishes a draft once 🔴 and 🟡 reach zero (🔵 are listed as follow-ups). Tell the lead `F12 risky PR #<n>`.
 6. Low risk: push straight to the feature branch: `git pull --rebase origin <feature>`, rerun step 4 if the rebase brought in changes to your files, then `git push origin HEAD:<feature>`. Rejected: pull, rebase and push again.
 7. Report one line to the lead: `F12 pushed <sha>`. Take the next item.
 

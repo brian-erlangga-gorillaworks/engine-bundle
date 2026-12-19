@@ -37,9 +37,18 @@ def arguments(sub):
         command.add_argument("--base-head", required=True)
 
 
+def waived(cfg):
+    """The owner's own external setting: risky PRs need no human approval on this feature.
+
+    Only the runner config outside both checkouts can set it, so a builder cannot grant it.
+    Proof, green CI, a clean merge state and the pinned squash still apply.
+    """
+    return (cfg.get("delivery") or {}).get("waive_human_review") is True
+
+
 def context(cfg, args):
     repo = Path(cfg["repo"]).resolve()
-    require(cfg["provider"] == "codex", "Use the Codex runner for this command.")
+    require(cfg["provider"] in ("codex", "claude"), "Use the Codex or Claude runner for this command.")
     require(not Path(cfg["state_dir"]).resolve().is_relative_to(repo)
             and not Path(args.config).resolve().is_relative_to(repo), "Use external config and state.")
     project = gwstack.load_config(str(repo))
@@ -119,7 +128,8 @@ def topic_config(cfg, args, remote, feature):
     rules = shadow.review.review_config(cfg["repo"])
     rules["never_into"].extend([*shadow.PROTECTED, *cfg["protected_branches"]])
     require(not any(shadow._protected(b, rules) for b in (branch, feature)), "Protected branch.")
-    scoped = dict(cfg, repo=str(topic), _pr_pin=(feature, branch, args.head), _pr_base=args.base_head)
+    scoped = dict(cfg, repo=str(topic), _config_repo=str(cfg["repo"]), _pr_pin=(feature, branch, args.head),
+                  _pr_base=args.base_head)
     ship.pin(scoped, branch, args.head)
     require(shadow.git(topic, "merge-base", args.base_head, args.head) == args.base_head
             and args.head != args.base_head, "Update the PR to include the exact feature base before verification.")
@@ -204,7 +214,7 @@ def candidate(cfg, args, project, snapshot, query):
         keys = set(matches[0]["tickets"])
     linear, records = tracker(cfg, args, project, keys, query)
     plan = shadow.build(repo, snapshot, linear, cfg["state_dir"], cfg["protected_branches"],
-                        cfg["base_branch"], live=True)
+                        cfg["base_branch"], live=True, waive_human=waived(cfg))
     if action in ("push", "draft"):
         local = plan["local"]
         expected = "would_push" if action == "push" else "would_open_draft_pr"
@@ -223,7 +233,7 @@ def candidate(cfg, args, project, snapshot, query):
     require(evidence and evidence.get("workflow_runs") and type(evidence.get("ready_event")) is int
             and (getattr(args, "ready_event", None) is None or args.ready_event == evidence["ready_event"])
             and getattr(args, "selected_ci", evidence) == evidence, "Missing or changed CI or Ready evidence.")
-    if decision["risk"] == "risky":
+    if decision["risk"] == "risky" and not waived(cfg):
         require(decision["reviewer"] == cfg["delivery"].get("reviewer"), "Pin the independent reviewer in delivery config.")
     return dict(pr=args.pr, reviewer=decision["reviewer"], risk=decision["risk"], reasons=decision["reasons"],
                 updated_at=matches[0]["updated_at"], ci_evidence=evidence), None
@@ -231,12 +241,12 @@ def candidate(cfg, args, project, snapshot, query):
 
 def publish(cfg, args, remote, feature, ticket):
     repo = cfg["repo"]
-    draft = args.action == "draft"
-    branch = "gwstack/delivery-" + args.head[:16] if draft else feature
+    require(args.action == "push", "Draft creation requires the zero-findings publisher. Use gwstack_request.py.")
+    branch = feature
     shadow.git(repo, "check-ref-format", "refs/heads/" + branch)
     rules = shadow.review.review_config(repo)
     rules["never_into"].extend([*cfg["protected_branches"], *shadow.PROTECTED])
-    require(not shadow._protected(branch, rules) and (not draft or branch != feature), "Protected destination.")
+    require(not shadow._protected(branch, rules), "Protected destination.")
     require(shadow.git(repo, "merge-base", args.head, args.base_head) == args.base_head, "Non-fast-forward push.")
     url = shadow.git(repo, "remote", "get-url", "--push", "--all", "origin")
     require(url == shadow.git(repo, "remote", "get-url", "origin") and shadow.origin(repo) == remote,
@@ -248,18 +258,11 @@ def publish(cfg, args, remote, feature, ticket):
                     url, f"{args.head}:refs/heads/{branch}"], check=True, capture_output=True,
                    stdin=subprocess.DEVNULL, timeout=90, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     check_ref(remote, branch, args.head)
-    if draft:
-        check_ref(remote, feature, args.base_head)
-        title = f"{ticket or 'Feature'} changes at {args.head[:12]}"
-        pr = api(remote, "pulls", "POST", dict(head=branch, base=feature, draft=True, title=title))
-        require(pr["draft"] is True and pr["head"]["sha"] == args.head and pr["base"]["ref"] == feature,
-                "Unconfirmed draft. Inspect the remote before retrying.")
-        return {"pr": pr["number"], "branch": branch}
     return {"branch": feature}
 
 
-def route(remote, feature, args, decision, project=None):
-    if args.action == "merge":
+def route(remote, feature, args, decision, project=None, protection=True):
+    if args.action == "merge" and protection:
         rules = api(remote, "branches/" + quote(feature, safe="") + "/protection/required_status_checks")
         require(rules["strict"] is True and (rules.get("contexts") or rules.get("checks")),
                 "Automatic merge needs enforced up-to-date branch checks.")
@@ -294,7 +297,8 @@ def execute(cfg, args, query, paused, save):
     snapshot = shadow.github(cfg["repo"], feature, (project.get("linear") or {}).get("team"))
     decision, issue = candidate(cfg, args, project, snapshot, query)
     if args.cmd == "autodeliver":
-        require(args.action in ("merge", "push") and decision.get("risk") == "low",
+        allowed = ("low", "risky") if waived(cfg) and args.action == "merge" else ("low",)
+        require(args.action in ("merge", "push") and decision.get("risk") in allowed,
                 "Autonomous delivery requires a current low-risk verdict.")
     result = dict(action=args.action, repository=remote, feature=feature, head=args.head,
                   base_head=args.base_head, **decision)
@@ -309,12 +313,16 @@ def execute(cfg, args, query, paused, save):
         check_ref(remote, feature, args.base_head)
         move(query, issue, args.to)
     else:
-        result.update(route(remote, feature, args, decision, project))
+        protection = cfg["delivery"].get("require_branch_protection", True) is not False
+        result.update(route(remote, feature, args, decision, project, protection))
     result.update(at=gwstack.now(), status="confirmed")
     save(path, result)
     if args.action == "merge":
+        note = f"Squash {result['merged']} on {feature}"
+        if decision["risk"] == "risky":
+            note += " (owner waived human review)"
         shadow.review.log_outcome(cfg["repo"], "merged", f"#{args.pr}", decision["risk"],
-                                  f"Squash {result['merged']} on {feature}", reasons=decision["reasons"])
+                                  note, reasons=decision["reasons"])
     return result
 
 
@@ -339,7 +347,7 @@ def autodeliver(cfg, args, query, paused, save):
         if keys:
             linear, _ = tracker(cfg, args, project, keys, query)
     plan = shadow.build(repo, snapshot, linear, cfg["state_dir"], cfg["protected_branches"],
-                        cfg["base_branch"], live=True)
+                        cfg["base_branch"], live=True, waive_human=waived(cfg))
     require(plan["local"]["head"] == local, "Checkout moved during selection.")
     decisions = []
     choice = None
@@ -354,7 +362,8 @@ def autodeliver(cfg, args, query, paused, save):
             blocks.append("sync the feature checkout before merging")
         if args.apply and action not in cfg["delivery"]["allow"]:
             blocks.append(f"{action} disabled")
-        eligible = not blocks and item["risk"] == "low" and item["action"] == "would_" + action
+        tiers = ("low", "risky") if waived(cfg) and action == "merge" else ("low",)
+        eligible = not blocks and item["risk"] in tiers and item["action"] == "would_" + action
         if eligible and choice is None:
             choice = argparse.Namespace(cmd=args.cmd, config=args.config, apply=args.apply,
                                         action=action, pr=pr, ticket=None, to=None,
