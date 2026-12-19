@@ -164,6 +164,14 @@ class Pass(unittest.TestCase):
         outcome = (self.repo / ".engine/review/outcomes.jsonl").read_text()
         self.assertIn("PR gate", outcome)
 
+    def test_new_commits_mode_merges_the_locally_reviewed_head_without_a_second_review(self):
+        self.cfg["delivery"] = dict(self.cfg["delivery"], pr_review="new_commits")
+        result = self.run_pass()
+        self.assertEqual(self.reviews, [])
+        self.assertEqual(result["merged"][0]["merged"], "d" * 40)
+        g.publication.save(self.cfg, "gw/service-2", 7, [dict(self.local, head="0" * 40)])
+        self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
+
     def test_findings_hold_and_are_not_reviewed_again(self):
         self.verdict = "changes"
         self.assertEqual(self.run_pass()["merged"], [])

@@ -448,7 +448,11 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                         or number in rule.get("audit_only", [])))
             rows = publication.history(cfg, branch, number) if managed else []
             local = verified_local(rows, branch, head)
-            receipt = rows[-1] if local and qa.approved(rows, branch, head, "PR") else {}
+            # delivery.pr_review "new_commits": a PR whose head is the exact commit local review passed
+            # needs no second review of the same diff; CI on the PR remains the gate's new evidence.
+            again = str(rule.get("pr_review") or "always") != "new_commits"
+            receipt = rows[-1] if local and (qa.approved(rows, branch, head, "PR") or (
+                not again and qa.approved(rows, branch, head, "Local"))) else {}
             decision = assess(pr, files, ci, votes, receipt, **args)
             if not local or rows[-1]["verdict"] == "changes" or number in rule.get("audit_only", []):
                 decision["action"] = "hold"
