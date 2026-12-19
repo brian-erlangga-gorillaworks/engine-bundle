@@ -197,6 +197,13 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.snapshot(ticket("T1", state="in_progress"))["action"], "wait")
         self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
 
+    def test_a_ticket_the_gate_merged_is_done_while_linear_catches_up(self):
+        status = json.loads((self.eng / "status.json").read_text())
+        status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
+        (self.eng / "status.json").write_text(json.dumps(status))
+        self.assertEqual(self.snapshot(ticket("T1", state="in_review"))["action"], "done")
+        self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
+
     def test_stopped_paused_and_daily_limit(self):
         with patch.object(gwstack, "agent_hours_today", return_value=24):
             self.assertEqual(self.cli("queue")["action"], "blocked")

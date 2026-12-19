@@ -380,9 +380,9 @@ def mark_done(cfg, number) -> list[str]:
         status = gwstack.load_status(cfg["repo"])
         hit = [t for t in status.get("tickets") or []
                if re.search(rf"/pull/{int(number)}/?$|^#?{int(number)}$", str(t.get("pr") or "").strip())
-               and t.get("state") != "done"]
+               and (t.get("state") != "done" or not t.get("merged_pr"))]
         for t in hit:
-            t["state"] = "done"
+            t["state"], t["merged_pr"] = "done", int(number)
         if hit:
             gwstack.save_status(cfg["repo"], status)
         return [t["id"] for t in hit]
@@ -401,6 +401,10 @@ def why(exc: Exception) -> str:
     command = getattr(exc, "cmd", None)
     name = " ".join(map(str, command[:3])) if isinstance(command, (list, tuple)) else ""
     return type(exc).__name__ + (f" in {name}" if name else "") + (f": {tail}" if tail else "")
+
+
+# PR-stage reviews running in the background (watch mode), by PR number.
+PR_JOBS: dict[int, "publication.Job"] = {}
 
 
 async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: Callable,
@@ -461,7 +465,25 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                     or number in rule.get("audit_only", [])):
                 decision["action"] = "hold"
                 decision["blocks"].append(review_status(rows, branch, head))
-            if decision["action"] == "review" and left[0] > 0 and not paused(cfg):
+            job = PR_JOBS.get(number)
+            if job is not None and not job.done():
+                decision["action"] = "hold"
+                decision["blocks"].append("PR review running")
+            elif decision["action"] == "review" and background and left[0] > 0 and not paused(cfg):
+                # Review in the background on a free PR clone; a later pass reads the receipt and merges.
+                # The pass never waits on a review, so merges and new local reviews keep flowing.
+                taken = {j["slot"] for j in PR_JOBS.values() if not j.done()}
+                free = [n for n in range(parallel, 2 * parallel) if n not in taken]
+                decision["action"] = "hold"
+                if free:
+                    left[0] -= 1
+                    task = asyncio.ensure_future(review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid,
+                                                           budget_left, api, slot=free[0]))
+                    PR_JOBS[number] = publication.Job(task, free[0])
+                    decision["blocks"].append("PR review started")
+                else:
+                    decision["blocks"].append("Waiting for a free PR reviewer")
+            elif decision["action"] == "review" and left[0] > 0 and not paused(cfg):
                 left[0] -= 1
                 slot = await slots.get()
                 try:
@@ -522,7 +544,8 @@ async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event 
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
             print(f"{gwstack.now()} pass held: {why(exc)}", flush=True)
             delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=why(exc)))
-        busy = publication.busy() or any(qa.inbox(cfg["repo"]).glob("*.json"))
+        busy = (publication.busy() or any(not j.done() for j in PR_JOBS.values())
+                or any(qa.inbox(cfg["repo"]).glob("*.json")))
         try:
             # While reviews run or commits wait, look again every minute so a free reviewer starts the next one.
             await asyncio.wait_for(stop.wait(), timeout=min(delay, 60) if busy else delay)

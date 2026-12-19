@@ -326,6 +326,27 @@ class Parallel(unittest.TestCase):
                 with self.assertRaisesRegex(gate.ship.Stop, "Conflicts with the feature branch"):
                     pub.prepare_local(cfg, rule, "org/repo", request, "gw/x")
 
+    def test_a_review_with_bad_bookkeeping_is_retried_once_with_the_exact_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(provider="claude", repo=tmp, state_dir=tmp)
+            rows = [clean(verdict="changes", yellow=["add retry"])]
+            answers = [clean(head="a" * 40, verdict="changes", yellow=["add a retry loop"]),   # reworded: invalid
+                       clean(head="a" * 40, resolved=["Y1: retry added"])]
+            prompts = []
+
+            async def reviewer(scoped, branch, head, cap):
+                prompts.append(scoped["_pr_ci"])
+                return dict(ok=True, report=answers[len(prompts) - 1])
+
+            async def paid(scoped, cap, job):
+                return await job()
+
+            row = asyncio.run(pub.check(cfg, dict(feature="feature"), Path(tmp), "gw/test", "a" * 40, "b" * 40,
+                                        "proof", rows, "Local", reviewer, paid, lambda books: 100))
+            self.assertEqual(row["verdict"], "clean")
+            self.assertEqual(len(prompts), 2)
+            self.assertIn("Use only these IDs: Y1", prompts[1])
+
     def test_overlapping_sessions_each_release_only_their_own_reservation(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = dict(provider="claude", state_dir=tmp)

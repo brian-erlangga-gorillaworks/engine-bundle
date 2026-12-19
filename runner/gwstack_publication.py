@@ -66,6 +66,19 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     report = step.get("report") or {}
     ok = (step.get("ok") is True and report.get("head") == head and report.get("branch") == branch
           and qa.valid(report, prior) and not (report.get("verdict") == "clean" and report.get("patterns")))
+    if not ok and step.get("ok") is True and report.get("verdict") in ("clean", "changes"):
+        # A finished review whose bookkeeping is off (a prior finding reworded, dropped or resolved by a wrong
+        # ID) is retried once with the exact IDs, instead of costing the builder a whole round.
+        left = min(float(rule.get("review_usd", 15)), budget_left(books))
+        if left >= 1:
+            scoped["_pr_ci"] = evidence + (
+                "\nYour previous answer failed triage. Every prior red or yellow ID must appear either in "
+                "resolved as '<ID>: reason' or again, with its exact wording, in the same or another color. "
+                "Use only these IDs: " + ", ".join(sorted(prior)) + ". Clean needs red and yellow empty.")
+            step = await paid(scoped, left, lambda: reviewer(scoped, branch, head, left))
+            report = step.get("report") or {}
+            ok = (step.get("ok") is True and report.get("head") == head and report.get("branch") == branch
+                  and qa.valid(report, prior) and not (report.get("verdict") == "clean" and report.get("patterns")))
     summary = str(report.get("summary") or step.get("summary") or "Incomplete review")
     if not ok and report.get("verdict") in ("clean", "changes"):
         summary = "Incomplete triage or mismatched review. Recheck all prior findings."

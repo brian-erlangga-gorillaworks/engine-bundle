@@ -181,6 +181,25 @@ class Pass(unittest.TestCase):
         g.publication.save(self.cfg, "gw/service-2", 7, [dict(row, red=["loses a row"])])
         self.assertEqual(self.run_pass()["decisions"][0]["action"], "hold")
 
+    def test_watch_mode_reviews_prs_in_the_background_and_merges_on_a_later_pass(self):
+        self.verdict = "clean"
+
+        async def go():
+            kw = dict(reviewer=None, paid=None, budget_left=lambda c: 100, paused=lambda c: False, api=self.api,
+                      background=True)
+            first = await g.run_pass(self.cfg, **kw)
+            self.assertEqual(first["decisions"][0]["blocks"][-1], "PR review started")
+            self.assertEqual(first["merged"], [])
+            again = await g.run_pass(self.cfg, **kw)   # the review is still running: not started twice
+            await asyncio.sleep(0)
+            await asyncio.gather(*(j["task"] for j in g.PR_JOBS.values()))
+            return again, await g.run_pass(self.cfg, **kw)
+
+        with patch.dict(g.PR_JOBS, clear=True):
+            again, last = asyncio.run(go())
+        self.assertEqual(self.reviews, [7])
+        self.assertEqual(last["merged"][0]["merged"], "d" * 40)
+
     def test_findings_hold_and_are_not_reviewed_again(self):
         self.verdict = "changes"
         self.assertEqual(self.run_pass()["merged"], [])

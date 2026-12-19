@@ -79,7 +79,10 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
         if t["state"] == "parked" or "needs owner" in t["labels"] or t.get("needs_owner"):
             t["state"] = "parked"
         elif (key in live and t["state"] != "cancelled"
-              and (not snapshot or live[key]["state"] not in ("done", "cancelled"))):
+              and (not snapshot or live[key]["state"] not in ("done", "cancelled")
+                   # The gate merged it; a Linear snapshot still showing it under way is just behind.
+                   or (live[key]["state"] == "done" and live[key].get("merged_pr")
+                       and t["state"] in ("in_progress", "in_review")))):
             # A previously completed ticket can be reopened in Linear.
             t["state"] = live[key]["state"]
         t["touches"] = _paths(t["touches"])
