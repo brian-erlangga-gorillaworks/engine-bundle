@@ -68,7 +68,8 @@ def _same(key: str) -> str:
     return key.replace("-", "").casefold()
 
 
-_RANK = {"todo": 0, "ready": 1, "parked": 2, "in_progress": 3, "in_review": 4, "done": 5, "cancelled": 5}
+# An owner hold outranks a builder's check-in; only a finished ticket outranks the hold.
+_RANK = {"todo": 0, "ready": 1, "in_progress": 2, "in_review": 3, "parked": 4, "done": 5, "cancelled": 5}
 
 
 def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict[str, dict]:
@@ -80,7 +81,7 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
             continue
         row = live.pop(key)   # the status row speaks for the snapshot's ticket
         # The gate and a builder can each have written a row (MAR1104 and MAR-1104). Keep the one
-        # furthest along, so one ticket is never both active and parked.
+        # that ranks highest, so one ticket is never both active and parked.
         if twin not in live or _RANK.get(row["state"], 0) > _RANK.get(live[twin]["state"], 0):
             live[twin] = row
     for key, t in tickets.items():

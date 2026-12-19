@@ -237,8 +237,9 @@ class QueueTest(unittest.TestCase):
         (self.eng / "status.json").write_text(json.dumps(status))
         result = self.snapshot(ticket("T1", dept="backend", path="api/x.py"),
                                ticket("MAR1104", dept="backend", path="src/reader.ts", state="in_review"))
-        self.assertEqual(result["active"], ["MAR1104"])
-        self.assertEqual(result["parked"], [])
+        self.assertEqual(result["parked"], ["MAR1104"])   # the gate's hold is never erased by a check-in
+        self.assertEqual(result["active"], [])
+        self.assertEqual(ids(result), ["T1"])
 
     def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
