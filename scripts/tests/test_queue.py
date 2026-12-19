@@ -247,6 +247,17 @@ class QueueTest(unittest.TestCase):
         self.assertEqual((result["active"], result["parked"], ids(result)), (["MAR1104"], [], []))
         self.assertEqual(result["held"], [{"id": "T1", "reason": "T1 has overlapping or unknown touches with MAR1104"}])
 
+    def test_an_agent_keyed_by_its_pr_holds_only_that_tickets_files(self):
+        status = json.loads((self.eng / "status.json").read_text())
+        status["tickets"] = [dict(id="MAR-1124", state="in_review", pr=3682, department="frontend",
+                                  touches=["lint/allow.txt"])]
+        (self.eng / "status.json").write_text(json.dumps(status))
+        self.cli("status", "agent", "b-pr3682", "--role", "owner", "--ticket", "PR3682", "--department", "frontend")
+        self.config(4, parallel=3)
+        result = self.snapshot(ticket("T1", path="src/page.ts"))
+        self.assertEqual(ids(result), ["T1"])
+        self.assertEqual(result["active"], ["MAR-1124"])
+
     def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
         self.snapshot(ticket("T1", dept="backend"))

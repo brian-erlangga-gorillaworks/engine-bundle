@@ -134,6 +134,11 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None
     active = {k: t["touches"] for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
     used, claimed = Counter(), set()
     names = {_same(k): k for k in tickets}
+    # A lead that adopts an open PR may key its agent "PR3682": that names the ticket whose row has the PR.
+    for k, t in tickets.items():
+        found = re.search(r"(\d+)/?$", str(t.get("pr") or "").strip())
+        if found:
+            names.setdefault(f"pr{found.group(1)}", k)
     for a in agents:
         if a["role"] not in ("owner", "qa") or a["state"] not in ("working", "waiting"):
             continue
