@@ -3,6 +3,7 @@ import asyncio
 import json
 from pathlib import Path
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -381,3 +382,19 @@ class Rounds(unittest.TestCase):
         self.assertTrue(qa.approved([dict(base, followups_ok=True)], "b", "h", "Local"))
         self.assertFalse(qa.approved([dict(base, followups_ok=True, red=["loses data"])], "b", "h", "Local"))
         self.assertFalse(qa.approved([dict(base, followups_ok=True)], "b", "other", "Local"))
+
+
+class ProofScripts(unittest.TestCase):
+    def test_a_proof_script_outside_the_commit_travels_with_the_request(self):
+        sys.path.insert(0, str(ROOT / "runner"))
+        import gwstack_request as request
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as outside:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            Path(repo, "in.sh").write_text("echo inside\n")
+            Path(outside, "proof.sh").write_text("dotnet test --filter SplitGroup\n")
+            here = os.getcwd()
+            os.chdir(repo)
+            self.addCleanup(os.chdir, here)
+            text = request.scripts(["bash", str(Path(outside, "proof.sh")), "in.sh", "--filter", "x"])
+        self.assertIn("dotnet test --filter SplitGroup", text)
+        self.assertNotIn("echo inside", text)   # the reviewer already reads files in the commit

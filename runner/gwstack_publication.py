@@ -301,7 +301,7 @@ async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused
             result = dict(verdict="blocked", summary=str(exc) if isinstance(exc, gate.ship.Stop) else gate.why(exc))
         RETRIES.pop(str(file), None)
         gate.delivery_save(file.with_suffix(".result"), result)
-        claimed.unlink()
+        claimed.unlink(missing_ok=True)
 
     started = []
     pending = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime)

@@ -20,6 +20,24 @@ def snapshot():
     return git("symbolic-ref", "--short", "HEAD"), git("rev-parse", "HEAD")
 
 
+def scripts(command) -> str:
+    """The reviewer reads only the commit. A proof script kept outside it (/tmp/m005/proof.sh, a test
+    filter file) travels with the request, or the review cannot see what the proof ran."""
+    root = Path(git("rev-parse", "--show-toplevel")).resolve()
+    out = []
+    for arg in command:
+        path = Path(arg).expanduser()
+        try:
+            path = path.resolve()
+            if root in path.parents or not path.is_file() or path.stat().st_size > 8000:
+                continue
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue
+        out.append(f"\n--- {arg} (outside the commit, as run) ---\n{text.strip()}")
+    return "".join(out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
@@ -42,7 +60,7 @@ def main():
     folder = verification.inbox(".")
     folder.mkdir(exist_ok=True)
     data = dict(branch=branch, head=head, title=args.title, body=body,
-                proof=shlex.join(command) + "\nExit 0\n" + result.stdout.strip()[-3000:])
+                proof=shlex.join(command) + "\nExit 0\n" + result.stdout.strip()[-3000:] + scripts(command))
     if args.rescue:
         data["rescue"] = True
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as f:
