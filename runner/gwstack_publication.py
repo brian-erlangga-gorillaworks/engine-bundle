@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+from urllib.parse import quote
 
 import gwstack
 import gwstack_delivery as delivery
@@ -90,12 +91,32 @@ def prepare_local(cfg, rule, remote, request, target, slot=0):
     gate.git(path, "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{feature}:refs/remotes/origin/{feature}")
     gate.git(path, "fetch", "--quiet", "--no-tags", str(Path(repo).resolve()), f"refs/heads/{branch}")
     require(gate.git(path, "rev-parse", "FETCH_HEAD") == head, "Commit changed before review.")
-    base = gate.git(path, "rev-parse", f"refs/remotes/origin/{feature}")
-    require(gate.git(path, "merge-base", base, head) == base and base != head,
-            "Update from the feature branch, rerun proof and resubmit.")
+    # A branch that is merely behind the feature branch is fine: GitHub CI tests the PR merged with the
+    # latest feature branch, so siblings merging first no longer send every waiting branch back. Only a
+    # real conflict does.
+    tip = gate.git(path, "rev-parse", f"refs/remotes/origin/{feature}")
+    base = gate.git(path, "merge-base", tip, head)
+    require(base != head, "This commit is already on the feature branch.")
+    require(base == tip or merges_cleanly(path, tip, head),
+            "Conflicts with the feature branch. Merge it in, resolve, rerun proof and resubmit.")
     gate.git(path, "checkout", "--quiet", "--force", "-B", target, head)
     gate.git(path, "clean", "-fdq")
     return path, base
+
+
+def merges_cleanly(path, tip, head):
+    """True when head merges into the feature tip without conflicts (git merge-tree, no worktree change)."""
+    result = subprocess.run(["git", "-C", str(path), "merge-tree", "--write-tree", "--no-messages", tip, head],
+                            capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if result.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+    return result.returncode == 0
+
+
+def contains(api, remote, feature, base):
+    """The remote feature branch still holds base (it moved forward, never rewritten)."""
+    status = api(remote, f"compare/{base}...{quote(feature, safe='')}").get("status")
+    require(status in ("ahead", "identical"), "The feature branch was rewritten. Repeat verification.")
 
 
 def publish(cfg, remote, req, rows, base, existing, api, paused):
@@ -116,11 +137,11 @@ def publish(cfg, remote, req, rows, base, existing, api, paused):
     require(url == gate.git(repo, "remote", "get-url", "origin") and gate.shadow.origin(repo) == remote,
             "Unexpected push destination.")
     require(gate.git(repo, "rev-parse", "refs/heads/" + local) == head, "Local branch moved.")
-    delivery.check_ref(remote, feature, base)
+    contains(api, remote, feature, base)
     require(not paused(cfg), "Paused before publication.")
     gate.git(repo, "push", "--no-follow-tags", "--recurse-submodules=no", url, f"{head}:refs/heads/{branch}")
     delivery.check_ref(remote, branch, head)
-    delivery.check_ref(remote, feature, base)
+    contains(api, remote, feature, base)
     require(not paused(cfg), "Paused before draft.")
     if existing:
         # GitHub updates a PR's head a few seconds after the push lands; wait for it before confirming.

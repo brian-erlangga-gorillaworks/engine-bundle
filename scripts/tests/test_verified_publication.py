@@ -136,6 +136,8 @@ class Pipeline(unittest.TestCase):
                 if path == "pulls":
                     return dict(number=1, state="open", draft=True, head=dict(ref="gw/test", sha=git("rev-parse", "HEAD")),
                                 base=dict(ref="feature"))
+                if path.startswith("compare/"):
+                    return dict(status="ahead")
                 return []
 
             async def paid(cfg, cap, job):
@@ -170,7 +172,9 @@ class Pipeline(unittest.TestCase):
                         self.assertFalse(calls)
                         self.assertEqual(gate.git(remote, "branch", "--list", "gw/test"), "")
                 self.assertEqual(len([c for c in calls if c[0] == "pulls"]), 1)
-                self.assertTrue(calls[0][2]["draft"])
+                created = next(c for c in calls if c[0] == "pulls")
+                self.assertTrue(created[2]["draft"])
+                self.assertIn(("compare/" + gate.git(repo, "rev-parse", "feature") + "...feature", "GET", None), calls)
                 self.assertIn("Y1: added retry", calls[-1][2]["body"])
 
 
@@ -289,6 +293,38 @@ class Parallel(unittest.TestCase):
             self.assertEqual(path.name, "checkout-2")
             self.assertEqual(gate.git(path, "remote", "get-url", "origin"), url)
             self.assertEqual(gate.git(path, "rev-parse", "HEAD"), gate.git(repo, "rev-parse", "HEAD"))
+
+    def test_a_branch_behind_the_feature_is_reviewed_and_only_a_conflict_sends_it_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            origin = root / "origin"
+            run = lambda path, *a: gate.git(path, "-c", "user.name=t", "-c", "user.email=t@t", *a)
+            subprocess.run(["git", "init", "-q", "-b", "feature", str(origin)], check=True)
+            (origin / "a.txt").write_text("one\n")
+            run(origin, "add", ".")
+            run(origin, "commit", "-qm", "base")
+            lead = root / "lead"
+            subprocess.run(["git", "clone", "-q", str(origin), str(lead)], check=True)
+            run(lead, "checkout", "-qb", "gw/x")
+            (lead / "b.txt").write_text("mine\n")
+            run(lead, "add", ".")
+            run(lead, "commit", "-qm", "work")
+            head = run(lead, "rev-parse", "HEAD")
+            (origin / "c.txt").write_text("sibling\n")   # a sibling PR merged meanwhile, no overlap
+            run(origin, "add", ".")
+            run(origin, "commit", "-qm", "sibling")
+            cfg = dict(repo=str(lead))
+            rule = dict(feature="feature", checkout=str(root / "gate" / "checkout"))
+            request = dict(branch="gw/x", head=head)
+            with patch.object(gate.shadow, "origin", lambda path: "org/repo"):
+                path, base = pub.prepare_local(cfg, rule, "org/repo", request, "gw/x")
+                self.assertEqual(base, run(lead, "merge-base", "HEAD", "origin/feature"))
+                self.assertEqual(run(path, "rev-parse", "HEAD"), head)
+                (origin / "b.txt").write_text("theirs\n")   # now a sibling touches the same file
+                run(origin, "add", ".")
+                run(origin, "commit", "-qm", "clash")
+                with self.assertRaisesRegex(gate.ship.Stop, "Conflicts with the feature branch"):
+                    pub.prepare_local(cfg, rule, "org/repo", request, "gw/x")
 
     def test_overlapping_sessions_each_release_only_their_own_reservation(self):
         with tempfile.TemporaryDirectory() as tmp:
