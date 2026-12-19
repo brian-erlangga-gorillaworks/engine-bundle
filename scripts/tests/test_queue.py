@@ -210,6 +210,17 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(nudge(), "")            # same batch, told recently
         clock[0] += 600
         self.assertIn("T1", nudge())
+        gate = Path(self.repo) / "gate"
+        gate.mkdir()
+        (gate / "last-pass.json").write_text(json.dumps(dict(decisions=[
+            dict(number=3706, branch="gw/service-5", blocks=["GitHub merge state dirty"]),
+            dict(number=3740, branch="claude/x", blocks=["claude/x is not a run branch", "checks failed"]),
+            dict(number=3743, branch="gw/m064", blocks=["checks pending"])])))
+        clock[0] += 700
+        note = runner.queue_nudge(self.repo, None, last, clock=lambda: clock[0], gate_dir=str(gate))
+        self.assertIn("#3706 (gw/service-5) conflicts with the feature branch", note)
+        self.assertNotIn("3740", note)
+        self.assertNotIn("3743", note)
 
     def test_a_dashed_local_id_is_the_same_ticket_and_does_not_block_everyone(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")

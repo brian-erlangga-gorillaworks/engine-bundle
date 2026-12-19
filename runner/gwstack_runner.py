@@ -207,9 +207,25 @@ def guard_bash(command: str, protected: list[str], *, gated=False) -> str | None
 QUEUE_NUDGE_SECONDS = 180
 
 
-def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic) -> str:
-    """What the lead should start now, by the engine's own queue, or "" when nothing is new. Asked at most
-    every few minutes; the same batch is repeated only after ten minutes."""
+def held_prs(gate_dir: str | None) -> list[str]:
+    """Run PRs the gate holds for work only a builder can do: a conflict or failing checks."""
+    try:
+        decisions = json.loads(Path(gate_dir, "last-pass.json").read_text(encoding="utf-8")).get("decisions") or []
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+    out = []
+    for d in decisions:
+        text = " ".join(map(str, d.get("blocks") or []))
+        why = ("conflicts with the feature branch" if "merge state dirty" in text
+               else "has failing checks" if "checks failed" in text else "")
+        if why and "not a run branch" not in text:
+            out.append(f"#{d.get('number')} ({d.get('branch')}) {why}")
+    return out
+
+
+def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic, gate_dir: str | None = None) -> str:
+    """What the lead should start now, by the engine's own queue and the gate's holds, or "" when nothing is
+    new. Asked at most every few minutes; the same note is repeated only after ten minutes."""
     now = clock()
     if now - last.get("at", -1e9) < QUEUE_NUDGE_SECONDS:
         return ""
@@ -217,20 +233,27 @@ def queue_nudge(repo: str, since: str | None, last: dict, clock=time.monotonic) 
     import gwstack_queue  # noqa: E402  (scripts/, on sys.path)
     snapshot = ".engine/queue.json" if os.path.exists(os.path.join(repo, ".engine", "queue.json")) else None
     result = gwstack_queue.decide(repo, snapshot, since=since)
-    batch = [d["id"] for d in result.get("dispatch") or []]
-    if result.get("action") != "dispatch" or not batch:
+    dispatch = (result.get("dispatch") or []) if result.get("action") == "dispatch" else []
+    held = held_prs(gate_dir)
+    key = [d["id"] for d in dispatch] + held
+    if not key or (key == last.get("batch") and now - last.get("told", -1e9) < 600):
         return ""
-    if batch == last.get("batch") and now - last.get("told", -1e9) < 600:
-        return ""
-    last.update(batch=batch, told=now)
-    items = ", ".join(d["id"] + (" (resume)" if d.get("resume") else "") + f" [{d['department']}]"
-                      for d in result["dispatch"])
-    return ("gwstack engine: the queue has free builder slots and ready work. Start these now as background "
-            f"builders (run_in_background: true), one Agent each, before anything else: {items}. "
-            "Record each in status.json as it starts. (Builders: this note is for the lead; ignore it.)")
+    last.update(batch=key, told=now)
+    parts = []
+    if dispatch:
+        items = ", ".join(d["id"] + (" (resume)" if d.get("resume") else "") + f" [{d['department']}]"
+                          for d in dispatch)
+        parts.append("the queue has free builder slots and ready work. Start these now as background builders "
+                     f"(run_in_background: true), one Agent each, before anything else: {items}. "
+                     "Record each in status.json as it starts.")
+    if held:
+        parts.append("the gate holds these run PRs until a builder fixes them; give each a steward or its builder "
+                     "now, unless one already works on it: " + "; ".join(held) + ".")
+    return "gwstack engine: " + " Also, ".join(parts) + " (Builders: this note is for the lead; ignore it.)"
 
 
-def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = None, since: str | None = None) -> dict:
+def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = None, since: str | None = None,
+               gate_dir: str | None = None) -> dict:
     from claude_agent_sdk import HookMatcher  # type: ignore
     last: dict = {}
 
@@ -239,7 +262,7 @@ def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = No
         if input_data.get("agent_id") or input_data.get("agent_type"):
             return {}  # a builder's own tool call: the nudge is for the lead
         try:
-            note = await asyncio.to_thread(queue_nudge, queue_repo, since, last)
+            note = await asyncio.to_thread(queue_nudge, queue_repo, since, last, time.monotonic, gate_dir)
         except Exception:  # a queue hiccup must never break the session
             return {}
         if not note:
@@ -343,7 +366,8 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
                        "WebFetch", "WebSearch", "mcp__linear__*"],
         hooks=make_hooks(protected, gated=prgate.settings(cfg),
                          queue_repo=repo if spell.split()[:1] == ["ship"] and phase != "review" else None,
-                         since=cfg.get("_pass_started")),
+                         since=cfg.get("_pass_started"),
+                         gate_dir=str(Path(cfg["state_dir"]) / "pr-gate") if cfg.get("state_dir") else None),
         mcp_servers=mcp,
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),

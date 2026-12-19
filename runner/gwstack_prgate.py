@@ -425,7 +425,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     for slot in range(parallel):
         local.put_nowait(slot)          # local commits: background reviews that outlive this pass
         slots.put_nowait(parallel + slot)  # PR-stage reviews in this pass, on their own clones
-    listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
+    listed = await asyncio.to_thread(api, remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
     require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
     budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, local,
                                         wait=background)
@@ -434,11 +434,15 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     async def one(item):
         number = item["number"]
         try:
-            pr = api(remote, f"pulls/{number}")
-            files = api(remote, f"pulls/{number}/files?per_page=100")
-            votes = api(remote, f"pulls/{number}/reviews?per_page=100")
-            runs = api(remote, f"commits/{pr['head']['sha']}/check-runs?per_page=100")
-            ci = shadow.pr_ci.summary(runs, api(remote, f"commits/{pr['head']['sha']}/status?per_page=100"))
+            # GitHub calls block; run them off the event loop so background reviews and other PRs keep moving.
+            call = asyncio.to_thread
+            pr = await call(api, remote, f"pulls/{number}")
+            files, votes, runs, status = await asyncio.gather(
+                call(api, remote, f"pulls/{number}/files?per_page=100"),
+                call(api, remote, f"pulls/{number}/reviews?per_page=100"),
+                call(api, remote, f"commits/{pr['head']['sha']}/check-runs?per_page=100"),
+                call(api, remote, f"commits/{pr['head']['sha']}/status?per_page=100"))
+            ci = shadow.pr_ci.summary(runs, status)
             branch, head = pr["head"]["ref"], pr["head"]["sha"]
             pinned = bindings.get(number) == branch
             allowed = branches + [branch] if pinned else branches
@@ -498,20 +502,20 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                 if not receipt:
                     decision["action"] = "hold"
                     decision["blocks"].append(review_status(rows, branch, head))
+            if managed and not paused(cfg):
+                await call(qa.sync, api, remote, number, qa.render(rows, head, ci, review_status(rows, branch, head)))
             async with act:
-                if managed and not paused(cfg):
-                    qa.sync(api, remote, number, qa.render(rows, head, ci, review_status(rows, branch, head)))
                 if decision["action"] == "ready" and not paused(cfg):
-                    ready(remote, feature, decision, api, mark)
+                    await call(ready, remote, feature, decision, api, mark)
                     decision["action"] = "marked_ready"
                     notify(f"PR gate marked #{number} ready after a clean review. It merges once CI is green.")
                 if decision["action"] == "merge" and not paused(cfg):
-                    done = merge(cfg, remote, feature, decision, api)
+                    done = await call(merge, cfg, remote, feature, decision, api)
                     merged.append(done)
                     decision["action"] = "merged"
                     notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
-                    close_ticket(cfg, pr, notify)
-                    mark_done(cfg, number)
+                    await call(close_ticket, cfg, pr, notify)
+                    await call(mark_done, cfg, number)
         except ship.Stop as exc:
             decision = dict(number=number, action="hold", blocks=[str(exc)])
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:

@@ -244,7 +244,7 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
         return row
     require(not file.with_suffix(".json").exists() and json.loads(file.read_text(encoding="utf-8")) == req,
             "Superseded request.")
-    number = publish(cfg, remote, req, rows, base, existing, api, paused)
+    number = await asyncio.to_thread(publish, cfg, remote, req, rows, base, existing, api, paused)
     return dict(row, number=number)
 
 
