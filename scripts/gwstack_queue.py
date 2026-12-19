@@ -68,13 +68,21 @@ def _same(key: str) -> str:
     return key.replace("-", "").casefold()
 
 
+_RANK = {"todo": 0, "ready": 1, "parked": 2, "in_progress": 3, "in_review": 4, "done": 5, "cancelled": 5}
+
+
 def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict[str, dict]:
     tickets, live = _index(rows), _index(status["tickets"])
     known = {_same(k): k for k in tickets}
     for key in list(live):
         twin = known.get(_same(key))
-        if twin and twin != key and twin not in live:
-            live[twin] = live.pop(key)   # the status row speaks for the snapshot's ticket
+        if not twin or twin == key:
+            continue
+        row = live.pop(key)   # the status row speaks for the snapshot's ticket
+        # The gate and a builder can each have written a row (MAR1104 and MAR-1104). Keep the one
+        # furthest along, so one ticket is never both active and parked.
+        if twin not in live or _RANK.get(row["state"], 0) > _RANK.get(live[twin]["state"], 0):
+            live[twin] = row
     for key, t in tickets.items():
         if type(t.get("milestone")) is not int or t["milestone"] < 0:
             raise ValueError(f"{key} needs a milestone number")
