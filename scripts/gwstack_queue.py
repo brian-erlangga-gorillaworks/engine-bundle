@@ -172,7 +172,12 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None
     def ordinary(key: str) -> bool:
         return not (re.fullmatch(r"F\d+", key) or "feedback" in tickets[key]["labels"])
 
-    reason, waiting_for_slot = "", False
+    reason, waiting_for_slot, held = "", False, []
+
+    def hold(current, key, why):
+        held.append({"id": key, "reason": why})   # every held ticket, not only the first
+        return current or why
+
     for key in sorted(pending, key=lambda k: (k not in stale, ordinary(k))):
         t = tickets[key]
         dept = t["department"]
@@ -180,26 +185,28 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None
             continue
         blocker = next((b for b in t["blocked_by"] if b not in done), None)
         if blocker:
-            reason = reason or f"{key} blocked by {blocker} ({tickets.get(blocker, {}).get('state', 'missing')})"
+            reason = hold(reason, key, f"{key} blocked by {blocker} ({tickets.get(blocker, {}).get('state', 'missing')})")
             continue
         if dept not in deps:
-            reason = reason or f"Assign {key} to one configured department"
+            reason = hold(reason, key, f"Assign {key} to one configured department")
             continue
         # Reserve one QA slot unless QA is already counted or a one-agent run must alternate.
         reserve = int(cap > 1 and dept != qa and not used[qa])
         if used.total() + reserve >= cap or used[dept] >= deps[dept].get("parallel", 1):
-            reason = reason or f"{key} waiting for an agent slot"
+            reason = hold(reason, key, f"{key} waiting for an agent slot")
             waiting_for_slot = True
             continue
         collision = next((k for k, paths in active.items() if _overlap(t["touches"], paths)), None)
         if collision:
-            reason = reason or f"{key} has overlapping or unknown touches with {collision}"
+            reason = hold(reason, key, f"{key} has overlapping or unknown touches with {collision}")
             continue
         result["dispatch"].append({"id": key, "department": dept, "role": "qa" if dept == qa else "owner",
                                    "milestone": t["milestone"], **({"resume": True} if key in stale else {})})
         used[dept] += 1
         active[key] = t["touches"]
 
+    if held:
+        result["held"] = held[:12]
     if result["dispatch"]:
         return dict(result, action="dispatch", reason="Ready in plan order")
     if active or waiting_for_slot:

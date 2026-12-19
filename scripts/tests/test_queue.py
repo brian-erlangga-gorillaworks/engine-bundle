@@ -245,6 +245,7 @@ class QueueTest(unittest.TestCase):
         result = self.snapshot(ticket("T1", dept="frontend", path="src/reader.ts"),
                                ticket("MAR1104", dept="backend", path="src/reader.ts", state="in_review"))
         self.assertEqual((result["active"], result["parked"], ids(result)), (["MAR1104"], [], []))
+        self.assertEqual(result["held"], [{"id": "T1", "reason": "T1 has overlapping or unknown touches with MAR1104"}])
 
     def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
