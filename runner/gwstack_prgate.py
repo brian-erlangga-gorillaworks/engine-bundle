@@ -20,7 +20,8 @@ Everything is opt-in from the owner's external runner config, never from the rep
       review_model: ""               # optional reviewer model; must differ from the builders
       review_usd: 15                 # cap for each fresh review
       daily_usd: 150                 # the gate's own daily ledger, separate from the build's
-      reviews_per_pass: 2
+      reviews_per_pass: 2            # reviews started per pass
+      review_parallel: 4             # reviews running at once, each in its own gate clone
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ import asyncio
 import fnmatch
 import json
 import os
+import urllib.request
+import re
 from pathlib import Path
 import subprocess
 from typing import Callable
@@ -179,10 +182,13 @@ def git(path, *args) -> str:
                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0")).stdout.strip()
 
 
-def checkout(cfg: dict, rule: dict, remote: str) -> Path:
-    """A clone owned by the gate, outside the lead's checkout, so reviews never touch its work."""
+def checkout(cfg: dict, rule: dict, remote: str, slot: int = 0) -> Path:
+    """A clone owned by the gate, outside the lead's checkout, so reviews never touch its work.
+    Each parallel reviewer (delivery.review_parallel) gets its own clone, numbered by slot."""
     repo = Path(cfg["repo"]).resolve()
     path = Path(os.path.expanduser(str(rule.get("checkout") or state(cfg) / "checkout"))).resolve()
+    if slot:
+        path = path.with_name(f"{path.name}-{int(slot)}")
     require(not path.is_relative_to(repo) and not repo.is_relative_to(path), "Keep the gate checkout separate.")
     if not (path / ".git").exists():
         url = git(repo, "remote", "get-url", "origin")
@@ -221,9 +227,9 @@ def ci_text(runs: dict) -> str:
             "Judge the change from the diff, its tests and this CI result.")
 
 
-async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api=None) -> dict:
+async def review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api=None, slot=0) -> dict:
     number, head, branch = pr["number"], pr["head"]["sha"], pr["head"]["ref"]
-    path = await asyncio.to_thread(checkout, cfg, rule, remote)
+    path = await asyncio.to_thread(checkout, cfg, rule, remote, slot)
     base = await asyncio.to_thread(prepare, path, feature, number, head, branch)
     rows = publication.history(cfg, branch, number)
     receipt = await publication.check(cfg, rule, path, branch, head, base, ci_text(runs), rows, "PR",
@@ -327,6 +333,43 @@ def merge(cfg, remote, feature, decision, api=None) -> dict:
     return dict(number=number, head=head, merged=result["sha"], risk=decision["risk"], waived=decision["waived"])
 
 
+LINEAR_DONE = """query($id:String!){ issue(id:$id){ id state{ type } team{ states(filter:{type:{eq:"completed"}}){
+  nodes{ id position } } } } }"""
+
+
+def close_ticket(cfg, pr, notify=lambda message: None) -> str | None:
+    """Move the merged PR's Linear issue to Done, so the board matches the branch. Needs the run's
+    Linear key; without one, or on any Linear error, the merge stands and the lead's sync catches up."""
+    key_env = (cfg.get("linear") or {}).get("api_key_env") or "LINEAR_API_KEY"
+    found = re.search(r"\b([A-Z][A-Z0-9]{0,9})-(\d+)\b", pr.get("title") or "") or re.search(
+        r"\b([a-z][a-z0-9]{0,9})-(\d+)\b", (pr.get("head") or {}).get("ref") or "")
+    if not found or not os.environ.get(key_env):
+        return None
+    ident = f"{found.group(1).upper()}-{found.group(2)}"
+    try:
+        def call(query, variables):
+            req = urllib.request.Request("https://api.linear.app/graphql", method="POST",
+                                         data=json.dumps(dict(query=query, variables=variables)).encode(),
+                                         headers={"Content-Type": "application/json",
+                                                  "Authorization": os.environ[key_env]})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                out = json.load(resp)
+            require(not out.get("errors"), "Linear refused the update.")
+            return out["data"]
+        issue = call(LINEAR_DONE, dict(id=ident))["issue"]
+        if issue["state"]["type"] in ("completed", "canceled"):
+            return ident
+        done = min(issue["team"]["states"]["nodes"], key=lambda n: n["position"])
+        ok = call("mutation($id:String!,$s:String!){ issueUpdate(id:$id, input:{stateId:$s}){ success } }",
+                  dict(id=issue["id"], s=done["id"]))["issueUpdate"]["success"]
+        require(ok, "Linear did not move the issue.")
+        notify(f"Moved {ident} to Done after merging #{pr['number']}.")
+        return ident
+    except (OSError, ValueError, KeyError, TypeError, ship.Stop) as exc:
+        notify(f"Merged #{pr['number']}, but could not move {ident} to Done ({type(exc).__name__}).")
+        return None
+
+
 # ---------------------------------------------------------------- one pass and the watcher
 
 def why(exc: Exception) -> str:
@@ -351,13 +394,16 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     bindings = adopted(rule)
     waived = delivery.waived(cfg)
     budget = int(rule.get("reviews_per_pass", 2))
+    # Reviews run side by side, each in its own gate clone; ready and merge stay one at a time.
+    slots = asyncio.Queue()
+    for slot in range(max(1, int(rule.get("review_parallel", 4)))):
+        slots.put_nowait(slot)
     listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
     require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
-    budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused)
-    decisions, merged = [], []
-    for item in sorted(listed, key=lambda p: p["number"]):
-        if paused(cfg):
-            break
+    budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, slots)
+    left, merged, act = [budget], [], asyncio.Lock()
+
+    async def one(item):
         number = item["number"]
         try:
             pr = api(remote, f"pulls/{number}")
@@ -383,9 +429,13 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
             if not local or rows[-1]["verdict"] == "changes" or number in rule.get("audit_only", []):
                 decision["action"] = "hold"
                 decision["blocks"].append(review_status(rows, branch, head))
-            if decision["action"] == "review" and budget > 0 and not paused(cfg):
-                budget -= 1
-                await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api)
+            if decision["action"] == "review" and left[0] > 0 and not paused(cfg):
+                left[0] -= 1
+                slot = await slots.get()
+                try:
+                    await review_pr(cfg, rule, remote, feature, pr, runs, reviewer, paid, budget_left, api, slot=slot)
+                finally:
+                    slots.put_nowait(slot)
                 pr = api(remote, f"pulls/{number}")
                 require(pr["head"]["sha"] == head and pr["head"]["ref"] == branch, "PR moved during review.")
                 rows = publication.history(cfg, branch, number)
@@ -394,22 +444,27 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                 if not receipt:
                     decision["action"] = "hold"
                     decision["blocks"].append(review_status(rows, branch, head))
-            if managed and not paused(cfg):
-                qa.sync(api, remote, number, qa.render(rows, head, ci, review_status(rows, branch, head)))
-            if decision["action"] == "ready" and not paused(cfg):
-                ready(remote, feature, decision, api, mark)
-                decision["action"] = "marked_ready"
-                notify(f"PR gate marked #{number} ready after a clean review. It merges once CI is green.")
-            if decision["action"] == "merge" and not paused(cfg):
-                done = merge(cfg, remote, feature, decision, api)
-                merged.append(done)
-                decision["action"] = "merged"
-                notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
+            async with act:
+                if managed and not paused(cfg):
+                    qa.sync(api, remote, number, qa.render(rows, head, ci, review_status(rows, branch, head)))
+                if decision["action"] == "ready" and not paused(cfg):
+                    ready(remote, feature, decision, api, mark)
+                    decision["action"] = "marked_ready"
+                    notify(f"PR gate marked #{number} ready after a clean review. It merges once CI is green.")
+                if decision["action"] == "merge" and not paused(cfg):
+                    done = merge(cfg, remote, feature, decision, api)
+                    merged.append(done)
+                    decision["action"] = "merged"
+                    notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
+                    close_ticket(cfg, pr, notify)
         except ship.Stop as exc:
             decision = dict(number=number, action="hold", blocks=[str(exc)])
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
             decision = dict(number=number, action="hold", blocks=[f"could not read or merge ({why(exc)})"])
-        decisions.append(decision)
+        return decision
+
+    decisions = [] if paused(cfg) else list(await asyncio.gather(
+        *(one(item) for item in sorted(listed, key=lambda p: p["number"]))))
     result = dict(at=gwstack.now(), repository=remote, feature=feature, merged=merged, decisions=decisions)
     delivery_save(state(cfg) / "last-pass.json", result)
     return result

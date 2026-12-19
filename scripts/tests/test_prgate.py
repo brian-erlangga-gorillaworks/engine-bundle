@@ -2,7 +2,9 @@
 import argparse
 import asyncio
 import contextlib
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -141,7 +143,7 @@ class Pass(unittest.TestCase):
             return dict(sha="d" * 40, parents=[dict(sha=BASE)])
         raise AssertionError(path)
 
-    async def fake_review(self, cfg, rule, remote, feature, p, runs, reviewer, paid, budget_left, api=None):
+    async def fake_review(self, cfg, rule, remote, feature, p, runs, reviewer, paid, budget_left, api=None, slot=0):
         self.reviews.append(p["number"])
         receipt = dict(number=p["number"], head=p["head"]["sha"], verdict=self.verdict, risk="low", summary="ok")
         g.delivery_save(g.state(cfg) / f"pr-{p['number']}.json", receipt)
@@ -232,3 +234,37 @@ class Delivery(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloseTicket(unittest.TestCase):
+    def test_a_merge_moves_its_linear_issue_to_done(self):
+        sent = []
+
+        class Reply:
+            def __init__(self, data):
+                self.data = data
+
+            def __enter__(self):
+                return io.BytesIO(json.dumps(dict(data=self.data)).encode())
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout):
+            body = json.loads(req.data)
+            sent.append(body)
+            if "issueUpdate" in body["query"]:
+                return Reply(dict(issueUpdate=dict(success=True)))
+            return Reply(dict(issue=dict(id="uuid-1", state=dict(type="started"), team=dict(states=dict(
+                nodes=[dict(id="done-2", position=2), dict(id="done-1", position=1)])))))
+
+        pr = dict(number=3714, title="feat(MAR-1111): add PDF mail deliveries", head=dict(ref="gw/mar-1111"))
+        cfg = dict(linear=dict(api_key_env="TEST_LINEAR_KEY"))
+        notes = []
+        self.assertIsNone(g.close_ticket(cfg, pr, notes.append))  # no key: the merge stands, nothing is sent
+        with patch.dict(os.environ, {"TEST_LINEAR_KEY": "k"}), patch.object(g.urllib.request, "urlopen", urlopen):
+            self.assertEqual(g.close_ticket(cfg, pr, notes.append), "MAR-1111")
+            self.assertEqual(g.close_ticket(cfg, dict(pr, title="Port things"), notes.append), "MAR-1111")
+        self.assertEqual(sent[0]["variables"], dict(id="MAR-1111"))
+        self.assertEqual(sent[1]["variables"], dict(id="uuid-1", s="done-1"))
+        self.assertIn("Moved MAR-1111 to Done", notes[0])

@@ -435,12 +435,13 @@ async def paid(cfg, budget, job):
         step.update(ok=False, cost_usd=cost, subtype="cost_unknown", usage_limit=True)
         step["report"] = {"outcome": "blocked", "summary": "Claude session failed on the subscription (often the "
                           "usage limit). Nothing billed; wait for the limit to reset, then resume."}
-        atomic_json(spend_file(cfg, day), {"usd": before + cost})
+        atomic_json(spend_file(cfg, day), {"usd": spent_today(cfg, day) - budget + cost})
     elif step.get("cost_unknown"):
         step.update(ok=False, cost_usd=budget, subtype="cost_unknown")
         step["report"] = {"outcome": "blocked", "summary": "Unknown SDK cost. Reserved the remaining budget."}
     else:
-        atomic_json(spend_file(cfg, day), {"usd": before + step["cost_usd"]})
+        # Release this session's reservation; sessions that overlap it keep theirs.
+        atomic_json(spend_file(cfg, day), {"usd": spent_today(cfg, day) - budget + step["cost_usd"]})
     log_step(cfg, step)
     return step
 

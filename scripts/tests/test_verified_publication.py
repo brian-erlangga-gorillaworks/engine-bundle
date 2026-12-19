@@ -172,3 +172,53 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual(len([c for c in calls if c[0] == "pulls"]), 1)
                 self.assertTrue(calls[0][2]["draft"])
                 self.assertIn("Y1: added retry", calls[-1][2]["body"])
+
+
+class Parallel(unittest.TestCase):
+    def test_queued_commits_are_reviewed_side_by_side_in_their_own_slots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            folder = qa.inbox(repo)
+            folder.mkdir(parents=True)
+            for name in ("a", "b", "c"):
+                (folder / f"{name}.json").write_text(json.dumps(dict(branch="gw/" + name)))
+            cfg = dict(repo=str(repo), delivery=dict(allow=["draft"]))
+            running, seen, slots_used = [0], [], set()
+
+            async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
+                running[0] += 1
+                seen.append(running[0])
+                slots_used.add(slot)
+                await asyncio.sleep(0.01)
+                running[0] -= 1
+                return dict(verdict="clean")
+
+            async def go():
+                slots = asyncio.Queue()
+                for i in range(2):
+                    slots.put_nowait(i)
+                return await pub.requests(cfg, [], 3, None, None, None, None, lambda c: False, slots)
+
+            with patch.object(pub, "process", process):
+                left = asyncio.run(go())
+            self.assertEqual(left, 0)
+            self.assertEqual(max(seen), 2)  # two at once, never more than the slots
+            self.assertEqual(slots_used, {0, 1})
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.result", "b.result", "c.result"])
+
+    def test_overlapping_sessions_each_release_only_their_own_reservation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = dict(provider="claude", state_dir=tmp)
+
+            async def job(cost, wait):
+                await asyncio.sleep(wait)
+                return dict(ok=True, cost_usd=cost, spell="review")
+
+            async def go():
+                await asyncio.gather(runner.paid(cfg, 15, lambda: job(2.0, 0.02)),
+                                     runner.paid(cfg, 15, lambda: job(3.0, 0.01)))
+
+            with patch.object(runner, "log_step"):
+                asyncio.run(go())
+            self.assertAlmostEqual(runner.spent_today(cfg), 5.0)

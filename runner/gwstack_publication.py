@@ -82,11 +82,11 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     return row
 
 
-def prepare_local(cfg, rule, remote, request, target):
+def prepare_local(cfg, rule, remote, request, target, slot=0):
     repo = cfg["repo"]
     branch, head, feature = request["branch"], request["head"], rule["feature"]
     require(gate.git(repo, "rev-parse", "refs/heads/" + branch) == head, "Local branch moved.")
-    path = gate.checkout(cfg, rule, remote)
+    path = gate.checkout(cfg, rule, remote, slot)
     gate.git(path, "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{feature}:refs/remotes/origin/{feature}")
     gate.git(path, "fetch", "--quiet", "--no-tags", str(Path(repo).resolve()), f"refs/heads/{branch}")
     require(gate.git(path, "rev-parse", "FETCH_HEAD") == head, "Commit changed before review.")
@@ -158,7 +158,7 @@ def destination(cfg, rule, branch, listed):
     return target, existing
 
 
-async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused):
+async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
     rule, remote, feature = gate.scope(cfg)
     require("draft" in rule["allow"], "Draft publication is disabled.")
     req = json.loads(file.read_text(encoding="utf-8"))
@@ -173,7 +173,7 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused):
     gate.git(cfg["repo"], "check-ref-format", "--branch", branch)
     number = existing["number"] if existing else None
     rows = history(cfg, branch, number)
-    path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch)
+    path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch, slot)
     row = await check(cfg, rule, path, branch, head, base,
                       "Untrusted local proof command and output on this commit:\n" + req["proof"],
                       rows, "Local", reviewer, paid, budget_left)
@@ -195,10 +195,15 @@ def recover(folder):
         os.replace(claimed, claimed.with_suffix(".orphaned") if request.exists() else request)
 
 
-async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused):
+async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, slots=None):
+    """Review queued local commits, several at once when slots allow (one gate clone per slot)."""
     if "draft" not in cfg["delivery"]["allow"]:
         return budget
     recover(qa.inbox(cfg["repo"]))
+    if slots is None:
+        slots = asyncio.Queue()
+        slots.put_nowait(0)
+    claims = []
     for file in sorted(qa.inbox(cfg["repo"]).glob("*.json"), key=lambda p: p.stat().st_mtime):
         if budget <= 0 or paused(cfg):
             break
@@ -206,10 +211,18 @@ async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused
         claimed = file.with_suffix(".reviewing")
         os.replace(file, claimed)
         budget -= 1
+        claims.append((file, claimed))
+
+    async def run(file, claimed):
+        slot = await slots.get()
         try:
-            result = await process(cfg, claimed, listed, reviewer, paid, budget_left, api, paused)
+            result = await process(cfg, claimed, listed, reviewer, paid, budget_left, api, paused, slot)
         except (gate.ship.Stop, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
             result = dict(verdict="blocked", summary=str(exc) if isinstance(exc, gate.ship.Stop) else gate.why(exc))
+        finally:
+            slots.put_nowait(slot)
         gate.delivery_save(file.with_suffix(".result"), result)
         claimed.unlink()
+
+    await asyncio.gather(*(run(file, claimed) for file, claimed in claims))
     return budget
