@@ -104,7 +104,8 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
         if key not in tickets and t["state"] not in ("cancelled", "done"):
             if t["state"] in ("ready", "todo"):
                 raise ValueError(f"Add {key} to the plan or snapshot with its blockers")
-            tickets[key] = {**t, "touches": _paths(t.get("touches") or []), "milestone": None}
+            tickets[key] = {"labels": [], "blocked_by": [], **t, "touches": _paths(t.get("touches") or []),
+                            "milestone": None}
     return tickets
 
 

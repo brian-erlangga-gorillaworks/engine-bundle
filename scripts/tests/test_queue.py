@@ -230,6 +230,14 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(ids(result), ["MAR1104"])
         self.assertEqual(result["active"], ["MAR1124"])
 
+    def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
+        self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
+        self.snapshot(ticket("T1", dept="backend"))
+        # Its builder died with an earlier pass, so the queue puts it back to the front as a resume.
+        result = gwstack_queue.decide(self.repo, ".engine/queue.json", since="2099-01-01T00:00:00Z")
+        self.assertNotIn("error", result)
+        self.assertEqual([d["id"] for d in result["dispatch"]], ["T1"])
+
     def test_a_ticket_the_gate_merged_is_done_while_linear_catches_up(self):
         status = json.loads((self.eng / "status.json").read_text())
         status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
