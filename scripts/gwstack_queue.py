@@ -63,8 +63,18 @@ def _index(rows: list[dict]) -> dict[str, dict]:
     return tickets
 
 
+def _same(key: str) -> str:
+    """Linear and local ids name one ticket with or without the dash (MAR-1124 and MAR1124)."""
+    return key.replace("-", "").casefold()
+
+
 def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict[str, dict]:
     tickets, live = _index(rows), _index(status["tickets"])
+    known = {_same(k): k for k in tickets}
+    for key in list(live):
+        twin = known.get(_same(key))
+        if twin and twin != key and twin not in live:
+            live[twin] = live.pop(key)   # the status row speaks for the snapshot's ticket
     for key, t in tickets.items():
         if type(t.get("milestone")) is not int or t["milestone"] < 0:
             raise ValueError(f"{key} needs a milestone number")
@@ -94,7 +104,7 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
         if key not in tickets and t["state"] not in ("cancelled", "done"):
             if t["state"] in ("ready", "todo"):
                 raise ValueError(f"Add {key} to the plan or snapshot with its blockers")
-            tickets[key] = {**t, "touches": [], "milestone": None}
+            tickets[key] = {**t, "touches": _paths(t.get("touches") or []), "milestone": None}
     return tickets
 
 
@@ -105,6 +115,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
     since = (status.get("run") or {}).get("pass_started_at") or os.environ.get("GWSTACK_PASS_STARTED", "")
     agents = [a for a in status["agents"] if not since or str(a.get("updated_at") or "") >= since]
     alive = {a.get("ticket") for a in agents if a["state"] in ("working", "waiting")}
+    alive |= {k for k in tickets if _same(k) in {_same(str(x)) for x in alive if x}}
     stale = {k for k, t in tickets.items()
              if since and t["state"] in ("in_progress", "in_review") and k not in alive}
     for key in stale:
@@ -113,10 +124,12 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
               for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
     parked = [k for k, t in tickets.items() if t["state"] == "parked"]
     used, claimed = Counter(), set()
+    names = {_same(k): k for k in tickets}
     for a in agents:
         if a["role"] not in ("owner", "qa") or a["state"] not in ("working", "waiting"):
             continue
         key = a.get("ticket")
+        key = names.get(_same(key), key) if key else key
         if a["state"] == "waiting" and not key:
             continue  # idle department agent can take its next ticket
         if key and tickets.get(key, {}).get("state") in ("done", "cancelled"):

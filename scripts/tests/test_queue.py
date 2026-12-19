@@ -197,6 +197,14 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.snapshot(ticket("T1", state="in_progress"))["action"], "wait")
         self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
 
+    def test_a_dashed_local_id_is_the_same_ticket_and_does_not_block_everyone(self):
+        self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
+        self.cli("status", "agent", "rescue", "--role", "owner", "--ticket", "MAR-1124", "--department", "frontend")
+        result = self.snapshot(ticket("MAR1124", path="lint/rules.json", state="in_review"),
+                               ticket("MAR1104", dept="backend", path="src/reader.ts"))
+        self.assertEqual(ids(result), ["MAR1104"])
+        self.assertEqual(result["active"], ["MAR1124"])
+
     def test_a_ticket_the_gate_merged_is_done_while_linear_catches_up(self):
         status = json.loads((self.eng / "status.json").read_text())
         status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
