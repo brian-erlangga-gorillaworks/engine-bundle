@@ -117,8 +117,10 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
         if a["role"] not in ("owner", "qa") or a["state"] not in ("working", "waiting"):
             continue
         key = a.get("ticket")
-        if a["state"] == "waiting" and (not key or tickets.get(key, {}).get("state") in ("done", "cancelled")):
+        if a["state"] == "waiting" and not key:
             continue  # idle department agent can take its next ticket
+        if key and tickets.get(key, {}).get("state") in ("done", "cancelled"):
+            continue  # its ticket is finished (often merged by the gate): the agent holds no slot
         dept = qa if a["role"] == "qa" else a.get("department") or tickets.get(key, {}).get("department")
         used[dept] += 1
         if key or a["role"] == "owner":

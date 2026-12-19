@@ -201,8 +201,10 @@ class QueueTest(unittest.TestCase):
         status = json.loads((self.eng / "status.json").read_text())
         status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
         (self.eng / "status.json").write_text(json.dumps(status))
+        self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])   # a Linear reopen still wins
+        # The builder sent to the merged PR still reports working: it holds no slot.
+        self.cli("status", "agent", "web", "--role", "owner", "--ticket", "T1", "--department", "frontend")
         self.assertEqual(self.snapshot(ticket("T1", state="in_review"))["action"], "done")
-        self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])
 
     def test_stopped_paused_and_daily_limit(self):
         with patch.object(gwstack, "agent_hours_today", return_value=24):
