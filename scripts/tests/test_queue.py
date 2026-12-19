@@ -240,6 +240,11 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(result["parked"], ["MAR1104"])   # the gate's hold is never erased by a check-in
         self.assertEqual(result["active"], [])
         self.assertEqual(ids(result), ["T1"])
+        # The gate's rescue builder reopens it: active, not parked, and its files stay held.
+        self.cli("status", "agent", "b-r1104", "--role", "owner", "--ticket", "MAR1104", "--department", "backend")
+        result = self.snapshot(ticket("T1", dept="frontend", path="src/reader.ts"),
+                               ticket("MAR1104", dept="backend", path="src/reader.ts", state="in_review"))
+        self.assertEqual((result["active"], result["parked"], ids(result)), (["MAR1104"], [], []))
 
     def test_a_status_only_ticket_in_review_does_not_crash_the_queue(self):
         self.cli("status", "ticket", "MAR-1124", "--state", "in_review", "--department", "frontend")
@@ -253,7 +258,9 @@ class QueueTest(unittest.TestCase):
         status = json.loads((self.eng / "status.json").read_text())
         status["tickets"] = [dict(id="T1", state="done", merged_pr=7)]
         (self.eng / "status.json").write_text(json.dumps(status))
-        self.assertEqual(ids(self.snapshot(ticket("T1", state="ready"))), ["T1"])   # a Linear reopen still wins
+        # Linear still showing it open is behind the merge: never send a builder to a merged ticket.
+        for state in ("todo", "ready", "in_progress"):
+            self.assertEqual(self.snapshot(ticket("T1", state=state))["action"], "done")
         # The builder sent to the merged PR still reports working: it holds no slot.
         self.cli("status", "agent", "web", "--role", "owner", "--ticket", "T1", "--department", "frontend")
         self.assertEqual(self.snapshot(ticket("T1", state="in_review"))["action"], "done")

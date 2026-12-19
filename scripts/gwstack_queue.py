@@ -99,9 +99,8 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
             t["state"] = "parked"
         elif (key in live and t["state"] != "cancelled"
               and (not snapshot or live[key]["state"] not in ("done", "cancelled")
-                   # The gate merged it; a Linear snapshot still showing it under way is just behind.
-                   or (live[key]["state"] == "done" and live[key].get("merged_pr")
-                       and t["state"] in ("in_progress", "in_review")))):
+                   # The gate merged it; a Linear snapshot still showing it open is just behind.
+                   or (live[key]["state"] == "done" and live[key].get("merged_pr")))):
             # A previously completed ticket can be reopened in Linear.
             t["state"] = live[key]["state"]
         t["touches"] = _paths(t["touches"])
@@ -133,7 +132,6 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None
     # A ticket outside the configured departments still keeps the files it recorded; only a ticket with no
     # known files is treated as touching everything.
     active = {k: t["touches"] for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
-    parked = [k for k, t in tickets.items() if t["state"] == "parked"]
     used, claimed = Counter(), set()
     names = {_same(k): k for k in tickets}
     for a in agents:
@@ -150,6 +148,8 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int, since: str | None
         if key or a["role"] == "owner":
             active.setdefault(key or a["id"], tickets.get(key, {}).get("touches", []))
             claimed.add((key, dept))
+    # A rescue builder working a ticket the gate parked makes it active again, never both.
+    parked = [k for k, t in tickets.items() if t["state"] == "parked" and k not in active]
     for key in active:
         dept = tickets.get(key, {}).get("department")
         if dept and (key, dept) not in claimed:
