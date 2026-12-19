@@ -12,6 +12,7 @@ Read `ENGINE.md` once, then your part below. `.engine/config.yaml` `flow: strict
 
 ## Worktrees: one per department, reused
 - Every agent works in its slot's worktree: `python3 <engine>/scripts/gwstack.py worktree ensure <department> [--slot N]` creates it the first time (branch `gw/<slot>` from the feature branch) and reuses it after. The lead uses `worktree ensure lead`.
+- Uncommitted edits you find in your worktree are a dead builder's unfinished work on the same ticket: no other agent shares your slot. Read them, keep what fits the ticket (commit it after its tests pass) and drop the rest with `git stash`. Never stop because "another process is working" there.
 - Never start an agent with the platform's worktree isolation, and never run `git worktree add` yourself: one worktree per agent per task is how a run piles up 145 of them.
 - At the start of a run, and when the owner asks, the lead runs `worktree prune` (a dry run), shows the owner the count, and runs `worktree prune --apply` on the owner's yes. It removes only clean worktrees whose commits are on the remote, and never deletes a branch.
 

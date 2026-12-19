@@ -373,13 +373,19 @@ def close_ticket(cfg, pr, notify=lambda message: None) -> str | None:
         return None
 
 
-def mark_done(cfg, number) -> list[str]:
+def mark_done(cfg, number, branch: str = "") -> list[str]:
     """Record a merged PR's tickets as done in status.json, so the lead's queue stops handing them out
-    and the dashboard counts them. Best effort: the merge stands either way."""
+    and the dashboard counts them. Best effort: the merge stands either way.
+
+    A row names its PR, or (when it recorded none) is named by the branch: gw/n0 is ticket N0."""
+    def same(key):
+        return str(key).replace("-", "").casefold()
+    leaf = same(branch.rsplit("/", 1)[-1]) if branch else ""
     try:
         status = gwstack.load_status(cfg["repo"])
         hit = [t for t in status.get("tickets") or []
-               if re.search(rf"/pull/{int(number)}/?$|^#?{int(number)}$", str(t.get("pr") or "").strip())
+               if (re.search(rf"/pull/{int(number)}/?$|^#?{int(number)}$", str(t.get("pr") or "").strip())
+                   or (leaf and not t.get("pr") and same(t.get("id") or "") == leaf))
                and (t.get("state") != "done" or not t.get("merged_pr"))]
         for t in hit:
             t["state"], t["merged_pr"] = "done", int(number)
@@ -515,7 +521,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
                     decision["action"] = "merged"
                     notify(f"PR gate merged #{number} ({decision['risk']}) into {feature} as {done['merged'][:12]}.")
                     await call(close_ticket, cfg, pr, notify)
-                    await call(mark_done, cfg, number)
+                    await call(mark_done, cfg, number, (pr.get("head") or {}).get("ref") or "")
         except ship.Stop as exc:
             decision = dict(number=number, action="hold", blocks=[str(exc)])
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:

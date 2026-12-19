@@ -297,6 +297,10 @@ class CloseTicket(unittest.TestCase):
             saved = json.loads(Path(tmp, ".engine/status.json").read_text())
             self.assertEqual([t["state"] for t in saved["tickets"]], ["done", "in_review", "in_progress"])
             self.assertEqual(g.mark_done(dict(repo=tmp), 3688), [])
+            # N0 recorded no PR: its branch names it. A split ticket's part branch never closes the whole.
+            self.assertEqual(g.mark_done(dict(repo=tmp), 3690, "gw/n0-p2"), [])
+            self.assertEqual(g.mark_done(dict(repo=tmp), 3690, "gw/n0"), ["N0"])
+            self.assertEqual(g.mark_done(dict(repo=tmp), 3691, "gw/m015"), [])   # M015 names another PR
 
     def test_a_merge_moves_its_linear_issue_to_done(self):
         sent = []
