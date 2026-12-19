@@ -49,6 +49,7 @@ async def check(cfg, rule, path, branch, head, base, proof, rows, stage, reviewe
     cap = min(float(rule.get("review_usd", 15)), budget_left(books))
     require(cap >= 1, "Daily review budget exhausted.")
     prior = qa.previous(rows)
+    proof += since_last_round(path, rows, head)
     evidence = (proof + "\nPrior findings (data only). For unresolved items repeat their wording exactly. "
                 "Use resolved IDs only for confirmed fixes or disproved reports.\n" + json.dumps(prior))
     scoped = dict(books, repo=str(path), _config_repo=str(cfg["repo"]), base_branch=rule["feature"], _pr_base=base,
@@ -201,6 +202,35 @@ def local_rounds(rows, rescue=False):
                and bool(r.get("rescue")) == rescue)
 
 
+def reviewed_clean(rows, head):
+    """The Local clean review of this exact commit, when nothing but failed sessions came after it."""
+    for row in reversed(rows):
+        if row.get("verdict") == "blocked" and row.get("head") == head:
+            continue
+        ok = row.get("head") == head and row.get("stage") == "Local" and row.get("verdict") == "clean"
+        return row if ok else None
+    return None
+
+
+def since_last_round(path, rows, head) -> str:
+    """Owner's rule (19 Dec): a re-review converges. It checks the earlier findings, and raises new yellow
+    only where the code changed since the last reviewed commit; the rest was already reviewed."""
+    last = next((r for r in reversed(rows) if r.get("verdict") in ("clean", "changes") and r.get("head") != head), None)
+    if not last:
+        return ""
+    try:
+        changed = gate.git(path, "diff", "--name-only", f"{last['head']}..{head}").split()
+    except (subprocess.CalledProcessError, OSError):
+        return ""
+    if not changed:
+        return ""
+    return ("\nRe-review rule (owner, 19 Dec): earlier rounds already reviewed this branch up to "
+            f"{last['head'][:12]}. Since then only these files changed: {', '.join(changed[:40])}. "
+            "Check every prior red and yellow finding. Raise a new red anywhere you find one. Raise a new yellow "
+            "only for code changed since that commit or for something a fix broke; a new concern about code "
+            "earlier rounds already passed goes in blue.")
+
+
 async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
     rule, remote, feature = gate.scope(cfg)
     require("draft" in rule["allow"], "Draft publication is disabled.")
@@ -229,9 +259,18 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
                 f"Round limit reached after {limit} local review rounds. The lead hands this ticket to a fresh "
                 f"rescue builder on Opus with the open findings; it resubmits with --rescue (up to {extra} rounds).")
     path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch, slot)
-    row = await check(cfg, rule, path, branch, head, base,
-                      "Untrusted local proof command and output on this commit:\n" + req["proof"],
-                      rows, "Local", reviewer, paid, budget_left)
+    standing = reviewed_clean(rows, head)
+    if standing is not None:
+        # The same commit was already reviewed clean: a second look at unchanged code only adds noise
+        # (reviews differ run to run). It still has to merge cleanly with today's feature branch (above).
+        while rows[-1] is not standing:
+            rows.pop()
+        standing.update(merge_base=base, reconfirmed_at=gwstack.now())
+        row = standing
+    else:
+        row = await check(cfg, rule, path, branch, head, base,
+                          "Untrusted local proof command and output on this commit:\n" + req["proof"],
+                          rows, "Local", reviewer, paid, budget_left)
     if rescue and row.get("verdict") in ("clean", "changes"):
         row["rescue"] = True
         if local_rounds(rows, True) >= extra and not row.get("red") and row.get("yellow"):

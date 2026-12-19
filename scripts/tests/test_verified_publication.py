@@ -398,3 +398,35 @@ class ProofScripts(unittest.TestCase):
             text = request.scripts(["bash", str(Path(outside, "proof.sh")), "in.sh", "--filter", "x"])
         self.assertIn("dotnet test --filter SplitGroup", text)
         self.assertNotIn("echo inside", text)   # the reviewer already reads files in the commit
+
+
+class Convergence(unittest.TestCase):
+    def test_a_commit_already_reviewed_clean_is_not_reviewed_again(self):
+        clean = dict(head="a" * 40, stage="Local", verdict="clean")
+        later = [clean, dict(head="a" * 40, stage="Local", verdict="blocked")]
+        self.assertIs(pub.reviewed_clean(later, "a" * 40), clean)
+        self.assertIsNone(pub.reviewed_clean(later, "b" * 40))
+        self.assertIsNone(pub.reviewed_clean([clean, dict(head="a" * 40, stage="Local", verdict="changes")], "a" * 40))
+        self.assertIsNone(pub.reviewed_clean([dict(clean, stage="PR")], "a" * 40))
+
+    def test_a_re_review_raises_new_yellow_only_on_changed_code(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*args):
+                return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True,
+                                      text=True).stdout.strip()
+            git("init", "-q")
+            git("config", "user.email", "t@t")
+            git("config", "user.name", "t")
+            Path(repo, "a.cs").write_text("1")
+            git("add", ".")
+            git("commit", "-qm", "1")
+            first = git("rev-parse", "HEAD")
+            Path(repo, "b.cs").write_text("2")
+            git("add", ".")
+            git("commit", "-qm", "2")
+            second = git("rev-parse", "HEAD")
+            rows = [dict(head=first, verdict="changes")]
+            text = pub.since_last_round(Path(repo), rows, second)
+            self.assertIn("only these files changed: b.cs", text)
+            self.assertIn(first[:12], text)
+            self.assertEqual(pub.since_last_round(Path(repo), [], second), "")
