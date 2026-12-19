@@ -200,6 +200,19 @@ class Pass(unittest.TestCase):
         self.assertEqual(self.reviews, [7])
         self.assertEqual(last["merged"][0]["merged"], "d" * 40)
 
+    def test_watch_mode_never_waits_for_local_reviews(self):
+        self.verdict, started = "clean", []
+
+        async def requests(cfg, listed, budget, *args, wait=True):
+            started.append(wait)
+            return budget
+
+        with patch.object(g.publication, "requests", requests), patch.dict(g.PR_JOBS, clear=True):
+            asyncio.run(g.run_pass(self.cfg, reviewer=None, paid=None, budget_left=lambda c: 100,
+                                   paused=lambda c: False, api=self.api, background=True))
+            self.run_pass()
+        self.assertEqual(started, [False, True])
+
     def test_findings_hold_and_are_not_reviewed_again(self):
         self.verdict = "changes"
         self.assertEqual(self.run_pass()["merged"], [])

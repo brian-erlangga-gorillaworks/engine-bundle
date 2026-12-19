@@ -428,7 +428,7 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     listed = await asyncio.to_thread(api, remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
     require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
     budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, local,
-                                        wait=background)
+                                        wait=not background)
     left, merged, act = [budget], [], asyncio.Lock()
 
     async def one(item):
