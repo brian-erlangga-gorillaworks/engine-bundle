@@ -213,6 +213,19 @@ _PATTERN_KILL = re.compile(r"(?:^|[\s;&|(`])(?:pkill|killall)\b|\bpgrep\b[^;&]*\
 
 
 QUEUE_NUDGE_SECONDS = 180
+LEAD_SLEEP_SECONDS = 120
+
+
+def lead_sleep(command: str) -> str | None:
+    """The lead must not sleep for long: the queue can only hand it ready work between its tool calls,
+    and a finished builder's notice reaches it either way."""
+    total = 0.0
+    for m in re.finditer(r"\bsleep\s+(\d+(?:\.\d+)?)([smh]?)\b", command):
+        total += float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+    if total > LEAD_SLEEP_SECONDS:
+        return (f"the lead sleeps at most {LEAD_SLEEP_SECONDS} s at a time. Check the queue "
+                "(gwstack.py queue) and start what it gives you; builders' notices reach you without waiting.")
+    return None
 
 
 def held_prs(gate_dir: str | None) -> list[str]:
@@ -279,7 +292,10 @@ def make_hooks(protected: list[str], *, gated=False, queue_repo: str | None = No
                                        "additionalContext": note}}
 
     async def pre_bash(input_data, tool_use_id, context):
-        reason = guard_bash((input_data.get("tool_input") or {}).get("command", ""), protected, gated=gated)
+        command = (input_data.get("tool_input") or {}).get("command", "")
+        reason = guard_bash(command, protected, gated=gated)
+        if not reason and queue_repo and not (input_data.get("agent_id") or input_data.get("agent_type")):
+            reason = lead_sleep(command)
         if reason:
             return {"hookSpecificOutput": {"hookEventName": input_data["hook_event_name"],
                                            "permissionDecision": "deny",
@@ -346,7 +362,7 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     return step
 
 
-LEAD_STALL_SECONDS = 600
+LEAD_STALL_SECONDS = 900   # longer than any one Bash call (10 min at most), so a running command is never a stall
 
 
 def lead_stalled(session_id: str, heard: float, stall: float, clock=time.monotonic, wall=time.time) -> bool:

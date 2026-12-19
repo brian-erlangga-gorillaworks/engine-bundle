@@ -34,6 +34,14 @@ class GuardTest(unittest.TestCase):
             self.assertIsNone(r.guard_bash(cmd, PROTECTED), cmd)
 
 
+class LeadSleepTest(unittest.TestCase):
+    def test_the_lead_cannot_sleep_for_long(self) -> None:
+        for cmd in ["sleep 590", "sleep 60; sleep 90", "sleep 5m && gwstack.py queue", "sleep 1h"]:
+            self.assertIsNotNone(r.lead_sleep(cmd), cmd)
+        for cmd in ["sleep 60", "sleep 30; git status", "dotnet test", "echo nosleep 900"]:
+            self.assertIsNone(r.lead_sleep(cmd), cmd)
+
+
 class PromptTest(unittest.TestCase):
     def test_build_prompt(self) -> None:
         self.assertEqual(r.build_prompt("ship"), "/gwstack:ship")
