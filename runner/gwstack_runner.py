@@ -25,7 +25,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable
 
@@ -338,6 +338,27 @@ async def run_spell(cfg: dict, spell: str, text: str = "", budget_usd: float | N
     return step
 
 
+LEAD_STALL_SECONDS = 600
+
+
+def lead_stalled(session_id: str, heard: float, stall: float, clock=time.monotonic, wall=time.time) -> bool:
+    """A lead waiting on background builders gets no messages, but their transcripts keep changing.
+    Only when the lead's stream and every transcript of its session have been silent is it stuck
+    (its builders died, so the notice it waits for never comes)."""
+    if clock() - heard < stall:
+        return False
+    if not session_id:
+        return True
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    newest = 0.0
+    for path in [*home.glob(f"*/{session_id}.jsonl"), *home.glob(f"*/{session_id}/**/*.jsonl")]:
+        try:
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return wall() - newest >= stall
+
+
 async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -> dict:
     """Run one spell to its end. Returns the metrics and the spell's own report."""
     if cfg.get("provider") == "codex":
@@ -378,7 +399,35 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         **({"effort": effort} if effort else {}),
     )
     started, result = time.monotonic(), None
-    async for message in query(prompt=build_prompt(spell, text), options=options):
+    stream = query(prompt=build_prompt(spell, text), options=options)
+    stall = float(cfg.get("lead_stall_seconds", LEAD_STALL_SECONDS)) if spell.split()[:1] == ["ship"] else 0
+    session_id, heard, waiting = "", time.monotonic(), None
+    while True:
+        # Never cancel a pending read on a timeout: that would close the stream. Poll beside it.
+        waiting = waiting or asyncio.ensure_future(stream.__anext__())
+        done, _ = await asyncio.wait({waiting}, timeout=min(60, stall) if stall else None)
+        if not done:
+            if lead_stalled(session_id, heard, stall):
+                waiting.cancel()
+                with suppress(Exception, asyncio.CancelledError):
+                    await waiting
+                with suppress(Exception):
+                    await stream.aclose()   # ends the CLI process and any builder it still holds
+                return {"spell": spell, "input": text, "ok": True, "subtype": "stalled",
+                        **sdk_metrics(None, started, launched=False),
+                        "summary": "The lead and every builder were silent; starting a fresh lead from the queue.",
+                        "report": {"spell": spell, "outcome": "progress",
+                                   "summary": "Lead stalled with no live builders. Restarted from the queue."}}
+            continue
+        waiting, task = None, waiting
+        try:
+            message = task.result()
+        except StopAsyncIteration:
+            break
+        heard = time.monotonic()
+        data = getattr(message, "data", None)
+        session_id = session_id or str(getattr(message, "session_id", "")
+                                       or (data.get("session_id", "") if isinstance(data, dict) else ""))
         if isinstance(message, ResultMessage):
             result = message
     return {
@@ -930,6 +979,8 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
                 raise
             if phase == "ship":
                 if rep["outcome"] == "progress":
+                    if step.get("subtype") == "stalled":
+                        builds -= 1   # a fresh lead after a stall is not another build cycle
                     if escalated:
                         raise ship.Stop("Stronger repair incomplete. Inspect the checkout before resuming.")
                     prefix = "Resume from Git, the queue and status.json. "
