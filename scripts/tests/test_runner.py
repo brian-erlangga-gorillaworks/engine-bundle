@@ -17,14 +17,20 @@ class GuardTest(unittest.TestCase):
                     "git push --force origin feature/x", "git push origin :feature/x", "git push origin --delete feature/x",
                     "cd app && git push origin +HEAD:master", "gh pr merge 12 --squash",
                     "gh api -X PUT repos/o/r/pulls/3/merge", "git branch -D feature/x", "vercel deploy --prod",
-                    "terraform apply -auto-approve", "kubectl apply -f k8s/", "fly deploy"]:
+                    "terraform apply -auto-approve", "kubectl apply -f k8s/", "fly deploy",
+                    # A builder's pkill -f "dotnet test" once matched the runner's own command line.
+                    'pkill -f "dotnet test"; pkill -f testhost; cd tests && dotnet test', "killall dotnet",
+                    "sudo pkill node", "kill $(pgrep -f testhost)", "pgrep -f vitest | xargs kill -9",
+                    "kill -9 -1", "kill 0"]:
             self.assertIsNotNone(r.guard_bash(cmd, PROTECTED), cmd)
 
     def test_allows(self) -> None:
         for cmd in ["git push origin HEAD:feature/pdf-import", "git push origin feature/x", "git pull --rebase origin main",
                     "git fetch origin main", "git log main..HEAD", "npm test", "gh api repos/o/r/pulls/3",
                     "git diff main...HEAD", "git checkout -b fix-x",
-                    "python3 ~/code/engine-bundle/scripts/gwstack_review.py classify --ai low"]:
+                    "python3 ~/code/engine-bundle/scripts/gwstack_review.py classify --ai low",
+                    "timeout 600 dotnet test", "kill $!", "kill -0 $pid && echo alive", "kill -9 12345",
+                    "pgrep -f testhost", "grep -r skill docs/"]:
             self.assertIsNone(r.guard_bash(cmd, PROTECTED), cmd)
 
 

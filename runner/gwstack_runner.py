@@ -201,7 +201,15 @@ def guard_bash(command: str, protected: list[str], *, gated=False) -> str | None
         return "deleting on GitHub needs the owner's own yes"
     if _DEPLOY.search(cmd):
         return "deploys and infrastructure changes need the owner's own yes"
+    if _PATTERN_KILL.search(normalized):
+        return ("killing processes by name or pattern can stop the runner and every builder with it. "
+                "Run long commands under `timeout`, or kill only a PID you started yourself ($!).")
     return None
+
+
+# pkill/killall, pgrep piped or substituted into kill, and kill 0 / kill -1 (the whole group or every process).
+_PATTERN_KILL = re.compile(r"(?:^|[\s;&|(`])(?:pkill|killall)\b|\bpgrep\b[^;&]*\|\s*xargs\s+(?:\S+\s+)*kill\b"
+                           r"|\bkill\b[^;&|]*(?:\$\(|`)\s*pgrep\b|\bkill\s+(?:-\S+\s+)*-?[01](?=\s*(?:$|[;&|)]))")
 
 
 QUEUE_NUDGE_SECONDS = 180
@@ -1382,6 +1390,8 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("spell")
     s.add_argument("spell", help="spec, mock, ticket, ship, sweep (quote extra words: 'sweep --fix')")
     s.add_argument("input", nargs="?", default="")
+    s.add_argument("--input-file", help="read the input from this file, so it never sits on the command line "
+                                       "where a builder's process match could find the runner")
     s.add_argument("--post", help="github:OWNER/REPO#N or linear:ISSUE")
     for name in ("loop", "watch", "check", "status", "pause", "resume"):
         c = sub.add_parser(name)
@@ -1443,6 +1453,8 @@ def main(argv: list[str] | None = None) -> int:
             print("The PR gate is already running for this project.", file=sys.stderr)
             return 2
     if args.cmd == "spell":
+        if args.input_file:
+            args.input = (args.input + "\n" + Path(args.input_file).read_text(encoding="utf-8")).strip()
         words = (args.spell + " " + args.input).split()
         if len(words) == 2 and words[0] == "ship" and words[1] in ("status", "pause", "resume", "help"):
             args.cmd = words[1]
