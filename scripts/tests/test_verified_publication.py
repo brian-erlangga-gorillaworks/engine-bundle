@@ -207,6 +207,52 @@ class Parallel(unittest.TestCase):
             self.assertEqual(slots_used, {0, 1})
             self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.result", "b.result", "c.result"])
 
+    def test_a_commit_queued_mid_review_starts_as_soon_as_a_slot_frees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            folder = qa.inbox(repo)
+            folder.mkdir(parents=True)
+            (folder / "a.json").write_text(json.dumps(dict(branch="gw/a")))
+            cfg = dict(repo=str(repo), delivery=dict(allow=["draft"]))
+            release, started = {}, []
+
+            async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
+                started.append((file.stem, slot))
+                release[file.stem] = asyncio.Event()
+                await release[file.stem].wait()
+                return dict(verdict="clean")
+
+            def one_slot():
+                slots = asyncio.Queue()
+                slots.put_nowait(0)
+                return slots
+
+            async def go():
+                calm = lambda c: False
+                await pub.requests(cfg, [], 5, None, None, None, None, calm, one_slot(), wait=False)
+                await asyncio.sleep(0)
+                self.assertEqual(started, [("a", 0)])
+                self.assertTrue(pub.busy())
+                (folder / "b.json").write_text(json.dumps(dict(branch="gw/b")))
+                # The only slot is taken: b waits, a's claim is kept, nothing blocks the pass.
+                await pub.requests(cfg, [], 5, None, None, None, None, calm, one_slot(), wait=False)
+                await asyncio.sleep(0)
+                self.assertEqual(started, [("a", 0)])
+                self.assertTrue((folder / "a.reviewing").exists() and (folder / "b.json").exists())
+                release["a"].set()
+                await asyncio.sleep(0.01)
+                await pub.requests(cfg, [], 5, None, None, None, None, calm, one_slot(), wait=False)
+                await asyncio.sleep(0)
+                self.assertEqual(started, [("a", 0), ("b", 0)])
+                release["b"].set()
+                await asyncio.sleep(0.01)
+                self.assertFalse(pub.busy())
+
+            with patch.object(pub, "process", process), patch.dict(pub.RUNNING, clear=True):
+                asyncio.run(go())
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.result", "b.result"])
+
     def test_overlapping_sessions_each_release_only_their_own_reservation(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = dict(provider="claude", state_dir=tmp)

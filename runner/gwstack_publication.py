@@ -197,43 +197,88 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
     return dict(row, number=number)
 
 
-def recover(folder):
-    """Requeue claims a stopped gate left behind. Only one gate runs (pr-gate.lock) and it finishes each claim
-    before the next, so any claim seen here belongs to a gate that was stopped mid-review."""
+# Reviews of queued local commits run in the background across passes, one per free slot, so a commit
+# submitted mid-review starts as soon as a reviewer frees up instead of waiting for the whole pass.
+RUNNING: dict[str, dict] = {}
+
+
+def recover(folder, held=()):
+    """Requeue claims a stopped gate left behind. Claims this gate is still reviewing (held) stay."""
     for claimed in folder.glob("*.reviewing") if folder.is_dir() else ():
+        if str(claimed) in held:
+            continue
         request = claimed.with_suffix(".json")
         # A newer submission for the same branch wins; keep the old claim aside instead of deleting it.
         os.replace(claimed, claimed.with_suffix(".orphaned") if request.exists() else request)
 
 
-async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, slots=None):
-    """Review queued local commits, several at once when slots allow (one gate clone per slot)."""
+async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, slots=None, wait=True):
+    """Start a review for each queued local commit while a reviewer slot is free (one gate clone per slot).
+    wait=False leaves them running for later passes; the gate's watcher uses that."""
     if "draft" not in cfg["delivery"]["allow"]:
         return budget
-    recover(qa.inbox(cfg["repo"]))
+    folder = qa.inbox(cfg["repo"])
+    running = RUNNING.setdefault(str(folder), {})
+    for path, task in list(running.items()):
+        if task.done():
+            running.pop(path)
+    recover(folder, held=set(running))
     if slots is None:
         slots = asyncio.Queue()
         slots.put_nowait(0)
-    claims = []
-    for file in sorted(qa.inbox(cfg["repo"]).glob("*.json"), key=lambda p: p.stat().st_mtime):
+    free = sorted({slots.get_nowait() for _ in range(slots.qsize())})
+    for slot in free:
+        slots.put_nowait(slot)
+    taken = {job["slot"] for job in running.values()}
+    free = [slot for slot in free if slot not in taken] if wait is False else free
+
+    async def run(file, claimed, slot):
+        try:
+            result = await process(cfg, claimed, listed, reviewer, paid, budget_left, api, paused, slot)
+        except (gate.ship.Stop, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+            result = dict(verdict="blocked", summary=str(exc) if isinstance(exc, gate.ship.Stop) else gate.why(exc))
+        gate.delivery_save(file.with_suffix(".result"), result)
+        claimed.unlink()
+
+    started = []
+    pending = sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime)
+    for file in pending:
         if budget <= 0 or paused(cfg):
+            break
+        if wait is False and not free:
             break
         # Claim one job atomically. A newer head submitted during QA must never be deleted.
         claimed = file.with_suffix(".reviewing")
         os.replace(file, claimed)
         budget -= 1
-        claims.append((file, claimed))
+        if wait is False:
+            slot = free.pop(0)
+            task = asyncio.ensure_future(run(file, claimed, slot))
+            running[str(claimed)] = Job(task, slot)
+        else:
+            started.append((file, claimed))
 
-    async def run(file, claimed):
+    async def queued(file, claimed):
         slot = await slots.get()
         try:
-            result = await process(cfg, claimed, listed, reviewer, paid, budget_left, api, paused, slot)
-        except (gate.ship.Stop, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
-            result = dict(verdict="blocked", summary=str(exc) if isinstance(exc, gate.ship.Stop) else gate.why(exc))
+            await run(file, claimed, slot)
         finally:
             slots.put_nowait(slot)
-        gate.delivery_save(file.with_suffix(".result"), result)
-        claimed.unlink()
 
-    await asyncio.gather(*(run(file, claimed) for file, claimed in claims))
+    await asyncio.gather(*(queued(file, claimed) for file, claimed in started))
     return budget
+
+
+def busy():
+    """True while any background review is still running."""
+    return any(not job.done() for jobs in RUNNING.values() for job in jobs.values())
+
+
+class Job(dict):
+    """A background review: its task and the gate clone (slot) it holds."""
+
+    def __init__(self, task, slot):
+        super().__init__(task=task, slot=slot)
+
+    def done(self):
+        return self["task"].done()

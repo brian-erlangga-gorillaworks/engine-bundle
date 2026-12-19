@@ -384,7 +384,8 @@ def why(exc: Exception) -> str:
 
 
 async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: Callable,
-                   notify: Callable[[str], None] = lambda message: None, api=None, mark=None) -> dict:
+                   notify: Callable[[str], None] = lambda message: None, api=None, mark=None,
+                   background: bool = False) -> dict:
     api = api or delivery.api
     rule, remote, feature = scope(cfg)
     policy = shadow.review.review_config(cfg["repo"])
@@ -395,12 +396,15 @@ async def run_pass(cfg: dict, *, reviewer, paid, budget_left: Callable, paused: 
     waived = delivery.waived(cfg)
     budget = int(rule.get("reviews_per_pass", 2))
     # Reviews run side by side, each in its own gate clone; ready and merge stay one at a time.
-    slots = asyncio.Queue()
-    for slot in range(max(1, int(rule.get("review_parallel", 4)))):
-        slots.put_nowait(slot)
+    parallel = max(1, int(rule.get("review_parallel", 4)))
+    local, slots = asyncio.Queue(), asyncio.Queue()
+    for slot in range(parallel):
+        local.put_nowait(slot)          # local commits: background reviews that outlive this pass
+        slots.put_nowait(parallel + slot)  # PR-stage reviews in this pass, on their own clones
     listed = api(remote, "pulls?state=open&per_page=100&base=" + quote(feature, safe=""))
     require(len(listed) < MAX_ITEMS, "Too many open PRs to read in one page.")
-    budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, slots)
+    budget = await publication.requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused, local,
+                                        wait=background)
     left, merged, act = [budget], [], asyncio.Lock()
 
     async def one(item):
@@ -476,7 +480,7 @@ async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event 
     delay = 60 * float(minutes if minutes is not None else (cfg["delivery"].get("poll_minutes") or cfg["poll_minutes"]))
     while not stop.is_set():
         try:
-            result = await run_pass(cfg, **hooks)
+            result = await run_pass(cfg, background=True, **hooks)
             acts = {}
             for d in result["decisions"]:
                 acts[d.get("action", "hold")] = acts.get(d.get("action", "hold"), 0) + 1
@@ -489,7 +493,9 @@ async def watch(cfg: dict, *, minutes: float | None = None, stop: asyncio.Event 
         except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
             print(f"{gwstack.now()} pass held: {why(exc)}", flush=True)
             delivery_save(state(cfg) / "last-pass.json", dict(at=gwstack.now(), held=why(exc)))
+        busy = publication.busy() or any(qa.inbox(cfg["repo"]).glob("*.json"))
         try:
-            await asyncio.wait_for(stop.wait(), timeout=delay)
+            # While reviews run or commits wait, look again every minute so a free reviewer starts the next one.
+            await asyncio.wait_for(stop.wait(), timeout=min(delay, 60) if busy else delay)
         except asyncio.TimeoutError:
             pass
