@@ -197,9 +197,12 @@ def checkout(cfg: dict, rule: dict, remote: str, slot: int = 0) -> Path:
         if partial.exists():
             subprocess.run(["rm", "-rf", str(partial)] if os.name != "nt" else ["cmd", "/c", "rmdir", "/s", "/q", str(partial)],
                            check=False, capture_output=True, timeout=600)
-        subprocess.run(["git", "clone", "--quiet", "--no-checkout", "--reference-if-able", str(repo), url, str(partial)],
+        # Copy the lead's local repository (no network), then point origin at GitHub. Fresh clones of a large
+        # product repo from GitHub time out on slow links; fetches later bring in only what is new.
+        subprocess.run(["git", "clone", "--quiet", "--no-checkout", str(repo), str(partial)],
                        check=True, capture_output=True, stdin=subprocess.DEVNULL, timeout=3600,
                        env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        git(partial, "remote", "set-url", "origin", url)
         os.replace(partial, path)
     require(shadow.origin(str(path)) == remote, "The gate checkout points at another repository.")
     return path

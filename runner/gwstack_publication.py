@@ -200,6 +200,9 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
 # Reviews of queued local commits run in the background across passes, one per free slot, so a commit
 # submitted mid-review starts as soon as a reviewer frees up instead of waiting for the whole pass.
 RUNNING: dict[str, dict] = {}
+# Requests put back after a gate-side failure (clone, fetch, disk), by request file.
+RETRIES: dict[str, int] = {}
+INFRA_RETRIES = 3
 
 
 def recover(folder, held=()):
@@ -235,8 +238,17 @@ async def requests(cfg, listed, budget, reviewer, paid, budget_left, api, paused
     async def run(file, claimed, slot):
         try:
             result = await process(cfg, claimed, listed, reviewer, paid, budget_left, api, paused, slot)
-        except (gate.ship.Stop, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
+            # Clone, fetch or disk trouble is the gate's, not the commit's: put the request back for the next
+            # pass instead of handing the builder a block, a few times before giving up.
+            tries = RETRIES[str(file)] = RETRIES.get(str(file), 0) + 1
+            if tries <= INFRA_RETRIES and not file.exists():
+                os.replace(claimed, file)
+                return
+            result = dict(verdict="blocked", summary=gate.why(exc))
+        except (gate.ship.Stop, ValueError, TypeError, KeyError) as exc:
             result = dict(verdict="blocked", summary=str(exc) if isinstance(exc, gate.ship.Stop) else gate.why(exc))
+        RETRIES.pop(str(file), None)
         gate.delivery_save(file.with_suffix(".result"), result)
         claimed.unlink()
 

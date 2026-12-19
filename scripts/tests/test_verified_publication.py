@@ -253,6 +253,43 @@ class Parallel(unittest.TestCase):
                 asyncio.run(go())
             self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.result", "b.result"])
 
+    def test_a_gate_side_failure_puts_the_request_back_a_few_times(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            folder = qa.inbox(repo)
+            folder.mkdir(parents=True)
+            (folder / "a.json").write_text(json.dumps(dict(branch="gw/a")))
+            cfg = dict(repo=str(repo), delivery=dict(allow=["draft"]))
+
+            async def process(*args, **kwargs):
+                raise subprocess.CalledProcessError(128, ["git", "clone"], stderr="SSL connection timeout")
+
+            with patch.object(pub, "process", process), patch.dict(pub.RETRIES, clear=True):
+                for _ in range(pub.INFRA_RETRIES):
+                    asyncio.run(pub.requests(cfg, [], 5, None, None, None, None, lambda c: False))
+                    self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.json"])
+                asyncio.run(pub.requests(cfg, [], 5, None, None, None, None, lambda c: False))
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["a.result"])
+            self.assertEqual(json.loads((folder / "a.result").read_text())["verdict"], "blocked")
+
+    def test_extra_gate_clones_copy_the_local_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "lead"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                            "--allow-empty", "-m", "x"], check=True)
+            url = "https://github.com/acme/app.git"
+            subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", url], check=True)
+            cfg = dict(repo=str(repo))
+            rule = dict(checkout=str(root / "gate" / "checkout"))
+            with patch.object(gate.shadow, "origin", lambda path: "acme/app"):
+                path = gate.checkout(cfg, rule, "acme/app", slot=2)
+            self.assertEqual(path.name, "checkout-2")
+            self.assertEqual(gate.git(path, "remote", "get-url", "origin"), url)
+            self.assertEqual(gate.git(path, "rev-parse", "HEAD"), gate.git(repo, "rev-parse", "HEAD"))
+
     def test_overlapping_sessions_each_release_only_their_own_reservation(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = dict(provider="claude", state_dir=tmp)
