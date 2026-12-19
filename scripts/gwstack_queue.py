@@ -120,8 +120,9 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
              if since and t["state"] in ("in_progress", "in_review") and k not in alive}
     for key in stale:
         tickets[key] = dict(tickets[key], state="ready")
-    active = {k: t["touches"] if t.get("department") in deps else []
-              for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
+    # A ticket outside the configured departments still keeps the files it recorded; only a ticket with no
+    # known files is treated as touching everything.
+    active = {k: t["touches"] for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
     parked = [k for k, t in tickets.items() if t["state"] == "parked"]
     used, claimed = Counter(), set()
     names = {_same(k): k for k in tickets}
