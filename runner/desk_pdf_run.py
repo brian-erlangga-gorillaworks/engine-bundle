@@ -61,7 +61,7 @@ import re as _re
 prs=[]
 try:
     out=subprocess.run(['gh','pr','list','-R','Gorilla-Works/FBO','--base','feature/mar-581','--state','all','--limit','60',
-        '--search','created:>=2026-12-18','--json','number,title,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup,comments'],
+        '--search','created:>=2026-12-18','--json','number,title,headRefName,headRefOid,isDraft,state,createdAt,mergedAt,reviews,statusCheckRollup,comments'],
         capture_output=True,text=True,timeout=40).stdout
     prs=json.loads(out or '[]')
 except Exception:pass
@@ -69,8 +69,8 @@ since=(status.get('run',{}).get('started_at') or '2026-12-18T04:48:00Z')
 prs=[pr for pr in prs if (pr.get('createdAt') or '')>=since]
 reviews=[];checks_all=[]
 for pr in prs:
-    m=_re.search(r'MAR-\d+',pr.get('title',''))
-    t=m.group(0) if m else None
+    m=_re.search(r'MAR-\d+',pr.get('title',''),_re.I) or _re.search(r'mar-(\d+)',pr.get('headRefName',''),_re.I)
+    t=('MAR-'+_re.sub(r'\D','',m.group(0))) if m else None
     if not t:continue
     ledger.append(dict(launched=True,spell='ship',ticket=t,run=run_id,at=pr.get('createdAt'),head=pr.get('headRefOid'),
                        outcome='progress' if pr.get('isDraft') else 'done',verdict=None,model='claude-opus-5-5',pr=pr.get('number')))
@@ -86,8 +86,8 @@ for pr in prs:
         reviews.append(dict(ticket=t,run=run_id,head=pr.get('headRefOid'),integrated=pr.get('mergedAt'),verdict='clean',pr=pr.get('number')))
 prticket={}
 for pr in prs:
-    m=_re.search(r'MAR-\d+',pr.get('title',''))
-    if m:prticket[str(pr.get('number'))]=m.group(0)
+    m=_re.search(r'MAR-\d+',pr.get('title',''),_re.I) or _re.search(r'mar-(\d+)',pr.get('headRefName',''),_re.I)
+    if m:prticket[str(pr.get('number'))]='MAR-'+_re.sub(r'\D','',m.group(0))
 def counts_from(text):
     low=text.lower()
     nb=sum(int(x) for x in _re.findall(r'(\d+)\s+blocking',low));nf=sum(int(x) for x in _re.findall(r'(\d+)\s+(?:follow-?ups?|non-blocking|nits?|polish)',low))
@@ -144,13 +144,65 @@ for a in mine:
         ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=a.get('started_at'),head=None,model=a.get('model',''),live=a.get('state')=='working',
             outcome='done' if done else None,verdict=('clean' if clean else 'changes' if done and nb else None),
             roundFindings=(items(nb,nf,note[:200],'Reviewer note') if done and (clean or nb) else None)))
+# The engine's own records: the gate's verification rounds, its review queue, and builders at work in
+# their worktrees. The lead runs builders in-process and the gate never writes status.json, so read these.
+import glob as _glob
+def _ticket(branch,number=None):
+    m=_re.search(r'mar-(\d+)',str(branch or ''),_re.I)
+    return 'MAR-'+m.group(1) if m else prticket.get(str(number)) if number else None
+def _ts(sec):return time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(sec))
+gates=[g for g in [st+'/pr-gate']+_glob.glob(h+'/state-*/pr-gate') if os.path.isdir(g)]
+gates=list(dict.fromkeys(gates))
+for g in gates:
+    for f in _glob.glob(g+'/rounds-*.json'):
+        saved=read(f) or {}
+        t=_ticket(saved.get('branch'),saved.get('number'))
+        if not t:continue
+        for r in saved.get('rounds') or []:
+            v=r.get('verdict')
+            reds=list(r.get('red') or [])+list(r.get('yellow') or [])
+            ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=r.get('reviewed_at'),head=r.get('head'),
+                model='Gate · '+str(r.get('stage') or ''),outcome='done' if v in ('clean','changes') else None,
+                verdict=('clean' if v=='clean' and not reds else 'changes' if v in ('clean','changes') else None),pr=saved.get('number'),
+                roundFindings=[dict(level='red',title=str(x)[:200],evidence='Gate round') for x in reds]+
+                              [dict(level='blue',title=str(x)[:200],evidence='Gate round, follow-up') for x in r.get('blue') or []]))
+gate_live=[]
+try:
+    common=subprocess.run(['git','-C',lead,'rev-parse','--path-format=absolute','--git-common-dir'],capture_output=True,text=True).stdout.strip()
+    for f in _glob.glob(common+'/gwstack-requests/*'):
+        if not f.endswith(('.json','.reviewing')):continue
+        req=read(f) or {}
+        t=_ticket(req.get('branch'),req.get('number'))
+        if t:
+            reviewing=f.endswith('.reviewing')
+            ledger.append(dict(launched=True,spell='review',ticket=t,run=run_id,at=_ts(os.path.getmtime(f)),head=req.get('head'),
+                model='Gate',outcome=None,verdict=None,live=reviewing))
+            if reviewing:gate_live.append(t)
+except Exception:pass
+builders_live=[]
+now=time.time()
+for wt in _glob.glob(h+'/FBO-gw/*'):
+    try:
+        br=subprocess.run(['git','-C',wt,'rev-parse','--abbrev-ref','HEAD'],capture_output=True,text=True,timeout=10).stdout.strip()
+        t=_ticket(br,(_re.search(r'pr-(\d+)',br) or [None,None])[1])
+        if not t:continue
+        last=int(subprocess.run(['git','-C',wt,'log','-1','--format=%ct'],capture_output=True,text=True,timeout=10).stdout.strip() or 0)
+        dirty=subprocess.run(['git','-C',wt,'status','--porcelain','-uno'],capture_output=True,text=True,timeout=20).stdout.split('\n')
+        for line in dirty:
+            if len(line)>3:
+                try:last=max(last,int(os.path.getmtime(os.path.join(wt,line[3:].split(' -> ')[-1]))))
+                except OSError:pass
+        if now-last<900:
+            builders_live.append(t)
+            ledger.append(dict(launched=True,spell='ship',ticket=t,run=run_id,at=_ts(last),head=None,model='Builder · '+br,outcome=None,verdict=None,live=True))
+    except Exception:continue
 ledger.sort(key=lambda x:x.get('at') or '')
 tickets=sorted({x['ticket'] for x in ledger})
 orbit=dict(job=dict(run=run_id,state='running' if procs else 'stopped'),
   tracker=dict(run=run_id,assignments={t:[t] for t in tickets},tasks=tickets,needs={}),
   info=dict(checked=time.time(),active=run_id if procs else None,paused=os.path.exists(st+'/paused'),head=head.split(' ')[0],
     phase='ship',history=[dict(run=run_id)],ledger=ledger,ticketRounds=[],ticketReviews=reviews,engine='',prs=len(prs),
-    activity=dict(agents=[dict(role='review' if reviewer(a) else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live],
+    activity=dict(agents=[dict(role='review' if reviewer(a) else 'builder',ticket=mar(a.get('ticket')),model=a.get('model',''),effort='high') for a in live if mar(a.get('ticket')) not in builders_live]+[dict(role='builder',ticket=t,model='claude-sonnet-5-5',effort='high') for t in dict.fromkeys(builders_live)]+[dict(role='review',ticket=t,model='claude-opus-5',effort='high') for t in gate_live],
                   cycle=len(ledger),checks=('failed' if 'failed' in checks_all else 'running' if 'running' in checks_all else 'passed' if checks_all else 'unknown'),findings=[],findingsCurrent=False)))
 followups=[f.get('text','')[:200] for f in (status.get('followups') or [])][-6:]
 print(json.dumps(dict(running=bool(procs),log=os.path.basename(logs[-1]) if logs else '',tail=tail[-1200:],
