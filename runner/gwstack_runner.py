@@ -303,6 +303,7 @@ async def _session(cfg: dict, spell: str, text: str, budget_usd: float | None) -
         max_turns=int(cfg["budget"]["max_turns"]),
         max_budget_usd=float(budget_usd if budget_usd is not None else cfg["budget"]["run_usd"]),
         env={"GWSTACK_HEADLESS": "1", "GWSTACK_PHASE": phase,
+             **({"GWSTACK_PASS_STARTED": cfg["_pass_started"]} if cfg.get("_pass_started") else {}),
              **({} if linear_key else {"GWSTACK_LINEAR": "off"})},
         **({"model": model} if model else {}),
         **({"effort": effort} if effort else {}),
@@ -599,6 +600,9 @@ async def ship_loop(cfg: dict, text: str = "", notify: Callable[[str], None] | N
     compact = local and (focused or cfg["codex"].get("compact_sweep") is True)
     scope_review = ""
     targets = set()
+    # Sessions this pass starts get the mark (GWSTACK_PASS_STARTED); `gwstack.py queue` re-queues tickets
+    # whose builders have not checked in since (they died with an earlier pass).
+    cfg = dict(cfg, _pass_started=gwstack.now())
     if local and "initial_sessions" in cfg["codex"]:
         reserve = repair.Reserve(hard_limit, cfg["codex"]["initial_sessions"])
     remaining = reserve.limit if reserve else hard_limit

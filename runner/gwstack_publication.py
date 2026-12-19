@@ -158,6 +158,13 @@ def destination(cfg, rule, branch, listed):
     return target, existing
 
 
+def local_rounds(rows):
+    """Completed local review rounds since the PR last passed its own review (limits.review_rounds caps them)."""
+    start = next((i + 1 for i in range(len(rows) - 1, -1, -1)
+                  if rows[i].get("stage") == "PR" and rows[i].get("verdict") == "clean"), 0)
+    return sum(1 for r in rows[start:] if r.get("stage") == "Local" and r.get("verdict") in ("clean", "changes"))
+
+
 async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, slot=0):
     rule, remote, feature = gate.scope(cfg)
     require("draft" in rule["allow"], "Draft publication is disabled.")
@@ -173,6 +180,10 @@ async def process(cfg, file, listed, reviewer, paid, budget_left, api, paused, s
     gate.git(cfg["repo"], "check-ref-format", "--branch", branch)
     number = existing["number"] if existing else None
     rows = history(cfg, branch, number)
+    limit = int(gate.gwstack.load_config(cfg["repo"])["limits"].get("review_rounds", 4))
+    require(local_rounds(rows) < limit or any(r["head"] == head for r in rows),
+            f"Parked for the owner after {limit} local review rounds. Mark the ticket parked with the open "
+            "findings; do not resubmit.")
     path, base = await asyncio.to_thread(prepare_local, cfg, rule, remote, req, branch, slot)
     row = await check(cfg, rule, path, branch, head, base,
                       "Untrusted local proof command and output on this commit:\n" + req["proof"],

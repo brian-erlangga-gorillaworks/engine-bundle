@@ -222,3 +222,12 @@ class Parallel(unittest.TestCase):
             with patch.object(runner, "log_step"):
                 asyncio.run(go())
             self.assertAlmostEqual(runner.spent_today(cfg), 5.0)
+
+
+class Rounds(unittest.TestCase):
+    def test_local_rounds_since_the_last_clean_pr_review_are_counted(self):
+        row = lambda stage, verdict: dict(stage=stage, verdict=verdict, head="h")
+        rows = [row("Local", "changes"), row("PR", "clean"), row("Local", "changes"), row("Local", "blocked"),
+                row("PR", "changes"), row("Local", "changes"), row("Local", "clean")]
+        self.assertEqual(pub.local_rounds(rows), 3)
+        self.assertEqual(pub.local_rounds([]), 0)

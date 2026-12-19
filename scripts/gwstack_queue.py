@@ -97,11 +97,20 @@ def _tickets(rows: list[dict], status: dict, deps: dict, snapshot: bool) -> dict
 
 def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
     qa = next(d for d in deps if deps[d]["room"] == "qa")
+    # Builders die with the pass that started them. Since this pass began, only agents that checked in
+    # are alive; a ticket left in progress by a dead builder goes back to the front of the queue.
+    since = (status.get("run") or {}).get("pass_started_at") or os.environ.get("GWSTACK_PASS_STARTED", "")
+    agents = [a for a in status["agents"] if not since or str(a.get("updated_at") or "") >= since]
+    alive = {a.get("ticket") for a in agents if a["state"] in ("working", "waiting")}
+    stale = {k for k, t in tickets.items()
+             if since and t["state"] in ("in_progress", "in_review") and k not in alive}
+    for key in stale:
+        tickets[key] = dict(tickets[key], state="ready")
     active = {k: t["touches"] if t.get("department") in deps else []
               for k, t in tickets.items() if t["state"] in ("in_progress", "in_review")}
     parked = [k for k, t in tickets.items() if t["state"] == "parked"]
     used, claimed = Counter(), set()
-    for a in status["agents"]:
+    for a in agents:
         if a["role"] not in ("owner", "qa") or a["state"] not in ("working", "waiting"):
             continue
         key = a.get("ticket")
@@ -135,7 +144,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
         return not (re.fullmatch(r"F\d+", key) or "feedback" in tickets[key]["labels"])
 
     reason, waiting_for_slot = "", False
-    for key in sorted(pending, key=ordinary):
+    for key in sorted(pending, key=lambda k: (k not in stale, ordinary(k))):
         t = tickets[key]
         dept = t["department"]
         if skeleton and t["milestone"] != 0:
@@ -158,7 +167,7 @@ def _select(tickets: dict, status: dict, deps: dict, cap: int) -> dict:
             reason = reason or f"{key} has overlapping or unknown touches with {collision}"
             continue
         result["dispatch"].append({"id": key, "department": dept, "role": "qa" if dept == qa else "owner",
-                                   "milestone": t["milestone"]})
+                                   "milestone": t["milestone"], **({"resume": True} if key in stale else {})})
         used[dept] += 1
         active[key] = t["touches"]
 

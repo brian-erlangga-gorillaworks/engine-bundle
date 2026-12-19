@@ -123,6 +123,16 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(result["active"], ["A-1"])
         self.assertEqual(ids(result), ["A-3"])
 
+    def test_tickets_left_by_a_dead_pass_are_dispatched_again_first(self):
+        self.config(cap=3, parallel=3)
+        self.cli("status", "ticket", "A-1", "--state", "in_progress")
+        self.cli("status", "agent", "web", "--role", "owner", "--ticket", "A-1", "--department", "frontend")
+        with patch.dict(os.environ, {"GWSTACK_PASS_STARTED": "2999-01-01T00:00:00Z"}):  # checked in before this pass
+            result = self.snapshot(ticket("A-1", path="web/a.ts"), ticket("A-2", path="web/b.ts"))
+        self.assertEqual(ids(result), ["A-1", "A-2"])
+        self.assertTrue(result["dispatch"][0]["resume"])
+        self.assertNotIn("resume", result["dispatch"][1])
+
     def test_all_blockers_must_be_done_and_bad_plan_rows_cannot_disappear(self):
         plan = PLAN.replace("## Milestone 1", "## Milestone 0").replace("Save", r"Save \| export")
         plan = plan.replace("T1, T2", "T1, MISSING").replace("todo", "done")
